@@ -281,6 +281,7 @@ const ROWS: &[(&str, &str, Setup)] = &[
     ("ui.startAtSignIn", r#"{"value": true}"#, Setup::None),
     ("ui.backups", r#"{"value": true}"#, Setup::None),
     ("ui.backupFolder", "{}", Setup::None),
+    ("ui.reminderPopups", r#"{"value": false}"#, Setup::None),
     ("ui.repliesInWindow", "{}", Setup::None),
     ("ui.attachmentPictures", "{}", Setup::None),
     ("ui.swipeAction", r#"{"direction": "left", "action": "archive"}"#, Setup::None),

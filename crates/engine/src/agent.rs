@@ -756,6 +756,7 @@ const SETTINGS: &[&str] = &[
     // Backups off, or put somewhere else (v0.12.9).
     "ui.backups",
     "ui.backupFolder",
+    "ui.reminderPopups",
     "ui.repliesInWindow",
     "ui.attachmentPictures",
     "ui.swipeAction",
