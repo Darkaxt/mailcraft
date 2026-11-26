@@ -80,6 +80,28 @@ doesn't rely on the agent's judgement: every command has a class for agents (`ag
 | `owner`: `accounts` | trusting an imported mailbox's servers to use credentials, trusting a new TLS certificate outside system trust, or undoing a trust revocation | preserves the credential/server-trust authorization |
 | `never` | the host's side of a synchronisation (`sync.*`), file pickers (`ui.open`, `ui.import`, `ui.attach`), putting an agent's text or the owner's selected text on the clipboard (`ui.copyLinkAddress`, `ui.copySelection`), the diagnostics text (`ui.copyDiagnostics`), opening an attachment with another program (`mail.openAttachment`: only the owner's double-click or Open; an agent saves it as `data` with `mail.saveAttachment`), the owner's own keys and marking a key Verified (`ui.importPrivateKey`, `ui.removePrivateKey`, `ui.refreshOwnKeys`, `ui.importPublicKey`, `ui.verifyKey`, `ui.markKeyVerified`), Add Shared Mailbox's search of the organisation's directory and the owner's answer to its permission (`ui.searchDirectory`, `sync.directoryRequest`, `ui.allowDirectory`: an agent that knows a shared mailbox's address names it to `account.addSharedMailbox`; text an agent types into the window is never searched, and what a search found is shown in the dialog only, never in `ui.inspect`, though a `ui_screenshot` shows the window as it is) | refused |
 
+While the owner has a signature open or is renaming one in File › Signatures, the editing
+commands work on it rather than on a message being written, so an agent is refused every one of
+them there (`compose.type`, `compose.replaceText`, `compose.delete`, `compose.undo`,
+`compose.redo`, `compose.link`, `edit.cut`, `edit.paste`, `edit.replace`, `edit.formatPainter`,
+the `format.*` commands, `insert.symbol`, `insert.dateTime`, `insert.picture`, `insert.calendar`),
+its typing meant for a message of its own included, every signature command that would change the
+open signature in place (`signature.picture.add`, `signature.picture.set`,
+`signature.picture.remove`, `signature.layout`, `signature.details`, `signature.html`),
+`signature.set` on that open signature while it has unsaved changes (until the owner saves or
+discards them), and window navigation commands that would leave File › Signatures (`ui.backstage`
+closing or switching away from `signatures`, `ui.tab` leaving File, `ui.focusSearch`,
+`file.account`), whatever `--allow` says; any other command that would leave something of the agent's in the open signature
+is undone, and the window says so in one line. Leaving the page or quitting then keeps only what
+the owner wrote. An agent proposes a whole signature with `signature.set` (`settings`, so the
+question shows its text; when the open signature is clean, approving it refreshes the editor),
+and any signature field from an agent (`signature.set`, `signature.html`, `signature.details`,
+`signature.import`, `signature.rename`, a picture's name or description, links and tables) that
+holds a character which draws nothing — whether literal or decoded from an HTML character
+reference — is refused (control characters other than line breaks and tabs, zero-width or
+direction marks, tags and fillers from `mailcraft-names`' lists; `mailcraft-names`' lists do not
+cover variation selectors or look-alike characters).
+
 Consent follows the command's actual effect, not its options page or account label.
 Public OAuth application identifiers are reversible settings; provider sign-ins and
 permission grants remain user operated, and secrets still use the private ingress.
@@ -153,6 +175,27 @@ refused too, and so is any command that would change what is written in it (its 
 subject, attachments, importance or formatting: `compose.set`, `compose.type`, `compose.delete`,
 `compose.undo`, `edit.cut` and the rest), so that an agent can't empty it and save that over its
 draft (#577); `compose.saveDraft` saves what the owner wrote, and moving the cursor is no change.
+While the owner has a signature open or is renaming one in File › Signatures, the editing
+commands work on it rather than on a message being written, so an agent is refused every one of
+them there (`compose.type`, `compose.replaceText`, `compose.delete`, `compose.undo`,
+`compose.redo`, `compose.link`, `edit.cut`, `edit.paste`, `edit.replace`, `edit.formatPainter`,
+the `format.*` commands, `insert.symbol`, `insert.dateTime`, `insert.picture`, `insert.calendar`),
+its typing meant for a message of its own included, every signature command that would change the
+open signature in place (`signature.picture.add`, `signature.picture.set`,
+`signature.picture.remove`, `signature.layout`, `signature.details`, `signature.html`),
+`signature.set` on that open signature while it has unsaved changes (until the owner saves or
+discards them), and window navigation commands that would leave File › Signatures (`ui.backstage`
+closing or switching away from `signatures`, `ui.tab` leaving File, `ui.focusSearch`,
+`file.account`), whatever `--allow` says; any other command that would leave something of the agent's in the open signature
+is undone, and the window says so in one line. Leaving the page or quitting then keeps only what
+the owner wrote. An agent proposes a whole signature with `signature.set` (`settings`, so the
+question shows its text; when the open signature is clean, approving it refreshes the editor),
+and any signature field from an agent (`signature.set`, `signature.html`, `signature.details`,
+`signature.import`, `signature.rename`, a picture's name or description, links and tables) that
+holds a character which draws nothing — whether literal or decoded from an HTML character
+reference — is refused (control characters other than line breaks and tabs, zero-width or
+direction marks, tags and fillers from `mailcraft-names`' lists; `mailcraft-names`' lists do not
+cover variation selectors or look-alike characters).
 Any other undo or redo that would take away a draft, or put back an earlier version of
 one, or take away another message, is `delete`, the owner's own drafts included. `file.new` or `file.open` that would wait for
 the mailbox to be saved first (and run later, when the owner may be writing) is refused: the agent
