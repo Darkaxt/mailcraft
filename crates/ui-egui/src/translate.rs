@@ -405,9 +405,11 @@ pub(crate) fn bar(app: &mut MailApp, ui: &mut Ui, m: &Message) {
             format!("{} {}", tl!("Written in"), name(from)),
             Some((format!("{} {}", tl!("Show in"), name(to)), json!({"message": m.id, "show": true}))),
         ),
-        State::Failed { why, .. } => {
-            (t.orange, format!("{} {why}", tl!("Couldn't translate:")), Some((tl!("Try again").to_string(), json!({"message": m.id, "again": true}))))
-        }
+        State::Failed { why, from, to } => (
+            t.orange,
+            format!("{} {} → {} — {why}", tl!("Couldn't translate:"), name(from), name(to)),
+            Some((tl!("Try again").to_string(), json!({"message": m.id, "from": from, "to": to, "again": true}))),
+        ),
     };
     egui::Frame::NONE.inner_margin(egui::Margin { left: 20, right: 20, top: 4, bottom: 4 }).show(ui, |ui| {
         crate::reading::remote::notice(hue, &t).show(ui, |ui| {
