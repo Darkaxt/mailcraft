@@ -8,7 +8,7 @@ use egui::{Align2, Rect, Sense, Stroke, Ui, pos2, vec2};
 use mailcraft_engine::for_you::{ForYouFolder, ForYouPrefs};
 use serde_json::json;
 
-use crate::theme::{Tokens, paint_clipped, regular, semibold};
+use crate::theme::{Tokens, bold, paint_clipped, regular, semibold};
 use crate::{MailApp, icons};
 
 /// How many For you lists and Show all, beside its title.
@@ -27,9 +27,9 @@ pub(crate) struct Settings {
     confirm_clear: bool,
 }
 
-/// For you's title in `gr` (the list header's, in the tabs' `text_size`, v0.12.46): "For you", how
-/// many rows it lists, Show all or Show fewer while rows are held back or all of them are shown,
-/// and the gear. In a narrow list the count gives way first, then Show all: false when Show all
+/// For you's title in `gr` (the list header's, in the tabs' `text_size`, v0.12.46): "For you" in
+/// bold and how many rows it lists, Show all or Show fewer at the right (as All and Unread on the
+/// Mails heading, 0.12.51) while rows are held back or all of them are shown, and the gear. In a narrow list the count gives way first, then Show all: false when Show all
 /// is wanted and found no room here (For you's list then ends with it, [`show_all`]).
 pub(crate) fn header(app: &mut MailApp, ui: &mut Ui, gr: Rect, shown: usize, more: bool, text_size: f32) -> bool {
     let t = Tokens::get(ui.ctx());
@@ -37,20 +37,21 @@ pub(crate) fn header(app: &mut MailApp, ui: &mut Ui, gr: Rect, shown: usize, mor
     let y = gr.center().y;
     let gear = Rect::from_center_size(pos2(gr.max.x - 16.0, y), vec2(18.0, 18.0));
     let room = (gear.min.x - 8.0 - (gr.min.x + 16.0)).max(0.0);
-    let w = paint_clipped(&p, pos2(gr.min.x + 16.0, y), room, tl!("For you"), regular(text_size), t.text);
-    let mut x = gr.min.x + 16.0 + w + 8.0;
-    let end = gear.min.x - 4.0;
+    let w = paint_clipped(&p, pos2(gr.min.x + 16.0, y), room, tl!("For you"), bold(text_size), t.text);
+    let x = gr.min.x + 16.0 + w + 8.0;
+    let end = gear.min.x - 12.0;
     let link = show_all_label(app, more);
     let width = |s: &str| p.layout_no_wrap(s.to_string(), regular(COUNT_TEXT), t.text).size().x;
     let count = shown.to_string();
     let (count_w, link_w) = (width(&count), link.map_or(0.0, width));
-    if x + count_w + link.map_or(0.0, |_| 12.0 + link_w) <= end {
+    // Show all keeps the right end; the count gives way first.
+    let link_left = end - link.map_or(0.0, |_| link_w);
+    if x + count_w + link.map_or(0.0, |_| 12.0) <= link_left {
         p.text(pos2(x, y), Align2::LEFT_CENTER, count, regular(COUNT_TEXT), t.text_dim);
-        x += count_w + 12.0;
     }
     let placed = match link {
-        Some(label) if x + link_w <= end => {
-            show_all(app, ui, pos2(x, y), label);
+        Some(label) if x <= link_left => {
+            show_all(app, ui, pos2(link_left, y), label);
             true
         }
         Some(_) => false,

@@ -222,9 +222,10 @@ fn a_row_of_for_you_selects_its_message() {
 
 #[test]
 fn show_all_is_beside_for_you_or_under_its_rows() {
-    // v0.12.46: in the header while there is room (the count gives way first), else the last line
-    // of For you's list: at the narrowest list, 240.
-    for (width, beside) in [(900.0, true), (240.0, false)] {
+    // v0.12.46: in For you's title row while there is room (the count gives way first), else the
+    // last line of For you's list. 0.12.51: the row is For you's own, under the controls, and
+    // Show all keeps its right end beside the gear; at the narrowest list, 240, it may be either.
+    for (width, beside) in [(900.0, Some(true)), (240.0, None)] {
         let mut a = app();
         a.ui.list_width = width;
         for_you_on(&mut a);
@@ -239,9 +240,12 @@ fn show_all_is_beside_for_you_or_under_its_rows() {
         assert!(show_all.max.y <= divider.min.y, "{width}: {show_all:?} above {divider:?}");
         let kept = harness.state_mut().session.rows().iter().find(|r| r.for_you.is_some()).map(|r| r.id).expect("a row in For you");
         let up = harness.state().hit.rect("forYouMessage", kept).expect("For you's row");
-        if beside {
+        let sort = harness.state().hit.rect("listSort", 0).expect("the arrangement");
+        assert!(sort.max.y <= gear.min.y + 0.5, "{width}: the controls {sort:?} over For you's row {gear:?}");
+        if beside == Some(true) {
             assert!((show_all.center().y - gear.center().y).abs() < 4.0, "{width}: {show_all:?} beside {gear:?}");
-        } else {
+            assert!(gear.min.x - show_all.max.x < 20.0, "{width}: {show_all:?} at the right, by {gear:?}");
+        } else if (show_all.center().y - gear.center().y).abs() >= 4.0 {
             assert!(show_all.min.y >= up.max.y - 0.5, "{width}: {show_all:?} under {up:?}");
         }
     }

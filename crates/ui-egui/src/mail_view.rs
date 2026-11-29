@@ -37,6 +37,8 @@ const SORT_TEXT: f32 = 12.0;
 /// The list's header (the filter's tabs, the arrangement). Its last pixel row is the line under
 /// the tab in use.
 const HEADER_H: f32 = 48.0;
+/// fork (0.12.51): For you's own row, under the header's controls, while For you is shown.
+const FOR_YOU_TITLE_H: f32 = 30.0;
 /// From one tab in the header to the next.
 const TAB_GAP: f32 = 14.0;
 /// The least of a tab's name that is worth showing.
@@ -461,10 +463,13 @@ fn direction_label(sort: SortBy, descending: bool) -> &'static str {
 /// arrow that turns it over. The folder's name is in the window's title and in the folder pane.
 /// fork: `for_you` (how many For you lists, and whether it holds rows back): For you's title
 /// instead of the tabs, which go to the Mails heading ([`for_you_panel`], v0.12.46). False when
-/// For you's Show all found no room in it ([`crate::for_you_view::header`]).
+/// For you's Show all found no room in it ([`crate::for_you_view::header`]). Over For you the
+/// controls, which arrange both lists, keep the header's row and For you's title has a row of its
+/// own under them (owner, 0.12.51).
 fn list_header(app: &mut MailApp, ui: &mut Ui, for_you: Option<(usize, bool)>) -> bool {
     let t = Tokens::get(ui.ctx());
-    let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), HEADER_H), Sense::hover());
+    let height = if for_you.is_some() { HEADER_H + FOR_YOU_TITLE_H } else { HEADER_H };
+    let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::hover());
     let rows_end = r.max.x - lane_width(app);
 
     // The arrow: up while the list starts where its arrangement naturally starts (the newest,
@@ -536,11 +541,12 @@ fn list_header(app: &mut MailApp, ui: &mut Ui, for_you: Option<(usize, bool)>) -
         }
     }
 
-    // fork (v0.12.46): over For you, the header is For you's: its title in the tabs' font, how
-    // many it lists, Show all and the gear. All and Unread go to the Mails heading under it:
-    // they filter that list (For you is unread mail anyway).
+    // fork (v0.12.46): over For you, its title in the tabs' font, how many it lists, Show all and
+    // the gear, in a row of their own under the controls (0.12.51). All and Unread go to the
+    // Mails heading under it: they filter that list (For you is unread mail anyway).
     if let Some((shown, more)) = for_you {
-        let title = Rect::from_min_max(pos2(r.min.x + TEXT_LEFT - 15.0, r.min.y + 21.0), pos2(controls_left - 8.0, r.min.y + 42.0));
+        let top = r.min.y + HEADER_H;
+        let title = Rect::from_min_max(pos2(r.min.x + TEXT_LEFT - 15.0, top + 2.0), pos2(rows_end, top + 24.0));
         return crate::for_you_view::header(app, ui, title, shown, more, SENDER_TEXT);
     }
     // The tabs.
@@ -1010,12 +1016,14 @@ fn list(app: &mut MailApp, ui: &mut Ui) {
                 break;
             }
             if let Some(group) = &row.group {
-                // Text on the list itself: no bar, no box.
+                // Text on the list itself: no bar, no box. (fork, 0.12.51: it starts where the
+                // rows' text does, as the Mails heading over it.)
                 let gr = Rect::from_min_max(pos2(origin.x + ROW_INSET, origin.y + top - GROUP_H), pos2(origin.x + width, origin.y + top));
+                let left = origin.x + TEXT_LEFT + 1.0;
                 paint_clipped(
                     ui.painter(),
-                    pos2(gr.min.x + 16.0, gr.center().y + 3.0),
-                    gr.width() - 22.0,
+                    pos2(left, gr.center().y + 3.0),
+                    gr.max.x - left - 6.0,
                     group_name(group, row.category),
                     semibold(GROUP_TEXT),
                     t.group_label,

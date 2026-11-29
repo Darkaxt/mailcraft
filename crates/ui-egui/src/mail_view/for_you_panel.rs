@@ -11,7 +11,7 @@ use mailcraft_model::Id;
 
 use super::{Look, SENDER_TEXT, TEXT_LEFT, filter_tabs, lane_width, message_row, overlay_scroll_style, scroll_style};
 use crate::MailApp;
-use crate::theme::{Tokens, paint_clipped, regular};
+use crate::theme::{Tokens, bold, paint_clipped, regular};
 
 /// The divider under For you, where the owner drags it.
 pub(super) const DIVIDER_H: f32 = 7.0;
@@ -109,7 +109,7 @@ pub(super) fn show(
     let mails = Rect::from_min_size(pos2(outer.min.x, divider.max.y), vec2(outer.width(), MAILS_H));
     let end = mails.max.x - lane_w - 8.0;
     let left = mails.min.x + TEXT_LEFT + 1.0;
-    let w = paint_clipped(ui.painter(), pos2(left, mails.center().y), (end - left).max(0.0), tl!("Mails"), regular(SENDER_TEXT), t.text);
+    let w = paint_clipped(ui.painter(), pos2(left, mails.center().y), (end - left).max(0.0), tl!("Mails"), bold(SENDER_TEXT), t.text);
     app.hit.add("mailsHeading", 0, mails);
     let band = Rect::from_min_max(pos2(mails.min.x, mails.min.y + 4.0), mails.max);
     filter_tabs(app, ui, band, mails.center().y, left + w + 24.0, end, TAB_TEXT, true);
