@@ -599,7 +599,11 @@ fn an_inbox_rows_sender_wears_its_brands_folder_icon() {
         subject: "News".into(),
         date: NOW,
         uid: 1,
-        headers: vec![("Authentication-Results".into(), format!("mx.example.org; dmarc=pass header.from={}", from.rsplit('@').next().unwrap_or("")))],
+        headers: vec![
+            ("Authentication-Results".into(), format!("mx.example.org; dmarc=pass header.from={}", from.rsplit('@').next().unwrap_or(""))),
+            ("Received".into(), "from mail.example.net (mail.example.net [198.51.100.7]) by mx.example.org with ESMTPS id 1".into()),
+        ],
+        hops_kept: true,
         ..Default::default()
     };
     let brand = app.session.mailbox.add_message(vouched("news@amazon.de")).unwrap();

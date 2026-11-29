@@ -87,10 +87,14 @@ const RETRY_INTERVAL: Duration = Duration::from_secs(10 * 60);
 /// Build-rate instrumentation is logged this often.
 const LOG_INTERVAL: Duration = Duration::from_secs(30);
 
-/// Junk E-mail and Deleted Items (and folders under them) are not indexed;
-/// a search there reads the messages themselves.
-fn excluded(session: &Session, folder: Id) -> bool {
-    let mut current = Some(folder);
+/// Junk E-mail and Deleted Items (and folders under them) are not indexed, nor the mail of an
+/// online archive, which is kept on this computer in no form (#1834); a search there reads the
+/// messages themselves.
+fn excluded(session: &Session, message: &Message) -> bool {
+    if session.mailbox.account(message.account).is_some_and(mailcraft_model::Account::is_archive) {
+        return true;
+    }
+    let mut current = Some(message.folder);
     for _ in 0..64 {
         let Some(found) = current.and_then(|id| session.mailbox.folder(id)) else { return false };
         if matches!(found.kind, FolderKind::Junk | FolderKind::Deleted) {
@@ -441,7 +445,7 @@ impl Index {
                         if let Some(version) = version {
                             settled.insert(id, version);
                         }
-                    } else if session.mailbox.messages.get(&id).is_none_or(|message| excluded(session, message.folder)) {
+                    } else if session.mailbox.messages.get(&id).is_none_or(|message| excluded(session, message)) {
                         self.removals.insert(id);
                     } else if let Some(version) = version {
                         settled.insert(id, version);
@@ -527,7 +531,7 @@ impl Index {
                 }
             }
             for (&id, message) in chunk.iter() {
-                if excluded(session, message.folder) {
+                if excluded(session, message) {
                     if self.messages.contains_key(&id) {
                         self.remove(id)
                     }
@@ -895,7 +899,7 @@ impl Index {
             }
             // Junk E-mail and Deleted Items are not indexed: left out, their
             // messages are searched as without an index.
-            if excluded(session, message.folder) {
+            if excluded(session, message) {
                 continue;
             }
             let frame = self.frame(answer, message);

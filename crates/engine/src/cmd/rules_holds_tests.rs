@@ -255,8 +255,10 @@ fn mail_to_many_read_whole_goes_where_its_first_rule_puts_it() {
     run(
         &mut s,
         "rules.add",
+        // fork: a second rule filing the same mail elsewhere is refused (a filing conflict), so this
+        // one flags it: the first rule's stop keeps it from acting all the same.
         json!({"name": "All staff", "account": account, "conditions": [{"type": "subjectContains", "value": "all staff"}],
-            "actions": [{"type": "delete"}]}),
+            "actions": [{"type": "flag"}]}),
     );
     let list = |prefix: &str, n: usize| (0..n).map(|i| format!("{prefix}-long-recipient-name-{i:04}@example.org")).collect::<Vec<_>>().join(",\r\n ");
     let deliver = |s: &mut Session, uid: u32| {
@@ -283,6 +285,7 @@ fn mail_to_many_read_whole_goes_where_its_first_rule_puts_it() {
     };
     let (folder, got) = deliver(&mut s, 1);
     assert_eq!(folder, "Boss", "headers cut: {}", got.headers_cut);
+    assert_eq!(got.flag, mailcraft_model::FlagStatus::None, "the first rule stops the rest");
     // No header rule: the lines, and that they were cut, aren't kept.
     assert!(!got.headers_cut && got.read_header.is_empty() && !got.read_header_cut);
     run(

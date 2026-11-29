@@ -277,11 +277,13 @@ fn diagnostics_are_not_for_agents() {
     assert_eq!(access("ui.copyDiagnostics"), Some(Access::Never));
 }
 
+/// fork: settings don't ask (the consent policy: only mail-deleting rules and destructive account
+/// changes do, with keys and shortcuts aside), the custom dictionary's included.
 #[test]
 fn the_custom_dictionary_needs_the_owners_yes() {
-    assert_eq!(access("ui.dictionary.add"), Some(Access::Owner(Class::Settings)));
-    assert_eq!(access("ui.dictionary.remove"), Some(Access::Owner(Class::Settings)));
-    assert_eq!(access("ui.dictionary.list"), Some(Access::Owner(Class::Settings)));
+    assert_eq!(access("ui.dictionary.add"), Some(Access::Safe));
+    assert_eq!(access("ui.dictionary.remove"), Some(Access::Safe));
+    assert_eq!(access("ui.dictionary.list"), Some(Access::Safe));
     assert_eq!(access("ui.dictionary.ignore"), Some(Access::Safe));
 }
 

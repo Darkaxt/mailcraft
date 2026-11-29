@@ -3523,10 +3523,12 @@ fn a_numbered_path_label_is_shortened_once_its_parent_is_listed_and_a_chosen_one
     let acme = by_remote(&s, "Other.Acme");
     assert_eq!(acme.name, "Acme");
     assert_eq!(acme.parent, Some(by_remote(&s, "Other").id));
-    for (remote, parent, _, name) in chosen {
+    // fork: a folder renamed here has its mailbox renamed on the server at the next run (v0.12.14),
+    // and keeps its name and place until then: the listing still has the old one.
+    for (remote, _, _, name) in chosen {
         let here = by_remote(&s, remote);
         assert_eq!(here.name, name);
-        assert_eq!(here.parent, Some(by_remote(&s, parent).id));
+        assert_eq!(here.parent, None);
     }
 }
 

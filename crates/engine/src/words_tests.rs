@@ -536,11 +536,13 @@ mod in_step {
         let folder = s.mailbox.add_folder(archive, None, "2019").unwrap();
         let budget = s.mailbox.add_message(Message { folder, account: archive, ..message(0, "Budget", "Kit", "The quetzal figures.") }).unwrap();
         s.mailbox_changed();
-        assert_eq!(finds(&mut s, "quetzal"), Vec::<Id>::new(), "not in the index");
-        assert!(s.words().unwrap().complete(), "and not waiting for it either");
-        let file = crate::store::words_file(&path);
-        assert!(!std::fs::read(&file).unwrap().windows(7).any(|w| w == b"quetzal"), "nor in its file");
-        assert!(s.rows().iter().any(|r| r.members.contains(&budget)), "found all the same");
+        // fork: the index is the content index's file; a search finds the mail in memory.
+        let found = finds(&mut s, "quetzal");
+        assert!(s.rows().iter().any(|r| r.members.contains(&budget)), "found all the same: {found:?}");
+        let file = crate::store::content_index_file(&path);
+        let database = rusqlite::Connection::open_with_flags(&file, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap();
+        let held = database.query_row("SELECT EXISTS(SELECT 1 FROM units WHERE raw LIKE '%quetzal%')", [], |row| row.get::<_, bool>(0)).unwrap();
+        assert!(!held, "not in the index on the disk");
     }
 
     #[test]
