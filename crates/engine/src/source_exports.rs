@@ -172,7 +172,12 @@ mod native {
         pub(super) fn new(session: &Session, id: u64, kind: Kind) -> Result<Self, CmdError> {
             let message = session.mailbox.messages.get(&id).cloned().ok_or_else(|| fail("the message is no longer in this mailbox"))?;
             // Every header line is written, the block's too (HS).
-            let message = session.with_header_block(message);
+            let mut message = session.with_header_block(message);
+            // A rebuilt export leaves the verdicts and Exchange's stamps behind unless its hops were
+            // kept (#2059), as upstream's Session::loaded_to_write does.
+            if kind == Kind::Eml && !message.hops_kept {
+                mailcraft_model::auth_results::forget_stamps(std::sync::Arc::make_mut(&mut message));
+            }
             let preserved_mime = kind == Kind::Eml && !message.draft && message.original.is_some();
             if !preserved_mime
                 && (message.unfetched || message.incomplete || message.not_downloaded != 0 || message.kept.as_ref().is_some_and(|part| part.failed))

@@ -1,3 +1,13 @@
+**MailCraft 0.12.49** — the newest fixes from the original project
+- Spelling is checked as you write: misspelt words are underlined in the message and the Subject, and a right-click offers suggestions, Ignore All and Add to Dictionary. Review › Spelling & Grammar (F7) goes through the whole message. File › Options › Spelling has the language, your own dictionary and whether words in capitals or with numbers are skipped. It all works offline, on this computer.
+- An Exchange account's Online Archive shows in the folder pane, with Refresh, Hide Online Archive and Show Online Archive in its heading's menu.
+- A folded account heading shows how much unread mail is under it.
+- A new switch in File › Options downloads pictures in mail from your contacts. It only applies when pictures aren't already downloaded for all mail, which stays the default here.
+- Rules can check a message header ("Header contains").
+- Attachments of a message you are writing still preview with a click, and now also open with a double-click.
+- On Windows, NVIDIA's overlay no longer mistakes a maximized MailCraft for a game.
+- Updates still come only from this fork and only when you click Update now. Everything from 0.12.48 stays.
+
 **MailCraft 0.12.48** — the newest fixes from the original project
 - Messages laid out with tables (newsletters, receipts) look more like they do in Outlook: hidden rows and cells leave no gaps or stray coloured bars, and spacing and cell padding follow Outlook's own settings.
 - Fonts and font weights in messages are shown more faithfully.

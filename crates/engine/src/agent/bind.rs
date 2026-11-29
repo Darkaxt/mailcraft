@@ -121,6 +121,8 @@ pub fn object(id: &str) -> Option<Object> {
         | "account.davOff"
         | "account.graphSwitch"
         | "account.addSharedMailbox"
+        | "account.archive.hide"
+        | "account.archive.show"
         | "account.removeSharedMailbox"
         | "account.setSenderAddresses"
         | "account.thinOffline"
@@ -157,6 +159,7 @@ pub fn object(id: &str) -> Option<Object> {
         | "sync.offline"
         | "sync.waitBeforeSending"
         | "ui.downloadPicturesAutomatically"
+        | "ui.downloadPicturesFromContacts"
         | "ui.senderImages"
         | "ui.desktopAlerts"
         | "ui.closeToTray"
@@ -179,6 +182,10 @@ pub fn object(id: &str) -> Option<Object> {
         | "keys.remove"
         // A command's keys (File › Options › Keyboard shortcuts, v0.12.12).
         | "ui.shortcut" => Options,
+        // The custom dictionary (File › Options › Spelling).
+        | "ui.dictionary.add"
+        | "ui.dictionary.remove"
+        | "ui.dictionary.list" => Options,
         _ => return None,
     })
 }
