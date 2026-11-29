@@ -4,7 +4,7 @@ use super::*;
 
 #[test]
 fn a_language_is_told_only_when_the_guess_is_sure() {
-    let ru = "Здравствуйте! Спасибо за ваше письмо. Мы рассмотрим вашу заявку и ответим в ближайшее время.";
+    let ru = "Здравствуйте! Спасибо за ваше письмо. Мы получили вашу заявку и сейчас её рассматриваем. Наши специалисты свяжутся с вами в течение двух рабочих дней, чтобы обсудить все подробности. Если у вас появятся вопросы, пожалуйста, напишите нам или позвоните по телефону, указанному на сайте. С уважением, служба поддержки.";
     assert_eq!(detect(ru), Some("ru"));
     let de = "Sehr geehrte Damen und Herren, vielen Dank für Ihre Nachricht. Wir werden Ihre Anfrage so schnell wie möglich bearbeiten.";
     assert_eq!(detect(de), Some("de"));

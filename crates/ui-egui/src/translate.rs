@@ -76,6 +76,8 @@ impl Host {
 const MAX_TEXT: usize = 2 * 1024 * 1024;
 /// How much of a message's text its language is told from.
 const SAMPLE: usize = 4 * 1024;
+/// How sure the guess at a language must be for the globe to be offered.
+const MIN_CONFIDENCE: f64 = 0.5;
 /// Most messages whose language is kept in memory.
 const MAX_KNOWN: usize = 2_000;
 
@@ -238,7 +240,9 @@ pub fn detect(text: &str) -> Option<&'static str> {
         return None;
     }
     let info = whatlang::detect(sample)?;
-    if !info.is_reliable() {
+    // whatlang's own "reliable" (above 0.9) leaves out most mail in Cyrillic, whose languages
+    // share their letters: a clear lead is enough, and a wrong one is put right by Show original.
+    if info.confidence() < MIN_CONFIDENCE {
         return None;
     }
     code(info.lang())
