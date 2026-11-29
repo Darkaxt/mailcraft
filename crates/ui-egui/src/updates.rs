@@ -737,7 +737,7 @@ pub(crate) fn dialog(app: &mut MailApp, ctx: &egui::Context) {
             } else {
                 heading(ui, &notice(&release), t.text);
                 dim(ui, &you_have);
-                changelog(ui, t, &release);
+                changelog(ui, &t, &release);
                 let page = release.page.clone();
                 if ui.link(tl!("What's new")).on_hover_text(&page).clicked() {
                     ui.ctx().open_url(egui::OpenUrl::new_tab(page.clone()));
