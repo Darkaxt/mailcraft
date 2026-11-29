@@ -2416,7 +2416,7 @@ impl Mailbox {
     /// [`Self::move_folder`], under `name` there when given: the name is checked against the new
     /// parent's folders only, and nothing changes when the move is refused.
     pub fn move_folder_as(&mut self, id: Id, parent: Option<Id>, name: Option<&str>) -> Result<(), ModelError> {
-        let mut f = self.folder(id).ok_or(not_found("folder", id))?.clone();
+        let f = self.folder(id).ok_or(not_found("folder", id))?.clone();
         if f.kind != FolderKind::Custom || f.server_owned() {
             return Err(invalid(format!("{} can't be moved", f.name)));
         }
@@ -2433,7 +2433,7 @@ impl Mailbox {
         if self.folder_stays_on_server(id) {
             return Err(invalid(FOLDERS_STAY_YET));
         }
-        self.place_folder(id, parent)?;
+        self.place_folder(id, parent, name)?;
         self.queue_imap_folder_move(id);
         Ok(())
     }
@@ -2446,12 +2446,12 @@ impl Mailbox {
         if f.kind != FolderKind::Custom || f.server_owned() {
             return Err(invalid(format!("{} can't be moved", f.name)));
         }
-        self.place_folder(id, parent)
+        self.place_folder(id, parent, None)
     }
 
-    /// [`Mailbox::move_folder`] here, once it may be moved at all.
-    fn place_folder(&mut self, id: Id, parent: Option<Id>) -> Result<(), ModelError> {
-        let f = self.folder(id).ok_or(not_found("folder", id))?.clone();
+    /// [`Mailbox::move_folder_as`] here, once it may be moved at all.
+    fn place_folder(&mut self, id: Id, parent: Option<Id>, name: Option<&str>) -> Result<(), ModelError> {
+        let mut f = self.folder(id).ok_or(not_found("folder", id))?.clone();
         if let Some(p) = parent {
             let pf = self.folder(p).ok_or(not_found("folder", p))?;
             if pf.account != f.account {

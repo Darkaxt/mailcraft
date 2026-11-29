@@ -1174,7 +1174,7 @@ impl Query {
 
     /// The half-open UTC bounds for a single positive, resolved received-date term.
     pub fn received_period(&self, zone: Zone) -> Option<(Option<Timestamp>, Option<Timestamp>)> {
-        let [Term { kind: Kind::Received(first, last), negate: false }] = self.terms.as_slice() else { return None };
+        let [Term { kind: Kind::Received(first, last), negate: false, .. }] = self.terms.as_slice() else { return None };
         if zone.is_local() {
             return None;
         }
