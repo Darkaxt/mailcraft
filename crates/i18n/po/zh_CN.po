@@ -10530,12 +10530,6 @@ msgstr "MailCraft {version} 已可用"
 
 #. interface
 #: crates/ui-egui/src/updates.rs
-#, fuzzy
-msgid "MailCraft {version} is available and fixes a security problem"
-msgstr "MailCraft {version} 已可用，该版本修复了一项安全问题"
-
-#. interface
-#: crates/ui-egui/src/updates.rs
 msgid "MailCraft {version} is available: click to see what's new and update"
 msgstr ""
 
@@ -31118,6 +31112,10 @@ msgstr "−二进制"
 #, fuzzy
 msgid "−Lines"
 msgstr "−行"
+
+#, fuzzy
+#~ msgid "MailCraft {version} is available and fixes a security problem"
+#~ msgstr "MailCraft {version} 已可用，该版本修复了一项安全问题"
 
 #, fuzzy
 #~ msgid "A new version is downloaded in the background, kept only when MailCraft's own release signature says it is ours, and installed when you restart to update or quit."

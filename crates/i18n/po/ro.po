@@ -10569,12 +10569,6 @@ msgstr "Este disponibil MailCraft {version}"
 
 #. interface
 #: crates/ui-egui/src/updates.rs
-#, fuzzy
-msgid "MailCraft {version} is available and fixes a security problem"
-msgstr "Este disponibil MailCraft {version}, care rezolvă o problemă de securitate"
-
-#. interface
-#: crates/ui-egui/src/updates.rs
 msgid "MailCraft {version} is available: click to see what's new and update"
 msgstr ""
 
@@ -31520,6 +31514,10 @@ msgstr "−Bin"
 #, fuzzy
 msgid "−Lines"
 msgstr "−Linii"
+
+#, fuzzy
+#~ msgid "MailCraft {version} is available and fixes a security problem"
+#~ msgstr "Este disponibil MailCraft {version}, care rezolvă o problemă de securitate"
 
 #, fuzzy
 #~ msgid "A new version is downloaded in the background, kept only when MailCraft's own release signature says it is ours, and installed when you restart to update or quit."

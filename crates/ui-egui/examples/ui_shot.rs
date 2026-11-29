@@ -640,6 +640,7 @@ fn stand_in(host: &Arc<Mutex<Host>>) -> Services {
                     page: format!("https://github.com/UCSLabs/mailcraft/releases/tag/v{version}"),
                     version,
                     security,
+                    notes: String::new(),
                     assets: Vec::new(),
                 }),
                 None => Err("GitHub couldn't be reached".to_string()),

@@ -78,7 +78,7 @@ fn release(signer: &Ed25519KeyPair, file: &[u8]) -> (Release, String, Arc<Mutex<
     let (port, asked) = serve(files);
     let asset = |n: &str, size: u64| Asset { name: n.to_string(), size, url: format!("http://127.0.0.1:{port}/d/{n}") };
     let assets = vec![asset("SHA256SUMS.txt", sizes[0]), asset("SHA256SUMS.txt.sig", sizes[1]), asset(&name, sizes[2])];
-    (Release { page: String::new(), version, security: false, assets }, name, asked)
+    (Release { page: String::new(), version, security: false, notes: String::new(), assets }, name, asked)
 }
 
 /// The window with this host's download, trusting `trusted`, into `dir`.

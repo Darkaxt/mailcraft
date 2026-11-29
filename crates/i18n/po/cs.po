@@ -10571,12 +10571,6 @@ msgstr "Je k dispozici MailCraft {version}"
 
 #. interface
 #: crates/ui-egui/src/updates.rs
-#, fuzzy
-msgid "MailCraft {version} is available and fixes a security problem"
-msgstr "Je k dispozici MailCraft {version}, který opravuje bezpečnostní problém"
-
-#. interface
-#: crates/ui-egui/src/updates.rs
 msgid "MailCraft {version} is available: click to see what's new and update"
 msgstr ""
 
@@ -31525,6 +31519,10 @@ msgstr "−Binární"
 #, fuzzy
 msgid "−Lines"
 msgstr "−Řádky"
+
+#, fuzzy
+#~ msgid "MailCraft {version} is available and fixes a security problem"
+#~ msgstr "Je k dispozici MailCraft {version}, který opravuje bezpečnostní problém"
 
 #, fuzzy
 #~ msgid "A new version is downloaded in the background, kept only when MailCraft's own release signature says it is ours, and installed when you restart to update or quit."

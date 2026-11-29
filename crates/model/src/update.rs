@@ -89,8 +89,8 @@ impl std::fmt::Display for Version {
     }
 }
 
-/// The newest release, as far as the window needs to know of it. Nothing of the release's own
-/// text is in it.
+/// The newest release, as far as the window needs to know of it. Of the release's own text only
+/// its notes are kept (the fork shows them in the update window, as plain text).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Release {
     pub version: Version,
@@ -98,6 +98,9 @@ pub struct Release {
     pub page: String,
     /// Its notes name a published security advisory (`GHSA-…` or `RUSTSEC-…`).
     pub security: bool,
+    /// Its notes as GitHub gave them, at most 128 KB without control characters (fork, 0.12.51);
+    /// empty when not known.
+    pub notes: String,
     /// Its files, as far as they were found to be files of this release: what a copy that
     /// updates itself downloads from. Nothing in them is believed until the release's own
     /// signature says so.

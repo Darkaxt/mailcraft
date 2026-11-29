@@ -8933,11 +8933,6 @@ msgstr ""
 
 #. interface
 #: crates/ui-egui/src/updates.rs
-msgid "MailCraft {version} is available and fixes a security problem"
-msgstr ""
-
-#. interface
-#: crates/ui-egui/src/updates.rs
 msgid "MailCraft {version} is available: click to see what's new and update"
 msgstr ""
 

@@ -367,6 +367,7 @@ pub mod unconfirmed;
 pub mod unified_inbox;
 #[cfg(test)]
 mod unified_restore_tests;
+mod update_changelog;
 #[cfg(test)]
 mod update_switches_tests;
 pub mod updates;

@@ -607,6 +607,7 @@ mod tests {
             version: Version::parse("9.9.9").unwrap(),
             page: String::new(),
             security: false,
+            notes: String::new(),
             assets: vec![asset(SUMS, 100), asset(SIGNATURE, 89), asset(NAME, size)],
         }
     }

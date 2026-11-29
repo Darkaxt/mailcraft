@@ -181,11 +181,31 @@ fn page_of(version: &Version) -> String {
     format!("{}/releases/tag/v{version}", REPOSITORY.trim_end_matches('/'))
 }
 
-/// What is said of a newer release, in the update window and in About.
+/// What is said of a newer release, in the update window and in About. The fork says what is new
+/// from the release's own notes instead of calling it a security fix (0.12.51): its notes keep
+/// every version's entry, so an advisory named in an old one marked every release.
 fn notice(release: &Release) -> String {
-    let text =
-        if release.security { tl!("MailCraft {version} is available and fixes a security problem") } else { tl!("MailCraft {version} is available") };
-    crate::i18n::fmt(text, &[("version", &release.version.to_string())])
+    crate::i18n::fmt(tl!("MailCraft {version} is available"), &[("version", &release.version.to_string())])
+}
+
+/// The changelog of the versions newer than this one, from the release's notes, as plain text.
+fn changelog(ui: &mut Ui, t: &Tokens, release: &Release) {
+    let lines = running().map(|here| crate::update_changelog::newer_than(&release.notes, &here)).unwrap_or_default();
+    if lines.is_empty() {
+        return;
+    }
+    ui.add_space(4.0);
+    egui::ScrollArea::vertical().id_salt("updateChangelog").max_height(240.0).auto_shrink([false, true]).show(ui, |ui| {
+        for line in &lines {
+            if line.is_empty() {
+                ui.add_space(6.0);
+            } else if line.starts_with("MailCraft ") {
+                ui.label(egui::RichText::new(line).font(crate::theme::semibold(13.0)).color(t.text));
+            } else {
+                ui.label(egui::RichText::new(line).color(t.text));
+            }
+        }
+    });
 }
 
 /// Saved settings made safe to use: a count beyond the most and a version that isn't one are
@@ -214,7 +234,7 @@ impl MailApp {
             return self.updates.newer.clone();
         }
         let told = Version::parse(&self.ui.update_told).filter(|told| told.is_newer_than(&running))?;
-        Some(Release { page: page_of(&told), version: told, security: false, assets: Vec::new() })
+        Some(Release { page: page_of(&told), version: told, security: false, notes: String::new(), assets: Vec::new() })
     }
 
     /// Once, at the start of a run (after the settings are read): put the question, when it is
@@ -715,8 +735,9 @@ pub(crate) fn dialog(app: &mut MailApp, ctx: &egui::Context) {
                     }
                 });
             } else {
-                heading(ui, &notice(&release), if release.security { t.red } else { t.text });
+                heading(ui, &notice(&release), t.text);
                 dim(ui, &you_have);
+                changelog(ui, t, &release);
                 let page = release.page.clone();
                 if ui.link(tl!("What's new")).on_hover_text(&page).clicked() {
                     ui.ctx().open_url(egui::OpenUrl::new_tab(page.clone()));
@@ -792,8 +813,7 @@ pub(crate) fn about(app: &mut MailApp, ui: &mut Ui, t: &Tokens) {
         return;
     }
     if let Some(release) = app.newer_release() {
-        let color = if release.security { t.red } else { t.accent_text };
-        ui.label(egui::RichText::new(notice(&release)).font(crate::theme::semibold(13.0)).color(color));
+        ui.label(egui::RichText::new(notice(&release)).font(crate::theme::semibold(13.0)).color(t.accent_text));
     }
     if let Some(said) = app.updates.start_notice.clone() {
         ui.label(egui::RichText::new(said).color(t.text_dim));
@@ -855,7 +875,7 @@ mod tests {
 
     fn release(version: &str, security: bool) -> Release {
         let version = Version::parse(version).unwrap();
-        Release { page: page_of(&version), version, security, assets: Vec::new() }
+        Release { page: page_of(&version), version, security, notes: String::new(), assets: Vec::new() }
     }
 
     fn stand_in(answer: Result<Release, String>) -> (Host, Services) {

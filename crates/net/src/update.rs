@@ -15,8 +15,10 @@
 //! `tag_name` is read strictly as a version; a pre-release is passed over unless the one asking
 //! runs a pre-release; its `html_url` is taken only when it is this repository's page for that
 //! tag (else the page is made from the tag); and of its notes only whether they name a
-//! published security advisory (`GHSA-xxxx-xxxx-xxxx`, `RUSTSEC-yyyy-nnnn`) is kept. No text of
-//! the release is handed on or logged, and an error says what went wrong without the address.
+//! published security advisory (`GHSA-xxxx-xxxx-xxxx`, `RUSTSEC-yyyy-nnnn`) is kept, and the fork
+//! hands the notes on for its changelog, as plain text without control characters and at most
+//! [`MAX_NOTES`] bytes (0.12.51). Nothing of the release is logged, and an error says what went
+//! wrong without the address.
 
 use std::time::Duration;
 
@@ -54,6 +56,8 @@ const MAX_ANSWER: usize = 512 * 1024;
 const MAX_NAME: usize = 100;
 /// Most files of a release looked at (0.4.2 had 21).
 const MAX_ASSETS: usize = 200;
+/// Most bytes of the notes handed on (GitHub allows 125,000 characters).
+const MAX_NOTES: usize = 128 * 1024;
 
 /// The newest release of this build's repository, when GitHub says there is one that this
 /// build could run. `pre_releases`: the running build is a pre-release itself, so one is not
@@ -137,8 +141,21 @@ fn release(body: &[u8], owner: &str, repo: &str, pre_releases: bool) -> Result<R
     let given = json.get("html_url").and_then(Value::as_str).unwrap_or_default();
     let page = if is_release_page(given, owner, repo, tag) { given.to_string() } else { page };
     let security = json.get("body").and_then(Value::as_str).is_some_and(names_an_advisory);
+    let notes = json.get("body").and_then(Value::as_str).map(plain_notes).unwrap_or_default();
     let assets = json.get("assets").and_then(Value::as_array).map(|list| assets(list, owner, repo, tag)).unwrap_or_default();
-    Ok(Release { version, page, security, assets })
+    Ok(Release { version, page, security, notes, assets })
+}
+
+/// The notes without control characters other than line ends, at most [`MAX_NOTES`] bytes.
+fn plain_notes(notes: &str) -> String {
+    let mut kept = String::new();
+    for c in notes.chars().filter(|c| *c == '\n' || !c.is_control()) {
+        if kept.len().saturating_add(c.len_utf8()) > MAX_NOTES {
+            break;
+        }
+        kept.push(c);
+    }
+    kept
 }
 
 /// The files of release `tag` in GitHub's list of them: those with a name that will do as one

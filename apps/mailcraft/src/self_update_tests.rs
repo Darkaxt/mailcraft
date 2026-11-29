@@ -241,8 +241,13 @@ fn the_installer_is_handed_a_checked_copy_and_never_the_download() {
 fn the_signed_digest_is_trusted_even_when_the_download_changes_afterwards() {
     let dir = scratch("signed-digest");
     let folders = Folders::new(dir.join("data"));
-    let release =
-        mailcraft_model::update::Release { version: Version::parse("9.9.9").unwrap(), page: String::new(), security: false, assets: Vec::new() };
+    let release = mailcraft_model::update::Release {
+        version: Version::parse("9.9.9").unwrap(),
+        page: String::new(),
+        security: false,
+        notes: String::new(),
+        assets: Vec::new(),
+    };
     // The release's signed list gives this digest; the file is swapped once it is in place,
     // before anything reads it back.
     let fetch = |_: &mailcraft_model::update::Release, name: &str, d: &Path| {
