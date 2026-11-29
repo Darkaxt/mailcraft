@@ -305,6 +305,45 @@ pub(crate) fn download_with(release: &Release, name: &str, dir: &Path, keys: &[[
     Ok(Downloaded { path: done, sha256: digest })
 }
 
+/// fork: Translate. Download one file whose size and SHA-256 are known beforehand (a translation
+/// pack's, the translation engine) to `dest`, over HTTPS from one of `hosts` only (and
+/// redirects there only), carried on where an earlier try stopped. It is put at `dest` only
+/// once its SHA-256 is `sha256`; one already there with that digest is not downloaded again.
+/// Blocks; call it on a background thread. How far it has got is told to `progress`.
+pub fn download_pinned(url: &str, size: u64, sha256: [u8; 32], dest: &Path, hosts: &[&str], progress: &Progress) -> Result<(), DownloadError> {
+    if size == 0 || size > MAX_DOWNLOAD {
+        return Err(refused("the file is larger than a download may be"));
+    }
+    let name = dest.file_name().and_then(|n| n.to_str()).ok_or_else(|| refused("that is no name of a file"))?;
+    if dest.is_file() {
+        if self::sha256(dest).is_some_and(|d| d == sha256) {
+            progress.set(size, size);
+            return Ok(());
+        }
+        let _ = fs::remove_file(dest);
+    }
+    let allowed = |u: &Url| u.secure && matches!(u.port, 0 | 443) && hosts.iter().any(|h| u.host.eq_ignore_ascii_case(h));
+    let reach = Reach {
+        allowed: &allowed,
+        large: StreamPatience { connect: Duration::from_secs(10), idle: Duration::from_secs(30), total: Duration::from_secs(3_600) },
+        small: StreamPatience { connect: Duration::from_secs(10), idle: Duration::from_secs(10), total: Duration::from_secs(20) },
+        progress: Some(progress),
+    };
+    let asset = Asset { name: name.to_string(), size, url: url.to_string() };
+    let part = dest.with_file_name(format!("{name}{PART}"));
+    if let Err(e) = large(&asset, &part, &reach) {
+        if matches!(e, DownloadError::Refused(_)) {
+            let _ = fs::remove_file(&part);
+        }
+        return Err(e);
+    }
+    if self::sha256(&part) != Some(sha256) {
+        let _ = fs::remove_file(&part);
+        return Err(refused("the file's checksum isn't the one it should be"));
+    }
+    fs::rename(&part, dest).map_err(|e| failed(&format!("the download couldn't be put in place: {}", e.kind())))
+}
+
 /// Delete every file in `dir` but `keep`: what is left of an older version's download.
 fn tidy(dir: &Path, keep: &[&Path]) {
     let Ok(entries) = fs::read_dir(dir) else { return };

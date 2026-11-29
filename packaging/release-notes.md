@@ -1,3 +1,9 @@
+**MailCraft 0.12.50** — translate mail on this computer
+- Mail in a language you don't read shows a globe at the top right of the message. Click it and the message is translated on this computer, with its layout and links: nothing of it leaves your PC. A bar under the header says which languages, with Show original.
+- The first translation downloads the translation program (about 60 MB) and each language's pack (about 40 MB) the first time it is needed, from Mozilla's Firefox Translations; every file is checked before it is used. Over 50 languages, to and from English, and between any two through English.
+- File › Options › Translation picks the language mail is translated into (English to begin with), the languages you read (English and Spanish to begin with, never offered for translation), and removes the downloaded packs.
+- Updates still come only from this fork and only when you click Update now.
+
 **MailCraft 0.12.49** — the newest fixes from the original project
 - Spelling is checked as you write: misspelt words are underlined in the message and the Subject, and a right-click offers suggestions, Ignore All and Add to Dictionary. Review › Spelling & Grammar (F7) goes through the whole message. File › Options › Spelling has the language, your own dictionary and whether words in capitals or with numbers are skipped. It all works offline, on this computer.
 - An Exchange account's Online Archive shows in the folder pane, with Refresh, Hide Online Archive and Show Online Archive in its heading's menu.

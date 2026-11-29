@@ -1198,6 +1198,8 @@ fn options(app: &mut MailApp, ui: &mut Ui, t: &Tokens) {
     mail_here(app, ui, t, &prefs);
     section(ui, tl!("Spelling"), t);
     spelling_options(app, ui, t);
+    section(ui, tl!("Translation"), t);
+    crate::translate::options(app, ui, t);
     // Where the system can show them (not in the browser).
     if app.services.alert.is_some() {
         section(ui, tl!("Desktop alerts"), t);

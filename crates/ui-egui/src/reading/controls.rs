@@ -42,7 +42,9 @@ pub(super) fn overlay(app: &mut MailApp, ui: &mut Ui, room: Rect, m: &Message, p
     let trackers = trackers.filter(|tr| tr.count > 0);
     let count_text = trackers.map(|tr| tr.count.min(999).to_string());
     let shield_width = count_text.as_ref().map(|text| 30.0 + ui.fonts_mut(|f| f.layout_no_wrap(text.clone(), semibold(12.0), t.text).size().x));
-    let widths: Vec<f32> = [shield_width, source.then_some(BUTTON), Some(BUTTON + 10.0)].into_iter().flatten().collect();
+    // fork: Translate (0.12.50): the globe, for mail in a language the owner doesn't read.
+    let globe = if source && app.source_pane.showing(m.id) { None } else { crate::translate::tool_state(app, m) };
+    let widths: Vec<f32> = [shield_width, globe.map(|_| BUTTON), source.then_some(BUTTON), Some(BUTTON + 10.0)].into_iter().flatten().collect();
     let width = widths.iter().sum::<f32>() + 2.0 * (widths.len().saturating_sub(1)) as f32 + 2.0 * PAD;
     // Clear of the scroll bar, wherever it is drawn (a floating one widens when pointed at).
     let scroll = &ui.spacing().scroll;
@@ -59,6 +61,16 @@ pub(super) fn overlay(app: &mut MailApp, ui: &mut Ui, room: Rect, m: &Message, p
     let ui = &mut bar_ui;
     if let (Some(tr), Some(text)) = (trackers, count_text) {
         shield(app, ui, m, place, tr, &text, shield_width.unwrap_or(BUTTON), &t);
+    }
+    if let Some(on) = globe {
+        let tip = if on { tl!("Show the message as it was written") } else { tl!("Translate this message on this computer") };
+        let response = tool(ui, BUTTON, on, tl!("Translate"), tip, &t, |p, r, c| icons::paint(p, r, "globe", c, c));
+        if place == Place::Pane {
+            app.hit.add("translate", m.id, response.rect);
+        }
+        if response.clicked() {
+            crate::translate::clicked(app, m);
+        }
     }
     if source {
         let on = app.source_pane.showing(m.id);

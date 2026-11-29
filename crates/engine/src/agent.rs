@@ -518,6 +518,8 @@ const SAFE: &[&str] = &[
     "ui.tasksSync",
     "ui.theme",
     "ui.spelling",
+    "ui.translate",
+    "ui.translation",
     // Ignore All: kept until MailCraft quits, never saved.
     "ui.dictionary.ignore",
     "ui.highContrast",

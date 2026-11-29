@@ -282,7 +282,10 @@ pub fn show_message(app: &mut MailApp, ui: &mut Ui, m: &Arc<Message>, place: Pla
     }
     remote::tick(app, &ctx);
     select::begin(app, ui, m, place, true);
-    let doc = view::doc_shown(&ctx, m, place, remote::available(app), view::env_of(app, ui, place));
+    // fork: Translate (0.12.50). Its translation, when the owner asked for it, is what the body shows.
+    let translated = if place == Place::Quote { None } else { crate::translate::shown(app, m) };
+    let body = translated.as_ref().unwrap_or(m);
+    let doc = view::doc_shown(&ctx, body, place, remote::available(app), view::env_of(app, ui, place));
     let access = if doc.remote.is_empty() { Access::Blocked } else { remote::access(app, m) };
     // Asked for: what has not come yet is sent for, while the message is on screen.
     let progress = if access == Access::Allowed { remote::want(app, &ctx, m, &doc) } else { remote::Progress::default() };
@@ -302,6 +305,9 @@ pub fn show_message(app: &mut MailApp, ui: &mut Ui, m: &Arc<Message>, place: Pla
     invitation::bar(app, ui, m, place);
     // A calendar that was shared with the owner, and the way to open it (#70).
     sharing::bar(app, ui, m);
+    if matches!(place, Place::Pane | Place::Window(_)) {
+        crate::translate::bar(app, ui, m);
+    }
     // Only its headers and a preview are here yet (R3.2): say so, and why.
     if m.unfetched {
         let t = Tokens::get(ui.ctx());
@@ -341,7 +347,7 @@ pub fn show_message(app: &mut MailApp, ui: &mut Ui, m: &Arc<Message>, place: Pla
             // Sideways too: a data table is never squeezed below its words, so a wide one scrolls.
             egui::ScrollArea::both().auto_shrink([false, false]).id_salt(("body", m.id)).show(ui, |ui| {
                 egui::Frame::NONE.inner_margin(egui::Margin { left: 20, right: 20, top: 12, bottom: 24 }).show(ui, |ui| {
-                    view::show(app, ui, m, place, access);
+                    view::show(app, ui, body, place, access);
                 });
                 keyed_scroll(app, ui, place);
             });

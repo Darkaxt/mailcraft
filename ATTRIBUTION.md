@@ -502,3 +502,13 @@ Affix file Copyright:
   OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF
   SUCH DAMAGE.
 ```
+
+## Downloaded when first used (not part of MailCraft's files)
+
+The fork's Translate (0.12.50) downloads these the first time a message is translated, into a
+folder next to the mailbox. They are not in the repository or the installer.
+
+| Component | Author | Source | Licence | Notes |
+|---|---|---|---|---|
+| translateLocally 0.0.2 (8e31cff), Windows x64 | Nikolay Bogoychev, The University of Edinburgh, and contributors | https://github.com/XapaJIaMnu/translateLocally, mirrored unchanged as this fork's release `translate-engine-0.0.2` with its licence | MIT | The translation program, run as a helper process with no window |
+| Firefox Translations language models | Mozilla and contributors | Mozilla Remote Settings (`translations-models`), downloaded from `firefox-settings-attachments.cdn.mozilla.net`; pinned in `apps/mailcraft/src/translation-packs.json` | MPL-2.0 | Data the program reads, one pack per language pair; not linked into MailCraft |

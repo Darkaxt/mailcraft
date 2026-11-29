@@ -117,6 +117,7 @@ mod system_locale;
 mod system_motion;
 #[cfg(test)]
 mod token_renew_flow;
+mod translate;
 mod tray;
 #[cfg(test)]
 mod unconfirmed_flow;
@@ -1270,6 +1271,7 @@ fn services(
     let (images_ctx, images_kept) = (ctx.clone(), kept_pictures.clone());
     let wipe_pictures = kept_pictures.clone();
     let busy_ctx = ctx.clone();
+    let translate_ctx = ctx.clone();
     let check_ctx = ctx.clone();
     let approval_ctx = ctx.clone();
     let fetch_ctx = ctx.clone();
@@ -1496,6 +1498,8 @@ fn services(
             let kept = images_kept.clone();
             background(&images_ctx, "sender image", move || sender_images::look_up(&address, kept.as_ref(), &wanted, mailcraft_net::pictures::fetch))
         })),
+        // fork: Translate (0.12.50): on this computer, with packs downloaded when first needed.
+        translate: cfg!(windows).then(|| translate::host(&translate_ctx)),
         picture_cache: kept_pictures.map(|kept| Box::new(picture_cache::Kept(kept)) as Box<dyn mailcraft_ui_egui::PictureCache>),
         // When the people of a meeting are free and busy, while its Find a Time page is open.
         free_busy: Some(Box::new({

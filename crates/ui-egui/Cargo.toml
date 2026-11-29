@@ -25,6 +25,8 @@ serde_json = { workspace = true }
 # Bind an attachment warning to the exact draft copy, including in the browser.
 sha2 = { workspace = true }
 log = { workspace = true }
+# fork: Translate (0.12.50): the language a message is written in.
+whatlang = { workspace = true }
 # The host a link really goes to, for its tip.
 mailcraft-link = { workspace = true }
 # A subject shown in a title: one line, nothing that hides or turns text (View Source).

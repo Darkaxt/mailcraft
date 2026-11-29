@@ -362,6 +362,7 @@ mod theme_choice_tests;
 mod theme_classic_tests;
 #[cfg(test)]
 mod theme_dark_style_tests;
+pub mod translate;
 pub mod unconfirmed;
 pub mod unified_inbox;
 #[cfg(test)]
@@ -627,6 +628,10 @@ pub struct Services {
     /// public hosts only, no redirect, size and time capped). The answer, or why there is none,
     /// arrives through the channel. Absent in the browser and the tests: one click isn't offered.
     pub unsubscribe: Option<Box<dyn Fn(String) -> Receiver<Result<(), String>>>>,
+    /// fork: Translate (0.12.50). Desktop on Windows: translation on this computer, with the
+    /// language packs it downloads (`translate`). Absent in the browser and the tests: no
+    /// message is offered translated.
+    pub translate: Option<translate::Host>,
     /// Desktop: look at a subscribed calendar's file on the web (#209), on a background thread,
     /// when the calendar is due: HTTPS only, public hosts only, no cookie, no referrer and no
     /// credentials, size and time capped (`mailcraft_net::subscription::look`). The address is
@@ -1164,6 +1169,10 @@ pub struct UiState {
     /// in the message list, from Gravatar, favicon.im and Google. Off unless the owner turns it on:
     /// asking tells those services whose pictures are looked at.
     pub sender_images: bool,
+    /// fork: Translate (0.12.50). The language mail is translated into (Mozilla's code).
+    pub translate_to: String,
+    /// The languages the owner reads: mail in them is never offered translated.
+    pub translate_read: Vec<String>,
     /// Show a folder whose mail is nearly all from one company with that company's web site's
     /// icon before its name, in place of its emoji (0.12.34; over the emoji since 0.12.35, `folder_sites`): asked of
     /// the site first, then favicon.im and Google. On unless the owner turns it off.
@@ -1271,6 +1280,8 @@ impl Default for UiState {
             picture_senders: Vec::new(),
             picture_domains: Vec::new(),
             sender_images: false,
+            translate_to: "en".to_string(),
+            translate_read: vec!["en".to_string(), "es".to_string()],
             folder_icons: true,
             attachment_previews: false,
             collapsed_calendar_groups: Vec::new(),
@@ -1346,6 +1357,18 @@ pub const UI_COMMANDS: &[(&str, &str, &str, &str)] = &[
         "Microsoft To Do",
         "File › Info",
         r#"{"account": number, "enabled": bool} — off by default; enabling asks for native owner consent, never as part of checking mail"#,
+    ),
+    (
+        "ui.translate",
+        "Translate",
+        "Reading pane",
+        r#"{"message"?: number (default: the message read), "from"?: code (default: as told from its text), "to"?: code (default: the one chosen in Options), "show"?: bool (false: back to the original; true: the translation again), "again"?: bool (after a failure)} — translates the message on this computer, downloading its language pack from Mozilla when it is missing; answers {"message", "from", "to", "working" | "showing"}. The mailbox keeps the original"#,
+    ),
+    (
+        "ui.translation",
+        "Translation Options",
+        "File › Options",
+        r#"{"to"?: code (the language mail is translated into), "read"?: [code] (languages never offered translated), "removePacks"?: bool} — with no params, answers {"to", "read"}"#,
     ),
     (
         "ui.spelling",
@@ -2338,6 +2361,7 @@ pub struct MailApp {
     pub(crate) unsubscribing: reading::unsubscribe::Unsubscribing,
     /// The pictures of the senders in the message list, as far as they have come.
     pub(crate) sender_images: sender_images::SenderImages,
+    pub(crate) translations: translate::Translations,
     /// What Microsoft Defender found in the attachments read, and the scans waiting ([`attachment_scan`]).
     pub(crate) scans: attachment_scan::Scans,
     /// Letting go of memory while the main window is out of sight ([`out_of_sight`]).
@@ -2566,6 +2590,7 @@ impl MailApp {
             remote_pictures: Default::default(),
             unsubscribing: Default::default(),
             sender_images: Default::default(),
+            translations: Default::default(),
             scans: Default::default(),
             out_of_sight: Default::default(),
             text_selection: Default::default(),
@@ -3779,7 +3804,8 @@ impl MailApp {
                     .or_else(|| attachment_scan::ui_command(self, id, p))
                     .or_else(|| nav::ui_command(self, id, p))
                     .or_else(|| report_problem::ui_command(self, id, p))
-                    .or_else(|| sender_images::ui_command(self, id, p));
+                    .or_else(|| sender_images::ui_command(self, id, p))
+                    .or_else(|| translate::ui_command(self, id, p));
             }
         })
     }

@@ -7,7 +7,7 @@ exclude = ["apps/mailcraft-android", "vendor/winit", "vendor/winit/dpi", "vendor
 default-members = ["crates/*", "apps/mailcraft", "apps/mailcraft-cli", "xtask"]
 
 [workspace.package]
-version = "0.12.49"
+version = "0.12.50"
 edition = "2024"
 license = "MIT OR Apache-2.0"
 rust-version = "1.95"
@@ -53,6 +53,8 @@ regex = "1.13.1"
 serde = { version = "1", features = ["derive", "rc"] }
 serde_json = { version = "1", features = ["float_roundtrip"] }
 log = "0.4"
+# fork: Translate (0.12.50): the language a message is written in (MIT).
+whatlang = { version = "0.16", default-features = false }
 proptest = "1"
 # Runtime-generated loopback certificates for tests only.
 rcgen = { version = "0.14.10", default-features = false, features = ["crypto", "ring"] }
