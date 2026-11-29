@@ -11,7 +11,7 @@ use mailcraft_model::Id;
 
 use super::{Look, SENDER_TEXT, TEXT_LEFT, filter_tabs, lane_width, message_row, overlay_scroll_style, scroll_style};
 use crate::MailApp;
-use crate::theme::{Tokens, bold, paint_clipped, regular};
+use crate::theme::{Tokens, bold, paint_clipped};
 
 /// The divider under For you, where the owner drags it.
 pub(super) const DIVIDER_H: f32 = 7.0;
