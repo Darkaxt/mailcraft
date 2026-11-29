@@ -6172,7 +6172,8 @@ pub(crate) mod rules {
                     },
                 );
                 row(ui, "", |ui| {
-                    if c.kind.takes_text() && !c.kind.is_list() {
+                    // A header is matched by its words alone: a pattern has no header field to look in.
+                    if c.kind.takes_text() && !c.kind.is_list() && c.kind != When::Header {
                         ui.checkbox(&mut c.regex, tl!("Regex"));
                         ui.checkbox(&mut c.case_sensitive, tl!("Case sensitive"));
                     }

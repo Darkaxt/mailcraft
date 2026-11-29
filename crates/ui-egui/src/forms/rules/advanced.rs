@@ -62,6 +62,7 @@ impl Cond {
             Condition::SubjectContains(t) => words(&mut row, When::Subject, t),
             Condition::BodyContains(t) => words(&mut row, When::Body, t),
             Condition::SubjectOrBodyContains(t) => words(&mut row, When::SubjectOrBody, t),
+            Condition::HeaderContains(t) => words(&mut row, When::Header, t),
             Condition::From(p) => words(&mut row, When::Person, p),
             Condition::SentTo(p) => words(&mut row, When::SentTo, p),
             Condition::FromAny(senders) => {

@@ -2399,7 +2399,6 @@ impl MailApp {
             ui: UiState::default(),
             spelling_ignored: Default::default(),
             spelling_rev: 0,
-            attachment_selection: None,
             attachment_preview: None,
             pending_attachment_preview: None,
             services,
