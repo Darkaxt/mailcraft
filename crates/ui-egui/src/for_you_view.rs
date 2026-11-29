@@ -135,10 +135,10 @@ pub(crate) fn page(app: &mut MailApp, ui: &mut Ui, t: &Tokens) {
         typing = resp.has_focus();
     });
 
-    crate::backstage::section(ui, tl!("Folders in the Inbox's For you"), t);
+    crate::backstage::section(ui, tl!("Folders always in All mail's For you"), t);
     ui.label(
         egui::RichText::new(tl!(
-            "Unread mail your rules file into these folders comes back to the Inbox's For you: always, or until it is older than a limit."
+            "Unread mail your rules file into these folders is always in All mail's For you, or until it is older than a limit. The Inbox's For you ranks only the mail in the Inbox."
         ))
         .color(t.text_dim),
     );

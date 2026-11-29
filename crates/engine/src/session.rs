@@ -2194,14 +2194,11 @@ impl Session {
     pub(crate) fn in_list(&mut self, ids: &[Id]) -> HashSet<Id> {
         if mailcraft_model::search::Query::parse(&self.view.search).is_empty() {
             let mut shown = crate::list::lists(self, ids);
-            // And those of another folder listed under their open conversation (#503), or in
-            // the Inbox's For you (fork).
-            let for_you = crate::for_you::applies(self) == Some(crate::for_you::Where::Inbox);
-            if (!self.view.open.is_empty() || for_you) && ids.iter().any(|id| !shown.contains(id)) {
+            // And those of another folder listed under their open conversation (#503).
+            if !self.view.open.is_empty() && ids.iter().any(|id| !shown.contains(id)) {
                 let rows = self.rows();
                 let wanted: HashSet<Id> = ids.iter().copied().collect();
                 shown.extend(rows.iter().filter(|r| r.under.is_some() && wanted.contains(&r.id)).map(|r| r.id));
-                shown.extend(rows.iter().filter(|r| r.for_you.is_some()).flat_map(|r| r.members.iter()).filter(|id| wanted.contains(id)).copied());
             }
             return shown;
         }
@@ -3771,15 +3768,11 @@ impl Session {
             return;
         }
         // (Only a message that is here may be listed anywhere.)
-        // (fork: and those the Inbox's For you lists from other folders.)
-        let for_you = crate::for_you::applies(self) == Some(crate::for_you::Where::Inbox);
-        let under: HashSet<Id> = if (self.view.open.is_empty() && !for_you) || outside.iter().all(|id| self.mailbox.message(*id).is_none()) {
+        let under: HashSet<Id> = if self.view.open.is_empty() || outside.iter().all(|id| self.mailbox.message(*id).is_none()) {
             HashSet::new()
         } else {
             let rows = self.rows();
-            let mut under: HashSet<Id> = rows.iter().filter(|r| r.under.is_some() && outside.contains(&r.id)).map(|r| r.id).collect();
-            under.extend(rows.iter().filter(|r| r.for_you.is_some()).flat_map(|r| r.members.iter()).filter(|id| outside.contains(id)).copied());
-            under
+            rows.iter().filter(|r| r.under.is_some() && outside.contains(&r.id)).map(|r| r.id).collect()
         };
         self.sel.messages.retain(|id| !outside.contains(id) || under.contains(id));
     }

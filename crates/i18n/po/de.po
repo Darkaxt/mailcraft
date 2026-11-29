@@ -6759,7 +6759,7 @@ msgstr "Ordner"
 
 #. interface
 #: crates/ui-egui/src/for_you_view.rs
-msgid "Folders in the Inbox's For you"
+msgid "Folders always in All mail's For you"
 msgstr ""
 
 #. what a command says
@@ -22372,7 +22372,7 @@ msgstr ""
 
 #. interface
 #: crates/ui-egui/src/for_you_view.rs
-msgid "Unread mail your rules file into these folders comes back to the Inbox's For you: always, or until it is older than a limit."
+msgid "Unread mail your rules file into these folders is always in All mail's For you, or until it is older than a limit. The Inbox's For you ranks only the mail in the Inbox."
 msgstr ""
 
 #. interface

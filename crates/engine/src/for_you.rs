@@ -3,9 +3,9 @@
 //! fork: For you (docs/superpowers/specs/2026-11-26-for-you-design.md). A section at the top of
 //! the list of All mail and of an Inbox (the unified one, or one account's) with the unread mail
 //! worth reading first, in tiers: from a new sender, from people the owner replies to, from
-//! senders whose links he opens, from senders he reads. The Inbox's also brings back the unread
-//! mail rules filed into other folders: the folders he switched on always, the others when they
-//! qualify by a tier.
+//! senders whose links he opens, from senders he reads. All mail's also always lists the unread
+//! mail of the folders he switched on. An Inbox's ranks only the mail in that Inbox: it holds the
+//! mail no rule filed, and mail filed into other folders is raised in All mail (owner, 2026-11-30).
 //!
 //! Worked out from the mailbox as it is whenever the list is built: nothing is stored but the
 //! settings ([`ForYouPrefs`]) and the time a link of a message was opened here
@@ -37,7 +37,7 @@ pub const COPY: u16 = u16::MAX;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Tier {
-    /// In a folder whose "Show in the Inbox's For you" is on (the Inbox's section alone).
+    /// In a folder whose "Always in All mail's For you" is on (All mail's section alone).
     Folder,
     /// From a sender first seen within [`ForYouPrefs::new_sender_days`].
     NewSender,
@@ -53,7 +53,7 @@ impl Tier {
     /// What the row's tip says of why it is here (English; the window shows it through `tl!`).
     pub fn reason(self) -> &'static str {
         match self {
-            Tier::Folder => "Its folder is shown in the Inbox's For you",
+            Tier::Folder => "Its folder is always in For you",
             Tier::NewSender => "A new sender",
             Tier::Replied => "Someone you reply to",
             Tier::Links => "A sender whose links you open",
@@ -153,7 +153,7 @@ impl ForYouPrefs {
 #[serde(default, rename_all = "camelCase")]
 pub struct ForYouFolder {
     pub folder: Id,
-    /// "Show in the Inbox's For you": its unread mail is always there.
+    /// "Always in All mail's For you": its unread mail is always there.
     pub always: bool,
     /// Its mail leaves the section once older than this (an OTP's 30 minutes). `None`: when read.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -321,12 +321,12 @@ pub fn strength(t: Tier, m: &Message, stats: &SenderStats) -> u16 {
 }
 
 /// What of For you the message list is kept under ([`Session::rows`]): its settings, the day (mail
-/// leaves the tiers by age, [`ForYouPrefs::max_days`]), and while a folder's mail leaves the
-/// Inbox's section by age, the minute.
+/// leaves the tiers by age, [`ForYouPrefs::max_days`]), and while a folder's mail leaves All
+/// mail's section by age, the minute.
 pub(crate) fn list_key(s: &Session) -> String {
     let mut key = serde_json::to_string(&s.prefs.for_you).unwrap_or_default();
     key.push_str(&format!("#{}", s.now().div_euclid(DAY)));
-    if s.prefs.for_you.folders.iter().any(|f| f.max_age_minutes.is_some()) && applies(s) == Some(Where::Inbox) {
+    if s.prefs.for_you.folders.iter().any(|f| f.max_age_minutes.is_some()) && applies(s) == Some(Where::AllMail) {
         key.push_str(&format!("@{}", s.now().div_euclid(60)));
     }
     key
@@ -367,16 +367,6 @@ pub fn applies(s: &Session) -> Option<Where> {
         None => v.scope == Scope::Folder && s.mailbox.folder(v.folder).is_some_and(|f| f.kind == FolderKind::Inbox),
     };
     (inbox && p.inbox).then_some(Where::Inbox)
-}
-
-/// The accounts whose Inbox is in view.
-fn inbox_accounts(s: &Session) -> HashSet<Id> {
-    let folders = if s.view.scope == Scope::Inboxes {
-        s.mailbox.folders.iter().filter(|f| f.kind == FolderKind::Inbox).map(|f| f.id).collect()
-    } else {
-        crate::unified::in_view(s).unwrap_or_else(|| vec![s.view.folder])
-    };
-    folders.iter().filter_map(|f| s.mailbox.folder(*f)).map(|f| f.account).collect()
 }
 
 /// Whether mail in folder `id` was filed there: a folder mail arrives in or is filed to that
@@ -493,15 +483,15 @@ pub(crate) fn section(s: &Session, out: &mut Vec<Row>) -> usize {
         .map(|rows| rows.iter().filter_map(|r| r.for_you.map(|t| (r, t))).flat_map(|(r, t)| r.members.iter().map(move |id| (*id, t))).collect())
         .unwrap_or_default();
     let folder_tier = |m: &Message| {
-        (place == Where::Inbox && p.folder(m.folder).is_some_and(|f| f.always) && filed_folder(s, m.folder) && !m.read).then_some(Tier::Folder)
+        (place == Where::AllMail && p.folder(m.folder).is_some_and(|f| f.always) && filed_folder(s, m.folder) && !m.read).then_some(Tier::Folder)
     };
     let tier_of = |m: &Message| -> Option<Tier> {
         if m.pinned || too_old(p, m, now) {
             return None;
         }
-        // (Kept from the list before, which may have been the Inbox's: a folder's place is the
-        // Inbox's only.)
-        let kept_tier = before.get(&m.id).copied().filter(|t| kept(&m.id) && (place == Where::Inbox || *t != Tier::Folder));
+        // (Kept from the list before, which may have been All mail's: a folder's place is All
+        // mail's only.)
+        let kept_tier = before.get(&m.id).copied().filter(|t| kept(&m.id) && (place == Where::AllMail || *t != Tier::Folder));
         folder_tier(m).or_else(|| tier(m, &stats, p, &own, now)).or(kept_tier)
     };
     let tiers_of = |members: &[Id]| -> Vec<(Tier, Id)> {
@@ -510,9 +500,7 @@ pub(crate) fn section(s: &Session, out: &mut Vec<Row>) -> usize {
         t
     };
     let mut candidates: Vec<Candidate> = Vec::new();
-    let mut listed: HashSet<Id> = HashSet::new();
     for row in out.iter() {
-        listed.extend(row.members.iter().chain(&row.others).copied());
         // An open conversation or run, and what is listed under it, aren't the section's.
         if row.under.is_some() || row.open || mb.message(row.id).is_none_or(|m| m.pinned) {
             continue;
@@ -522,9 +510,6 @@ pub(crate) fn section(s: &Session, out: &mut Vec<Row>) -> usize {
             let at = mb.message(row.id).map(when).unwrap_or_default();
             candidates.push(Candidate { at, row: row.clone(), tiers, next: 0 });
         }
-    }
-    if place == Where::Inbox {
-        extras(s, &listed, &tier_of, &mut candidates);
     }
     if candidates.is_empty() {
         return 0;
@@ -572,50 +557,6 @@ pub(crate) fn section(s: &Session, out: &mut Vec<Row>) -> usize {
     rows.append(out);
     *out = rows;
     n
-}
-
-/// The rows of the unread mail filed into folders of the accounts whose Inbox is in view that
-/// isn't `listed` already and qualifies (`tier_of`): one per conversation in conversation view.
-fn extras(s: &Session, listed: &HashSet<Id>, tier_of: &dyn Fn(&Message) -> Option<Tier>, out: &mut Vec<Candidate>) {
-    let mb = &s.mailbox;
-    let accounts = inbox_accounts(s);
-    let filed: HashSet<Id> = mb.folders.iter().filter(|f| accounts.contains(&f.account) && filed_folder(s, f.id)).map(|f| f.id).collect();
-    let kept = s.kept();
-    let counts = s.fresh_counts();
-    let messages: Vec<&Message> = match counts {
-        Some(counts) => filed.iter().flat_map(|f| mb.messages.get_sorted(counts.ids(*f))).map(|m| m.as_ref()).collect(),
-        None => mb.messages.values().map(|m| m.as_ref()).filter(|m| filed.contains(&m.folder)).collect(),
-    };
-    let threads = s.view.conversations.then(|| s.threads());
-    let mut index: HashMap<(Id, mailcraft_model::ThreadKey), usize> = HashMap::new();
-    let start = out.len();
-    for m in messages {
-        let selected = kept.as_ref().is_some_and(|k| k.contains(&m.id));
-        if !filed.contains(&m.folder) || listed.contains(&m.id) || (m.read && !selected) || !crate::list::tag_kept(s, m) {
-            continue;
-        }
-        let Some(t) = tier_of(m) else { continue };
-        let at = when(m);
-        let thread = threads.as_ref().map(|th| (crate::list::conversation_account(s, m), th.key(m.id)));
-        if let Some(c) = thread.and_then(|k| index.get(&k)).and_then(|i| out.get_mut(*i)) {
-            c.row.members.push(m.id);
-            c.row.unread += usize::from(!m.read);
-            c.tiers.push((t, m.id));
-            c.tiers.sort();
-            if at > c.at {
-                (c.at, c.row.id) = (at, m.id);
-            }
-            continue;
-        }
-        if let Some(k) = thread {
-            index.insert(k, out.len());
-        }
-        out.push(Candidate { at, row: Row::of(m, 0), tiers: vec![(t, m.id)], next: 0 });
-    }
-    let newest = |id: &Id| Reverse(mb.message(*id).map(|m| (when(m), m.id)));
-    for c in out.iter_mut().skip(start) {
-        c.row.members.sort_by_cached_key(newest);
-    }
 }
 
 /// Whether the sender warnings of `m` (its header alone) would show a banner.

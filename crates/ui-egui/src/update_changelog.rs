@@ -11,7 +11,7 @@ use mailcraft_model::update::Version;
 /// `**MailCraft 0.12.14 in short** — …`.
 fn entry_version(line: &str) -> Option<Version> {
     let rest = line.trim_start().strip_prefix("**MailCraft ")?;
-    let end = rest.find(|c: char| c == ' ' || c == '*').unwrap_or(rest.len());
+    let end = rest.find([' ', '*']).unwrap_or(rest.len());
     Version::parse(rest.get(..end)?)
 }
 

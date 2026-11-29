@@ -116,6 +116,14 @@ design (supersedes "Moved, not duplicated" and the "Everything else" heading):
   they filter that list (owner: the filter makes no sense in For you, which only shows unread mail).
 - Without For you (feature off, or a folder it does not apply to) the header keeps the tabs as upstream.
 
+## Revision 2026-11-30 (owner, after using 0.12.50): the Inbox ranks only its own mail
+
+The owner: "In the `All mail` it makes sense to raise emails from subfolders, but Inbox is just unclassified
+emails". The Inbox's For you now ranks only the mail in that Inbox, by the same tiers; mail filed into other
+folders is no longer brought back there. The per-folder switch becomes "Always in All mail's For you" (with
+its age limit): All mail is where filed mail is raised, so that is where a switched-on folder's unread mail
+is always listed (supersedes "For you in Inbox: filed mail surfaced back").
+
 ## Settings area
 
 Reached from the For you section header (a gear) and from settings. Contents:

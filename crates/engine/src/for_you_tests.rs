@@ -317,9 +317,9 @@ fn warned_mail_never_qualifies() {
 }
 
 #[test]
-fn the_inbox_brings_back_mail_filed_into_switched_on_folders() {
+fn all_mail_always_lists_mail_filed_into_switched_on_folders() {
     let mut s = session();
-    s.run("view.allInboxes", &json!({})).unwrap();
+    s.run("view.allMail", &json!({})).unwrap();
     let account = s.mailbox.folder(inbox(&s)).unwrap().account;
     let travels = s.mailbox.add_folder(account, None, "Travels").unwrap();
     // From a sender who is in no tier: he has never read their mail.
@@ -330,19 +330,27 @@ fn the_inbox_brings_back_mail_filed_into_switched_on_folders() {
     s.rev += 1;
     // Without an age limit, all its unread mail, however old, newest first.
     assert_eq!(section(&mut s), vec![(ticket, Tier::Folder), (old, Tier::Folder)]);
-    // Selecting it there keeps it selected, though it is in no Inbox.
-    s.run("mail.select", &json!({"ids": [ticket]})).unwrap();
-    assert_eq!(s.sel.messages, vec![ticket]);
-    // All mail has no folder tier, the selection's kept place included. (Opening the ticket
-    // read it, so its sender is now one he reads: other tiers may list his mail there.)
-    s.run("view.allMail", &json!({})).unwrap();
-    assert!(section(&mut s).iter().all(|(_, t)| *t != Tier::Folder));
+}
+
+#[test]
+fn the_inbox_ranks_only_its_own_mail() {
+    let mut s = session();
+    s.run("view.allInboxes", &json!({})).unwrap();
+    let inbox = inbox(&s);
+    let account = s.mailbox.folder(inbox).unwrap().account;
+    let travels = s.mailbox.add_folder(account, None, "Travels").unwrap();
+    s.prefs.for_you.folders = vec![ForYouFolder { folder: travels, always: true, max_age_minutes: None }];
+    // Filed mail, switched on or from a new sender, stays out of the Inbox's section.
+    add(&mut s, travels, bulk(message("tickets@air.example", 1, false)));
+    add(&mut s, travels, message("guide@tours.example", 1, false));
+    let ana = add(&mut s, inbox, message("ana@people.example", 1, false));
+    assert_eq!(section(&mut s), vec![(ana, Tier::NewSender)]);
 }
 
 #[test]
 fn switched_on_folders_are_never_capped() {
     let mut s = session();
-    s.run("view.allInboxes", &json!({})).unwrap();
+    s.run("view.allMail", &json!({})).unwrap();
     let inbox = inbox(&s);
     let account = s.mailbox.folder(inbox).unwrap().account;
     let security = s.mailbox.add_folder(account, None, "Security").unwrap();
@@ -378,7 +386,7 @@ fn show_all_lifts_the_cap() {
 #[test]
 fn an_otp_older_than_its_folder_limit_leaves_for_you() {
     let mut s = session();
-    s.run("view.allInboxes", &json!({})).unwrap();
+    s.run("view.allMail", &json!({})).unwrap();
     let account = s.mailbox.folder(inbox(&s)).unwrap().account;
     let codes = s.mailbox.add_folder(account, None, "Codes").unwrap();
     s.prefs.for_you.folders = vec![ForYouFolder { folder: codes, always: true, max_age_minutes: Some(30) }];
