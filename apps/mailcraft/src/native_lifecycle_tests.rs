@@ -106,7 +106,7 @@ fn hidden_native_window_answers_mcp_and_closes_normally() {
         })),
         ..Default::default()
     };
-    graphics::configure(&mut options, eframe::wgpu::Backends::from_env());
+    graphics::configure(&mut options, eframe::wgpu::Backends::from_env(), eframe::wgpu::Dx12SwapchainKind::from_env());
     let result = eframe::run_native(
         "MailCraft hidden synthetic lifecycle",
         options,

@@ -212,7 +212,7 @@ pub fn window() -> i32 {
         ..Default::default()
     };
     #[cfg(target_os = "windows")]
-    crate::graphics::configure(&mut options, eframe::wgpu::Backends::from_env());
+    crate::graphics::configure(&mut options, eframe::wgpu::Backends::from_env(), eframe::wgpu::Dx12SwapchainKind::from_env());
     let started = eframe::run_native(
         "MailCraft owner question",
         options,
