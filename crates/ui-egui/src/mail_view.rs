@@ -39,6 +39,8 @@ const SORT_TEXT: f32 = 12.0;
 const HEADER_H: f32 = 48.0;
 /// fork (0.12.51): For you's own row, under the header's controls, while For you is shown.
 const FOR_YOU_TITLE_H: f32 = 30.0;
+/// fork: how far the controls move up over For you, into the header's empty top.
+const FOR_YOU_LIFT: f32 = 18.0;
 /// From one tab in the header to the next.
 const TAB_GAP: f32 = 14.0;
 /// The least of a tab's name that is worth showing.
@@ -468,14 +470,17 @@ fn direction_label(sort: SortBy, descending: bool) -> &'static str {
 /// own under them (owner, 0.12.51).
 fn list_header(app: &mut MailApp, ui: &mut Ui, for_you: Option<(usize, bool)>) -> bool {
     let t = Tokens::get(ui.ctx());
-    let height = if for_you.is_some() { HEADER_H + FOR_YOU_TITLE_H } else { HEADER_H };
+    // (Over For you the controls take the header's top: the room above them, kept for the tabs'
+    // underline, would be an empty band over them.)
+    let lift = if for_you.is_some() { FOR_YOU_LIFT } else { 0.0 };
+    let height = if for_you.is_some() { HEADER_H - FOR_YOU_LIFT + FOR_YOU_TITLE_H } else { HEADER_H };
     let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::hover());
     let rows_end = r.max.x - lane_width(app);
 
     // The arrow: up while the list starts where its arrangement naturally starts (the newest,
     // A, the largest), down once it is turned over.
     let (sort, descending) = (app.session.view.sort, app.session.view.sort_descending);
-    let arrow = Rect::from_center_size(pos2(rows_end - 11.0, r.min.y + 33.0), vec2(20.0, 22.0));
+    let arrow = Rect::from_center_size(pos2(rows_end - 11.0, r.min.y + 33.0 - lift), vec2(20.0, 22.0));
     let arrow_resp = ui.interact(arrow, ui.scope_id().with("list_direction"), Sense::click()).on_hover_text(direction_label(sort, descending));
     app.hit.add("listSort", 1, arrow);
     if arrow_resp.hovered() {
@@ -490,14 +495,14 @@ fn list_header(app: &mut MailApp, ui: &mut Ui, for_you: Option<(usize, bool)>) -
     let label = sort_label(sort);
     let label_w = ui.ctx().fonts_mut(|f| f.layout_no_wrap(label.to_string(), regular(SORT_TEXT), t.text).size().x);
     let label_end = rows_end - 46.0;
-    let sr = Rect::from_min_max(pos2(label_end - label_w - 6.0, r.min.y + 22.0), pos2(rows_end - 25.0, r.min.y + 44.0));
+    let sr = Rect::from_min_max(pos2(label_end - label_w - 6.0, r.min.y + 22.0 - lift), pos2(rows_end - 25.0, r.min.y + 44.0 - lift));
     let sresp = ui.interact(sr, ui.scope_id().with("list_sort"), Sense::click());
     app.hit.add("listSort", 0, sr);
     if sresp.hovered() {
         ui.painter().rect_filled(sr, 4.0, t.hover);
     }
-    ui.painter().text(pos2(label_end, r.min.y + 33.5), Align2::RIGHT_CENTER, label, regular(SORT_TEXT), t.text);
-    let chevron = pos2(rows_end - 36.0, r.min.y + 34.0);
+    ui.painter().text(pos2(label_end, r.min.y + 33.5 - lift), Align2::RIGHT_CENTER, label, regular(SORT_TEXT), t.text);
+    let chevron = pos2(rows_end - 36.0, r.min.y + 34.0 - lift);
     let line = Stroke::new(1.2, t.text);
     ui.painter().line(vec![chevron + vec2(-4.5, -2.5), chevron + vec2(0.0, 2.5), chevron + vec2(4.5, -2.5)], line);
     let filter = app.session.view.filter;
@@ -545,7 +550,7 @@ fn list_header(app: &mut MailApp, ui: &mut Ui, for_you: Option<(usize, bool)>) -
     // the gear, in a row of their own under the controls (0.12.51). All and Unread go to the
     // Mails heading under it: they filter that list (For you is unread mail anyway).
     if let Some((shown, more)) = for_you {
-        let top = r.min.y + HEADER_H;
+        let top = r.min.y + HEADER_H - lift;
         let title = Rect::from_min_max(pos2(r.min.x + TEXT_LEFT - 15.0, top + 2.0), pos2(rows_end, top + 24.0));
         return crate::for_you_view::header(app, ui, title, shown, more, SENDER_TEXT);
     }
