@@ -3852,7 +3852,7 @@ impl Mailbox {
             }
             return crate::RuleExecution::default();
         }
-        if self.rule_requiring_content(id, false, clock.zone).is_some() {
+        if self.rule_requiring_content(id, false, clock.zone, None).is_some() {
             if let Ok(message) = self.message_mut(id) {
                 message.rule_processing = Some(Box::new(crate::RuleProcessing::WaitingForContent));
             }
