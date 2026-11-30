@@ -186,6 +186,9 @@ pub(crate) fn tag_dropdown(app: &mut MailApp, ui: &mut Ui, r: Rect) {
         })
         .collect();
     let resp = resp.on_hover_text(tl!("Show only the mail of folders with this tag"));
+    // fork: as tall as the window leaves under the button, the tags scrolling in it (a long list
+    // of tags ran off the window at both ends).
+    let room = (ui.ctx().content_rect().max.y - resp.rect.max.y - 90.0).max(120.0);
     egui::Popup::menu(&resp).show(|ui| {
         ui.set_min_width(200.0);
         ui.label(egui::RichText::new(tl!("Tag")).font(regular(11.0)).weak());
@@ -193,12 +196,14 @@ pub(crate) fn tag_dropdown(app: &mut MailApp, ui: &mut Ui, r: Rect) {
             let _ = app.run("view.tag", json!({}));
             ui.close();
         }
-        for (tag, label) in &tags {
-            if ui.selectable_label(chosen.as_deref() == Some(tag.as_str()), label).clicked() {
-                let _ = app.run("view.tag", json!({"tag": tag}));
-                ui.close();
+        egui::ScrollArea::vertical().id_salt("tag_filter_list").max_height(room).show(ui, |ui| {
+            for (tag, label) in &tags {
+                if ui.selectable_label(chosen.as_deref() == Some(tag.as_str()), label).clicked() {
+                    let _ = app.run("view.tag", json!({"tag": tag}));
+                    ui.close();
+                }
             }
-        }
+        });
     });
 }
 
