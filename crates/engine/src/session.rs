@@ -415,6 +415,11 @@ pub struct ViewState {
     #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "lenient_kind")]
     pub unified: Option<mailcraft_model::FolderKind>,
     pub search: String,
+    /// (fork) The arrangement before a free-text search turned the list to By Relevance, put back
+    /// when the search has no free text any more ([`Session::sync_search_sort`]). Kept with the
+    /// view, so a window closed during a search still gets it back.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sort_before_search: Option<(SortBy, bool)>,
     /// How the search's free text is compared ([`SearchOptions`], `view.searchOptions`).
     pub search_options: SearchOptions,
     pub scope: Scope,
@@ -502,6 +507,7 @@ impl Default for ViewState {
             gmail_tabs: false,
             unified: None,
             search: String::new(),
+            sort_before_search: None,
             search_options: SearchOptions::default(),
             scope: Scope::Folder,
             all_mail: false,
@@ -2328,6 +2334,7 @@ impl Session {
     /// as [`Session::search_time`] allows; what it didn't get to is counted in
     /// [`Session::unsearched`].
     pub fn rows(&mut self) -> Arc<Vec<Row>> {
+        self.sync_search_sort();
         self.poll_content_index();
         #[cfg(not(target_arch = "wasm32"))]
         self.words_in_step(!mailcraft_model::search::Query::parse(&self.view.search).is_empty());
@@ -2869,6 +2876,27 @@ impl Session {
 
     pub fn native_content_index_enabled(&self) -> bool {
         cfg!(not(target_arch = "wasm32")) && self.index_words && self.path.is_some()
+    }
+
+    /// (fork) A search with free text in it lists its best matches first (By Relevance: score,
+    /// then newest), and the arrangement before it comes back once the search has no free text
+    /// any more. An arrangement picked during the search holds until then.
+    pub fn sync_search_sort(&mut self) {
+        let query = self.search_query();
+        let free_text = (0..query.len()).any(|index| query.text_of(index).is_some());
+        match (free_text, self.view.sort_before_search) {
+            (true, None) => {
+                self.view.sort_before_search = Some((self.view.sort, self.view.sort_descending));
+                self.view.sort = SortBy::Relevance;
+                self.view.sort_descending = true;
+            }
+            (false, Some((sort, descending))) => {
+                self.view.sort_before_search = None;
+                self.view.sort = sort;
+                self.view.sort_descending = descending;
+            }
+            _ => {}
+        }
     }
 
     /// Whether the content index is still reading the search typed (or opening to read it), with

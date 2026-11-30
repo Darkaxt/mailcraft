@@ -2677,6 +2677,11 @@ impl MailApp {
         // What is searched for and looked at belongs to the run, not to the next one.
         ui.view.search.clear();
         ui.view.people_search.clear();
+        // (fork) With no search, the arrangement from before it.
+        if let Some((sort, descending)) = ui.view.sort_before_search.take() {
+            ui.view.sort = sort;
+            ui.view.sort_descending = descending;
+        }
         ui
     }
 
