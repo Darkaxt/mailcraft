@@ -28,6 +28,9 @@ use crate::SearchOptions;
 /// by their beginning.
 const VOCABULARY_AGE: Duration = Duration::from_secs(30);
 
+/// How often a running search sends the hits it has found since ([`Event::Partial`]).
+const PARTIAL_EVERY: Duration = Duration::from_millis(250);
+
 pub struct Answer {
     pub query: Query,
     pub options: SearchOptions,
@@ -66,10 +69,20 @@ impl DetailRequest {
 
 pub enum Event {
     Answer(Box<Answer>),
-    Coverage { generation: u64, coverage: Value },
+    /// Hits found so far by a search still running: messages that match every term (no other
+    /// frame), sent as they are found, never a no-match. The [`Event::Answer`] follows.
+    Partial(Box<Answer>),
+    Coverage {
+        generation: u64,
+        coverage: Value,
+    },
     Failed(String),
     Cancelled,
-    Detail { token: u64, generation: u64, result: Result<Value, String> },
+    Detail {
+        token: u64,
+        generation: u64,
+        result: Result<Value, String>,
+    },
 }
 
 pub struct Reader {
@@ -200,6 +213,14 @@ impl Reader {
                             let mut frames = database.frames()?;
                             let mut expansions = HashMap::new();
                             let mut notes = Vec::new();
+                            // The hits of the last term read are sent as they are found, when every
+                            // term before it is known for each message: with no `-` word, a
+                            // message that has every term so far and this one matches whatever
+                            // comes after (the whole answer still follows).
+                            let wanted = |index: usize| query.text_of(index).is_some_and(|term| term.fields & options.fields() != 0);
+                            let negated = (0..query.len()).any(|index| wanted(index) && query.term_negated(index));
+                            let last = (0..query.len()).rev().find(|index| wanted(*index));
+                            let mut required = 0u64;
                             for index in 0..query.len() {
                                 if cancelled.load(Ordering::Acquire) {
                                     return Err("search cancelled".into());
@@ -220,11 +241,36 @@ impl Reader {
                                 if candidates.is_none() {
                                     progress.1.fetch_add(database.unit_count()?, Ordering::Relaxed);
                                 }
-                                for (id, hit) in database.matching(&matcher, candidates.as_deref(), fields, &cancelled, &progress.0)? {
+                                let streaming = !negated && last == Some(index);
+                                let mut so_far: HashMap<Id, MatchFrame> = HashMap::new();
+                                // (The first hit goes at once, the rest at most every PARTIAL_EVERY.)
+                                let mut sent: Option<Instant> = None;
+                                let mut found = |id: Id| {
+                                    let Some(frame) = frames.get(&id).filter(|frame| streaming && frame.hits & required == required) else { return };
+                                    so_far.insert(id, MatchFrame { hits: required | bit, terms: Vec::new(), ..frame.clone() });
+                                    if sent.is_none_or(|at| at.elapsed() >= PARTIAL_EVERY) {
+                                        sent = Some(Instant::now());
+                                        let frames = std::mem::take(&mut so_far);
+                                        let partial = Answer {
+                                            query: query.clone(),
+                                            options: options.clone(),
+                                            generation,
+                                            notes: Vec::new(),
+                                            frames,
+                                            coverage: Value::Null,
+                                        };
+                                        let _ = events.send(Event::Partial(Box::new(partial)));
+                                    }
+                                };
+                                let hits = database.matching(&matcher, candidates.as_deref(), fields, &cancelled, &progress.0, &mut found)?;
+                                for (id, hit) in hits {
                                     if let Some(frame) = frames.get_mut(&id) {
                                         frame.hits |= bit;
                                         frame.terms.push((index, hit));
                                     }
+                                }
+                                if !query.term_negated(index) {
+                                    required |= bit;
                                 }
                             }
                             notes.dedup();
@@ -292,6 +338,8 @@ impl Reader {
             return Some(event);
         }
         match self.events.try_recv() {
+            // Hits so far: the search is still running.
+            Ok(Event::Partial(partial)) => Some(Event::Partial(partial)),
             Ok(event) => {
                 self.active = false;
                 self.cancellation = None;
@@ -309,8 +357,14 @@ impl Reader {
     /// consumes that same event through the normal controller transition.
     pub fn wait(&mut self) {
         if self.active && self.completed.is_none() {
-            self.completed =
-                Some(self.events.recv().unwrap_or_else(|_| Event::Failed("the original content-reader worker exited without its result".into())));
+            // (Hits so far are passed over: the whole answer follows them.)
+            self.completed = Some(loop {
+                match self.events.recv() {
+                    Ok(Event::Partial(_)) => {}
+                    Ok(event) => break event,
+                    Err(_) => break Event::Failed("the original content-reader worker exited without its result".into()),
+                }
+            });
         }
     }
 }

@@ -755,6 +755,8 @@ fn search_bar(app: &mut MailApp, ui: &mut Ui, found: usize) {
         }
     };
     let said = match found {
+        // (The content index still reading: not "no results" yet.)
+        0 if app.session.content_search_running() => tl!("Searching…").to_string(),
         0 => crate::i18n::fmt(tl!("No results in {scope}"), &[("scope", &scope)]),
         n => crate::i18n::fmt(&tln!(n, "{n} result in {scope}", "{n} results in {scope}"), &[("scope", &scope)]),
     };
@@ -831,11 +833,16 @@ fn list(app: &mut MailApp, ui: &mut Ui) {
     }
     if app.session.unsearched > 0 && !app.session.view.search.trim().is_empty() {
         let n = app.session.unsearched;
-        let text = tln!(
-            n,
-            "{n} message still has unsearched content. Results are incomplete.",
-            "{n} messages still have unsearched content. Results are incomplete."
-        );
+        // While the content index reads, what it hasn't reached yet is being searched.
+        let text = if app.session.content_search_running() {
+            tl!("Searching…").to_string()
+        } else {
+            tln!(
+                n,
+                "{n} message still has unsearched content. Results are incomplete.",
+                "{n} messages still have unsearched content. Results are incomplete."
+            )
+        };
         egui::Frame::NONE.inner_margin(egui::Margin::symmetric(12, 4)).show(ui, |ui| {
             ui.horizontal_wrapped(|ui| {
                 ui.label(egui::RichText::new(text).font(regular(11.5)).color(t.text_dim));
@@ -886,7 +893,9 @@ fn list(app: &mut MailApp, ui: &mut Ui) {
         // Painting the placeholder alone takes no space: keep the panel at its chosen size,
         // including while its splitter is dragged in an empty folder or search.
         ui.expand_to_include_rect(r);
-        let msg = if searching {
+        let msg = if searching && app.session.content_search_running() {
+            tl!("Searching…")
+        } else if searching {
             tl!("Nothing matches the search.")
         } else if app.session.view.filter != Filter::All {
             tl!("Nothing matches this filter.")

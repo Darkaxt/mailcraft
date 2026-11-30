@@ -676,6 +676,7 @@ impl Database {
         fields: u8,
         cancelled: &AtomicBool,
         progress: &AtomicU64,
+        found: &mut dyn FnMut(Id),
     ) -> Result<HashMap<Id, BestHit>> {
         let sql = if expression.is_some() {
             "SELECT u.id,u.raw,u.starts_word,u.ends_word,l.document,l.fields FROM content_fts
@@ -710,9 +711,14 @@ impl Database {
             let id: Id = row.get::<_, String>(4).map_err(error)?.parse().map_err(error)?;
             let link_fields: u8 = row.get(5).map_err(error)?;
             let candidate = BestHit { score: hit.score, matched: hit.matched, extra: hit.extra, field: field_of(link_fields & fields) };
+            // (Each message the first time it is found, for a search that shows hits as they come.)
+            let new = !best.contains_key(&id);
             match best.get(&id) {
                 Some(known) if !candidate.better_than(known) => {}
                 _ => {
+                    if new {
+                        found(id);
+                    }
                     best.insert(id, candidate);
                 }
             }

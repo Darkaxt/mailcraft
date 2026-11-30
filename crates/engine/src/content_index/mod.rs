@@ -182,6 +182,8 @@ pub struct Index {
     reader: Option<query::Reader>,
     rows: Option<db::Database>,
     answers: VecDeque<Box<query::Answer>>,
+    /// The hits a running search has found so far ([`query::Event::Partial`]), until its answer.
+    partial: Option<Box<query::Answer>>,
     wanted_window: Option<(Query, SearchOptions)>,
     requested: Option<(Query, SearchOptions, u64, QueryOrigin)>,
     pending_queries: VecDeque<(Query, SearchOptions, QueryOrigin)>,
@@ -371,6 +373,7 @@ impl Index {
             reader: None,
             rows: None,
             answers: VecDeque::new(),
+            partial: None,
             wanted_window: None,
             requested: None,
             pending_queries: VecDeque::new(),
@@ -724,7 +727,19 @@ impl Index {
         if let Some(reader) = &mut self.reader {
             while let Some(event) = reader.poll() {
                 match event {
+                    query::Event::Partial(found) => {
+                        match &mut self.partial {
+                            Some(held) if held.query == found.query && held.options == found.options && held.generation == found.generation => {
+                                held.frames.extend(found.frames)
+                            }
+                            held => *held = Some(found),
+                        }
+                        self.presentation = self.presentation.saturating_add(1);
+                        // (The search runs on: what it asked for is still asked for.)
+                        continue;
+                    }
                     query::Event::Answer(answer) => {
+                        self.partial = None;
                         self.coverage = Some((answer.generation, answer.coverage.clone()));
                         self.answers.retain(|old| old.query != answer.query || old.options != answer.options);
                         self.answers.push_front(answer);
@@ -738,6 +753,7 @@ impl Index {
                         self.presentation = self.presentation.saturating_add(1);
                     }
                     query::Event::Failed(why) => {
+                        self.partial = None;
                         // A failed read belongs to that one query. It must not
                         // disable ingestion or later queries for this session.
                         let detail = self.detail_running.take();
@@ -755,7 +771,7 @@ impl Index {
                         self.query_problem = Some(why);
                         self.presentation = self.presentation.saturating_add(1);
                     }
-                    query::Event::Cancelled => {}
+                    query::Event::Cancelled => self.partial = None,
                     query::Event::Detail { token, generation, result } => {
                         self.detail_running = None;
                         if self.details.get(&token).is_some_and(|detail| detail.closing) {
@@ -870,7 +886,9 @@ impl Index {
         if query.is_empty() || !(0..query.len()).any(|index| query.text_of(index).is_some()) {
             return (HashMap::new(), 0);
         }
-        let answer = self.answer(query, options);
+        let full = self.answer(query, options);
+        // While the search runs, the hits it has found so far show at once; the rest wait for it.
+        let answer = full.or_else(|| self.partial.as_deref().filter(|held| &held.query == query && &held.options == options));
         // Without a `-` word, a message the index hasn't got as it is (new, or changed since it
         // was read) is searched on the message itself: the index only speeds a search up and
         // never hides new mail. A message it holds waits for the answer, so no bodies are read
@@ -888,7 +906,7 @@ impl Index {
                 && self.problem.is_none()
                 && (self.dirty.contains(&message.id)
                     || !(self.versions.contains_key(&message.id) || self.settled.contains_key(&message.id))
-                    || (self.versions.contains_key(&message.id) && answer.or(newest).is_some_and(|held| self.frame(Some(held), message).is_none())))
+                    || (self.versions.contains_key(&message.id) && full.or(newest).is_some_and(|held| self.frame(Some(held), message).is_none())))
         };
         let mut decisions = HashMap::new();
         let mut unknown = 0usize;
@@ -1016,6 +1034,11 @@ impl Index {
             .map(|accounts| accounts.iter().filter_map(|account| account.get("states")?.get("indexed")?.as_u64()).sum::<u64>())
             .unwrap_or(0);
         Some((usize::try_from(indexed).unwrap_or(usize::MAX).saturating_sub(self.dirty.len()).min(self.messages.len()), self.messages.len()))
+    }
+
+    /// Whether the search `query` is being read now (or waits its turn), with nothing wrong.
+    pub fn searching(&self, query: &Query, options: &SearchOptions) -> bool {
+        self.problem.is_none() && self.query_problem.is_none() && self.query_pending(query, options)
     }
 
     pub fn query_pending(&self, query: &Query, options: &SearchOptions) -> bool {

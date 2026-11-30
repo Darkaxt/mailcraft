@@ -2871,6 +2871,21 @@ impl Session {
         cfg!(not(target_arch = "wasm32")) && self.index_words && self.path.is_some()
     }
 
+    /// Whether the content index is still reading the search typed (or opening to read it), with
+    /// nothing wrong: what it has found shows meanwhile, and the rest isn't "no match" yet.
+    pub fn content_search_running(&self) -> bool {
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(index) = &self.words {
+            return index.searching(&self.search_query(), &self.view.search_options);
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        if self.index_initialization_problem.is_some() {
+            return false;
+        }
+        // (An index not open yet: it will read the search once it is.)
+        self.native_content_index_enabled() && self.search_query().reads_bodies()
+    }
+
     pub fn content_index_busy(&self) -> bool {
         #[cfg(not(target_arch = "wasm32"))]
         if let Some(index) = &self.words {
