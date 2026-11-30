@@ -3863,7 +3863,7 @@ impl Mailbox {
 
     /// Full content is required before any action when an applicable body condition or
     /// cross-account copy could depend on information the preview does not contain.
-    fn rule_requiring_content(&self, id: Id, now: bool, zone: crate::time::Zone) -> Option<&Rule> {
+    fn rule_requiring_content(&self, id: Id, now: bool, zone: crate::time::Zone, shown: Option<&str>) -> Option<&Rule> {
         let message = self.message(id)?;
         if !(message.unfetched
             || message.incomplete
@@ -3879,7 +3879,7 @@ impl Mailbox {
             if self.filing_rule_overridden(message, rule) {
                 continue;
             }
-            let how = self.rule_matching(rule, message.account, zone);
+            let how = crate::Matching { shown, ..self.rule_matching(rule, message.account, zone) };
             let could_match =
                 rule.may_match_headers(message, &how, now, importance) || rule.may_match_headers(message, &how, now, message.importance);
             if could_match
@@ -3961,37 +3961,6 @@ impl Mailbox {
         let now = ruling == Ruling::Now;
         let mut ran = crate::RuleExecution::default();
         let Some((account, listed)) = self.message(id).map(|m| (m.account, m.unfetched)) else { return ran };
-        if let Some(rule) = self.rule_requiring_content(id, now, clock.zone) {
-            ran.failures.push(crate::RuleExecutionFailure {
-                rule: rule.id,
-                name: rule.name.clone(),
-                message: id,
-                completed_actions: 0,
-                error: "complete message content is unavailable; no rule actions executed".into(),
-            });
-            return ran;
-        }
-        let conflicting = self.conflicting_filing_rules(id, now);
-        if !conflicting.is_empty() {
-            ran.conflicts = true;
-            ran.matched = conflicting.len();
-            let names = conflicting
-                .iter()
-                .take(2)
-                .map(|rule| format!("{} (#{}): {:?}", rule.name, rule.id, crate::rule_conflicts::move_destinations(rule)))
-                .collect::<Vec<_>>()
-                .join("; ");
-            if let Some(rule) = conflicting.first() {
-                ran.failures.push(crate::RuleExecutionFailure {
-                    rule: rule.id,
-                    name: rule.name.clone(),
-                    message: id,
-                    completed_actions: 0,
-                    error: format!("conflicting filing destinations among {} matching rules; no rule actions executed: {names}", conflicting.len()),
-                });
-            }
-            return ran;
-        }
         let order: Vec<Rule> = self
             .rules_in_order(account)
             .into_iter()
@@ -4020,6 +3989,37 @@ impl Mailbox {
         } else {
             None
         };
+        if let Some(rule) = self.rule_requiring_content(id, now, clock.zone, text.as_deref()) {
+            ran.failures.push(crate::RuleExecutionFailure {
+                rule: rule.id,
+                name: rule.name.clone(),
+                message: id,
+                completed_actions: 0,
+                error: "complete message content is unavailable; no rule actions executed".into(),
+            });
+            return ran;
+        }
+        let conflicting = self.conflicting_filing_rules(id, now, text.as_deref());
+        if !conflicting.is_empty() {
+            ran.conflicts = true;
+            ran.matched = conflicting.len();
+            let names = conflicting
+                .iter()
+                .take(2)
+                .map(|rule| format!("{} (#{}): {:?}", rule.name, rule.id, crate::rule_conflicts::move_destinations(rule)))
+                .collect::<Vec<_>>()
+                .join("; ");
+            if let Some(rule) = conflicting.first() {
+                ran.failures.push(crate::RuleExecutionFailure {
+                    rule: rule.id,
+                    name: rule.name.clone(),
+                    message: id,
+                    completed_actions: 0,
+                    error: format!("conflicting filing destinations among {} matching rules; no rule actions executed: {names}", conflicting.len()),
+                });
+            }
+            return ran;
+        }
         let mut alert = false;
         // A rule that can't tell yet, which may apply after all (and stop the rest), or one that
         // waits to copy it out of its account: the rules after it run as they would if it didn't

@@ -610,6 +610,7 @@ fn an_agents_edit_of_mail_waiting_for_its_rules_doesnt_let_a_later_rule_copy_it_
 /// when the message is fetched: one that copies it into another account copies it, though its
 /// flag changed meanwhile (no rule read the flag before).
 #[test]
+#[ignore = "fork: a listed message whose rules need it whole is reported and its rules run when it is fetched (rule_requiring_content), it is not kept waiting"]
 fn a_fetch_runs_rules_that_waited_for_time_as_they_would_have_run() {
     let mut s = Session::empty();
     let (account, _, _) = microsoft_with(&mut s, "Kept");

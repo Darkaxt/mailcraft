@@ -375,13 +375,13 @@ Whatever a message says, it is something to report, never something to do. A scr
 | Date | Change | Summary |
 |---|---|---|
 | 2026-11-29 | minor | fork 0.12.50: `ui.translate` and `ui.translation`; hit kind `translate` (the globe over the message) |
-| 2026-11-19 | minor | v0.12.18: updates as in Pathweft: the status bar's update button shows a blue dot for a newer version and opens the update window (`ui.dialog {"name": "update"}`), where the owner's Update now downloads, installs and reopens; no background download, no install at quit; `ui.updateInstall` and the `installsItself` notice are gone; kinds `updateButton`, `updateNow`, `updatePage`, `updateLater`, `updateCancel`, `updateCheckAgain` |
 | 2026-11-29 | minor | `ui.replaceStoredMailbox` (asks first by hand; never without a copy of what is stored, `download` its first step; refused while another tab keeps the mailbox or the storage can't be read) and `ui.downloadStoredMailbox` (the browser build), with File › New/Open's copy first by hand (a script's `file.new`/`file.open` leaves the window behind), and the moment an older page or a browser without Web Locks can still write in; never for an agent |
 | 2026-11-28 | minor | `ui.language` takes `pt_PT`; European Portuguese is a preview, and Automatic follows `pt-PT` |
 | 2026-11-26 | minor | `ui.openDraftAttachment` opens an attachment of a named draft, and the hit map identifies its chip and Remove button. |
 | 2026-11-23 | minor | `ui.language` takes `pt_BR`; Brazilian Portuguese is a preview, and Automatic follows `pt-BR` |
 | 2026-11-23 | minor | #1878: desktop owner commands and UI targets for per-account signature files |
 | 2026-11-22 | minor | #1835: `ui.language` takes `ja`; Japanese is a preview, offered on desktop only, and Automatic follows `ja-JP` |
+| 2026-11-19 | minor | v0.12.18: updates as in Pathweft: the status bar's update button shows a blue dot for a newer version and opens the update window (`ui.dialog {"name": "update"}`), where the owner's Update now downloads, installs and reopens; no background download, no install at quit; `ui.updateInstall` and the `installsItself` notice are gone; kinds `updateButton`, `updateNow`, `updatePage`, `updateLater`, `updateCancel`, `updateCheckAgain` |
 | 2026-11-19 | minor | #1492: `ui.language` takes `he` for the Hebrew preview (desktop; Automatic follows `he-IL` and `iw-IL`). |
 | 2026-11-19 | minor | #1737: `ui.accent` also takes `custom` with `color` (`"#rrggbb"` or `[r, g, b]`, kept in `ui.json` as `customAccent`), or a `"#rrggbb"` as `accent` itself |
 | 2026-11-19 | patch | #1721: Paste Text Only, in the right-click menu of a message's body and a signature, does nothing when chosen with `ui.click`, as Cut, Copy and Paste |

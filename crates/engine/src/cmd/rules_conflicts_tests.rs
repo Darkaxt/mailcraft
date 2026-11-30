@@ -254,5 +254,5 @@ fn filing_a_sender_ignores_alias_rules_and_disabled_ones_but_a_real_clash_is_sti
         && r.actions.iter().any(|a| matches!(a, mailcraft_model::Action::MoveTo(f) if *f == itch))));
     // The same sender writing to another service's alias: both rules would file it.
     let clash = mail(&mut s, "controld@aliases.example");
-    assert_eq!(s.mailbox.conflicting_filing_rules(clash, true).len(), 2);
+    assert_eq!(s.mailbox.conflicting_filing_rules(clash, true, None).len(), 2);
 }

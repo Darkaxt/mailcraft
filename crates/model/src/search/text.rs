@@ -113,9 +113,9 @@ impl TextTerm {
     pub fn matches_segment(&self, text: &str, starts_word: bool, ends_word: bool) -> bool {
         if self.literal {
             if self.case_sensitive {
-                self.literal_in(text.chars(), starts_word, ends_word)
+                self.literal_in(text.chars().filter(|c| !mailcraft_names::is_format(*c)), starts_word, ends_word)
             } else {
-                self.literal_in(text.chars().default_case_fold(), starts_word, ends_word)
+                self.literal_in(text.chars().filter(|c| !mailcraft_names::is_format(*c)).default_case_fold(), starts_word, ends_word)
             }
         } else if self.wanted.is_empty() {
             true
@@ -249,6 +249,11 @@ fn each_prefix(text: &str, sensitive: bool, max: usize, starts_word: bool, mut a
     let mut count = 0;
     let mut skip = !starts_word;
     for original in text.chars() {
+        // A character that shows nothing (a soft hyphen, a zero-width space) is passed over, as
+        // `words::each` does: the word it stands in is shown whole.
+        if mailcraft_names::is_format(original) {
+            continue;
+        }
         if words::stands_alone(original) {
             if !skip && !prefix.is_empty() && accept(&prefix) {
                 return true;

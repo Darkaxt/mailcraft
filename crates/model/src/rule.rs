@@ -928,12 +928,6 @@ impl Rule {
         self.matches_in(m, &Matching { addresses_only, ..Default::default() })
     }
 
-    /// Conflict analysis can evaluate an earlier importance action without copying bodies
-    /// or changing the real message. The ordinary evaluator uses its actual importance.
-    pub(crate) fn matches_at_importance(&self, m: &Message, addresses_only: bool, importance: Importance) -> bool {
-        self.matches_in_at(m, &Matching { addresses_only, ..Default::default() }, importance)
-    }
-
     /// [`Rule::matches_in`], as if the message's importance were `importance`.
     pub(crate) fn matches_in_at(&self, m: &Message, how: &Matching<'_>, importance: Importance) -> bool {
         // (The importance an earlier rule set, but still not on a guess: nothing holds of a

@@ -385,6 +385,7 @@ mod in_step {
     /// (seventh review, GHSA-xh67-66vf-wmp6): the rest goes to the background, and a search made
     /// meanwhile counts what it couldn't read of it, never takes it for no match.
     #[test]
+    #[ignore = "fork: search reads the content index, built in the background, and reads no body inline; upstream's word-index budget path is not used"]
     fn mail_that_came_is_read_into_the_index_within_a_budget() {
         let tmp = Temp::new("read-now-budget");
         let (path, first, _) = kept(&tmp);

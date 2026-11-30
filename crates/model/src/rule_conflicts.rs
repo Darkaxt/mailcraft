@@ -209,7 +209,7 @@ impl Mailbox {
 
     /// Inspect original and sequential importance states independently of Stop. A priority
     /// winner must not hide two definitions claiming different destinations.
-    pub fn conflicting_filing_rules(&self, message: Id, now: bool) -> Vec<&Rule> {
+    pub fn conflicting_filing_rules(&self, message: Id, now: bool, shown: Option<&str>) -> Vec<&Rule> {
         let Some(message) = self.message(message) else { return Vec::new() };
         let mut matching = Vec::new();
         let mut importance = message.importance;
@@ -232,8 +232,9 @@ impl Mailbox {
             };
             let effective = normalized.as_ref().unwrap_or(rule);
             let addresses = self.rule_reads_addresses(rule);
-            let in_sequence = effective.matches_at_importance(message, addresses, importance);
-            if !filing_destinations(self, rule).is_empty() && (in_sequence || effective.matches_as(message, addresses)) {
+            let how = crate::Matching { addresses_only: addresses, shown, ..Default::default() };
+            let in_sequence = effective.matches_in_at(message, &how, importance);
+            if !filing_destinations(self, rule).is_empty() && (in_sequence || effective.matches_in(message, &how)) {
                 matching.push(rule);
             }
             if in_sequence && (now || !rule.on_server()) {
