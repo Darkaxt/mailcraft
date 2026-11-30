@@ -1,3 +1,11 @@
+**MailCraft 0.12.51** — changelog in the update window, For you per view, and the newest fixes from the original project
+- The update window now shows what changed in each version you don't have yet, instead of a fixed "fixes a security problem" line.
+- For you in the Inbox lists only mail in the Inbox. Mail your rules filed into folders is raised in All mail's For you, and the per-folder "always" switch applies there.
+- "For you" and "Mails" are bold. The sort and view controls sit on their own row above both lists, Show all is at the right of For you's title, and the day labels line up with the mail.
+- Safer: agents, search and rules read what the reading pane shows, never a hidden plain-text part beside the HTML; a pasted table no longer carries text the pane hides.
+- Search, rules and lists read message bodies within a time budget, so a large mailbox stays responsive; a search says how many older messages it had no time to read.
+- Updates still come only from this fork and only when you click Update now. Everything from 0.12.50 stays.
+
 **MailCraft 0.12.50** — translate mail on this computer
 - Mail in a language you don't read shows a globe at the top right of the message. Click it and the message is translated on this computer, with its layout and links: nothing of it leaves your PC. A bar under the header says which languages, with Show original.
 - The first translation downloads the translation program (about 60 MB) and each language's pack (about 40 MB) the first time it is needed, from Mozilla's Firefox Translations; every file is checked before it is used. Over 50 languages, to and from English, and between any two through English.

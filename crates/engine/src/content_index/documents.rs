@@ -282,7 +282,9 @@ pub fn index(
                 }
                 let (preview, parse_errors) = html(spool, input.open(Part::Html)?, json!({"field":"htmlText","hiddenTextIncluded":true}), cancelled)?;
                 let preview = mailcraft_html::text_preview(&preview, 2000);
-                if snippet.as_ref().is_none_or(String::is_empty) {
+                // What the reading pane shows: the HTML's text over a text part beside it, which
+                // can say something else (GHSA-xh67-66vf-wmp6).
+                if !preview.trim().is_empty() || snippet.as_ref().is_none_or(String::is_empty) {
                     snippet = Some(preview.clone())
                 }
                 Ok((
@@ -290,10 +292,13 @@ pub fn index(
                     json!({"complete":true,"scope":"complete retained HTML text, including hidden elements; script/style programs excluded from decoded text and retained in HTML source","htmlRecoveryEvents":parse_errors,"snippet":preview}),
                 ))
             })?;
-            if snippet.as_ref().is_none_or(String::is_empty)
-                && let Some((_, _, coverage)) = database.part_ready(&key)?
+            if let Some((_, _, coverage)) = database.part_ready(&key)?
+                && let Some(html_snippet) = coverage
+                    .get("snippet")
+                    .and_then(Value::as_str)
+                    .filter(|said| !said.trim().is_empty() || snippet.as_ref().is_none_or(String::is_empty))
             {
-                snippet = coverage.get("snippet").and_then(Value::as_str).map(ToOwned::to_owned);
+                snippet = Some(html_snippet.to_owned());
             }
         }
     }

@@ -332,10 +332,11 @@ fn tick(app: &mut MailApp, ctx: &egui::Context) {
 /// Start translating `m` from `from` into `to`.
 fn start(app: &mut MailApp, m: &Message, from: &str, to: &str) -> Result<(), String> {
     let host = app.services.translate.as_ref().ok_or_else(|| tl!("Translation isn't available here.").to_string())?;
-    // The HTML as the reader shows it, when there is some; else the text.
+    // The HTML as the reader shows it, when there is some; else what the reading pane shows of
+    // it as text (never a text part beside HTML that the pane doesn't show).
     let (text, html) = match &m.body.html {
         Some(h) if !h.trim().is_empty() && h.len() <= MAX_TEXT => (h.clone(), true),
-        _ => (m.body.text.clone(), false),
+        _ => (m.shown_text().into_owned(), false),
     };
     if text.trim().is_empty() {
         return Err(tl!("This message has no text.").to_string());

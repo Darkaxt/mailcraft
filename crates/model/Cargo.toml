@@ -21,6 +21,8 @@ thiserror = { workspace = true }
 regex = { workspace = true }
 mailcraft-charset = { workspace = true }
 caseless = { workspace = true }
+# Which body the reading pane shows, for everything that reads a message's text (`shown`).
+mailcraft-html = { workspace = true }
 
 [dev-dependencies]
 mailcraft-i18n = { workspace = true, features = ["test-support"] }

@@ -111,6 +111,13 @@ impl RuleText {
     }
 
     pub fn matches(&self, message: &Message, addresses_only: bool) -> bool {
+        self.matches_shown(message, addresses_only, None)
+    }
+
+    /// [`RuleText::matches`], the body being `shown` (what the reading pane shows of it, worked
+    /// out by the caller), else [`Message::shown_text`]: never a text part beside HTML that the
+    /// pane doesn't show (GHSA-xh67-66vf-wmp6).
+    pub fn matches_shown(&self, message: &Message, addresses_only: bool, shown: Option<&str>) -> bool {
         // One size check and at most one cache lookup per match, not validate-then-compile.
         if sized(&self.pattern).is_err() {
             return false;
@@ -133,7 +140,7 @@ impl RuleText {
             RuleField::From => person(&message.from),
             RuleField::To => message.to.iter().chain(&message.cc).any(person),
             RuleField::Subject => text(&message.subject),
-            RuleField::Body => text(&message.body.text) || text(&message.hidden_text),
+            RuleField::Body => text(&shown.map_or_else(|| message.shown_text(), std::borrow::Cow::Borrowed)) || text(&message.hidden_text),
             RuleField::OriginalFrom => message.simple_login().and_then(|identity| identity.original_from).is_some_and(|original| person(&original)),
             RuleField::ReceivingAlias => message.simple_login().and_then(|identity| identity.receiving_alias).is_some_and(|alias| text(&alias)),
         }

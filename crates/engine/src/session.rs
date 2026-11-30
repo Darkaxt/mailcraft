@@ -28,6 +28,13 @@ pub const MOST_KEPT_FOR_NOW: usize = 5_000;
 /// what it has searched (and says what it hasn't).
 const SEARCH_TIME: std::time::Duration = std::time::Duration::from_secs(2);
 
+/// How much of the HTML of bodies whose shown text isn't remembered one search reads
+/// ([`Session::search_work`]): bytes, each look of a body counting once
+/// (`mailcraft_model::shown::ShownBudget`). The browser's bound, which has no clock; on the
+/// desktop [`SEARCH_TIME`] mostly comes first. Some 1 to 3 seconds of reading (64 MB).
+// lean: one figure for every machine; measure the rate as it reads if slow machines need less.
+pub const SEARCH_WORK: u64 = 64 << 20;
+
 /// Most bytes of bodies and attachments a session keeps in its messages after bringing them in
 /// ([`Session::load_where`]), beyond what the mailbox brought in when it opened: past it, what
 /// was used longest ago and is safely on disk goes back to being named only (128 MB).
@@ -1566,11 +1573,25 @@ pub struct Session {
     /// Counts the parts brought into memory (caches that read bodies key on it with `rev`).
     loads: u64,
     /// Messages the last search left out because their bodies weren't in memory and loading them
-    /// ran past [`Session::search_time`]; the list says so.
+    /// ran past [`Session::search_time`], or because working out what the reading pane shows of
+    /// them ran past it or past [`Session::search_work`]; the list says so.
     pub unsearched: usize,
-    /// Of [`Session::unsearched`], the messages whose bodies the last pass ran out of time for
-    /// (the rest are what the content index hasn't answered yet, which changes as it is built).
-    bodies_unsearched: usize,
+    /// How much of [`Session::search_work`] is left to the search under way, for a body matched as
+    /// it is let go of again (`evict`).
+    search_work_left: u64,
+    /// How much HTML one search may read to work out what bodies show ([`SEARCH_WORK`]).
+    pub search_work: u64,
+    /// How much HTML the rules may read of mail as it comes in one [`Session::rule_period`]
+    /// ([`mailcraft_model::RULE_WORK`]).
+    pub rule_work: u64,
+    /// How often [`Session::rule_work`] is given again ([`mailcraft_model::RULE_PERIOD`]).
+    pub rule_period: std::time::Duration,
+    /// What is left of it this period, and when the period began.
+    pub(crate) rule_left: mailcraft_model::RuleWork,
+    rule_given: Option<mailcraft_time::Stopwatch>,
+    /// Mail here whole still has rules waiting for a later period ([`Session::rules_tick`]): the
+    /// window comes back for them.
+    pub rules_still_waiting: bool,
     /// How long one search spends bringing bodies into memory before it goes with what it has.
     pub search_time: std::time::Duration,
     /// How many bytes brought into messages are kept there ([`LOADED_MAX`]).
@@ -1867,7 +1888,13 @@ impl Session {
             source_exports: Default::default(),
             loads: 0,
             unsearched: 0,
-            bodies_unsearched: 0,
+            search_work_left: 0,
+            search_work: SEARCH_WORK,
+            rule_work: mailcraft_model::RULE_WORK,
+            rule_period: mailcraft_model::RULE_PERIOD,
+            rule_left: mailcraft_model::RuleWork::default(),
+            rule_given: None,
+            rules_still_waiting: false,
             search_time: SEARCH_TIME,
             loaded_budget: LOADED_MAX,
             resident: std::collections::VecDeque::new(),
@@ -2311,18 +2338,7 @@ impl Session {
         // they list only because it is selected is still kept: a message comes to be kept only
         // from a list it is in, so one kept since is in these rows already (a command that fails
         // puts back what was kept before it, and these rows go then).
-        let fresh = self.list_cache.as_ref().filter(|c| c.key == key(self)).and_then(|c| {
-            let same = match (&c.stays, &self.sel.stays) {
-                (Some(then), Some(now)) => Arc::ptr_eq(then, now),
-                (then, now) => then.is_none() && now.is_none(),
-            };
-            let still = || {
-                let now = self.kept();
-                c.kept.iter().all(|id| now.as_ref().is_some_and(|now| now.contains(id)))
-            };
-            (same || still()).then(|| (c.rows.clone(), same))
-        });
-        if let Some((rows, same)) = fresh {
+        if let Some((rows, same)) = self.rows_standing() {
             if !same {
                 // What they list of a selection made since stays in them too.
                 let list = self.list_of();
@@ -2335,27 +2351,26 @@ impl Session {
         }
         let day = self.today();
         let list_now = self.list_state();
+        // One time and one amount of reading for the whole search (the browser has no clock to
+        // time it by; a deadline past what the clock can say is none), and what it reads of the
+        // bodies' shown text kept while it runs (`remembered::pass`).
+        let out_of_time = self.search_clock();
+        let _pass = mailcraft_model::shown::remembered::pass();
+        let mut budget = mailcraft_model::shown::ShownBudget { work: self.search_work, out_of_time: &out_of_time };
         #[cfg(not(target_arch = "wasm32"))]
-        let (decided, unverified) = self.search_words();
+        let (decided, unverified) = self.search_words(&mut budget);
         #[cfg(target_arch = "wasm32")]
-        let (decided, unverified) = (std::collections::HashMap::new(), 0);
+        let (decided, unverified) = (std::collections::HashMap::new(), 0usize);
         // (With the content index, what it leaves undecided is Junk E-mail and Deleted Items,
         // which it doesn't hold: those are read from the messages themselves, as without it.)
-        let searched = {
-            match &self.search_pass {
-                // Only content came in or went since this list was searched (a result opened): what
-                // was found stands, and nothing is brought in for it again.
-                Some((_, hits)) if self.searched_for.as_deref() == Some(list_now.as_str()) => {
-                    self.unsearched = self.bodies_unsearched.saturating_add(unverified);
-                    hits.clone()
-                }
-                _ => {
-                    let hits = self.load_bodies_for_search(&decided);
-                    self.bodies_unsearched = self.unsearched;
-                    self.unsearched = self.unsearched.saturating_add(unverified);
-                    self.searched_for = self.search_pass.is_some().then_some(list_now);
-                    hits
-                }
+        let searched = match &self.search_pass {
+            // Only content came in or went since this list was searched (a result opened): what
+            // was found stands, and nothing is brought in for it again.
+            Some((_, hits)) if self.searched_for.as_deref() == Some(list_now.as_str()) => hits.clone(),
+            _ => {
+                let hits = self.load_bodies_for_search(&decided, &mut budget);
+                self.searched_for = self.search_pass.is_some().then_some(list_now);
+                hits
             }
         };
         // A list searched across midnight may have matched `received:today` on either day: it is
@@ -2366,7 +2381,11 @@ impl Session {
         let _ = self.threads();
         // fork: For you.
         self.for_you_ready();
-        let (rows, kept, unfetched) = crate::list::listing(self, &decided, &searched);
+        let (rows, kept, unfetched, unread) = crate::list::listing(self, &decided, &searched, &mut budget);
+        // (What the list spent isn't there for a body let go of later in the same search.)
+        self.search_work_left = self.search_work_left.min(budget.work);
+        // (A body it didn't bring in is one the list couldn't say of, and counted there.)
+        self.unsearched = unverified.saturating_add(unread);
         self.list_builds = self.list_builds.saturating_add(1);
         // What it lists of the selection stays in it too: the rows don't change for that, as each
         // of those matches or is kept already.
@@ -2375,6 +2394,75 @@ impl Session {
         let rows = Arc::new(rows);
         self.list_cache = Some(ListCache { key, kept, stays: self.sel.stays.clone(), rows: rows.clone(), unfetched });
         rows
+    }
+
+    /// What the search of the list in view found of bodies it brought in and let go of again
+    /// (`load_bodies_for_search`), while that search is of the list as it is now: for a list built
+    /// without bringing anything in (`list::rows`), which can't read them any more.
+    pub(crate) fn search_hits(&self) -> std::collections::HashMap<Id, bool> {
+        match &self.search_pass {
+            Some((_, hits)) if self.searched_for.as_deref() == Some(self.list_state().as_str()) => hits.clone(),
+            _ => Default::default(),
+        }
+    }
+
+    /// What the rules may still read of mail as it comes: what is left of this period's
+    /// [`Session::rule_work`], or all of it again once [`Session::rule_period`] has gone by since
+    /// it was given.
+    pub(crate) fn rule_work_now(&mut self) -> mailcraft_model::RuleWork {
+        if self.rule_period_over() {
+            self.rule_left = mailcraft_model::RuleWork { left: self.rule_work, fresh: true };
+            self.rule_given = Some(mailcraft_time::Stopwatch::start());
+        }
+        // (A budget lowered meanwhile holds at once.)
+        self.rule_left.left = self.rule_left.left.min(self.rule_work);
+        self.rule_left
+    }
+
+    fn rule_period_over(&self) -> bool {
+        self.rule_given.is_none_or(|at| at.so_far() >= self.rule_period)
+    }
+
+    /// The rules that wait for mail here whole have their say, within the work of a new period
+    /// ([`Session::rule_work`]), with no server answer to take in: the window and the phone call
+    /// this at every frame or wake, and it does nothing until [`Session::rule_period`] has gone by
+    /// since the work was last given. Returns the messages a rule marked for a desktop alert.
+    pub fn rules_tick(&mut self) -> Vec<Id> {
+        if !self.rule_period_over() {
+            return Vec::new();
+        }
+        let said = crate::cmd::with_rule_work(self, |_| Ok(serde_json::json!({})));
+        said.ok()
+            .and_then(|v| v.get("alerts").and_then(|a| a.as_array()).map(|a| a.iter().filter_map(|id| id.as_u64()).collect()))
+            .unwrap_or_default()
+    }
+
+    /// The rows last built ([`Session::rows`]) while they stand: of the list in view, as it is now
+    /// (the content brought in too), and what they list only because it was selected still kept;
+    /// with whether the selection's stays are the ones they were built for.
+    fn rows_standing(&self) -> Option<(Arc<Vec<Row>>, bool)> {
+        let c = self.list_cache.as_ref().filter(|c| c.key == self.list_key())?;
+        let same = match (&c.stays, &self.sel.stays) {
+            (Some(then), Some(now)) => Arc::ptr_eq(then, now),
+            (then, now) => then.is_none() && now.is_none(),
+        };
+        let still = || {
+            let now = self.kept();
+            c.kept.iter().all(|id| now.as_ref().is_some_and(|now| now.contains(id)))
+        };
+        (same || still()).then(|| (c.rows.clone(), same))
+    }
+
+    /// Whether a search begun now has run past [`Session::search_time`] (never, in the browser,
+    /// which has no clock to time it by; nor when the deadline is past what the clock can say).
+    pub(crate) fn search_clock(&self) -> impl Fn() -> bool + use<> {
+        #[cfg(not(target_arch = "wasm32"))]
+        let deadline = std::time::Instant::now().checked_add(self.search_time);
+        #[cfg(not(target_arch = "wasm32"))]
+        let out = move || deadline.is_some_and(|d| std::time::Instant::now() >= d);
+        #[cfg(target_arch = "wasm32")]
+        let out = || false;
+        out
     }
 
     /// How many of the messages the list in view looks at are not fetched whole (a Microsoft
@@ -2677,8 +2765,9 @@ impl Session {
     /// [`Session::search_time`]: what that leaves unread doesn't match and is counted (the
     /// second number). Messages the index hasn't got (being read in the background) are left out,
     /// to be searched as without an index.
+    /// (fork: the content index answers without the search's `budget`.)
     #[cfg(not(target_arch = "wasm32"))]
-    fn search_words(&self) -> (std::collections::HashMap<Id, bool>, usize) {
+    fn search_words(&self, _budget: &mut mailcraft_model::shown::ShownBudget<'_>) -> (std::collections::HashMap<Id, bool>, usize) {
         let query = self.search_query();
         if let Some(index) = &self.words {
             return index.decisions(self, &query, &self.view.search_options);
@@ -3524,7 +3613,13 @@ impl Session {
                 let lean = if id == keep || self.sel.messages.contains(&id) { None } else { crate::store::evictable(&path, id, m) };
                 // A search under way has what it is looking for matched first: its body is
                 // about to be named only, and the list reads it after this.
-                let hit = lean.as_ref().and(self.search_pass.as_ref()).map(|(q, _)| q.matches_in(m, |at| self.offset_at(at)));
+                // Within what is left of its budget: one it can't say of is left to the list,
+                // which counts it as not searched.
+                let mut budget = mailcraft_model::shown::ShownBudget::of(self.search_work_left);
+                let hit = lean.as_ref().and(self.search_pass.as_ref()).and_then(|(q, _)| {
+                    q.matches_within(m, |at| self.offset_at(at), |_| None, || m.shown_within(&mut budget).map(|shown| shown.text))
+                });
+                self.search_work_left = budget.work;
                 if let (Some(hit), Some((_, hits))) = (hit, &mut self.search_pass) {
                     hits.insert(id, hit);
                 }
@@ -3708,9 +3803,12 @@ impl Session {
     /// messages the word index didn't answer for (`decided`), newest first, within [`Session::search_time`]; the rest are counted as not searched. Bringing them
     /// in keeps within [`Session::loaded_budget`], so a body may be let go of again before the
     /// list is built: each is matched before it goes, and what is returned says whether it did
-    /// (for [`crate::list::rows_with`]).
-    fn load_bodies_for_search(&mut self, decided: &std::collections::HashMap<Id, bool>) -> std::collections::HashMap<Id, bool> {
-        self.unsearched = 0;
+    /// (for `list::listing`).
+    fn load_bodies_for_search(
+        &mut self,
+        decided: &std::collections::HashMap<Id, bool>,
+        budget: &mut mailcraft_model::shown::ShownBudget<'_>,
+    ) -> std::collections::HashMap<Id, bool> {
         self.search_pass = None;
         let query = self.search_query();
         if query.is_empty() || !query.reads_bodies() {
@@ -3730,28 +3828,18 @@ impl Session {
             return Default::default();
         }
         wanted.sort_unstable_by(|a, b| b.cmp(a));
-        // The browser has no clock to time it by (and keeps every body in memory anyway); a
-        // deadline past what the clock can say is none.
-        #[cfg(not(target_arch = "wasm32"))]
-        let deadline = std::time::Instant::now().checked_add(self.search_time);
-        let out_of_time = || {
-            #[cfg(not(target_arch = "wasm32"))]
-            let out = deadline.is_some_and(|d| std::time::Instant::now() >= d);
-            #[cfg(target_arch = "wasm32")]
-            let out = false;
-            out
-        };
-        let mut left = wanted.len();
         self.search_pass = Some((query, Default::default()));
+        // (A body matched as it is let go of again is worked out within the same budget.)
+        self.search_work_left = budget.work;
         for (_, id) in wanted {
-            if out_of_time() {
+            if (budget.out_of_time)() {
                 break;
             }
-            // A body that can't be read says so in its place, and is not asked for again.
+            // A body that can't be read says so in its place, and is not asked for again. One not
+            // brought in is one the list can't say of (`list::listing`).
             let _ = self.load_where(id, |_| false);
-            left = left.saturating_sub(1);
         }
-        self.unsearched = left;
+        budget.work = budget.work.min(self.search_work_left);
         // Kept: what is let go of until the list changes is matched before it goes, too.
         self.search_pass.as_ref().map(|(_, hits)| hits.clone()).unwrap_or_default()
     }
@@ -3803,7 +3891,10 @@ impl Session {
         if !self.rows_group() || self.sel.messages.is_empty() {
             return self.sel.messages.clone();
         }
-        self.acting_on_in(&crate::list::rows(self))
+        // (The window's while they stand, with what its search found of bodies on disk; else built
+        // now, a search within its budget.)
+        let rows = self.rows_standing().map_or_else(|| Arc::new(crate::list::rows(self)), |(rows, _)| rows);
+        self.acting_on_in(&rows)
     }
 
     /// What the list's `rows` draw selected (#503), worked out once for them and the selection, so
