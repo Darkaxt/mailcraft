@@ -31,6 +31,14 @@ fn a_terms_detail_says_what_it_matched_and_how_far() {
 }
 
 #[test]
+fn a_terms_label_says_the_word_it_was_found_in_and_where() {
+    assert_eq!(match_label(&json!({"term": "oral", "matched": "behavioral", "extra": 6, "field": "body"})), "behavioral · body");
+    assert_eq!(match_label(&json!({"term": "ebay", "matched": "", "extra": 0})), "ebay");
+    let long = match_label(&json!({"term": "ebay", "matched": "x".repeat(30), "field": "body"}));
+    assert_eq!(long, format!("{}… · body", "x".repeat(24)));
+}
+
+#[test]
 fn relevance_is_offered_and_free_text_is_told_from_filters() {
     assert!(sort_choices().contains(&SortBy::Relevance));
     let mut s = Session::new(mailcraft_engine::sample::mailbox(1_791_993_600, 0));

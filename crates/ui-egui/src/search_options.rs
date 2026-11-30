@@ -184,12 +184,28 @@ pub(crate) fn set_search_in(app: &mut MailApp, options: &Options) {
 }
 
 /// A row's relevance in a free-text search: its score (0 to 100) and, per term, how it matched
-/// (`voice → invoice (+2 letters)`). `None` for a row without one.
-pub(crate) fn score(row: &Row) -> Option<(u8, Vec<String>)> {
+/// (`voice → invoice (+2 letters)`), and per term the short label the row shows of it
+/// ([`match_label`]). `None` for a row without one.
+pub(crate) fn score(row: &Row) -> Option<(u8, Vec<String>, Vec<String>)> {
     let v = serde_json::to_value(row).ok()?;
     let score = v.get("score").and_then(Value::as_u64)?.min(100) as u8;
     let detail = v.get("scoreDetail").or_else(|| v.get("score_detail")).and_then(Value::as_array).cloned().unwrap_or_default();
-    Some((score, detail.iter().map(detail_line).collect()))
+    Some((score, detail.iter().map(detail_line).collect(), detail.iter().map(match_label).collect()))
+}
+
+/// (fork) What one term matched, as the row shows it beside the folder's name: the word it was
+/// found in (cut at 24 characters) and where (`invoice · body`).
+pub(crate) fn match_label(d: &Value) -> String {
+    let term = d.get("term").and_then(Value::as_str).unwrap_or("");
+    let matched = d.get("matched").and_then(Value::as_str).filter(|m| !m.is_empty()).unwrap_or(term);
+    let mut label: String = matched.chars().take(24).collect();
+    if matched.chars().count() > 24 {
+        label.push('…');
+    }
+    if let Some(field) = d.get("field").and_then(Value::as_str).filter(|f| !f.is_empty()) {
+        label.push_str(&format!(" · {field}"));
+    }
+    label
 }
 
 /// One term's line of a score's explanation: what was typed, what it matched, how far apart they

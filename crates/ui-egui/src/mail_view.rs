@@ -1825,7 +1825,10 @@ fn message_row_content(app: &mut MailApp, ui: &mut Ui, row: &Row, rect: Rect, lo
     };
     // While a free-text search is in effect, the row's relevance: a right-aligned number in a
     // column of its own, and under the pointer how each term matched.
-    if let Some((score, detail)) = crate::search_options::free_text_active(&app.session).then(|| crate::search_options::score(row)).flatten() {
+    let mut match_labels = Vec::new();
+    if let Some((score, detail, labels)) = crate::search_options::free_text_active(&app.session).then(|| crate::search_options::score(row)).flatten()
+    {
+        match_labels = labels;
         let column = Rect::from_min_max(pos2(sx - SCORE_W, tail_y - 8.0), pos2(sx, tail_y + 8.0));
         p.text(pos2(sx, tail_y), Align2::RIGHT_CENTER, score.to_string(), semibold(LIST_TEXT), t.text_dim);
         let tip = if detail.is_empty() {
@@ -1907,6 +1910,8 @@ fn message_row_content(app: &mut MailApp, ui: &mut Ui, row: &Row, rect: Rect, lo
     let subject_size = if normal { NORMAL_SUBJECT_TEXT } else { LIST_TEXT };
     // fork: Folder & subject rows. The sender comes under the pointer, and leads the first line of
     // mail in an Inbox; the subject has the second line to itself, as far as the time's end.
+    // Where what leads the first line ends.
+    let mut line1_end = left;
     if folder_rows {
         let tip =
             if m.from.email.is_empty() || m.from.name.trim().is_empty() { who.clone() } else { format!("{} <{}>", m.from.name.trim(), m.from.email) };
@@ -1928,6 +1933,7 @@ fn message_row_content(app: &mut MailApp, ui: &mut Ui, row: &Row, rect: Rect, lo
             }
             let w = paint_clipped(p, pos2(who_x, line1), (sx - 6.0 - who_x).max(0.0), &who, who_font, who_color);
             app.hit.add("messageSender", row.id, Rect::from_min_max(pos2(left, line1 - 7.0), pos2(who_x + w, line1 + 7.0)));
+            line1_end = who_x + w;
         }
     }
     let (sfont, scolor) = match (unread, overdue) {
@@ -1952,8 +1958,27 @@ fn message_row_content(app: &mut MailApp, ui: &mut Ui, row: &Row, rect: Rect, lo
             let _ = ui.interact(at, ui.scope_id().with(("msg_folder", key)), Sense::hover()).on_hover_text(full.as_str());
             app.hit.add("messageFolder", row.id, at);
         }
-        if !folder_rows {
+        if folder_rows {
+            line1_end = line1_end.max(end);
+        } else {
             subject_x = end;
+        }
+    }
+    // fork: in a free-text search, what each word was found in, after the folder's name on the
+    // first line of Folder & subject rows (`behavioral · body`), as many as there is room for.
+    if folder_rows {
+        let mut x = line1_end + 8.0;
+        for label in match_labels {
+            let galley = p.layout_no_wrap(label, regular(10.0), t.text_dim);
+            let w = galley.size().x + 10.0;
+            if x + w > sx - 6.0 {
+                break;
+            }
+            let pill = Rect::from_min_max(pos2(x, line1 - 7.0), pos2(x + w, line1 + 7.0));
+            p.rect_filled(pill, 7.0, t.pressed);
+            p.galley(pos2(x + 5.0, line1 - galley.size().y / 2.0), galley, t.text_dim);
+            app.hit.add("messageMatch", row.id, pill);
+            x += w + 4.0;
         }
     }
     let w = paint_clipped(p, pos2(subject_x, subject_y), (subject_end - subject_x).max(0.0), subject, sfont, scolor);
