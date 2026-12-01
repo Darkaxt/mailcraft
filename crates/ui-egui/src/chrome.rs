@@ -90,7 +90,7 @@ fn account_shield(ui: &mut Ui, app: &mut MailApp, h: f32, compact: bool) {
                     // The page's tab may be gone: a new sign-in brings a new page.
                     if ui.button(tl!("Open the Page Again")).clicked() {
                         let _ = app.run("ui.cancelSignIn", json!({}));
-                        let _ = app.run("ui.sync", json!({"account": account}));
+                        let _ = app.run("ui.sync", json!({"account": account, "signIn": true}));
                         ui.close();
                     }
                     if ui.button(tl!("Cancel")).clicked() {
@@ -100,7 +100,7 @@ fn account_shield(ui: &mut Ui, app: &mut MailApp, h: f32, compact: bool) {
                 }
                 crate::sign_in_notice::Trouble::SignIn => {
                     if ui.button(tl!("Sign In")).clicked() {
-                        let _ = app.run("ui.sync", json!({"account": account}));
+                        let _ = app.run("ui.sync", json!({"account": account, "signIn": true}));
                         ui.close();
                     }
                 }

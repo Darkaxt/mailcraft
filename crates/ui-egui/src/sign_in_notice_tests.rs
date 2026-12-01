@@ -225,3 +225,17 @@ fn the_question_stays_up_long_enough() {
     assert!(q.seconds >= 60);
     assert!(q.text.contains("one@example.org"));
 }
+
+/// The shield's Sign In while a Send/Receive is under way (owner, 0.12.52: "does nothing"): it
+/// is not refused but waits its turn, as a run the owner asked for, and says so.
+#[test]
+fn the_shields_sign_in_waits_for_a_run_under_way() {
+    let (mut app, _, account) = headless();
+    app.note_sign_in_error(account, approval::GOOGLE_NEEDS_SIGN_IN);
+    // A round under way, this account still to come in it, as nobody asked for it.
+    app.session.driver.round.queue.push_back((account, true));
+    let r = app.execute("ui.sync", serde_json::json!({"account": account, "signIn": true}));
+    assert_eq!(r.ok().and_then(|v| v.get("queued").cloned()), Some(serde_json::json!(true)));
+    assert_eq!(app.session.driver.round.queue.iter().filter(|(a, _)| *a == account).collect::<Vec<_>>(), [&(account, false)]);
+    assert!(app.said_text().contains("The sign-in page opens once the Send/Receive under way has finished."), "{}", app.said_text());
+}

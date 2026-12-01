@@ -20856,6 +20856,11 @@ msgid "The sign-in page couldn't be opened."
 msgstr "Die Anmeldeseite konnte nicht geöffnet werden."
 
 #. interface
+#: crates/ui-egui/src/lib.rs
+msgid "The sign-in page opens once the Send/Receive under way has finished."
+msgstr ""
+
+#. interface
 #: crates/ui-egui/src/shared_mailboxes.rs
 msgid "The sign-in to {address} waiting in your browser was stopped so the shared mailbox could be read. Send/Receive will ask you to sign in again."
 msgstr "Die in Ihrem Browser laufende Anmeldung für {address} wurde abgebrochen, damit das freigegebene Postfach gelesen werden konnte. Über „Senden/Empfangen“ werden Sie erneut zur Anmeldung aufgefordert."

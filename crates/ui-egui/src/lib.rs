@@ -1525,7 +1525,7 @@ pub const UI_COMMANDS: &[(&str, &str, &str, &str)] = &[
         "ui.sync",
         "Send/Receive All Folders",
         "Send / Receive",
-        r#"{"account"?: number, "password"?: string, "quiet"?: bool (nobody asked: no page of a provider's is put in front of the owner, and no dialog)} — an account without a password asks for it (the "password" dialog); one that signs in with Microsoft and is told there that an administrator of its organisation has to approve MailCraft first gets the page that says what to do next (the account dialog's "approval" page, as `ui.approvalHelp` opens it), unless "quiet""#,
+        r#"{"account"?: number, "password"?: string, "quiet"?: bool (nobody asked: no page of a provider's is put in front of the owner, and no dialog), "signIn"?: bool (with "account": the title bar's Sign In; while another Send/Receive is under way it waits its turn, answering {"queued": true}, instead of being refused)} — an account without a password asks for it (the "password" dialog); one that signs in with Microsoft and is told there that an administrator of its organisation has to approve MailCraft first gets the page that says what to do next (the account dialog's "approval" page, as `ui.approvalHelp` opens it), unless "quiet""#,
     ),
     (
         "ui.cancelSignIn",
@@ -3688,6 +3688,18 @@ impl MailApp {
                 // for the run (#209).
                 if p.get("quiet").and_then(Value::as_bool) != Some(true) {
                     self.refresh_subscribed();
+                }
+                // The shield's Sign In (owner, 0.12.52: "does nothing"): a Send/Receive under way
+                // refused it, said only at the foot of the window. It waits its turn instead, and
+                // the sign-in page opens once that run is over.
+                if p.get("signIn").and_then(Value::as_bool) == Some(true)
+                    && let Some(account) = p.get("account").and_then(Value::as_u64)
+                {
+                    let r = self.sync_connected_account(account, false);
+                    if r.as_ref().is_ok_and(|v| v.get("queued").is_some()) {
+                        self.status(tl!("The sign-in page opens once the Send/Receive under way has finished.").to_string());
+                    }
+                    return Some(r);
                 }
                 self.start_sync(p)
             }
