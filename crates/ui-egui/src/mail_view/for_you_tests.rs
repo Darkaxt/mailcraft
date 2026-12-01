@@ -435,3 +435,45 @@ fn turned_off_the_pane_stays_with_nothing_selected() {
     let mut harness = window(a);
     assert!(list_width(&mut harness) < 600.0);
 }
+
+#[test]
+fn a_wide_list_has_for_you_and_mails_side_by_side() {
+    // 0.12.53: the reading pane off in a wide window, the two lists side by side, each the whole
+    // height; narrower, one above the other as before.
+    let (mut a, new) = with_new_senders(3);
+    a.execute("view.readingPane", json!({"value": "off"})).unwrap();
+    let mut harness = egui_kittest::Harness::builder()
+        .with_accessibility_check(false)
+        .allow_missing_glyphs()
+        .with_size(vec2(1900.0, 900.0))
+        .with_step_dt(1.0 / 60.0)
+        .build_ui_state(
+            |ui, app: &mut MailApp| {
+                let ctx = ui.ctx().clone();
+                app.logic(&ctx);
+                app.ui(ui);
+            },
+            a,
+        );
+    harness.run_steps(4);
+    let _ = harness.state_mut().execute("ui.dismissReminder", json!({"all": true}));
+    harness.run_steps(3);
+    assert!(harness.state().hit.rect("forYouDivider", 0).is_none());
+    let mails = harness.state().hit.rect("mailsHeading", 0).expect("the Mails heading");
+    let gear = harness.state().hit.rect("forYouGear", 0).expect("For you's title");
+    // The two titles in one row, For you's at the left.
+    assert!(gear.max.x <= mails.min.x, "{gear:?} left of {mails:?}");
+    assert!(mails.center().y - gear.center().y < 6.0 && gear.center().y - mails.center().y < 6.0, "{gear:?} beside {mails:?}");
+    for id in &new {
+        let left = harness.state().hit.rect("forYouMessage", *id).expect("a row in For you");
+        let right = harness.state().hit.rect("message", *id).expect("its row in the list beside");
+        assert!(left.max.x <= right.min.x, "{left:?} left of {right:?}");
+        assert!(right.min.y >= mails.max.y - 0.5, "{right:?} under {mails:?}");
+    }
+}
+
+#[test]
+fn only_a_wide_list_splits() {
+    assert_eq!(for_you_panel::split(900.0), None);
+    assert_eq!(for_you_panel::split(for_you_panel::SIDE_BY_SIDE_W), Some((for_you_panel::SIDE_BY_SIDE_W * 0.4).round()));
+}

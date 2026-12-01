@@ -1706,7 +1706,7 @@ fn special_button(app: &mut MailApp, ui: &mut Ui, r: Rect, (kind, number, on): (
 
 /// The top of the pane: the special folders' buttons (v0.12.12), and the button that puts the pane
 /// away.
-fn pane_top(app: &mut MailApp, ui: &mut Ui, t: &Tokens) {
+fn pane_top(app: &mut MailApp, ui: &mut Ui, t: &Tokens, peek: bool) {
     // The line along the pane's top, and a little air under it.
     ui.add_space(4.0);
     let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), ROW_H), Sense::hover());
@@ -1724,23 +1724,33 @@ fn pane_top(app: &mut MailApp, ui: &mut Ui, t: &Tokens) {
         ui.painter().rect_filled(button, 4.0, if resp.is_pointer_button_down_on() { t.pressed } else { t.hover });
     }
     let c = button.center();
-    ui.painter().add(Shape::line(vec![pos2(c.x + 1.75, c.y - 3.4), pos2(c.x - 1.65, c.y), pos2(c.x + 1.75, c.y + 3.4)], Stroke::new(1.5, t.text)));
-    app.hit.add("folderPaneHide", 0, button);
-    if resp.on_hover_text(tl!("Hide the folder pane")).clicked() {
-        let _ = app.run("view.folderPane", json!({"value": false}));
+    // Over the list while it is hidden, the button keeps the pane beside the list instead.
+    let w = if peek { -1.0 } else { 1.0 };
+    ui.painter().add(Shape::line(
+        vec![pos2(c.x + 1.75 * w, c.y - 3.4), pos2(c.x - 1.65 * w, c.y), pos2(c.x + 1.75 * w, c.y + 3.4)],
+        Stroke::new(1.5, t.text),
+    ));
+    app.hit.add(if peek { "folderPaneKeep" } else { "folderPaneHide" }, 0, button);
+    let tip = if peek { tl!("Show the folder pane") } else { tl!("Hide the folder pane") };
+    if resp.on_hover_text(tip).clicked() {
+        let _ = app.run("view.folderPane", json!({"value": peek}));
     }
 }
 
 /// What is left of the folder pane while it is hidden: a narrow strip with the button that
-/// brings it back, where the button that hid it was.
+/// brings it back, where the button that hid it was, the special folders' buttons, and the
+/// favourites as their icons. Resting the pointer on its empty space for [`PEEK_DELAY`] opens the
+/// whole pane over the list beside it ([`peek`]), until the pointer leaves it.
 pub fn folder_pane_strip(app: &mut MailApp, ui: &mut Ui) {
     let t = Tokens::get(ui.ctx());
-    egui::Panel::left("folders_hidden").exact_size(STRIP_W).resizable(false).frame(egui::Frame::NONE.fill(t.canvas)).show(ui, |ui| {
+    let mut buttons: Vec<Rect> = Vec::new();
+    let strip = egui::Panel::left("folders_hidden").exact_size(STRIP_W).resizable(false).frame(egui::Frame::NONE.fill(t.canvas)).show(ui, |ui| {
         sheet(ui.painter(), ui.max_rect(), &t);
         ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
         ui.add_space(4.0);
         let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), ROW_H), Sense::hover());
         let button = Rect::from_center_size(r.center(), vec2(20.0, 20.0));
+        buttons.push(button);
         let resp = ui.interact(button, ui.scope_id().with("show_pane"), Sense::click());
         if resp.hovered() {
             ui.painter().rect_filled(button, 4.0, if resp.is_pointer_button_down_on() { t.pressed } else { t.hover });
@@ -1756,19 +1766,140 @@ pub fn folder_pane_strip(app: &mut MailApp, ui: &mut Ui) {
         ui.add_space(6.0);
         for b in special_buttons(app) {
             let (row, _) = ui.allocate_exact_size(vec2(ui.available_width(), SPECIAL_W + 4.0), Sense::hover());
-            special_button(app, ui, Rect::from_center_size(row.center(), vec2(SPECIAL_W, SPECIAL_W)), b, &t);
+            let at = Rect::from_center_size(row.center(), vec2(SPECIAL_W, SPECIAL_W));
+            buttons.push(at);
+            special_button(app, ui, at, b, &t);
+        }
+        // Then the favourites, each as its icon, as many as there is room for.
+        let favorites: Vec<Folder> =
+            mailcraft_engine::cmd::folder::favorites(&app.session).into_iter().filter_map(|id| app.session.mailbox.folder(id).cloned()).collect();
+        if !favorites.is_empty() {
+            ui.add_space(4.0);
+            let (rule, _) = ui.allocate_exact_size(vec2(ui.available_width(), 5.0), Sense::hover());
+            ui.painter().hline(rule.x_range().shrink(7.0), rule.center().y, Stroke::new(1.0, t.border_strong));
+        }
+        for f in &favorites {
+            if ui.available_height() < SPECIAL_W + 4.0 {
+                break;
+            }
+            let (row, _) = ui.allocate_exact_size(vec2(ui.available_width(), SPECIAL_W + 4.0), Sense::hover());
+            let at = Rect::from_center_size(row.center(), vec2(SPECIAL_W, SPECIAL_W));
+            buttons.push(at);
+            favorite_button(app, ui, at, f, &t);
         }
     });
+    peek(app, ui, strip.response.rect, &buttons);
+}
+
+/// How long the pointer rests on the hidden pane's strip before the pane opens over the list: long
+/// enough that crossing it on the way to the bar at the window's edge doesn't.
+pub(crate) const PEEK_DELAY: f64 = 0.33;
+
+/// Whether the hidden pane is open over the list after this frame: `open` whether it was, `inside`
+/// whether the pointer is still on it (or on a menu opened from it), `over_empty` whether the
+/// pointer is on the strip's empty space, `since` when it came to rest there, `now` the time.
+pub(crate) fn peek_opens(open: bool, inside: bool, over_empty: bool, since: Option<f64>, now: f64) -> bool {
+    if open { inside } else { over_empty && since.is_some_and(|s| now - s >= PEEK_DELAY) }
+}
+
+/// The whole folder pane over the list while the pointer rests on the strip's empty space (not on
+/// its buttons), closed again once the pointer leaves it.
+fn peek(app: &mut MailApp, ui: &mut Ui, strip: Rect, buttons: &[Rect]) {
+    let ctx = ui.ctx().clone();
+    let state = egui::Id::new("folder_pane_peek");
+    let (open, since) = ctx.data(|d| d.get_temp::<(bool, Option<f64>)>(state)).unwrap_or((false, None));
+    let pointer = ctx.pointer_hover_pos();
+    let now = ctx.input(|i| i.time);
+    let over_empty = pointer.is_some_and(|p| strip.contains(p) && !buttons.iter().any(|b| b.expand(2.0).contains(p)));
+    // (Kept while the pointer moves about the empty space; let go of on a button or off the strip.)
+    let since = if over_empty { since.or(Some(now)) } else { None };
+    let mut shown = None;
+    if open {
+        let size = vec2(app.ui.folder_pane_width.clamp(160.0, 420.0), strip.height());
+        shown = Some(Rect::from_min_size(strip.min, size));
+        let t = Tokens::get(&ctx);
+        egui::Area::new(egui::Id::new("folder_pane_peek_area")).order(egui::Order::Foreground).fixed_pos(strip.min).constrain(false).show(
+            &ctx,
+            |ui| {
+                let rect = Rect::from_min_size(strip.min, size);
+                ui.set_min_size(size);
+                ui.set_max_size(size);
+                ui.painter().add(egui::Shadow { offset: [4, 0], blur: 16, spread: 0, color: t.shadow_popup }.as_shape(rect, 0.0));
+                ui.painter().rect_filled(rect, 0.0, t.canvas);
+                ui.scope_builder(egui::UiBuilder::new().max_rect(rect), |ui| folder_pane_in(app, ui, true));
+            },
+        );
+    }
+    let inside = shown.is_some_and(|r| pointer.is_some_and(|p| r.contains(p)) || egui::Popup::is_any_open(&ctx));
+    let opens = peek_opens(open, inside, over_empty, since, now);
+    let since = if opens { None } else { since };
+    if !opens && let Some(s) = since {
+        ctx.request_repaint_after(std::time::Duration::from_secs_f64((s + PEEK_DELAY - now).max(0.0)));
+    }
+    if opens != open {
+        ctx.request_repaint();
+    }
+    ctx.data_mut(|d| d.insert_temp(state, (opens, since)));
+}
+
+/// One favourite in the hidden pane's strip: the icon of the site its mail comes from, else its
+/// tag, else a folder's; its name under the pointer, and a click opens it.
+fn favorite_button(app: &mut MailApp, ui: &mut Ui, r: Rect, f: &Folder, t: &Tokens) {
+    let resp = ui.interact(r, ui.scope_id().with(("strip_favorite", f.id)), Sense::click());
+    let view = &app.session.view;
+    let on = view.search_folder.is_none() && view.filing.is_none() && view.scope != mailcraft_engine::Scope::Inboxes && view.folder == f.id;
+    if on {
+        ui.painter().rect_filled(r, 4.0, t.checked);
+    } else if resp.hovered() {
+        ui.painter().rect_filled(r, 4.0, if resp.is_pointer_button_down_on() { t.pressed } else { t.hover });
+    }
+    let name = result_folder_label(&app.session.mailbox, f);
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &name));
+    let inner = Rect::from_center_size(r.center(), vec2(16.0, 16.0));
+    if let Some(icon) = crate::sender_images::folder_icon(app, ui.ctx(), f.id) {
+        egui::Image::from_texture(egui::load::SizedTexture::from_handle(&icon.texture))
+            .tint(icon.tint(t.text))
+            .corner_radius(2.0)
+            .paint_at(ui, inner);
+    } else if !f.tag.is_empty() {
+        let galley = ui.painter().layout_no_wrap(f.tag.clone(), regular(13.0), t.text);
+        ui.painter().galley(r.center() - galley.size() / 2.0, galley, t.text);
+    } else {
+        icons::paint(ui.painter(), inner, "folder", t.icon, t.accent);
+    }
+    let unread = app.session.folder_counts().unread(f.id);
+    if unread > 0 {
+        let text = if unread > 99 { "99+".to_string() } else { unread.to_string() };
+        let galley = ui.painter().layout_no_wrap(text, regular(8.5), t.on_accent);
+        let w = (galley.size().x + 5.0).max(11.0);
+        let badge = Rect::from_min_size(pos2(r.max.x - w + 2.0, r.min.y - 1.0), vec2(w, 11.0));
+        ui.painter().rect_filled(badge, 5.5, t.accent);
+        ui.painter().galley(badge.center() - galley.size() / 2.0, galley, t.on_accent);
+    }
+    app.hit.add("stripFavorite", f.id, r);
+    let tip = if unread > 0 { format!("{name} · {unread}") } else { name };
+    if resp.on_hover_text(tip).clicked() {
+        let _ = app.run("folder.select", json!({"id": f.id}));
+    }
 }
 
 /// The folder pane: the unified mailbox, the favourites, then every account's folders; with
 /// [`crate::UiState::folder_tabs`], one of them at a time, picked by the tabs down its left edge.
 pub fn folder_pane(app: &mut MailApp, ui: &mut Ui) {
+    // (Shown beside the list, it isn't over it: hidden again, the strip starts closed.)
+    ui.ctx().data_mut(|d| d.remove::<(bool, Option<f64>)>(egui::Id::new("folder_pane_peek")));
+    folder_pane_in(app, ui, false);
+}
+
+/// The folder pane, beside the list or (`peek`, while it is hidden) over it for a moment.
+fn folder_pane_in(app: &mut MailApp, ui: &mut Ui, peek: bool) {
     let t = Tokens::get(ui.ctx());
-    let panel = egui::Panel::left("folders")
-        .default_size(app.ui.folder_pane_width)
-        .size_range(160.0..=420.0)
-        .resizable(true)
+    let panel = if peek {
+        egui::Panel::left("folders_peek").exact_size(ui.max_rect().width()).resizable(false)
+    } else {
+        egui::Panel::left("folders").default_size(app.ui.folder_pane_width).size_range(160.0..=420.0).resizable(true)
+    };
+    let panel = panel
         // In the dark the pane and the list beside it are told apart by their own colours; on a
         // light window they are nearly one white, and a line parts them.
         .show_separator_line(t.pane_rule)
@@ -1792,7 +1923,7 @@ pub fn folder_pane(app: &mut MailApp, ui: &mut Ui) {
                 .frame(egui::Frame::NONE)
                 .show(ui, |ui| tab_strip(app, ui, &t, tab, &filing_accounts, filing_account));
         }
-        pane_top(app, ui, &t);
+        pane_top(app, ui, &t, peek);
         egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
             // (Counted once per change to the mailbox, not at every frame: `Session::folder_counts`.)
             let counts = app.session.folder_counts();
@@ -2077,7 +2208,9 @@ pub fn folder_pane(app: &mut MailApp, ui: &mut Ui) {
         });
         drag_ghost(app, ui);
     });
-    app.ui.folder_pane_width = shown.response.rect.width();
+    if !peek {
+        app.ui.folder_pane_width = shown.response.rect.width();
+    }
 }
 
 /// A quiet line of text in the pane, where a name would start.
@@ -2557,6 +2690,10 @@ pub(crate) mod tests;
 #[cfg(test)]
 #[path = "nav_drop_tests.rs"]
 mod drop_tests;
+
+#[cfg(test)]
+#[path = "nav_peek_tests.rs"]
+mod peek_tests;
 
 #[cfg(test)]
 #[path = "nav_unified_tests.rs"]

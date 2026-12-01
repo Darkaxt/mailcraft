@@ -549,9 +549,17 @@ fn list_header(app: &mut MailApp, ui: &mut Ui, for_you: Option<(usize, bool)>) -
     // fork (v0.12.46): over For you, its title in the tabs' font, how many it lists, Show all and
     // the gear, in a row of their own under the controls (0.12.51). All and Unread go to the
     // Mails heading under it: they filter that list (For you is unread mail anyway).
+    // Side by side (0.12.53), For you's over its column and the Mails heading over the list
+    // beside it, in the same row.
     if let Some((shown, more)) = for_you {
         let top = r.min.y + HEADER_H - lift;
-        let title = Rect::from_min_max(pos2(r.min.x + TEXT_LEFT - 15.0, top + 2.0), pos2(rows_end, top + 24.0));
+        let side = for_you_panel::split(r.width());
+        let title_end = side.map_or(rows_end, |w| r.min.x + w - 8.0);
+        let title = Rect::from_min_max(pos2(r.min.x + TEXT_LEFT - 15.0, top + 2.0), pos2(title_end, top + 24.0));
+        if let Some(w) = side {
+            let mails = Rect::from_min_max(pos2(r.min.x + w + 1.0, top - 2.0), pos2(r.max.x, top + 28.0));
+            for_you_panel::mails_heading(app, ui, mails, lane_width(app));
+        }
         return crate::for_you_view::header(app, ui, title, shown, more, SENDER_TEXT);
     }
     // The tabs.
@@ -960,13 +968,23 @@ fn list(app: &mut MailApp, ui: &mut Ui) {
     // fork: For you above the list, its rows in a scroll of their own; the focus brought into
     // view in the list it is in.
     let focused_section = rows.iter().take(section).position(|r| Some((r.id, r.copy)) == focus);
-    let section_seen = if section > 0 {
+    let (section_seen, beside) = if section > 0 {
         let look = Look { drawn: &drawn, focus, shade: false };
         let reveal_section = focused_section.filter(|_| reveal).map(|i| (i, centered));
         let rows = rows.get(..section).unwrap_or_default();
         for_you_panel::show(app, ui, rows, row_h, look, swipe_scope, reveal_section, !show_all_placed)
     } else {
-        Vec::new()
+        (Vec::new(), None)
+    };
+    // Side by side, the list is drawn in its column right of For you's.
+    let mut column: Ui;
+    let ui: &mut Ui = match beside {
+        Some(r) => {
+            column = ui.new_child(egui::UiBuilder::new().id_salt("mails_column").max_rect(r));
+            column.spacing_mut().item_spacing = vec2(0.0, 0.0);
+            &mut column
+        }
+        None => ui,
     };
     let reveal = reveal && focused_section.is_none();
     let outer = ui.available_rect_before_wrap();

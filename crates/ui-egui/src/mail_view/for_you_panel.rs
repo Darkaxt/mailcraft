@@ -3,7 +3,9 @@
 //! fork: For you as a list of its own above the message list (v0.12.45): its rows with a scroll
 //! of their own (its title is the list header's, v0.12.46), the divider under it that the owner
 //! drags, and the Mails heading of the list below, with All and Unread. Both lists are in view at
-//! once; the list below still lists every message, For you's among them.
+//! once; the list below still lists every message, For you's among them. In a wide list (the
+//! reading pane off, or a very wide window) the two sit side by side instead, each the list's
+//! whole height ([`split`], owner, 0.12.53).
 
 use egui::{CursorIcon, Rect, Sense, Stroke, Ui, pos2, vec2};
 use mailcraft_engine::list::Row;
@@ -25,6 +27,28 @@ pub(super) const MAILS_H: f32 = 36.0;
 const TAB_TEXT: f32 = 13.0;
 /// The line under For you's rows with Show all, when the header has no room for it.
 const SHOW_ALL_H: f32 = 30.0;
+/// From this width on, For you and the list beside it sit side by side.
+pub(super) const SIDE_BY_SIDE_W: f32 = 1100.0;
+/// How much of the width For you takes side by side.
+const SIDE_SHARE: f32 = 0.4;
+
+/// How wide For you's column is in a list `width` wide when the two lists sit side by side, or
+/// `None` while it is too narrow for that and they are one above the other.
+pub(super) fn split(width: f32) -> Option<f32> {
+    (width >= SIDE_BY_SIDE_W).then(|| (width * SIDE_SHARE).round())
+}
+
+/// The Mails heading in `mails`: its name where the rows' text starts, All and Unread at its
+/// right, short of the scroll bar's lane, `lane_w` wide.
+pub(super) fn mails_heading(app: &mut MailApp, ui: &mut Ui, mails: Rect, lane_w: f32) {
+    let t = Tokens::get(ui.ctx());
+    let end = mails.max.x - lane_w - 8.0;
+    let left = mails.min.x + TEXT_LEFT + 1.0;
+    let w = paint_clipped(ui.painter(), pos2(left, mails.center().y), (end - left).max(0.0), tl!("Mails"), bold(SENDER_TEXT), t.text);
+    app.hit.add("mailsHeading", 0, mails);
+    let band = Rect::from_min_max(pos2(mails.min.x, mails.min.y + 4.0), mails.max);
+    filter_tabs(app, ui, band, mails.center().y, left + w + 24.0, end, TAB_TEXT, true);
+}
 
 /// How tall For you is in `room` with `rows` rows of `row_h`, `wanted` tall (0: its share of
 /// `room`): at least a row, never so tall that the list below has fewer than
@@ -39,9 +63,11 @@ pub(super) fn height(room: f32, rows: usize, row_h: f32, extra: f32, wanted: f32
 }
 
 /// Draws For you's `rows` at the top of `ui`, the divider and the Mails heading, and moves its
-/// cursor under them.
+/// cursor under them; side by side ([`split`]), For you's column at the left of `ui`, the whole
+/// height, and its cursor under all of it (the Mails heading is the header's then).
 /// `reveal`: the row to bring into view; `show_all_row`: Show all ends the list (the header had no
-/// room for it). The rows drawn, for the swipe that may be on one.
+/// room for it). The rows drawn, for the swipe that may be on one, and side by side where the
+/// list beside For you goes.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn show(
     app: &mut MailApp,
@@ -52,12 +78,16 @@ pub(super) fn show(
     scope: crate::swipe::Scope,
     reveal: Option<(usize, bool)>,
     show_all_row: bool,
-) -> Vec<Id> {
+) -> (Vec<Id>, Option<Rect>) {
     let t = Tokens::get(ui.ctx());
     let outer = ui.available_rect_before_wrap();
     let extra = if show_all_row { SHOW_ALL_H } else { 0.0 };
+    let side = split(outer.width());
     let (h, least, most) = height(outer.height() - MAILS_H, rows.len(), row_h, extra, app.ui.for_you_height);
-    let panel = Rect::from_min_size(outer.min, vec2(outer.width(), h));
+    let panel = match side {
+        Some(w) => Rect::from_min_size(outer.min, vec2(w, outer.height())),
+        None => Rect::from_min_size(outer.min, vec2(outer.width(), h)),
+    };
     let lane_w = lane_width(app);
     let content = rows.len() as f32 * row_h + extra;
     let overlay = app.overlay_scroll_bars;
@@ -91,6 +121,13 @@ pub(super) fn show(
             }
         });
     });
+    if let Some(w) = side {
+        // A line between the two, the list beside For you right of it.
+        let x = outer.min.x + w;
+        ui.painter().vline(x, outer.y_range(), Stroke::new(1.0, t.border_strong));
+        ui.advance_cursor_after_rect(outer);
+        return (seen, Some(Rect::from_min_max(pos2(x + 1.0, outer.min.y), outer.max)));
+    }
     // The divider: a line, stronger under the pointer and while dragged.
     let divider = Rect::from_min_size(pos2(outer.min.x, panel.max.y), vec2(outer.width(), DIVIDER_H));
     let resp = ui
@@ -107,12 +144,7 @@ pub(super) fn show(
     // The list below's heading, in For you's title's font, with All and Unread at its right:
     // they filter that list.
     let mails = Rect::from_min_size(pos2(outer.min.x, divider.max.y), vec2(outer.width(), MAILS_H));
-    let end = mails.max.x - lane_w - 8.0;
-    let left = mails.min.x + TEXT_LEFT + 1.0;
-    let w = paint_clipped(ui.painter(), pos2(left, mails.center().y), (end - left).max(0.0), tl!("Mails"), bold(SENDER_TEXT), t.text);
-    app.hit.add("mailsHeading", 0, mails);
-    let band = Rect::from_min_max(pos2(mails.min.x, mails.min.y + 4.0), mails.max);
-    filter_tabs(app, ui, band, mails.center().y, left + w + 24.0, end, TAB_TEXT, true);
+    mails_heading(app, ui, mails, lane_w);
     ui.advance_cursor_after_rect(Rect::from_min_max(outer.min, mails.max));
-    seen
+    (seen, None)
 }
