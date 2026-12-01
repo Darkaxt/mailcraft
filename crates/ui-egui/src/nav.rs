@@ -1806,7 +1806,7 @@ pub(crate) fn peek_opens(open: bool, inside: bool, over_empty: bool, since: Opti
 /// its buttons), closed again once the pointer leaves it.
 fn peek(app: &mut MailApp, ui: &mut Ui, strip: Rect, buttons: &[Rect]) {
     let ctx = ui.ctx().clone();
-    let state = egui::Id::new("folder_pane_peek");
+    let state = egui::Id::unique("folder_pane_peek");
     let (open, since) = ctx.data(|d| d.get_temp::<(bool, Option<f64>)>(state)).unwrap_or((false, None));
     let pointer = ctx.pointer_hover_pos();
     let now = ctx.input(|i| i.time);
@@ -1818,7 +1818,7 @@ fn peek(app: &mut MailApp, ui: &mut Ui, strip: Rect, buttons: &[Rect]) {
         let size = vec2(app.ui.folder_pane_width.clamp(160.0, 420.0), strip.height());
         shown = Some(Rect::from_min_size(strip.min, size));
         let t = Tokens::get(&ctx);
-        egui::Area::new(egui::Id::new("folder_pane_peek_area")).order(egui::Order::Foreground).fixed_pos(strip.min).constrain(false).show(
+        egui::Area::new(egui::Id::unique("folder_pane_peek_area")).order(egui::Order::Foreground).fixed_pos(strip.min).constrain(false).show(
             &ctx,
             |ui| {
                 let rect = Rect::from_min_size(strip.min, size);
@@ -1887,7 +1887,7 @@ fn favorite_button(app: &mut MailApp, ui: &mut Ui, r: Rect, f: &Folder, t: &Toke
 /// [`crate::UiState::folder_tabs`], one of them at a time, picked by the tabs down its left edge.
 pub fn folder_pane(app: &mut MailApp, ui: &mut Ui) {
     // (Shown beside the list, it isn't over it: hidden again, the strip starts closed.)
-    ui.ctx().data_mut(|d| d.remove::<(bool, Option<f64>)>(egui::Id::new("folder_pane_peek")));
+    ui.ctx().data_mut(|d| d.remove::<(bool, Option<f64>)>(egui::Id::unique("folder_pane_peek")));
     folder_pane_in(app, ui, false);
 }
 
