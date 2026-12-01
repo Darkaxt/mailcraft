@@ -70,6 +70,8 @@ pub(crate) struct Host {
 }
 
 impl Host {
+    // (Asked only where a smartcard is reached through PC/SC here: Linux and FreeBSD.)
+    #[cfg_attr(not(any(target_os = "linux", target_os = "freebsd", test)), allow(dead_code))]
     pub(crate) fn pin_for(&self, token: &TokenRef) -> Option<Pin> {
         let pins = self.pins.lock().ok()?;
         pins.iter().find(|(t, _)| t == token).map(|(_, p)| Pin::new(p.expose().to_string()))
