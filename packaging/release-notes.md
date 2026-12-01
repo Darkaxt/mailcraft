@@ -1,3 +1,11 @@
+**MailCraft 0.12.52** — signed and encrypted mail, faster search, and the newest fixes from the original project
+- Encrypted mail you receive (S/MIME or OpenPGP) opens where you read it, with the certificate or key already on this PC or your smartcard. What it says stays in memory only.
+- New mail can be Digitally signed (Options › Sign, or Always per account under Digital Signatures). A message that can't be signed waits in the Outbox instead of going unsigned.
+- Search shows results as it finds them, with "Searching…" until it is done. A word search lists the best matches first (when the list is by date), keeps conversations together, and labels where each word was found beside the folder name.
+- The tag filter in All mail scrolls instead of running off the window, and the empty band above the list controls is gone when For you is shown.
+- A mailbox file open in MailCraft is locked against other programs saving over it.
+- Updates still come only from this fork and only when you click Update now. Everything from 0.12.51 stays.
+
 **MailCraft 0.12.51** — changelog in the update window, For you per view, and the newest fixes from the original project
 - The update window now shows what changed in each version you don't have yet, instead of a fixed "fixes a security problem" line.
 - For you in the Inbox lists only mail in the Inbox. Mail your rules filed into folders is raised in All mail's For you, and the per-folder "always" switch applies there.
