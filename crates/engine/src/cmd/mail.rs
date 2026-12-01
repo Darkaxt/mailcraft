@@ -490,7 +490,7 @@ const MAX_OPEN: usize = 1_000;
 /// (by date, as they are grouped) and it is one of the list's, and whether it is open: for the
 /// keys, without building the list.
 fn focused_conversation(s: &Session) -> Option<bool> {
-    if s.view.sort != crate::SortBy::Date {
+    if !matches!(s.view.sort, crate::SortBy::Date | crate::SortBy::Relevance) {
         return None;
     }
     if !s.view.conversations {

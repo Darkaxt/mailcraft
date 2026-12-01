@@ -107,11 +107,10 @@ fn what_is_equal_in_the_arrangement_stays_newest_first() {
 #[test]
 fn a_free_text_search_lists_by_relevance_and_gives_the_arrangement_back() {
     let mut s = Session::at(crate::sample::mailbox(NOW, 0), NOW, 0);
-    s.run("view.sort", &json!({"by": "subject", "descending": false})).unwrap();
     // Keywords alone keep the arrangement.
     s.run("view.search", &json!({"query": "has:attachment"})).unwrap();
     let _ = s.rows();
-    assert_eq!((s.view.sort, s.view.sort_descending), (SortBy::Subject, false));
+    assert_eq!(s.view.sort, SortBy::Date);
     // Free text lists the best matches first.
     s.run("view.search", &json!({"query": "atlas"})).unwrap();
     let _ = s.rows();
@@ -120,6 +119,14 @@ fn a_free_text_search_lists_by_relevance_and_gives_the_arrangement_back() {
     s.run("view.sort", &json!({"by": "size", "descending": true})).unwrap();
     let _ = s.rows();
     assert_eq!(s.view.sort, SortBy::Size);
+    s.run("view.search", &json!({"query": ""})).unwrap();
+    let _ = s.rows();
+    assert_eq!((s.view.sort, s.view.sort_descending), (SortBy::Date, true));
+    // An arrangement picked on purpose stays through a search.
+    s.run("view.sort", &json!({"by": "subject", "descending": false})).unwrap();
+    s.run("view.search", &json!({"query": "atlas"})).unwrap();
+    let _ = s.rows();
+    assert_eq!((s.view.sort, s.view.sort_descending), (SortBy::Subject, false));
     s.run("view.search", &json!({"query": ""})).unwrap();
     let _ = s.rows();
     assert_eq!((s.view.sort, s.view.sort_descending), (SortBy::Subject, false));

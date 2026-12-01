@@ -2885,7 +2885,8 @@ impl Session {
         let query = self.search_query();
         let free_text = (0..query.len()).any(|index| query.text_of(index).is_some());
         match (free_text, self.view.sort_before_search) {
-            (true, None) => {
+            // (Only the default arrangement by date: one picked on purpose stays.)
+            (true, None) if self.view.sort == SortBy::Date => {
                 self.view.sort_before_search = Some((self.view.sort, self.view.sort_descending));
                 self.view.sort = SortBy::Relevance;
                 self.view.sort_descending = true;
@@ -3917,7 +3918,7 @@ impl Session {
     /// Whether a row of the list may stand for more than one message: a conversation's, or a
     /// run of one sender's messages (`view.senderGroups`, in a list by date).
     pub fn rows_group(&self) -> bool {
-        self.view.conversations || (self.prefs.sender_groups && self.view.sort == SortBy::Date)
+        self.view.conversations || (self.prefs.sender_groups && matches!(self.view.sort, SortBy::Date | SortBy::Relevance))
     }
 
     pub fn acting_on(&mut self) -> Vec<Id> {

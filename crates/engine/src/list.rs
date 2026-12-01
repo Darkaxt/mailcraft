@@ -549,7 +549,9 @@ pub(crate) fn listing(
     }
 
     let mut out: Vec<Row> = Vec::new();
-    if s.view.conversations && s.view.sort == SortBy::Date {
+    // (By relevance too: a search's conversation then sorts where its best match does.)
+    let grouped = matches!(s.view.sort, SortBy::Date | SortBy::Relevance);
+    if s.view.conversations && grouped {
         // One row per conversation, where its newest (or, ascending, oldest) message sorts: the
         // messages of one thread with one topic (#795).
         let threads = s.threads();
@@ -591,7 +593,7 @@ pub(crate) fn listing(
         if !s.view.open.is_empty() {
             out = opened(s, &threads, out);
         }
-    } else if s.prefs.sender_groups && s.view.sort == SortBy::Date {
+    } else if s.prefs.sender_groups && grouped {
         out = by_sender(s, &shown);
     } else {
         out.extend(shown.iter().map(|m| Row::of(m, 0)));
@@ -671,7 +673,9 @@ fn scored(rows: &mut [Row], scores: &HashMap<Id, SearchScore>) {
         return;
     }
     for row in rows {
-        if let Some(score) = scores.get(&row.id) {
+        // A conversation's row shows the best match among its messages.
+        let best = std::iter::once(&row.id).chain(&row.members).filter_map(|id| scores.get(id)).max_by_key(|score| score.score);
+        if let Some(score) = best {
             row.score = Some(score.score);
             row.score_detail = score.detail.clone();
         }
