@@ -117,7 +117,7 @@ fn a_draft_is_made_and_sent_from_the_address_chosen_here_not_the_accounts_main_a
     server.state().mailbox.messages.get_mut(&done.id).unwrap().from = "owner@example.org".into();
     let whole =
         DraftUp { change_key: done.change_key.clone(), from: Some(alias), ..whole_draft(&done.id, "Hi", "Hello.", &[], Vec::new(), Vec::new()) };
-    let sent = run(&server, Vec::new(), vec![SendUp { message: 5, draft: Some(whole), mime: None }]);
+    let sent = run(&server, Vec::new(), vec![SendUp { message: 5, draft: Some(whole), mime: None, discard: String::new() }]);
     assert!(matches!(sent.sent.as_slice(), [d] if d.outcome == SendOutcome::Sent), "{:?} {:?}", sent.sent, sent.errors);
     let sent_items = server.state().well_known("sentitems");
     let state = server.state();
