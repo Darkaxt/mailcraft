@@ -3212,7 +3212,9 @@ dependencies = [
  "arboard",
  "base64 0.23.1",
  "block2 0.6.2",
+ "cms",
  "cryptoki",
+ "der 0.8.3",
  "dispatch2",
  "eframe",
  "egui",
@@ -3231,10 +3233,14 @@ dependencies = [
  "mailcraft-jmap",
  "mailcraft-link",
  "mailcraft-mcp",
+ "mailcraft-mime",
+ "mailcraft-mime-model",
  "mailcraft-model",
  "mailcraft-names",
  "mailcraft-net",
+ "mailcraft-openpgp",
  "mailcraft-proto",
+ "mailcraft-smime",
  "mailcraft-spell",
  "mailcraft-time",
  "mailcraft-ui-egui",
@@ -3245,6 +3251,9 @@ dependencies = [
  "objc2-user-notifications 0.3.2",
  "p256 0.14.0",
  "p384 0.14.0",
+ "pgp",
+ "rand 0.8.8",
+ "rcgen",
  "rfd",
  "ring",
  "rsa 0.10.0",
@@ -3361,6 +3370,7 @@ dependencies = [
  "thiserror 2.0.21",
  "unicode-general-category",
  "unicode-segmentation",
+ "zeroize",
 ]
 
 [[package]]
@@ -3577,7 +3587,9 @@ dependencies = [
 name = "mailcraft-openpgp"
 version = "0.12.51"
 dependencies = [
+ "aes-kw",
  "ed25519-dalek",
+ "hkdf 0.12.4",
  "mailcraft-names",
  "pgp",
  "proptest",
@@ -3587,6 +3599,8 @@ dependencies = [
  "sha2 0.10.9",
  "sha3",
  "thiserror 2.0.21",
+ "x25519-dalek",
+ "zeroize",
 ]
 
 [[package]]
@@ -3612,6 +3626,7 @@ name = "mailcraft-smime"
 version = "0.12.51"
 dependencies = [
  "aes 0.9.4",
+ "aes-gcm",
  "cbc",
  "cms",
  "const-oid 0.10.3",

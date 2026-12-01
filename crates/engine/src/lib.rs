@@ -43,6 +43,9 @@ mod conversations;
 pub mod counts;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod dav_raw;
+pub mod decrypt;
+#[cfg(test)]
+mod decrypt_tests;
 mod digital_signature;
 #[cfg(test)]
 mod digital_signature_tests;
@@ -58,6 +61,10 @@ mod launchable_tests;
 pub mod list;
 #[cfg(test)]
 mod load_where_tests;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod mailbox_lock;
+#[cfg(test)]
+mod mailbox_lock_tests;
 #[cfg(test)]
 mod mailbox_readers_tests;
 pub mod mark;

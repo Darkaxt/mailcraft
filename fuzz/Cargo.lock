@@ -1520,6 +1520,7 @@ dependencies = [
  "thiserror 2.0.21",
  "unicode-general-category",
  "unicode-segmentation",
+ "zeroize",
 ]
 
 [[package]]
@@ -1565,6 +1566,7 @@ dependencies = [
  "mailcraft-tnef",
  "mailcraft-vcard",
  "serde_json",
+ "zeroize",
 ]
 
 [[package]]
@@ -1667,11 +1669,14 @@ version = "0.12.51"
 name = "mailcraft-openpgp"
 version = "0.12.51"
 dependencies = [
+ "aes-kw",
+ "hkdf",
  "mailcraft-names",
  "pgp",
  "sha2 0.10.9",
  "sha3",
  "thiserror 2.0.21",
+ "zeroize",
 ]
 
 [[package]]
@@ -1695,6 +1700,7 @@ name = "mailcraft-smime"
 version = "0.12.51"
 dependencies = [
  "aes 0.9.4",
+ "aes-gcm",
  "cbc",
  "cms",
  "const-oid 0.10.2",
