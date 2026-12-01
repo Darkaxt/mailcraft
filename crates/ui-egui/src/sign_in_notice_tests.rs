@@ -231,6 +231,12 @@ fn the_question_stays_up_long_enough() {
 #[test]
 fn the_shields_sign_in_waits_for_a_run_under_way() {
     let (mut app, _, account) = headless();
+    // (A host that can sync: without one the run would be refused before it could wait.)
+    app.services.sync = Some(Box::new(|_: mailcraft_model::sync::SyncRequest| {
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::mem::forget(tx);
+        rx
+    }));
     app.note_sign_in_error(account, approval::GOOGLE_NEEDS_SIGN_IN);
     // A round under way, this account still to come in it, as nobody asked for it.
     app.session.driver.round.queue.push_back((account, true));
