@@ -1,3 +1,10 @@
+**MailCraft 0.12.53** — For you beside your mail, a folder strip that opens on hover, and the newest fixes from the original project
+- In a wide window, For you and Mails sit side by side instead of one above the other.
+- With the folder pane collapsed, its strip shows your favourite folders by their icons, and opens the whole pane while the mouse rests on its empty space.
+- Sign In from the title bar's shield while a Send/Receive is running now waits for it to finish and then opens the sign-in page, instead of doing nothing.
+- From the original project: searches saved as Favorites, encrypted mail to Bcc recipients, Japanese kanji shapes, right-to-left layouts, and a window that opens on smaller graphics chips.
+- Updates still come only from this fork and only when you click Update now. Everything from 0.12.52 stays.
+
 **MailCraft 0.12.52** — signed and encrypted mail, faster search, and the newest fixes from the original project
 - Encrypted mail you receive (S/MIME or OpenPGP) opens where you read it, with the certificate or key already on this PC or your smartcard. What it says stays in memory only.
 - New mail can be Digitally signed (Options › Sign, or Always per account under Digital Signatures). A message that can't be signed waits in the Outbox instead of going unsigned.
