@@ -28,7 +28,7 @@ fn prompt_in(language: &str, theme: &str) -> Window {
     app.execute("ui.language", json!({"language": language})).unwrap();
     app.ui.attachment_previews = true;
     app.session.mailbox.message_mut(A).unwrap().attachments = vec![Attachment::new("notes.pdf", "application/pdf", b"%PDF-1.7 test".to_vec())];
-    app.services.attachment_preview = Some(Host { pdf: true, images: false, render: Box::new(|_| std::sync::mpsc::channel().1) });
+    app.services.attachment_preview = Some(Host { pdf: true, images: false, craft: Vec::new(), render: Box::new(|_| std::sync::mpsc::channel().1) });
     app.run("mail.select", json!({"id": A})).unwrap();
     h.run_steps(9);
     let chip = h.state().hit.rect_in(0, "attachment", attachment_key(A, 0)).unwrap().center();

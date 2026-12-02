@@ -12,7 +12,6 @@ use eframe::{
     egui_wgpu::WgpuSetup,
     wgpu::{Backends, DeviceDescriptor, DeviceType, Dx12SwapchainKind, Limits, MemoryHints},
 };
-use std::sync::Arc;
 
 /// The limits to ask the device for: the `wanted` ones, lowered to what the `adapter` offers
 /// wherever it offers less.

@@ -116,7 +116,7 @@ const MORE: [(&str, fn(&mut Window)); 16] = [
         let Ok(m) = app.session.mailbox.message_mut(13) else { return };
         m.attachments = vec![Attachment::new("notes.pdf", "application/pdf", b"%PDF-1.7 test".to_vec())];
         app.services.attachment_preview =
-            Some(crate::attachment_preview::Host { pdf: true, images: false, render: Box::new(|_| std::sync::mpsc::channel().1) });
+            Some(crate::attachment_preview::Host { pdf: true, images: false, craft: Vec::new(), render: Box::new(|_| std::sync::mpsc::channel().1) });
         app.run("mail.select", json!({"id": 13})).unwrap();
         h.run_steps(9);
         if let Some(chip) = h.state().hit.rect_in(0, "attachment", crate::reading::attachment_key(13, 0)) {

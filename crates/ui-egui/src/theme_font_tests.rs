@@ -392,7 +392,7 @@ fn the_japanese_face_goes_in_front_of_the_fallbacks_only_in_japanese() {
     // Asked again, nothing changes and it is not put in twice.
     assert!(!super::prefer_japanese(&mut fonts, Some(&face), true));
     assert!(fonts.families.values().all(|faces| faces.iter().filter(|n| *n == super::JAPANESE_FACE).count() == 1));
-    draws(fonts.clone());
+    draws(fonts.clone(), &system);
     // Out of Japanese, the fonts are as they were, the face gone too.
     assert!(super::prefer_japanese(&mut fonts, Some(&face), false));
     assert_eq!(fonts.families, before.families);
