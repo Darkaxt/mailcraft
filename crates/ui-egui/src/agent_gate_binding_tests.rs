@@ -278,6 +278,7 @@ const ROWS: &[(&str, &str, Setup)] = &[
     ("ui.senderImages", "{}", Setup::None),
     ("ui.desktopAlerts", r#"{"newMail": true}"#, Setup::None),
     ("ui.closeToTray", r#"{"value": true}"#, Setup::None),
+    ("ui.startAtSignIn", r#"{"value": true}"#, Setup::None),
     ("ui.backups", r#"{"value": true}"#, Setup::None),
     ("ui.backupFolder", "{}", Setup::None),
     ("ui.repliesInWindow", "{}", Setup::None),

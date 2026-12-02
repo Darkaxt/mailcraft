@@ -741,6 +741,8 @@ const SETTINGS: &[&str] = &[
     "ui.folderIcons",
     "ui.desktopAlerts",
     "ui.closeToTray",
+    // Starting with Windows (fork): a change to what runs at sign-in, the owner's.
+    "ui.startAtSignIn",
     // Backups off, or put somewhere else (v0.12.9).
     "ui.backups",
     "ui.backupFolder",

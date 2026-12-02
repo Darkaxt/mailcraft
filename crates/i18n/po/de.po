@@ -18505,6 +18505,11 @@ msgid "Start"
 msgstr "Beginn"
 
 #. interface
+#: crates/ui-egui/src/backstage.rs
+msgid "Start MailCraft when you sign in to Windows, with its window hidden in the system tray. Needs Close to system tray."
+msgstr ""
+
+#. interface
 #: crates/ui-egui/src/opening.rs
 #, fuzzy
 msgid "Start Over and Replace It"
@@ -18526,6 +18531,11 @@ msgstr "Startdatum"
 #: crates/engine/src/cmd/tasks/status.rs
 msgid "Start date:"
 msgstr "Startdatum:"
+
+#. command label, interface
+#: crates/ui-egui/src/backstage.rs crates/ui-egui/src/lib.rs
+msgid "Start in the tray when I sign in"
+msgstr ""
 
 #. interface
 #: crates/ui-egui/src/backstage.rs

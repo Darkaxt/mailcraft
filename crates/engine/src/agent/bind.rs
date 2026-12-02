@@ -163,6 +163,7 @@ pub fn object(id: &str) -> Option<Object> {
         | "ui.senderImages"
         | "ui.desktopAlerts"
         | "ui.closeToTray"
+        | "ui.startAtSignIn"
         | "ui.backups"
         | "ui.backupFolder"
         | "ui.repliesInWindow"

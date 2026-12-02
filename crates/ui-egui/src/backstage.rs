@@ -1039,6 +1039,19 @@ fn options(app: &mut MailApp, ui: &mut Ui, t: &Tokens) {
         if switch.changed() {
             let _ = app.run("ui.closeToTray", json!({"value": on}));
         }
+        // Started with Windows, out of sight in the tray (fork): only while closing goes there.
+        #[cfg(target_os = "windows")]
+        {
+            let mut start = app.ui.start_at_sign_in;
+            let switch =
+                ui.add_enabled(app.ui.close_to_tray, egui::Checkbox::new(&mut start, tl!("Start in the tray when I sign in"))).on_hover_text(tl!(
+                    "Start MailCraft when you sign in to Windows, with its window hidden in the system tray. Needs Close to system tray."
+                ));
+            app.hit.add("optionStartAtSignIn", 0, switch.rect);
+            if switch.changed() {
+                let _ = app.run("ui.startAtSignIn", json!({"value": start}));
+            }
+        }
         #[cfg(any(target_os = "linux", target_os = "freebsd"))]
         ui.label(tl!("On Wayland, restart MailCraft after enabling this option. A reachable X11/XWayland server and a system tray are required."));
     }

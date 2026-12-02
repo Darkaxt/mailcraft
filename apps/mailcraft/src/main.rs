@@ -114,6 +114,10 @@ mod settings_unread_tests;
 mod shared_calendar_flow;
 #[cfg(test)]
 mod shared_send_flow;
+#[cfg(target_os = "windows")]
+mod sign_in_start;
+#[cfg(all(test, target_os = "windows"))]
+mod sign_in_start_tests;
 mod signing;
 #[cfg(test)]
 mod signing_interop_tests;
@@ -227,6 +231,9 @@ impl eframe::App for App {
         }
         self.0.logic(ctx);
         save_prefs_as_they_change(&self.0);
+        // Started with Windows, in the tray (fork): only while closing goes to the tray.
+        #[cfg(target_os = "windows")]
+        sign_in_start::follow(self.0.ui.start_at_sign_in && self.0.ui.close_to_tray);
         // Another mailbox file opened in the window (or File › New): the lock follows it (#517).
         if let Some(guard) = &self.4
             && !self.0.is_opening()
@@ -1889,18 +1896,23 @@ fn main() -> eframe::Result {
         return Err(eframe::Error::AppCreation("headless mode requires --control and --control-agents-only, with no files or --hidden".into()));
     }
     let updates = (!headless).then(HostUpdates::of_this_copy).flatten();
-    // What a start after an update carries on: the same mailbox and control port (#fork).
+    // What a start after an update, or at sign-in (fork), carries on: the same mailbox and
+    // control port (#fork).
+    let mut carried: Vec<std::ffi::OsString> = Vec::new();
+    if let Some(path) = mailbox_path.as_ref().filter(|p| p.is_absolute()) {
+        carried.extend(["--mailbox".into(), path.clone().into_os_string()]);
+    }
+    if let Some(port) = control_port {
+        carried.extend(["--control".into(), port.to_string().into()]);
+    }
+    if control_agents_only {
+        carried.push("--control-agents-only".into());
+    }
+    #[cfg(target_os = "windows")]
+    if !headless && !sample && prefs_enabled() {
+        sign_in_start::keep_args(carried.clone());
+    }
     if updates.is_some() {
-        let mut carried: Vec<std::ffi::OsString> = Vec::new();
-        if let Some(path) = mailbox_path.as_ref().filter(|p| p.is_absolute()) {
-            carried.extend(["--mailbox".into(), path.clone().into_os_string()]);
-        }
-        if let Some(port) = control_port {
-            carried.extend(["--control".into(), port.to_string().into()]);
-        }
-        if control_agents_only {
-            carried.push("--control-agents-only".into());
-        }
         self_update::keep_start_args(carried);
     }
     let update_start = match &updates {

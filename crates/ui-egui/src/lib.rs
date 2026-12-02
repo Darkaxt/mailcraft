@@ -1067,6 +1067,10 @@ pub struct UiState {
     /// Desktop: the close button hides the window while mail and reminders keep running.
     #[serde(deserialize_with = "theme::lenient_bool")]
     pub close_to_tray: bool,
+    /// Desktop (Windows, fork): MailCraft starts in the tray when the owner signs in, the window
+    /// staying hidden (only with `close_to_tray`; off until the owner turns it on).
+    #[serde(deserialize_with = "theme::lenient_bool")]
+    pub start_at_sign_in: bool,
     /// Desktop: a compressed copy of the mailbox once a day (v0.12.9, [`backup`]); off until
     /// the owner turns it on and chooses where (0.12.11: backup is always a choice).
     #[serde(deserialize_with = "theme::lenient_bool")]
@@ -1280,6 +1284,7 @@ impl Default for UiState {
             high_contrast: false,
             animations: motion::Motion::default(),
             close_to_tray: false,
+            start_at_sign_in: false,
             backups: false,
             backup_folder: None,
             close_to_tray_notice_seen: false,
@@ -1721,6 +1726,12 @@ pub const UI_COMMANDS: &[(&str, &str, &str, &str)] = &[
     ("ui.googleClientId", "Google Desktop Application ID", "File › Options", r#"{"value": string (empty: the build's own)}"#),
     ("ui.rememberSignIn", "Remember Passwords and Sign-Ins", "File › Options", r#"{"value"?: bool (default: toggle)}"#),
     ("ui.closeToTray", "Close to system tray", "File › Options › General", r#"{"value"?: bool (default: toggle)}"#),
+    (
+        "ui.startAtSignIn",
+        "Start in the tray when I sign in",
+        "File › Options › General",
+        r#"{"value"?: bool (default: toggle)} — Windows: MailCraft starts hidden in the tray when you sign in (with Close to system tray on)"#,
+    ),
     (
         "ui.backups",
         "Back up every day",
@@ -3810,6 +3821,15 @@ impl MailApp {
                     Some(_) => return Some(Err("value must be a boolean".into())),
                 };
                 self.ui.close_to_tray = value;
+                Ok(json!({"value": value}))
+            }
+            "ui.startAtSignIn" => {
+                let value = match p.get("value") {
+                    None => !self.ui.start_at_sign_in,
+                    Some(Value::Bool(value)) => *value,
+                    Some(_) => return Some(Err("value must be a boolean".into())),
+                };
+                self.ui.start_at_sign_in = value;
                 Ok(json!({"value": value}))
             }
             "ui.rememberSignIn" => {
