@@ -633,13 +633,10 @@ pub(crate) fn bar(
         }))
         .show(ui, |ui| {
             let line = |ui: &mut Ui| {
-                crate::icons::paint(
-                    ui.painter(),
-                    egui::Rect::from_min_size(ui.cursor().min + vec2(0.0, if stacked { 0.0 } else { 11.0 }), vec2(18.0, 18.0)),
-                    "info",
-                    t.icon,
-                    t.accent,
-                );
+                let down = vec2(0.0, if stacked { 0.0 } else { 11.0 });
+                // The icon starts the line: at the left edge, or the right in Hebrew.
+                let corner = if crate::rtl::is_rtl() { ui.max_rect().right_top() - vec2(18.0, 0.0) } else { ui.cursor().min };
+                crate::icons::paint(ui.painter(), egui::Rect::from_min_size(corner + down, vec2(18.0, 18.0)), "info", t.icon, t.accent);
                 ui.add_space(24.0);
                 if stacked {
                     ui.scope(|ui| {
@@ -664,22 +661,18 @@ pub(crate) fn bar(
             if stacked {
                 ui.vertical(|ui| {
                     ui.add_space(8.0);
-                    ui.allocate_ui_with_layout(
-                        vec2(ui.available_width(), text_high.max(18.0) + 4.0),
-                        egui::Layout::left_to_right(egui::Align::Min),
-                        |ui| {
-                            ui.spacing_mut().item_spacing = vec2(10.0, 0.0);
-                            line(ui);
-                        },
-                    );
+                    ui.allocate_ui_with_layout(vec2(ui.available_width(), text_high.max(18.0) + 4.0), crate::rtl::row_layout(), |ui| {
+                        ui.spacing_mut().item_spacing = vec2(10.0, 0.0);
+                        line(ui);
+                    });
                     ui.add_space(4.0);
-                    ui.horizontal_wrapped(|ui| {
+                    crate::rtl::line_wrapped(ui, |ui| {
                         ui.spacing_mut().item_spacing = vec2(10.0, 6.0);
                         press(ui);
                     });
                 });
             } else {
-                ui.horizontal_centered(|ui| {
+                crate::rtl::centered(ui, |ui| {
                     ui.spacing_mut().item_spacing = vec2(10.0, 0.0);
                     line(ui);
                     press(ui);

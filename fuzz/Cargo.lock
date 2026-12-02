@@ -1565,6 +1565,7 @@ dependencies = [
  "mailcraft-spell",
  "mailcraft-tnef",
  "mailcraft-vcard",
+ "mailcraft-zimbra",
  "serde_json",
  "zeroize",
 ]
@@ -1673,6 +1674,7 @@ dependencies = [
  "hkdf",
  "mailcraft-names",
  "pgp",
+ "rand_core 0.6.4",
  "sha2 0.10.9",
  "sha3",
  "thiserror 2.0.21",
@@ -1753,6 +1755,15 @@ dependencies = [
  "mailcraft-model",
  "mailcraft-names",
  "mailcraft-time",
+]
+
+[[package]]
+name = "mailcraft-zimbra"
+version = "0.12.52"
+dependencies = [
+ "mailcraft-ews",
+ "mailcraft-model",
+ "serde_json",
 ]
 
 [[package]]

@@ -579,6 +579,8 @@ mod sender_trust_tests;
 #[cfg(test)]
 mod sender_warnings_tests;
 #[cfg(test)]
+mod shared_namespace_tests;
+#[cfg(test)]
 mod shown_text_tests;
 #[cfg(test)]
 mod spelling_tests;
@@ -592,3 +594,5 @@ mod sync_driver_tests;
 mod tests;
 #[cfg(test)]
 mod undo_removes_mail_tests;
+#[cfg(test)]
+mod zimbra_account_tests;

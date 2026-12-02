@@ -71,6 +71,9 @@ mod file_launcher;
 #[cfg(windows)]
 mod recent_attachments;
 // OpenPGP keys kept in GnuPG, through gpg-agent (#30): signing and decrypting (parts 5 and 6) use it.
+mod encrypting;
+#[cfg(test)]
+mod encrypting_tests;
 #[cfg_attr(not(test), expect(dead_code, reason = "#30 part 5 signs through it"))]
 mod gpg_agent;
 #[cfg(test)]
@@ -79,7 +82,6 @@ mod gpg_agent_tests;
 mod graph_folders_flow;
 #[cfg(test)]
 mod graph_mail_flow;
-#[cfg(any(target_os = "windows", test))]
 mod graphics;
 mod headless;
 mod install;
@@ -379,6 +381,18 @@ fn opened_files() -> Option<&'static opened_files::Opened> {
 /// Where the log files live: `logs` in the preferences folder (see `logging`).
 fn log_dir() -> Option<PathBuf> {
     Some(prefs_path()?.parent()?.join("logs"))
+}
+
+/// The switch for testing Zimbra accounts: `MAILCRAFT_ZIMBRA=1`. Off, Add Account doesn't offer
+/// them, `account.add` and every `sync.zimbra*` command refuse, and a Zimbra account already in a
+/// mailbox opens, shows its mail and isn't kept in step.
+fn zimbra_switch() -> bool {
+    let on = std::env::var("MAILCRAFT_ZIMBRA").is_ok_and(|value| value.trim() == "1");
+    static SAID: std::sync::Once = std::sync::Once::new();
+    if on {
+        SAID.call_once(|| log::info!("Zimbra account setup is enabled for testing only; Send/Receive sync is not available (MAILCRAFT_ZIMBRA=1)"));
+    }
+    on
 }
 
 /// Runs without preferences (`MAILCRAFT_NO_PREFS`, agents' test runs) neither read nor write them,
@@ -1313,6 +1327,7 @@ fn services(
     let autodiscover_ctx = ctx.clone();
     let (keys_ctx, keys_store) = (ctx.clone(), secrets::store());
     let attachment_preview = attachment_render::service(&ctx);
+    let revoke_ctx = ctx.clone();
     let (sync_ctx, sign_in_ctx, graph_ctx, mx_ctx, test_ctx) = (ctx.clone(), ctx.clone(), ctx.clone(), ctx.clone(), ctx);
     let sync_cancel = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
     let cancel = sync_cancel.clone();
@@ -1399,6 +1414,17 @@ fn services(
         sign_in: Some(Box::new(move |request| {
             let ctx = sign_in_ctx.clone();
             background(&sign_in_ctx, "sign-in", move || sign_in(&ctx, request, headless))
+        })),
+        // A removed Google account's grant is revoked at Google (RFC 7009) on a thread of its
+        // own; the token is moved in for that one call. Only the outcome is logged, never why.
+        revoke_google: Some(Box::new(move |token: String| {
+            background(&revoke_ctx, "google-revoke", move || {
+                let revoked = mailcraft_net::oauth::revoke_google(&token).is_ok();
+                if !revoked {
+                    log::info!("a Google sign-in could not be revoked");
+                }
+                revoked
+            })
         })),
         graph: Some(Box::new({
             let host = host.clone();
@@ -2000,6 +2026,9 @@ fn main() -> eframe::Result {
     // (see graphics.rs).
     #[cfg(target_os = "windows")]
     graphics::configure(&mut options, eframe::wgpu::Backends::from_env(), eframe::wgpu::Dx12SwapchainKind::from_env());
+    // Ask the device for no more than the graphics chip offers, so a smaller one (a Raspberry Pi)
+    // still opens the window (#2069). After the Windows probe, which judges by what eframe wants.
+    graphics::fit_limits_to_adapter(&mut options);
     if let Some(window) = restored {
         options.viewport = window.apply(options.viewport);
     }

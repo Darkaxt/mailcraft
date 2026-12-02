@@ -35,9 +35,12 @@ impl Startup {
             let (mailbox, path, unavailable, unchecked, damaged) =
                 (arrival.mailbox, arrival.path, arrival.unavailable, arrival.unchecked, arrival.damaged);
             let mut session = Session::new(mailbox);
+            session.zimbra = crate::zimbra_switch();
             let kept = path.is_some();
             session.path = path;
             session.index_words = true;
+            // A draft that is to be Encrypted is kept Encrypted to the owner's own key (#30).
+            session.sealer = Some(std::sync::Arc::new(crate::encrypting::DraftSealer::new()));
             // Calendar and contacts servers (#209) ship switched off: `MAILCRAFT_DAV=1` turns
             // them on, until they are ready.
             session.dav_enabled = std::env::var("MAILCRAFT_DAV").is_ok_and(|v| v == "1");

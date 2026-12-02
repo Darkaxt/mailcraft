@@ -8,6 +8,7 @@
 //! servers in `mailcraft-proto`.
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable)]
 
+mod accounts;
 mod address;
 mod archive;
 pub mod auth_results;
@@ -26,6 +27,7 @@ pub mod device_limits;
 #[cfg(test)]
 mod device_limits_tests;
 pub mod digital_signature;
+pub mod encrypting;
 mod ews_server;
 pub mod folder_sites;
 #[cfg(test)]
@@ -81,10 +83,12 @@ pub mod thread_index;
 pub mod unsubscribe;
 pub mod update;
 pub mod words;
+mod zimbra_server;
 pub mod zoned;
 
 use serde::{Deserialize, Serialize};
 
+pub use accounts::AccountRow;
 pub use address::{Address, MAX_ADDRESS, format_list, format_list_capped, is_valid_email, mailbox_address};
 pub use calendar::{
     Attendee, Calendar, CalendarOwner, Event, Freq, ListedTwice, MAX_JOIN_LINK, MAX_OPENED_CALENDARS, Occurrence, OnlineMeeting, OnlineProvider,
@@ -103,10 +107,10 @@ pub use load_limit::{MIN_ITEM_BYTES, from_json};
 pub use mailbox::{
     ACCOUNT_ROW_COLORS, Account, AccountKind, AsWritten, BETWEEN_MAILBOXES, COPY_INTO_ARCHIVE, COPY_INTO_OUTBOX, COPY_OUT_OF_ARCHIVE, Category,
     DRAFT_MOVED_INTO_OUTBOX, Directory, DownloadInFull, FOLDERS_NOT_DELETED_YET, FOLDERS_STAY_YET, Folder, FolderCounts, FolderKind, FollowUp,
-    FollowUpsSettled, GREY_CATEGORY, GraphSwitch, IMPORTED, INTO_ARCHIVE, INTO_OUTBOX, ImapStatus, MAX_CATEGORIES, MAX_FOLDER_DEPTH, MAX_FOLDERS,
-    MAX_FOLLOW_UP_AHEAD, MAX_RULES, MAX_SHARED, MAX_SNOOZE_AHEAD, MAX_SNOOZE_REFUSALS, MOVED_INTO_OUTBOX, MailIdentity, Mailbox, OAuth,
-    OAuthProvider, ONLY_SERVER_FOLDERS, PALETTE, Pending, PendingFollowUp, Queued, Security, Server, ServerFavorites, ServerFolder, Settled, Snooze,
-    categories_read_only_text, category_key, lead_rank, leads, sort_as_listed,
+    FollowUpsSettled, GREY_CATEGORY, GraphSwitch, HOLDS_ONLY, IMPORTED, INTO_ARCHIVE, INTO_OUTBOX, ImapStatus, MAX_CATEGORIES, MAX_FOLDER_DEPTH,
+    MAX_FOLDERS, MAX_FOLLOW_UP_AHEAD, MAX_RULES, MAX_SEARCH_FAVORITES, MAX_SEARCH_QUERY, MAX_SHARED, MAX_SNOOZE_AHEAD, MAX_SNOOZE_REFUSALS,
+    MOVED_INTO_OUTBOX, MailIdentity, Mailbox, OAuth, OAuthProvider, ONLY_SERVER_FOLDERS, PALETTE, Pending, PendingFollowUp, Queued, SearchFavorite,
+    Security, Server, ServerFavorites, ServerFolder, Settled, Snooze, categories_read_only_text, category_key, lead_rank, leads, sort_as_listed,
 };
 pub use mailcraft_time as time;
 pub use message::{
@@ -133,6 +137,7 @@ pub mod rule_conflicts;
 pub use signature::Signature;
 pub use task::{LocalTasks, MAX_TASK_GONE, SharedTaskList, SharedTaskLists, Task, TaskFields, TaskGone, TaskPatch};
 pub use thread_index::{Joined, ThreadIndex, ThreadKey};
+pub use zimbra_server::ZimbraServer;
 
 /// An item's identity inside one mailbox. 0 means "not assigned yet".
 pub type Id = u64;
@@ -208,6 +213,8 @@ mod account_categories_tests;
 mod account_color_tests;
 #[cfg(test)]
 mod account_order_tests;
+#[cfg(test)]
+mod accounts_tests;
 #[cfg(test)]
 mod archive_tests;
 #[cfg(test)]
