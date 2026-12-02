@@ -379,6 +379,8 @@ fn the_japanese_face_goes_in_front_of_the_fallbacks_only_in_japanese() {
     let mut fonts = font_definitions_with(&system);
     fonts.font_data.insert("AMessage".into(), std::sync::Arc::new(egui::FontData::from_static(A_FONT)));
     fonts.families.insert(FontFamily::Name("font-a-message".into()), vec!["AMessage".into(), "SystemFallback0".into()]);
+    // (The fork's provider gives egui a fallback's data when it is first needed: here, at once.)
+    fonts.font_data.insert("SystemFallback0".into(), std::sync::Arc::new(egui::FontData::from_static(A_FONT)));
     let before = fonts.clone();
     let face = std::sync::Arc::new(egui::FontData::from_static(A_FONT));
     assert!(super::prefer_japanese(&mut fonts, Some(&face), true));
