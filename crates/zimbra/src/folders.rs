@@ -127,6 +127,8 @@ fn walk(folder: &Value, parent: &str, depth: usize, out: &mut Listing) {
             unread: clamp(unread),
             counted: total.is_some(),
             well_known: own,
+            // (Zimbra's name is the one shown: no separate label from the provider.)
+            provider_name: String::new(),
         });
         id
     };
