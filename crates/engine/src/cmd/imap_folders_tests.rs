@@ -41,7 +41,7 @@ fn result(account: Id, folders_changed: Vec<ImapFolderDone>, listed: Vec<ListedF
 }
 
 fn listed(remote: &str, parent: &str, name: &str) -> ListedFolder {
-    ListedFolder { remote: remote.into(), kind: FolderKind::Custom, parent: parent.into(), name: name.into() }
+    ListedFolder { remote: remote.into(), kind: FolderKind::Custom, parent: parent.into(), name: name.into(), holds_only: false }
 }
 
 /// A folder renamed here is asked of the next run as a rename of its mailbox; a folder deleted
