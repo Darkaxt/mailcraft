@@ -2745,6 +2745,13 @@ fn jobs_given_up(mb: &mut Mailbox, account: Id, listed: &[mailcraft_model::sync:
     if tied.is_empty() {
         return (freed, made);
     }
+    // The fork's renames and moves here queue the server's change (v0.12.14): what is done below
+    // follows the server's own listing, so nothing it does is for the server to repeat.
+    let queued_before: HashSet<Id> = mb
+        .queued
+        .iter()
+        .filter_map(|q| if let Queued::MoveFolder { account: a, folder } = q { (*a == account).then_some(*folder) } else { None })
+        .collect();
     // The kind the listing gives each path, the first listed of a path being the one, and the
     // path it gives each standard kind.
     let mut kinds: HashMap<&str, FolderKind> = HashMap::with_capacity(listed.len());
@@ -2808,6 +2815,7 @@ fn jobs_given_up(mb: &mut Mailbox, account: Id, listed: &[mailcraft_model::sync:
         }
         freed.insert(id);
     }
+    mb.queued.retain(|q| !matches!(q, Queued::MoveFolder { account: a, folder } if *a == account && !queued_before.contains(folder)));
     (freed, made)
 }
 

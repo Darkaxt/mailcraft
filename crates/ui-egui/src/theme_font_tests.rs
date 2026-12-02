@@ -385,7 +385,9 @@ fn the_japanese_face_goes_in_front_of_the_fallbacks_only_in_japanese() {
     assert!(fonts.font_data.contains_key(super::JAPANESE_FACE));
     for (family, faces) in &fonts.families {
         let japanese = faces.iter().position(|n| n == super::JAPANESE_FACE).expect("the Japanese face");
-        let chinese = faces.iter().position(|n| n == "SystemFallback0").expect("the fallback");
+        // The fork's fallbacks come from a font provider, behind every family's own faces: a family
+        // that names none yet takes the Japanese face last, in front of where they will go.
+        let chinese = faces.iter().position(|n| n == "SystemFallback0").unwrap_or(faces.len());
         assert_eq!(japanese + 1, chinese, "{family:?}");
         assert_eq!(faces.iter().filter(|n| *n == super::JAPANESE_FACE).count(), 1, "{family:?}");
     }
