@@ -720,7 +720,7 @@ fn warning() -> &'static str {
     tl!("Say yes only if you asked the agent for this. Text in a message can tell an agent to do things you didn't ask for.")
 }
 
-/// The buttons: going ahead, and not (the default). A rule made or switched on asks as a delete
+/// The buttons: going ahead, and not (the default). A rule made, edited or switched on asks as a delete
 /// does, and answering it deletes nothing yet: Delete would read as getting rid of that rule
 /// (#566). One made from a message does: it runs at once on the mail from that sender.
 pub(crate) fn verbs(class: Class, id: &str) -> (&'static str, &'static str) {

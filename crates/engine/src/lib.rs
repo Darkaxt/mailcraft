@@ -36,6 +36,7 @@ pub mod backup;
 mod backup_tests;
 pub mod catalog;
 pub mod cmd;
+pub mod columns;
 pub mod composing;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod content_index;
@@ -82,6 +83,8 @@ mod opening_tests;
 mod openpgp_signature_tests;
 mod parking;
 mod picture_fit;
+pub mod print;
+pub mod print_views;
 pub mod private_keys;
 #[cfg(test)]
 #[allow(dead_code)]
@@ -104,6 +107,7 @@ pub mod store;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod store_before;
 pub mod sync_driver;
+pub mod system_fonts;
 #[cfg(any(test, feature = "test-support"))]
 pub mod test_support;
 mod undo;
@@ -566,6 +570,8 @@ mod list_sort_tests;
 mod many_folders_tests;
 #[cfg(test)]
 mod pop_out_tests;
+#[cfg(test)]
+mod print_tests;
 #[cfg(test)]
 mod read_header_kept_tests;
 #[cfg(test)]

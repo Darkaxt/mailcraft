@@ -23,6 +23,8 @@ pub enum Form {
     Task(Box<task::TaskForm>),
     /// Add Account, and the settings of an account that exists.
     Account(Box<account::AccountForm>),
+    /// Explicit discovery of GNOME accounts, for linking or independent account setup.
+    GnomeAccounts(Box<crate::gnome_accounts::Import>),
     /// The colour categories: recolour, rename, delete, add.
     Categories(Box<categories::CategoriesForm>),
     /// The mail rules, and a builder for a new one.
@@ -50,6 +52,7 @@ impl Form {
             "task" => Form::Task(Box::new(task::TaskForm::new(s, params))),
             "editTask" => Form::Task(Box::new(task::TaskForm::edit(s, params)?)),
             "account" => Form::Account(Box::new(account::AccountForm::open(app, params)?)),
+            "gnomeAccounts" => Form::GnomeAccounts(Box::new(crate::gnome_accounts::Import::open(app)?)),
             "categories" => Form::Categories(Box::new(categories::CategoriesForm::new(s, params)?)),
             "rules" => Form::Rules(Box::new(rules::RulesForm::new(s, params))),
             "filing" => Form::Filing(Box::new(crate::filing::FilingForm::new(params))),
@@ -66,6 +69,7 @@ impl Form {
             Form::Contact(f) => f.name(),
             Form::Task(f) => f.name(),
             Form::Account(_) => "account",
+            Form::GnomeAccounts(_) => "gnomeAccounts",
             Form::Categories(_) => "categories",
             Form::Rules(_) => "rules",
             Form::Filing(_) => "filing",
@@ -81,6 +85,7 @@ impl Form {
             Form::Contact(f) => f.title(),
             Form::Task(f) => f.title(),
             Form::Account(f) => f.title(),
+            Form::GnomeAccounts(_) => tl!("Import accounts from GNOME…").to_string(),
             Form::Categories(_) => tl!("Categories").to_string(),
             Form::Rules(_) => tl!("Rules").to_string(),
             Form::Filing(_) => tl!("Where Should This Mail Go?").to_string(),
@@ -95,11 +100,20 @@ impl Form {
             Form::Event(_) | Form::Task(_) => 580.0,
             Form::Contact(_) => 540.0,
             Form::Account(_) => crate::account_setup::WIDTH,
+            Form::GnomeAccounts(_) => crate::gnome_accounts::WIDTH,
             Form::Categories(_) => 420.0,
             Form::Rules(_) => 620.0,
             Form::Filing(_) => 660.0,
             Form::SearchFolder(_) => 600.0,
             Form::Junk(_) => junk::WIDTH,
+        }
+    }
+
+    /// The dialog's height in points.
+    pub fn height(&self) -> Option<f32> {
+        match self {
+            Form::Rules(_) => Some(680.0),
+            _ => None,
         }
     }
 
@@ -110,6 +124,13 @@ impl Form {
             Form::Contact(f) => f.show(app, ui),
             Form::Task(f) => f.show(app, ui),
             Form::Account(f) => f.show(app, ui),
+            Form::GnomeAccounts(f) => {
+                let (setup, close) = f.show(app, ui);
+                if let Some(setup) = setup {
+                    *self = Form::Account(Box::new(setup));
+                }
+                close
+            }
             Form::Categories(f) => f.show(app, ui),
             Form::Rules(f) => f.show(app, ui),
             Form::Filing(f) => f.show(app, ui),
@@ -170,7 +191,7 @@ impl Form {
             Form::Event(f) => f.editing(),
             Form::Contact(f) => f.editing(),
             Form::Task(f) => f.editing(),
-            Form::Account(_) | Form::Categories(_) | Form::Rules(_) | Form::Filing(_) | Form::SearchFolder(_) | Form::Junk(_) => None,
+            Form::Account(_) | Form::GnomeAccounts(_) | Form::Categories(_) | Form::Rules(_) | Form::Filing(_) | Form::SearchFolder(_) | Form::Junk(_) => None,
         }
     }
 
@@ -183,7 +204,7 @@ impl Form {
             Form::Contact(f) => f.dirty(),
             Form::Task(f) => f.dirty(),
             Form::SearchFolder(f) => f.dirty(),
-            Form::Account(_) | Form::Categories(_) | Form::Rules(_) | Form::Filing(_) | Form::Junk(_) => false,
+            Form::Account(_) | Form::GnomeAccounts(_) | Form::Categories(_) | Form::Rules(_) | Form::Filing(_) | Form::Junk(_) => false,
         }
     }
 
@@ -202,7 +223,7 @@ impl Form {
             Form::Contact(f) => ("contact", f.subject()),
             Form::Task(f) => ("task", f.subject().to_string()),
             Form::SearchFolder(f) => ("search folder", f.title()),
-            Form::Account(_) | Form::Categories(_) | Form::Rules(_) | Form::Filing(_) | Form::Junk(_) => return None,
+            Form::Account(_) | Form::GnomeAccounts(_) | Form::Categories(_) | Form::Rules(_) | Form::Filing(_) | Form::Junk(_) => return None,
         };
         self.changed().then(|| serde_json::json!({"form": form, "title": title}))
     }
@@ -5559,11 +5580,14 @@ pub(crate) mod rules {
         /// The dialog, with the builder unfolded when there are no rules yet. With a `folder`, as
         /// Always Move Messages From This Sender opens it, the builder is unfolded and filled in to
         /// move the mail of the selected message's sender (or message `id`'s) there.
+        /// With `params["edit"]`, opens the builder with that rule's current values for editing.
         pub fn new(s: &Session, params: &Value) -> RulesForm {
             let first_category = s.mailbox.every_category().into_iter().next().map(|c| c.name).unwrap_or_default();
-            let mut f = RulesForm { open: s.mailbox.rules.is_empty(), first_category, focus: true, ..Default::default() };
+            let mut f = RulesForm { first_category, focus: true, ..Default::default() };
             f.choose(&s.mailbox, account_in_view(s));
             f.reset();
+            // On an empty mailbox the builder is unfolded: there is nothing else to show.
+            f.open = s.mailbox.rules.is_empty();
             if let Some(destination) = params.get("destination").and_then(Value::as_u64).filter(|id| s.mailbox.folder(*id).is_some()) {
                 f.destination = Some(destination);
                 f.first_folder = destination;
@@ -5572,7 +5596,11 @@ pub(crate) mod rules {
                 f.server = false;
             }
             if let Some(folder) = params.get("folder").and_then(Value::as_u64) {
-                f.fill_from_message(s, folder, params.get("id").and_then(Value::as_u64).or(s.sel.focus()));
+                f.fill_from_message(s, folder, params.get("id").and_then(Value::as_u64).or(s.reading()));
+            }
+            // (fork: Rules › Edit from elsewhere opens the fork's editor, for a rule kept here.)
+            if let Some(edit_id) = params.get("edit").and_then(Value::as_u64) {
+                f.edit_rule(&s.mailbox, edit_id);
             }
             f
         }
@@ -5617,6 +5645,11 @@ pub(crate) mod rules {
 
         /// Show the rules of `account`: a new rule is for its mail, and moves it to its folders.
         fn choose(&mut self, mb: &Mailbox, account: Id) {
+            // The rule being edited is the other account's: the edit ends (saved, it would change
+            // that rule while this list is shown).
+            if self.editing.is_some() && account != self.account {
+                self.reset();
+            }
             let before = self.account;
             self.account = account;
             self.preview_folder = mb.folder_of_kind(account, FolderKind::Inbox).or_else(|| mb.inbox()).unwrap_or(0);
@@ -5673,8 +5706,8 @@ pub(crate) mod rules {
             if !exceptions.is_empty() {
                 params["exceptions"] = json!(exceptions);
             }
-            if self.alert {
-                params["alert"] = json!(true);
+            if self.alert || self.editing.is_some() {
+                params["alert"] = json!(self.alert);
             }
             // (0 is a rule for every account's mail: named outright, or a rule with no account
             // would be for the account of the folder in view.)
@@ -5733,7 +5766,8 @@ pub(crate) mod rules {
                 return Some(tl!("A rule needs something to do: an action, or a desktop alert."));
             }
             let acts = self.acts.iter().all(|a| match a.kind {
-                kind if kind.takes_folder() => a.folder != 0,
+                // (A gone folder too: the rule would file nowhere, or somewhere it didn't.)
+                kind if kind.takes_folder() => self.folders.iter().any(|f| f.0 == a.folder),
                 Do::Categorize => !a.category.trim().is_empty(),
                 _ => true,
             });
@@ -5942,6 +5976,7 @@ pub(crate) mod rules {
                     self.open = !self.open;
                     self.focus = self.open;
                 }
+                // The builder.
                 if self.open {
                     add = self.builder(ui, &mut pass, &categories, place.as_ref(), held);
                 }
@@ -6081,6 +6116,7 @@ pub(crate) mod rules {
                 run = Some(("rules.preview", params));
             }
             if let Some((command, params)) = run {
+                let opened_dialog = command == "ui.dialog";
                 match app.execute(command, params) {
                     Ok(v) => {
                         self.error.clear();
@@ -6115,6 +6151,10 @@ pub(crate) mod rules {
                         self.preview = None;
                         self.ran = None;
                     }
+                }
+                // If a dialog was opened, close this form so the new dialog shows
+                if opened_dialog {
+                    return true;
                 }
             }
             close
@@ -6229,8 +6269,12 @@ pub(crate) mod rules {
                     let width = (ui.available_width() - if many { 30.0 } else { 0.0 }).max(60.0);
                     match a.kind {
                         Do::Move | Do::Copy => {
-                            let current =
-                                folders.iter().find(|f| f.0 == a.folder).map_or_else(|| tl!("Choose a folder").to_string(), |f| shown(&f.1, 200));
+                            let current = match folders.iter().find(|f| f.0 == a.folder) {
+                                Some(f) => shown(&f.1, 200),
+                                // An edited rule's folder that is gone since.
+                                None if a.folder != 0 => tl!("The folder is gone: choose another").to_string(),
+                                None => tl!("Choose a folder").to_string(),
+                            };
                             egui::ComboBox::from_id_salt(("do_folder", i)).width(width).selected_text(current).truncate().show_ui(ui, |ui| {
                                 for (id, path) in folders {
                                     if ui.selectable_label(*id == a.folder, shown(path, 200)).clicked() {

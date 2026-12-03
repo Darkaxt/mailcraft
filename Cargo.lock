@@ -3230,6 +3230,7 @@ dependencies = [
  "mailcraft-engine",
  "mailcraft-ews",
  "mailcraft-host",
+ "mailcraft-i18n",
  "mailcraft-jmap",
  "mailcraft-link",
  "mailcraft-mcp",
@@ -3252,6 +3253,7 @@ dependencies = [
  "p256 0.14.0",
  "p384 0.14.0",
  "pgp",
+ "quick-xml 0.42.0",
  "rand 0.8.8",
  "rcgen",
  "rfd",
@@ -3354,6 +3356,7 @@ dependencies = [
  "mailcraft-model",
  "mailcraft-names",
  "mailcraft-openpgp",
+ "mailcraft-print",
  "mailcraft-pst",
  "mailcraft-smime",
  "mailcraft-spell",
@@ -3605,6 +3608,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "mailcraft-print"
+version = "0.16.0"
+dependencies = [
+ "flate2",
+ "image",
+ "mailcraft-html",
+ "mailcraft-link",
+ "pdf-writer",
+ "skrifa 0.50.0",
+ "subsetter",
+]
+
+[[package]]
 name = "mailcraft-proto"
 version = "0.12.53"
 dependencies = [
@@ -3701,6 +3717,7 @@ dependencies = [
  "mailcraft-model",
  "mailcraft-names",
  "mailcraft-net",
+ "mailcraft-print",
  "mailcraft-pst",
  "mailcraft-spell",
  "mailcraft-time",
@@ -4736,6 +4753,18 @@ checksum = "112d82ceb8c5bf524d9af484d4e4970c9fd5a0cc15ba14ad93dccd28873b0629"
 dependencies = [
  "digest 0.11.3",
  "hmac 0.13.0",
+]
+
+[[package]]
+name = "pdf-writer"
+version = "0.15.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f5e456864a7a304047bff84977dc6fb162bd956475d40ba50b2dcecaada7f753"
+dependencies = [
+ "bitflags 2.13.2",
+ "itoa",
+ "memchr",
+ "ryu",
 ]
 
 [[package]]
@@ -5800,6 +5829,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "ryu"
+version = "1.0.23"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9774ba4a74de5f7b1c1451ed6cd5285a32eddb5cccb8cc655a4e50009e06477f"
+
+[[package]]
 name = "same-file"
 version = "1.0.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6405,6 +6440,15 @@ name = "strsim"
 version = "0.11.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7da8b5736845d9f2fcb837ea5d9e2628564b3b043a70948a3f0b778838c5fb4f"
+
+[[package]]
+name = "subsetter"
+version = "0.2.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "38803281d1c23166c5ebcb455439a5d2afe711cc909cf88af72448c297756ad6"
+dependencies = [
+ "rustc-hash 2.1.3",
+]
 
 [[package]]
 name = "subtle"
