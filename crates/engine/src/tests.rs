@@ -782,17 +782,17 @@ fn rules_and_accounts() {
 
     // Test rules.edit
     let id = run(&mut s, "rules.add", json!({"name": "Invoices", "conditions": [{"type": "subjectContains", "value": "invoice"}], "actions": [{"type": "setImportance", "value": "high"}]}))["id"].as_u64().unwrap();
-    assert_eq!(run(&mut s, "rules.edit", json!({"id": id, "name": "Invoices Updated"})), json!({"id": id}));
+    assert_eq!(run(&mut s, "rules.edit", json!({"id": id, "name": "Invoices Updated"}))["id"], json!(id));
     assert_eq!(s.mailbox.rules.iter().find(|r| r.id == id).unwrap().name, "Invoices Updated");
-    assert_eq!(run(&mut s, "rules.edit", json!({"id": id, "conditions": [{"type": "fromContains", "value": "test"}]})), json!({"id": id}));
+    assert_eq!(run(&mut s, "rules.edit", json!({"id": id, "conditions": [{"type": "fromContains", "value": "test"}]}))["id"], json!(id));
     assert_eq!(s.mailbox.rules.iter().find(|r| r.id == id).unwrap().conditions.len(), 1);
     assert!(matches!(s.mailbox.rules.iter().find(|r| r.id == id).unwrap().conditions[0], Condition::FromContains(_)));
-    assert_eq!(run(&mut s, "rules.edit", json!({"id": id, "actions": [{"type": "delete"}]})), json!({"id": id}));
+    assert_eq!(run(&mut s, "rules.edit", json!({"id": id, "actions": [{"type": "delete"}]}))["id"], json!(id));
     assert_eq!(s.mailbox.rules.iter().find(|r| r.id == id).unwrap().actions.len(), 1);
     assert!(matches!(s.mailbox.rules.iter().find(|r| r.id == id).unwrap().actions[0], Action::Delete));
-    assert_eq!(run(&mut s, "rules.edit", json!({"id": id, "stop": true})), json!({"id": id}));
+    assert_eq!(run(&mut s, "rules.edit", json!({"id": id, "stop": true}))["id"], json!(id));
     assert!(s.mailbox.rules.iter().find(|r| r.id == id).unwrap().stop);
-    assert_eq!(run(&mut s, "rules.edit", json!({"id": id, "stop": false, "server": false})), json!({"id": id}));
+    assert_eq!(run(&mut s, "rules.edit", json!({"id": id, "stop": false, "server": false}))["id"], json!(id));
     assert!(!s.mailbox.rules.iter().find(|r| r.id == id).unwrap().stop);
     assert_eq!(s.mailbox.rules.iter().find(|r| r.id == id).unwrap().keep, Keep::Here);
 

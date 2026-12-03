@@ -715,7 +715,9 @@ pub(crate) fn rule_for_edit(s: &Session, existing: &Rule, v: &Value) -> Result<R
         return Err(fail("the server hasn't said yet whether it made this rule: change it after the next Send/Receive"));
     }
     // A rule is for the mail it was made for; `account` only says which (the Rules dialog's).
-    if let Some(account) = p::id_strict(v, "account")?
+    // (fork: `0` names a rule for every account's mail, as `rules.add` takes it.)
+    let named = if v.get("account").and_then(Value::as_u64) == Some(0) { Some(0) } else { p::id_strict(v, "account")? };
+    if let Some(account) = named
         && account != existing.account
     {
         return Err(fail("a rule stays for the mail of its own account: make a new one for another account's"));
@@ -1282,6 +1284,8 @@ fn edit(s: &mut Session, v: &Value) -> CmdResult {
     let here = rule.keep == Keep::Here && rule.server.is_none();
     if here {
         rule.validation().map_err(bad)?;
+        // A definition that checks out is repaired (the fork's edit made it anew).
+        rule.repair.clear();
         if rule.conditions != existing.conditions || rule.actions != existing.actions {
             rule.merged_from.clear();
         }

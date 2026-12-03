@@ -355,7 +355,9 @@ fn the_web_pictures_a_message_shows_are_handed_to_the_print_and_none_is_fetched(
         let Some(crate::dialogs::Dialog::Print(d)) = h.state_mut().dialog.take() else { panic!("no dialog") };
         d.request().clone()
     };
-    // Pictures the owner hasn't let show: nothing of the window's is handed over.
+    // Pictures the owner hasn't let show: nothing of the window's is handed over. (The fork
+    // shows web pictures by default: switched off here.)
+    h.state_mut().ui.download_pictures = false;
     let r = request(&mut h);
     assert!(r.pictures_shown.is_empty() && r.web_pictures.is_empty());
     // Let show: what has come is, and nothing more is asked for.
