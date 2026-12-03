@@ -48,6 +48,7 @@ const OTHER_WRITERS: &[(&str, &str)] = &[
         "the attachments' scan verdicts beside the mailbox: content hashes and threat names, never a sender's bytes",
     ),
     ("apps/mailcraft/src/control_server.rs", "the control channel's key"),
+    ("apps/mailcraft/src/controld.rs", "ControlD's classifications of domains, kept with the pictures (fork)"),
     ("apps/mailcraft/src/desktop_icons.rs", "the desktop's entry for the program"),
     ("apps/mailcraft/src/diagnostics.rs", "its tests"),
     ("apps/mailcraft/src/favorites_organisation_flow.rs", "its tests"),

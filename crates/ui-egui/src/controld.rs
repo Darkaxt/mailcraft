@@ -347,11 +347,15 @@ pub(crate) fn arrivals(app: &mut MailApp, ctx: &egui::Context) {
         }
         _ => {}
     }
-    // Kept while working offline: asked about once back online.
-    if app.controld.arrived.is_empty() || app.offline() {
+    // Kept while working offline: asked about once back online. What earlier frames queued is
+    // handed over even when nothing new is waiting.
+    if app.offline() {
         return;
     }
     tick(app, ctx);
+    if app.controld.arrived.is_empty() {
+        return;
+    }
     while let Some(id) = app.controld.arrived.front().copied() {
         let Some(m) = app.session.mailbox.messages.get(&id).cloned() else {
             app.controld.arrived.pop_front();
@@ -474,7 +478,7 @@ pub fn options(app: &mut MailApp, ui: &mut Ui, t: &Tokens) {
         let _ = app.run("ui.controld", json!({"value": on}));
     }
     let said = tl!(
-        "Shows how ControlD classifies what a mail points to: an icon after each link, and a label on each mail in the list. The domains of links and senders (never addresses or whole links) are sent to ControlD's free resolvers and its Dragonfly classifier, and kept on this computer. Never for Junk E-mail, and a sender's domain only when your mail server confirms the mail is from them."
+        "Shows how ControlD classifies what a mail points to: an icon after each link, and a label on each mail in the list. The domains of links and senders (never addresses or whole links) are sent to ControlD's free resolvers and its Dragonfly classifier, and remembered on this computer. Never for Junk E-mail, and a sender's domain only when your mail server confirms the mail is from them."
     );
     ui.label(egui::RichText::new(said).color(t.text_dim));
 }

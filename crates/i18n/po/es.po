@@ -19435,7 +19435,7 @@ msgstr "Se muestra en el panel de carpetas, por ejemplo Trabajo o Casa. Déjelo 
 
 #. interface
 #: crates/ui-egui/src/controld.rs
-msgid "Shows how ControlD classifies what a mail points to: an icon after each link, and a label on each mail in the list. The domains of links and senders (never addresses or whole links) are sent to ControlD's free resolvers and its Dragonfly classifier, and kept on this computer. Never for Junk E-mail, and a sender's domain only when your mail server confirms the mail is from them."
+msgid "Shows how ControlD classifies what a mail points to: an icon after each link, and a label on each mail in the list. The domains of links and senders (never addresses or whole links) are sent to ControlD's free resolvers and its Dragonfly classifier, and remembered on this computer. Never for Junk E-mail, and a sender's domain only when your mail server confirms the mail is from them."
 msgstr "Muestra cómo clasifica ControlD aquello a lo que apunta un correo: un icono tras cada vínculo y una etiqueta en cada correo de la lista. Los dominios de los vínculos y de los remitentes (nunca direcciones ni vínculos completos) se envían a los resolvedores gratuitos de ControlD y a su clasificador Dragonfly, y se guardan en este equipo. Nunca para Correo no deseado, y el dominio de un remitente solo cuando su servidor de correo confirma que el correo es suyo."
 
 #. interface

@@ -18895,7 +18895,7 @@ msgstr "Wordt in het mappenvenster getoond, bijvoorbeeld Werk of Thuis. Laat het
 
 #. interface
 #: crates/ui-egui/src/controld.rs
-msgid "Shows how ControlD classifies what a mail points to: an icon after each link, and a label on each mail in the list. The domains of links and senders (never addresses or whole links) are sent to ControlD's free resolvers and its Dragonfly classifier, and kept on this computer. Never for Junk E-mail, and a sender's domain only when your mail server confirms the mail is from them."
+msgid "Shows how ControlD classifies what a mail points to: an icon after each link, and a label on each mail in the list. The domains of links and senders (never addresses or whole links) are sent to ControlD's free resolvers and its Dragonfly classifier, and remembered on this computer. Never for Junk E-mail, and a sender's domain only when your mail server confirms the mail is from them."
 msgstr ""
 
 #. interface
