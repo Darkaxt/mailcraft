@@ -339,6 +339,10 @@ fn every_host_an_account_sends_a_secret_to_is_shown_and_fingerprinted() {
         zimbra: _,
         skip_conversation_question: _,
         color: _,
+        // fork: how the account's rows look, and when its mail goes to the archive.
+        row_color: _,
+        alias_row_colors: _,
+        archive_after: _,
         hide_gmail_categories: _,
         alert_primary_only: _,
         signing: _,
