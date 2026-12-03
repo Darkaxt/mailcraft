@@ -260,7 +260,9 @@ pub(super) fn paint(app: &mut MailApp, ui: &Ui, m: &Message, rect: Rect, unread:
             let width = p.layout_no_wrap(crate::controld::label_text(&label), regular(10.0), t.text).size().x + 10.0;
             if right - width > left + 40.0 {
                 let pill = crate::controld::paint_label(&p, &label, right, cell.center().y, &t);
-                let _ = ui.interact(pill, ui.id().with(("column_controld", m.id)), Sense::hover()).on_hover_text(crate::controld::label_tip(&label));
+                let _ = ui
+                    .interact(pill, ui.scope_id().with(("column_controld", m.id)), Sense::hover())
+                    .on_hover_text(crate::controld::label_tip(&label));
                 app.hit.add("messageControlD", m.id, pill);
                 right = pill.min.x - 6.0;
             }
