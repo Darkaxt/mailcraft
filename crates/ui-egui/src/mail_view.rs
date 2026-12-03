@@ -17,8 +17,8 @@ use crate::theme::{Tokens, paint_clipped, regular, semibold};
 use crate::widgets::{OVERLAY_SCROLL_INSET, overlay_scroll_style, scroll_ink};
 use crate::{MailApp, icons};
 
-mod for_you_panel;
 pub(crate) mod columns;
+mod for_you_panel;
 mod server_rows;
 
 /// What a drag out of the message list carries: the messages to file in the folder they are
@@ -1744,404 +1744,422 @@ fn message_row_content(app: &mut MailApp, ui: &mut Ui, row: &Row, rect: Rect, lo
             }
         }
     } else {
-    // Sent, drafts and outbox show who it went to rather than who wrote it; a message under its
-    // conversation only in a list of those, so a reply in Sent Items listed in the Inbox says who
-    // wrote it, and so does mail that came in, listed in Sent Items (#503).
-    let outgoing_folder =
-        |folder| app.session.mailbox.folder(folder).is_some_and(|f| matches!(f.kind, FolderKind::Sent | FolderKind::Drafts | FolderKind::Outbox));
-    let outgoing = outgoing_folder(m.folder) && (row.under.is_none() || outgoing_folder(app.session.view.folder));
-    let who = if outgoing {
-        let names: Vec<&str> = m.to.iter().map(|a| a.display()).collect();
-        if names.is_empty() { tl!("(no recipients)").to_string() } else { names.join("; ") }
-    } else {
-        m.simple_login()
-            .and_then(|identity| identity.original_from)
-            .map_or_else(|| m.from.display().to_string(), |sender| sender.display().to_string())
-    };
-    // The picture (or the initials) of who wrote it, or of who it went to.
-    let pictured = app.ui.sender_images && !one;
-    // A message under its open conversation starts a step further in (#503).
-    let text_left = TEXT_LEFT + if row.under.is_some() { UNDER_INDENT } else { 0.0 };
-    if pictured {
-        let who = if outgoing { m.to.first().unwrap_or(&m.from) } else { &m.from };
-        let y = if normal { (NORMAL_FIRST_Y + NORMAL_SECOND_Y) / 2.0 } else { AVATAR_Y };
-        let center = pos2(rect.min.x + text_left + AVATAR_RADIUS, rect.min.y + y);
-        crate::sender_images::avatar(app, ui, center, AVATAR_RADIUS, &m, who);
-    }
-    let left = rect.min.x + text_left + if pictured { 2.0 * AVATAR_RADIUS + AVATAR_GAP } else { 0.0 };
-    // Where the time ends, and where the text of every line does.
-    let time_end = rect.max.x - TIME_RIGHT;
-    let text_end = rect.max.x - TEXT_RIGHT;
-
-    // The sender's line. On its right, the marks: the flag in its own column at the row's end
-    // (the quick actions take that place while the pointer is over the row), the others before it.
-    let flag_mark = Rect::from_center_size(flag_target.center(), vec2(12.0, 12.0));
-    let sender_line_end = if m.flag == FlagStatus::None { time_end } else { time_end.min(flag_mark.min.x - 2.0) };
-    let mut x = sender_line_end;
-    let date =
-        crate::dates::list_label(mailcraft_engine::list::when(&m), app.session.now(), app.session.offset_at(m.date), app.session.prefs.twelve_hour);
-    let (date_font, date_color) = match (unread, overdue) {
-        (true, false) => (semibold(LIST_TEXT), t.text),
-        (true, true) => (semibold(LIST_TEXT), ink(t.overdue)),
-        (false, _) => (regular(LIST_TEXT), if overdue { ink(t.overdue) } else { t.text }),
-    };
-    if let Some((pin, delete, flag)) = &quick {
-        for (resp, at, icon, color) in [
-            (pin, pin_rect, "pin", if pinned { t.icon } else { t.text_dim }),
-            (delete, delete_rect, "delete", t.text_dim),
-            (flag, flag_target, "flag", if flagged { t.icon } else { t.text_dim }),
-        ] {
-            if resp.hovered() {
-                p.rect_filled(at, 4.0, t.pressed);
-            }
-            icons::paint(p, Rect::from_center_size(at.center(), vec2(16.0, 16.0)), icon, color, t.accent);
-        }
-        // The marks keep clear of the actions, so a click meant for the row doesn't land on one.
-        x = pin_rect.min.x - QUICK_GAP;
-    } else {
-        match m.flag {
-            FlagStatus::Flagged => icons::paint(p, flag_mark, "flag", t.icon, t.accent),
-            FlagStatus::Complete => icons::paint(p, flag_mark, "complete", t.icon, t.accent),
-            FlagStatus::None => {}
-        }
-    }
-    // In a single line the time comes before the marks, and the quick actions take its place
-    // while the pointer is over the row.
-    let mut one_date_w = 0.0;
-    if (one || normal) && quick.is_none() {
-        one_date_w = p.text(pos2(sender_line_end, line1), Align2::RIGHT_CENTER, &date, date_font.clone(), date_color).width();
-        x = sender_line_end - one_date_w - 10.0;
-    }
-    // The server says its sender's checks failed, or its name hides another address (#508): the
-    // first of the marks, where it is seen.
-    let warned = crate::reading::warning_mark(app, &m);
-    if warned {
-        app.hit.add("messageWarning", row.id, Rect::from_center_size(pos2(x - 6.0, line1), vec2(12.0, 12.0)));
-    }
-    // What checking its Digital signature found (#30): its seal, after the warning.
-    let seal = crate::reading::signature_seal(app, &m);
-    if seal.is_some() {
-        let at = if warned { x - 15.0 } else { x };
-        app.hit.add("messageSignature", row.id, Rect::from_center_size(pos2(at - 6.0, line1), vec2(12.0, 12.0)));
-    }
-    let mut marker = |icon: &str, color: Color32| {
-        icons::paint(p, Rect::from_center_size(pos2(x - 6.0, line1), vec2(12.0, 12.0)), icon, color, t.accent);
-        x -= 15.0;
-    };
-    if warned {
-        marker("warning", t.icon);
-    }
-    if let Some(seal) = seal {
-        marker(seal, t.icon);
-    }
-    // A meeting that came by mail wears its mark; its calendar part is not one of its files.
-    let (meeting, files) = crate::reading::list_marks(&m);
-    if let Some(meeting) = meeting {
-        marker(meeting, t.icon);
-    }
-    if files {
-        marker("attach", t.text_dim);
-    }
-    match m.importance {
-        Importance::High => marker("highImportance", t.icon),
-        Importance::Low => marker("lowImportance", t.icon),
-        Importance::Normal => {}
-    }
-    if m.pinned {
-        marker("pin", t.text_dim);
-    }
-    if m.answered {
-        marker("reply", t.text_dim);
-    } else if m.forwarded {
-        marker("forward", t.text_dim);
-    }
-    // fork: why a row of For you is there (v0.12.45), the first thing before the marks.
-    if let Some(tier) = row.for_you {
-        let start = paint_for_you_tag(p, pos2(x - 4.0, line1), tier, &t);
-        app.hit.add("forYouTag", row.id, Rect::from_min_max(pos2(start, line1 - 8.0), pos2(x - 4.0, line1 + 8.0)));
-        x = start - 6.0;
-    }
-    // Arranged by size, the message's size (#273); in a single line it comes before the marks, so
-    // the sender's name stops short of it there, and a line with no room for both keeps the name.
-    let size = size_label(&app.session, &m)
-        .map(|label| p.layout_no_wrap(label, regular(LIST_TEXT), t.text_dim))
-        .filter(|g| !one || x - 4.0 - (g.size().x + 6.0) >= left + ONE_LINE_SENDER_MIN);
-    let size_room = if one { size.as_ref().map_or(0.0, |g| g.size().x + 6.0) } else { 0.0 };
-    // A Gmail account's labels of it (#1153), as tags at the tail: what is painted after them
-    // there (the folder in a search of every mailbox, the category marks and the size of a
-    // conversation) is kept room for, and in a single line the sender's name keeps its least
-    // width, as for the size; tags that don't fit go into "+N", and that too when it doesn't.
-    let (labels, labels_more) = list_labels(&app.session, &m);
-    let elsewhere = row.under.is_some() && m.folder != app.session.view.folder;
-    // In every account's Inbox (#625) too: the folder leads the subject's line, as in the other
-    // combined views.
-    let unified = mailcraft_engine::unified::of(&app.session).is_some();
-    let shown_folder = (shows_folder(&app.session) || elsewhere || unified || folder_rows).then(|| app.session.mailbox.folder(m.folder)).flatten();
-    // (fork: in Folder & subject rows mail in an Inbox has its sender where the folder would be.)
-    let sender_on_top = folder_rows && shown_folder.is_none_or(|f| f.kind == FolderKind::Inbox);
-    let shown_folder = shown_folder.filter(|_| !sender_on_top);
-    // A conversation's count goes before the time on the subject's line when the preview's line
-    // is under the time (v0.12.39: there, under it, it ran into the time); else at the tail.
-    let count_by_time = conversation && !one && !normal && lines > 0 && !nothing_said;
-    let tail_after =
-        m.categories.len().min(4) as f32 * 13.0 + if conversation && !count_by_time { row.size().to_string().len() as f32 * 6.5 + 15.0 } else { 0.0 };
-    let one_tags =
-        if one { plan_tags(p, &labels, labels_more, x - 4.0 - size_room - tail_after - (left + ONE_LINE_SENDER_MIN)) } else { TagPlan::default() };
-    let who_font = if unread { semibold(SENDER_TEXT) } else { regular(SENDER_TEXT) };
-    let who_end = if one { (left + one_line_sender_width(time_end - left)).min(x - 4.0 - size_room - one_tags.width) } else { text_end.min(x - 4.0) };
-    // An unread sender is in the accent's text colour as well as heavier, so that unread mail
-    // stands out from read mail down the list (#1657).
-    let who_color = match (overdue, unread) {
-        (true, _) => ink(t.overdue),
-        (false, true) => ink(t.accent_text),
-        (false, false) => t.text,
-    };
-    if !normal {
-        let mut who_x = left;
-        if m.draft {
-            let w = paint_clipped(p, pos2(left, line1), (who_end - left).max(0.0), tl!("[Draft]"), regular(SENDER_TEXT), ink(t.red));
-            who_x += w + 5.0;
-        }
-        let w = paint_clipped(p, pos2(who_x, line1), (who_end - who_x).max(0.0), &who, who_font, who_color);
-        app.hit.add("messageSender", row.id, Rect::from_min_max(pos2(left, line1 - 7.0), pos2(who_x + w, line1 + 7.0)));
-    }
-
-    // The subject's line, with the time at its end.
-    let date_w = if one || normal { one_date_w } else { p.text(pos2(time_end, line2), Align2::RIGHT_CENTER, &date, date_font, date_color).width() };
-    let mut subject_end = if one {
-        time_end
-    } else if normal {
-        x - 6.0
-    } else {
-        text_end.min(time_end - date_w - 8.0)
-    };
-    if !one && !normal {
-        app.hit.add("messageTime", row.id, Rect::from_min_max(pos2(time_end - date_w, line2 - 7.0), pos2(time_end, line2 + 7.0)));
-    }
-    if count_by_time {
-        let n = row.size().to_string();
-        let w = n.len() as f32 * 6.5 + 10.0;
-        let end = time_end - date_w - 6.0;
-        let br = Rect::from_min_max(pos2(end - w, line2 - 7.0), pos2(end, line2 + 7.0));
-        p.rect_filled(br, 7.0, t.pressed);
-        p.text(br.center(), Align2::CENTER_CENTER, n, regular(10.0), t.text_dim);
-        app.hit.add("conversationCount", row.id, br);
-        subject_end = subject_end.min(br.min.x - 6.0);
-    }
-
-    // The size; in a search of every mailbox the folder it is in; then category marks and the
-    // size of a conversation: at the right of the preview's first line, under the time, before
-    // the time when no preview is shown or there is nothing to preview (so they move down with
-    // the subject, #1657), or before the marks in a single line.
-    let preview_y = rect.min.y + PREVIEW_TOP + PREVIEW_PITCH / 2.0 + 0.5;
-    let tail_on_subject = lines == 0 || nothing_said;
-    let (mut sx, tail_y) = if one || folder_rows {
-        (x, line1)
-    } else if normal {
-        (time_end, line2)
-    } else if !tail_on_subject {
-        (time_end, preview_y)
-    } else {
-        (time_end - date_w - 8.0, line2)
-    };
-    // While a free-text search is in effect, the row's relevance: a right-aligned number in a
-    // column of its own, and under the pointer how each term matched.
-    let mut match_labels = Vec::new();
-    if let Some((score, detail, labels)) = crate::search_options::free_text_active(&app.session).then(|| crate::search_options::score(row)).flatten()
-    {
-        match_labels = labels;
-        let column = Rect::from_min_max(pos2(sx - SCORE_W, tail_y - 8.0), pos2(sx, tail_y + 8.0));
-        p.text(pos2(sx, tail_y), Align2::RIGHT_CENTER, score.to_string(), semibold(LIST_TEXT), t.text_dim);
-        let tip = if detail.is_empty() {
-            crate::i18n::fmt(tl!("Relevance {score} of 100"), &[("score", &score.to_string())])
+        // Sent, drafts and outbox show who it went to rather than who wrote it; a message under its
+        // conversation only in a list of those, so a reply in Sent Items listed in the Inbox says who
+        // wrote it, and so does mail that came in, listed in Sent Items (#503).
+        let outgoing_folder =
+            |folder| app.session.mailbox.folder(folder).is_some_and(|f| matches!(f.kind, FolderKind::Sent | FolderKind::Drafts | FolderKind::Outbox));
+        let outgoing = outgoing_folder(m.folder) && (row.under.is_none() || outgoing_folder(app.session.view.folder));
+        let who = if outgoing {
+            let names: Vec<&str> = m.to.iter().map(|a| a.display()).collect();
+            if names.is_empty() { tl!("(no recipients)").to_string() } else { names.join("; ") }
         } else {
-            format!("{}\n{}", crate::i18n::fmt(tl!("Relevance {score} of 100"), &[("score", &score.to_string())]), detail.join("\n"))
+            m.simple_login()
+                .and_then(|identity| identity.original_from)
+                .map_or_else(|| m.from.display().to_string(), |sender| sender.display().to_string())
         };
-        let _ = ui.interact(column, ui.scope_id().with(("msg_score", key)), Sense::hover()).on_hover_text(tip);
-        app.hit.add("messageScore", row.id, column);
-        sx = column.min.x - 6.0;
-    }
-    if let Some(galley) = size {
-        let at = Align2::RIGHT_CENTER.anchor_size(pos2(sx, tail_y), galley.size());
-        p.galley(at.min, galley, t.text_dim);
-        app.hit.add("messageSize", row.id, at);
-        sx = at.min.x - 6.0;
-    }
-    // (And under an open conversation, a message of another folder: a reply in Sent Items, #503.)
-    // It leads the subject's line (#fork, v0.12.25): its tag, or its icon in the origin's colour,
-    // then its name and "›". The name is left out where the list already says it (an Inbox in
-    // All inboxes, a unified folder's own name); the whole label, with whose it is, comes under
-    // the pointer.
-    let folder_prefix = shown_folder.map(|folder| {
-        let view = &app.session.view;
-        let combined = view.search_folder.is_some() || view.filing.is_some() || view.scope == mailcraft_engine::Scope::Inboxes || unified;
-        if !combined {
-            let label = crate::nav::result_folder_label(&app.session.mailbox, folder);
-            return (label.clone(), label, app.session.mailbox.tag_of(folder.id).map(str::to_owned));
+        // The picture (or the initials) of who wrote it, or of who it went to.
+        let pictured = app.ui.sender_images && !one;
+        // A message under its open conversation starts a step further in (#503).
+        let text_left = TEXT_LEFT + if row.under.is_some() { UNDER_INDENT } else { 0.0 };
+        if pictured {
+            let who = if outgoing { m.to.first().unwrap_or(&m.from) } else { &m.from };
+            let y = if normal { (NORMAL_FIRST_Y + NORMAL_SECOND_Y) / 2.0 } else { AVATAR_Y };
+            let center = pos2(rect.min.x + text_left + AVATAR_RADIUS, rect.min.y + y);
+            crate::sender_images::avatar(app, ui, center, AVATAR_RADIUS, &m, who);
         }
-        let account = app
-            .session
-            .mailbox
-            .account(m.origin_account())
-            .map(|a| if a.email.is_empty() { a.name.clone() } else { a.email.clone() })
-            .unwrap_or_else(|| format!("{} #{}", tl!("Unavailable account"), m.origin_account()));
-        let origin = match m.origin_alias() {
-            Some(alias) => format!("{account} · {alias}"),
-            None => account,
+        let left = rect.min.x + text_left + if pictured { 2.0 * AVATAR_RADIUS + AVATAR_GAP } else { 0.0 };
+        // Where the time ends, and where the text of every line does.
+        let time_end = rect.max.x - TIME_RIGHT;
+        let text_end = rect.max.x - TEXT_RIGHT;
+
+        // The sender's line. On its right, the marks: the flag in its own column at the row's end
+        // (the quick actions take that place while the pointer is over the row), the others before it.
+        let flag_mark = Rect::from_center_size(flag_target.center(), vec2(12.0, 12.0));
+        let sender_line_end = if m.flag == FlagStatus::None { time_end } else { time_end.min(flag_mark.min.x - 2.0) };
+        let mut x = sender_line_end;
+        let date = crate::dates::list_label(
+            mailcraft_engine::list::when(&m),
+            app.session.now(),
+            app.session.offset_at(m.date),
+            app.session.prefs.twelve_hour,
+        );
+        let (date_font, date_color) = match (unread, overdue) {
+            (true, false) => (semibold(LIST_TEXT), t.text),
+            (true, true) => (semibold(LIST_TEXT), ink(t.overdue)),
+            (false, _) => (regular(LIST_TEXT), if overdue { ink(t.overdue) } else { t.text }),
         };
-        let name = crate::nav::folder_name(folder);
-        let implied = (view.scope == mailcraft_engine::Scope::Inboxes && folder.kind == FolderKind::Inbox)
-            || (view.filing.is_some() && app.session.mailbox.folder(view.folder).is_some_and(|f| crate::nav::folder_name(f) == name));
-        let full = crate::i18n::fmt(tl!("{folder} - {mailbox}"), &[("folder", name), ("mailbox", &origin)]);
-        (full, if implied && !folder_rows { String::new() } else { name.to_string() }, app.session.mailbox.tag_of(folder.id).map(str::to_owned))
-    });
-    // The labels' tags: planned above in a single line; otherwise in what is left of their line
-    // (the preview's first, or the subject's) down to a little of it (never over the picture at
-    // the row's left).
-    let tags = if one { one_tags } else { plan_tags(p, &labels, labels_more, sx - tail_after - (left + PREVIEW_KEPT)) };
-    if tags.more > 0 {
-        let w = p.text(pos2(sx, tail_y), Align2::RIGHT_CENTER, format!("+{}", tags.more), regular(10.0), t.text_dim).width();
-        sx -= w + 4.0;
-    }
-    for text in tags.tags.into_iter().rev() {
-        let w = crate::widgets::label_tag_width(&text);
-        let start = sx - w;
-        crate::widgets::paint_label_tag(p, pos2(start, tail_y), text, 14.0);
-        app.hit.add("messageGmailLabel", row.id, Rect::from_min_max(pos2(start, tail_y - 7.0), pos2(sx, tail_y + 7.0)));
-        sx = start - 4.0;
-    }
-    for c in m.categories.iter().take(4) {
-        let color = crate::theme::c32(app.session.mailbox.category_color_of(m.account, c));
-        p.rect_filled(Rect::from_center_size(pos2(sx - 5.0, tail_y), vec2(10.0, 10.0)), 2.0, color);
-        sx -= 13.0;
-    }
-    // How many messages the conversation has, in every folder: what opens under it (#503).
-    if conversation && !count_by_time {
-        let n = row.size().to_string();
-        let w = n.len() as f32 * 6.5 + 10.0;
-        let br = Rect::from_min_max(pos2(sx - w, tail_y - 7.0), pos2(sx, tail_y + 7.0));
-        p.rect_filled(br, 7.0, t.pressed);
-        p.text(br.center(), Align2::CENTER_CENTER, n, regular(10.0), t.text_dim);
-        sx -= w + 5.0;
-    }
-    if tail_on_subject && !normal {
-        subject_end = subject_end.min(sx - 6.0);
-    }
-    let subject = if m.subject.trim().is_empty() { tl!("(no subject)") } else { m.subject.as_str() };
-    let subject_size = if normal { NORMAL_SUBJECT_TEXT } else { LIST_TEXT };
-    // fork: Folder & subject rows. The sender comes under the pointer, and leads the first line of
-    // mail in an Inbox; the subject has the second line to itself, as far as the time's end.
-    // Where what leads the first line ends.
-    let mut line1_end = left;
-    if folder_rows {
-        let tip =
-            if m.from.email.is_empty() || m.from.name.trim().is_empty() { who.clone() } else { format!("{} <{}>", m.from.name.trim(), m.from.email) };
-        let text = Rect::from_min_max(pos2(left, rect.min.y), pos2((sx - 6.0).max(left), row_bottom));
-        let _ = ui.interact(text, ui.scope_id().with(("msg_who", key)), Sense::hover()).on_hover_text(tip);
-        subject_end = time_end;
-        if sender_on_top {
-            let who_font = if unread { semibold(LIST_TEXT) } else { regular(LIST_TEXT) };
+        if let Some((pin, delete, flag)) = &quick {
+            for (resp, at, icon, color) in [
+                (pin, pin_rect, "pin", if pinned { t.icon } else { t.text_dim }),
+                (delete, delete_rect, "delete", t.text_dim),
+                (flag, flag_target, "flag", if flagged { t.icon } else { t.text_dim }),
+            ] {
+                if resp.hovered() {
+                    p.rect_filled(at, 4.0, t.pressed);
+                }
+                icons::paint(p, Rect::from_center_size(at.center(), vec2(16.0, 16.0)), icon, color, t.accent);
+            }
+            // The marks keep clear of the actions, so a click meant for the row doesn't land on one.
+            x = pin_rect.min.x - QUICK_GAP;
+        } else {
+            match m.flag {
+                FlagStatus::Flagged => icons::paint(p, flag_mark, "flag", t.icon, t.accent),
+                FlagStatus::Complete => icons::paint(p, flag_mark, "complete", t.icon, t.accent),
+                FlagStatus::None => {}
+            }
+        }
+        // In a single line the time comes before the marks, and the quick actions take its place
+        // while the pointer is over the row.
+        let mut one_date_w = 0.0;
+        if (one || normal) && quick.is_none() {
+            one_date_w = p.text(pos2(sender_line_end, line1), Align2::RIGHT_CENTER, &date, date_font.clone(), date_color).width();
+            x = sender_line_end - one_date_w - 10.0;
+        }
+        // The server says its sender's checks failed, or its name hides another address (#508): the
+        // first of the marks, where it is seen.
+        let warned = crate::reading::warning_mark(app, &m);
+        if warned {
+            app.hit.add("messageWarning", row.id, Rect::from_center_size(pos2(x - 6.0, line1), vec2(12.0, 12.0)));
+        }
+        // What checking its Digital signature found (#30): its seal, after the warning.
+        let seal = crate::reading::signature_seal(app, &m);
+        if seal.is_some() {
+            let at = if warned { x - 15.0 } else { x };
+            app.hit.add("messageSignature", row.id, Rect::from_center_size(pos2(at - 6.0, line1), vec2(12.0, 12.0)));
+        }
+        let mut marker = |icon: &str, color: Color32| {
+            icons::paint(p, Rect::from_center_size(pos2(x - 6.0, line1), vec2(12.0, 12.0)), icon, color, t.accent);
+            x -= 15.0;
+        };
+        if warned {
+            marker("warning", t.icon);
+        }
+        if let Some(seal) = seal {
+            marker(seal, t.icon);
+        }
+        // A meeting that came by mail wears its mark; its calendar part is not one of its files.
+        let (meeting, files) = crate::reading::list_marks(&m);
+        if let Some(meeting) = meeting {
+            marker(meeting, t.icon);
+        }
+        if files {
+            marker("attach", t.text_dim);
+        }
+        match m.importance {
+            Importance::High => marker("highImportance", t.icon),
+            Importance::Low => marker("lowImportance", t.icon),
+            Importance::Normal => {}
+        }
+        if m.pinned {
+            marker("pin", t.text_dim);
+        }
+        if m.answered {
+            marker("reply", t.text_dim);
+        } else if m.forwarded {
+            marker("forward", t.text_dim);
+        }
+        // fork: why a row of For you is there (v0.12.45), the first thing before the marks.
+        if let Some(tier) = row.for_you {
+            let start = paint_for_you_tag(p, pos2(x - 4.0, line1), tier, &t);
+            app.hit.add("forYouTag", row.id, Rect::from_min_max(pos2(start, line1 - 8.0), pos2(x - 4.0, line1 + 8.0)));
+            x = start - 6.0;
+        }
+        // Arranged by size, the message's size (#273); in a single line it comes before the marks, so
+        // the sender's name stops short of it there, and a line with no room for both keeps the name.
+        let size = size_label(&app.session, &m)
+            .map(|label| p.layout_no_wrap(label, regular(LIST_TEXT), t.text_dim))
+            .filter(|g| !one || x - 4.0 - (g.size().x + 6.0) >= left + ONE_LINE_SENDER_MIN);
+        let size_room = if one { size.as_ref().map_or(0.0, |g| g.size().x + 6.0) } else { 0.0 };
+        // A Gmail account's labels of it (#1153), as tags at the tail: what is painted after them
+        // there (the folder in a search of every mailbox, the category marks and the size of a
+        // conversation) is kept room for, and in a single line the sender's name keeps its least
+        // width, as for the size; tags that don't fit go into "+N", and that too when it doesn't.
+        let (labels, labels_more) = list_labels(&app.session, &m);
+        let elsewhere = row.under.is_some() && m.folder != app.session.view.folder;
+        // In every account's Inbox (#625) too: the folder leads the subject's line, as in the other
+        // combined views.
+        let unified = mailcraft_engine::unified::of(&app.session).is_some();
+        let shown_folder =
+            (shows_folder(&app.session) || elsewhere || unified || folder_rows).then(|| app.session.mailbox.folder(m.folder)).flatten();
+        // (fork: in Folder & subject rows mail in an Inbox has its sender where the folder would be.)
+        let sender_on_top = folder_rows && shown_folder.is_none_or(|f| f.kind == FolderKind::Inbox);
+        let shown_folder = shown_folder.filter(|_| !sender_on_top);
+        // A conversation's count goes before the time on the subject's line when the preview's line
+        // is under the time (v0.12.39: there, under it, it ran into the time); else at the tail.
+        let count_by_time = conversation && !one && !normal && lines > 0 && !nothing_said;
+        let tail_after = m.categories.len().min(4) as f32 * 13.0
+            + if conversation && !count_by_time { row.size().to_string().len() as f32 * 6.5 + 15.0 } else { 0.0 };
+        let one_tags = if one {
+            plan_tags(p, &labels, labels_more, x - 4.0 - size_room - tail_after - (left + ONE_LINE_SENDER_MIN))
+        } else {
+            TagPlan::default()
+        };
+        let who_font = if unread { semibold(SENDER_TEXT) } else { regular(SENDER_TEXT) };
+        let who_end =
+            if one { (left + one_line_sender_width(time_end - left)).min(x - 4.0 - size_room - one_tags.width) } else { text_end.min(x - 4.0) };
+        // An unread sender is in the accent's text colour as well as heavier, so that unread mail
+        // stands out from read mail down the list (#1657).
+        let who_color = match (overdue, unread) {
+            (true, _) => ink(t.overdue),
+            (false, true) => ink(t.accent_text),
+            (false, false) => t.text,
+        };
+        if !normal {
             let mut who_x = left;
-            // fork: its site's icon before it, as a folder's before its name (v0.12.47).
-            if let Some(site) = crate::sender_images::sender_icon(app, ui.ctx(), &m) {
-                let at = Rect::from_min_size(pos2(who_x, line1 - 6.0), vec2(12.0, 12.0));
-                p.image(site.texture.id(), at, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), site.tint(t.text));
-                app.hit.add("messageSenderIcon", row.id, at);
-                who_x += 16.0;
-            }
             if m.draft {
-                who_x += paint_clipped(p, pos2(who_x, line1), (sx - 6.0 - who_x).max(0.0), tl!("[Draft]"), regular(LIST_TEXT), ink(t.red)) + 5.0;
+                let w = paint_clipped(p, pos2(left, line1), (who_end - left).max(0.0), tl!("[Draft]"), regular(SENDER_TEXT), ink(t.red));
+                who_x += w + 5.0;
             }
-            let w = paint_clipped(p, pos2(who_x, line1), (sx - 6.0 - who_x).max(0.0), &who, who_font, who_color);
+            let w = paint_clipped(p, pos2(who_x, line1), (who_end - who_x).max(0.0), &who, who_font, who_color);
             app.hit.add("messageSender", row.id, Rect::from_min_max(pos2(left, line1 - 7.0), pos2(who_x + w, line1 + 7.0)));
-            line1_end = who_x + w;
         }
-    }
-    let (sfont, scolor) = match (unread, overdue) {
-        (true, false) => (semibold(subject_size), t.text),
-        (true, true) => (semibold(subject_size), ink(t.overdue)),
-        (false, _) => (regular(subject_size), if overdue { ink(t.overdue) } else { t.text }),
-    };
-    let subject_y = if normal && !folder_rows { line1 } else { line2 };
-    let mut subject_x = if one { who_end + 10.0 } else { left };
-    if let Some((full, name, tag)) = &folder_prefix {
-        // (fork: in Folder & subject rows on a line of its own, the first, before the time.)
-        let (prefix_y, prefix_end) = if folder_rows { (line1, sx - 6.0) } else { (subject_y, subject_end) };
-        let start = subject_x;
-        let ink = origin_color.map(crate::theme::c32);
-        let site = crate::sender_images::folder_icon(app, ui.ctx(), m.folder);
-        let end = paint_folder_prefix(p, pos2(start, prefix_y), (prefix_end - start).max(0.0), name, site.as_ref(), tag.as_deref(), ink, &t);
-        if end > start && site.is_some() {
-            app.hit.add("messageFolderIcon", row.id, Rect::from_min_size(pos2(start, prefix_y - 6.0), vec2(12.0, 12.0)));
-        }
-        if end > start {
-            let at = Rect::from_min_max(pos2(start, prefix_y - 7.0), pos2(end, prefix_y + 7.0));
-            let _ = ui.interact(at, ui.scope_id().with(("msg_folder", key)), Sense::hover()).on_hover_text(full.as_str());
-            app.hit.add("messageFolder", row.id, at);
-        }
-        if folder_rows {
-            line1_end = line1_end.max(end);
-        } else {
-            subject_x = end;
-        }
-    }
-    // fork: in a free-text search, what each word was found in, after the folder's name on the
-    // first line of Folder & subject rows (`behavioral · body`), as many as there is room for.
-    if folder_rows {
-        let mut x = line1_end + 8.0;
-        for label in match_labels {
-            let galley = p.layout_no_wrap(label, regular(10.0), t.text_dim);
-            let w = galley.size().x + 10.0;
-            if x + w > sx - 6.0 {
-                break;
-            }
-            let pill = Rect::from_min_max(pos2(x, line1 - 7.0), pos2(x + w, line1 + 7.0));
-            p.rect_filled(pill, 7.0, t.pressed);
-            p.galley(pos2(x + 5.0, line1 - galley.size().y / 2.0), galley, t.text_dim);
-            app.hit.add("messageMatch", row.id, pill);
-            x += w + 4.0;
-        }
-    }
-    let w = paint_clipped(p, pos2(subject_x, subject_y), (subject_end - subject_x).max(0.0), subject, sfont, scolor);
-    app.hit.add("messageSubject", row.id, Rect::from_min_max(pos2(subject_x, subject_y - 7.0), pos2(subject_x + w, subject_y + 7.0)));
 
-    // Then the preview: whole words, as many lines as asked for, and no mark where it stops.
-    let preview_end = if normal { sx - 6.0 } else { text_end.min(sx - 6.0) };
-    // A Normal row's sender starts the line under the subject, in at most half of it, and the
-    // preview goes on after it; left out where the folder's name already says it (XDA › … from XDA).
-    let mut lead = 0.0;
-    if normal && !folder_rows {
-        let said_by_folder = folder_prefix.as_ref().is_some_and(|(_, name, _)| !name.is_empty() && name.trim().eq_ignore_ascii_case(who.trim()));
-        if !said_by_folder || m.draft {
-            let room = ((preview_end - left) * 0.5).max(0.0);
-            let mut who_x = left;
-            if m.draft {
-                who_x += paint_clipped(p, pos2(left, line2), room, tl!("[Draft]"), regular(LIST_TEXT), ink(t.red)) + 5.0;
-            }
-            let who_font = if unread { semibold(LIST_TEXT) } else { regular(LIST_TEXT) };
-            let w = paint_clipped(p, pos2(who_x, line2), (left + room - who_x).max(0.0), &who, who_font, who_color);
-            app.hit.add("messageSender", row.id, Rect::from_min_max(pos2(left, line2 - 7.0), pos2(who_x + w, line2 + 7.0)));
-            lead = who_x + w - left + 8.0;
+        // The subject's line, with the time at its end.
+        let date_w =
+            if one || normal { one_date_w } else { p.text(pos2(time_end, line2), Align2::RIGHT_CENTER, &date, date_font, date_color).width() };
+        let mut subject_end = if one {
+            time_end
+        } else if normal {
+            x - 6.0
+        } else {
+            text_end.min(time_end - date_w - 8.0)
+        };
+        if !one && !normal {
+            app.hit.add("messageTime", row.id, Rect::from_min_max(pos2(time_end - date_w, line2 - 7.0), pos2(time_end, line2 + 7.0)));
         }
-    }
-    if let Some(said) = said.filter(|s| !s.trim().is_empty())
-        && preview_end - left - lead > 4.0
-    {
-        let format =
-            egui::text::TextFormat { font_id: regular(LIST_TEXT), color: t.text_dim, line_height: Some(PREVIEW_PITCH), ..Default::default() };
-        let mut job = egui::text::LayoutJob::default();
-        job.append(&said, lead, format);
-        job.wrap =
-            egui::text::TextWrapping { max_width: preview_end - left, max_rows: usize::from(lines), break_anywhere: false, overflow_character: None };
-        let galley = p.layout_job(job);
-        // A word too long for the column runs on: it stops at the column's edge. It stops above
-        // the line under the row, not above where that line would be in a row moved with its
-        // lines: in a row short enough the preview would lose its lower part, and while the lines
-        // ease up after a body arrives it would run past the row's line.
-        let clip = Rect::from_min_max(pos2(left, rect.min.y), pos2(preview_end, row_bottom)).intersect(p.clip_rect());
-        let top = if normal { line2 - PREVIEW_PITCH / 2.0 - 0.5 } else { rect.min.y + PREVIEW_TOP };
-        p.with_clip_rect(clip).galley(pos2(left, top), galley, t.text_dim);
-    }
+        if count_by_time {
+            let n = row.size().to_string();
+            let w = n.len() as f32 * 6.5 + 10.0;
+            let end = time_end - date_w - 6.0;
+            let br = Rect::from_min_max(pos2(end - w, line2 - 7.0), pos2(end, line2 + 7.0));
+            p.rect_filled(br, 7.0, t.pressed);
+            p.text(br.center(), Align2::CENTER_CENTER, n, regular(10.0), t.text_dim);
+            app.hit.add("conversationCount", row.id, br);
+            subject_end = subject_end.min(br.min.x - 6.0);
+        }
+
+        // The size; in a search of every mailbox the folder it is in; then category marks and the
+        // size of a conversation: at the right of the preview's first line, under the time, before
+        // the time when no preview is shown or there is nothing to preview (so they move down with
+        // the subject, #1657), or before the marks in a single line.
+        let preview_y = rect.min.y + PREVIEW_TOP + PREVIEW_PITCH / 2.0 + 0.5;
+        let tail_on_subject = lines == 0 || nothing_said;
+        let (mut sx, tail_y) = if one || folder_rows {
+            (x, line1)
+        } else if normal {
+            (time_end, line2)
+        } else if !tail_on_subject {
+            (time_end, preview_y)
+        } else {
+            (time_end - date_w - 8.0, line2)
+        };
+        // While a free-text search is in effect, the row's relevance: a right-aligned number in a
+        // column of its own, and under the pointer how each term matched.
+        let mut match_labels = Vec::new();
+        if let Some((score, detail, labels)) =
+            crate::search_options::free_text_active(&app.session).then(|| crate::search_options::score(row)).flatten()
+        {
+            match_labels = labels;
+            let column = Rect::from_min_max(pos2(sx - SCORE_W, tail_y - 8.0), pos2(sx, tail_y + 8.0));
+            p.text(pos2(sx, tail_y), Align2::RIGHT_CENTER, score.to_string(), semibold(LIST_TEXT), t.text_dim);
+            let tip = if detail.is_empty() {
+                crate::i18n::fmt(tl!("Relevance {score} of 100"), &[("score", &score.to_string())])
+            } else {
+                format!("{}\n{}", crate::i18n::fmt(tl!("Relevance {score} of 100"), &[("score", &score.to_string())]), detail.join("\n"))
+            };
+            let _ = ui.interact(column, ui.scope_id().with(("msg_score", key)), Sense::hover()).on_hover_text(tip);
+            app.hit.add("messageScore", row.id, column);
+            sx = column.min.x - 6.0;
+        }
+        if let Some(galley) = size {
+            let at = Align2::RIGHT_CENTER.anchor_size(pos2(sx, tail_y), galley.size());
+            p.galley(at.min, galley, t.text_dim);
+            app.hit.add("messageSize", row.id, at);
+            sx = at.min.x - 6.0;
+        }
+        // (And under an open conversation, a message of another folder: a reply in Sent Items, #503.)
+        // It leads the subject's line (#fork, v0.12.25): its tag, or its icon in the origin's colour,
+        // then its name and "›". The name is left out where the list already says it (an Inbox in
+        // All inboxes, a unified folder's own name); the whole label, with whose it is, comes under
+        // the pointer.
+        let folder_prefix = shown_folder.map(|folder| {
+            let view = &app.session.view;
+            let combined = view.search_folder.is_some() || view.filing.is_some() || view.scope == mailcraft_engine::Scope::Inboxes || unified;
+            if !combined {
+                let label = crate::nav::result_folder_label(&app.session.mailbox, folder);
+                return (label.clone(), label, app.session.mailbox.tag_of(folder.id).map(str::to_owned));
+            }
+            let account = app
+                .session
+                .mailbox
+                .account(m.origin_account())
+                .map(|a| if a.email.is_empty() { a.name.clone() } else { a.email.clone() })
+                .unwrap_or_else(|| format!("{} #{}", tl!("Unavailable account"), m.origin_account()));
+            let origin = match m.origin_alias() {
+                Some(alias) => format!("{account} · {alias}"),
+                None => account,
+            };
+            let name = crate::nav::folder_name(folder);
+            let implied = (view.scope == mailcraft_engine::Scope::Inboxes && folder.kind == FolderKind::Inbox)
+                || (view.filing.is_some() && app.session.mailbox.folder(view.folder).is_some_and(|f| crate::nav::folder_name(f) == name));
+            let full = crate::i18n::fmt(tl!("{folder} - {mailbox}"), &[("folder", name), ("mailbox", &origin)]);
+            (full, if implied && !folder_rows { String::new() } else { name.to_string() }, app.session.mailbox.tag_of(folder.id).map(str::to_owned))
+        });
+        // The labels' tags: planned above in a single line; otherwise in what is left of their line
+        // (the preview's first, or the subject's) down to a little of it (never over the picture at
+        // the row's left).
+        let tags = if one { one_tags } else { plan_tags(p, &labels, labels_more, sx - tail_after - (left + PREVIEW_KEPT)) };
+        if tags.more > 0 {
+            let w = p.text(pos2(sx, tail_y), Align2::RIGHT_CENTER, format!("+{}", tags.more), regular(10.0), t.text_dim).width();
+            sx -= w + 4.0;
+        }
+        for text in tags.tags.into_iter().rev() {
+            let w = crate::widgets::label_tag_width(&text);
+            let start = sx - w;
+            crate::widgets::paint_label_tag(p, pos2(start, tail_y), text, 14.0);
+            app.hit.add("messageGmailLabel", row.id, Rect::from_min_max(pos2(start, tail_y - 7.0), pos2(sx, tail_y + 7.0)));
+            sx = start - 4.0;
+        }
+        for c in m.categories.iter().take(4) {
+            let color = crate::theme::c32(app.session.mailbox.category_color_of(m.account, c));
+            p.rect_filled(Rect::from_center_size(pos2(sx - 5.0, tail_y), vec2(10.0, 10.0)), 2.0, color);
+            sx -= 13.0;
+        }
+        // How many messages the conversation has, in every folder: what opens under it (#503).
+        if conversation && !count_by_time {
+            let n = row.size().to_string();
+            let w = n.len() as f32 * 6.5 + 10.0;
+            let br = Rect::from_min_max(pos2(sx - w, tail_y - 7.0), pos2(sx, tail_y + 7.0));
+            p.rect_filled(br, 7.0, t.pressed);
+            p.text(br.center(), Align2::CENTER_CENTER, n, regular(10.0), t.text_dim);
+            sx -= w + 5.0;
+        }
+        if tail_on_subject && !normal {
+            subject_end = subject_end.min(sx - 6.0);
+        }
+        let subject = if m.subject.trim().is_empty() { tl!("(no subject)") } else { m.subject.as_str() };
+        let subject_size = if normal { NORMAL_SUBJECT_TEXT } else { LIST_TEXT };
+        // fork: Folder & subject rows. The sender comes under the pointer, and leads the first line of
+        // mail in an Inbox; the subject has the second line to itself, as far as the time's end.
+        // Where what leads the first line ends.
+        let mut line1_end = left;
+        if folder_rows {
+            let tip = if m.from.email.is_empty() || m.from.name.trim().is_empty() {
+                who.clone()
+            } else {
+                format!("{} <{}>", m.from.name.trim(), m.from.email)
+            };
+            let text = Rect::from_min_max(pos2(left, rect.min.y), pos2((sx - 6.0).max(left), row_bottom));
+            let _ = ui.interact(text, ui.scope_id().with(("msg_who", key)), Sense::hover()).on_hover_text(tip);
+            subject_end = time_end;
+            if sender_on_top {
+                let who_font = if unread { semibold(LIST_TEXT) } else { regular(LIST_TEXT) };
+                let mut who_x = left;
+                // fork: its site's icon before it, as a folder's before its name (v0.12.47).
+                if let Some(site) = crate::sender_images::sender_icon(app, ui.ctx(), &m) {
+                    let at = Rect::from_min_size(pos2(who_x, line1 - 6.0), vec2(12.0, 12.0));
+                    p.image(site.texture.id(), at, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), site.tint(t.text));
+                    app.hit.add("messageSenderIcon", row.id, at);
+                    who_x += 16.0;
+                }
+                if m.draft {
+                    who_x += paint_clipped(p, pos2(who_x, line1), (sx - 6.0 - who_x).max(0.0), tl!("[Draft]"), regular(LIST_TEXT), ink(t.red)) + 5.0;
+                }
+                let w = paint_clipped(p, pos2(who_x, line1), (sx - 6.0 - who_x).max(0.0), &who, who_font, who_color);
+                app.hit.add("messageSender", row.id, Rect::from_min_max(pos2(left, line1 - 7.0), pos2(who_x + w, line1 + 7.0)));
+                line1_end = who_x + w;
+            }
+        }
+        let (sfont, scolor) = match (unread, overdue) {
+            (true, false) => (semibold(subject_size), t.text),
+            (true, true) => (semibold(subject_size), ink(t.overdue)),
+            (false, _) => (regular(subject_size), if overdue { ink(t.overdue) } else { t.text }),
+        };
+        let subject_y = if normal && !folder_rows { line1 } else { line2 };
+        let mut subject_x = if one { who_end + 10.0 } else { left };
+        if let Some((full, name, tag)) = &folder_prefix {
+            // (fork: in Folder & subject rows on a line of its own, the first, before the time.)
+            let (prefix_y, prefix_end) = if folder_rows { (line1, sx - 6.0) } else { (subject_y, subject_end) };
+            let start = subject_x;
+            let ink = origin_color.map(crate::theme::c32);
+            let site = crate::sender_images::folder_icon(app, ui.ctx(), m.folder);
+            let end = paint_folder_prefix(p, pos2(start, prefix_y), (prefix_end - start).max(0.0), name, site.as_ref(), tag.as_deref(), ink, &t);
+            if end > start && site.is_some() {
+                app.hit.add("messageFolderIcon", row.id, Rect::from_min_size(pos2(start, prefix_y - 6.0), vec2(12.0, 12.0)));
+            }
+            if end > start {
+                let at = Rect::from_min_max(pos2(start, prefix_y - 7.0), pos2(end, prefix_y + 7.0));
+                let _ = ui.interact(at, ui.scope_id().with(("msg_folder", key)), Sense::hover()).on_hover_text(full.as_str());
+                app.hit.add("messageFolder", row.id, at);
+            }
+            if folder_rows {
+                line1_end = line1_end.max(end);
+            } else {
+                subject_x = end;
+            }
+        }
+        // fork: in a free-text search, what each word was found in, after the folder's name on the
+        // first line of Folder & subject rows (`behavioral · body`), as many as there is room for.
+        if folder_rows {
+            let mut x = line1_end + 8.0;
+            for label in match_labels {
+                let galley = p.layout_no_wrap(label, regular(10.0), t.text_dim);
+                let w = galley.size().x + 10.0;
+                if x + w > sx - 6.0 {
+                    break;
+                }
+                let pill = Rect::from_min_max(pos2(x, line1 - 7.0), pos2(x + w, line1 + 7.0));
+                p.rect_filled(pill, 7.0, t.pressed);
+                p.galley(pos2(x + 5.0, line1 - galley.size().y / 2.0), galley, t.text_dim);
+                app.hit.add("messageMatch", row.id, pill);
+                x += w + 4.0;
+            }
+        }
+        let w = paint_clipped(p, pos2(subject_x, subject_y), (subject_end - subject_x).max(0.0), subject, sfont, scolor);
+        app.hit.add("messageSubject", row.id, Rect::from_min_max(pos2(subject_x, subject_y - 7.0), pos2(subject_x + w, subject_y + 7.0)));
+
+        // Then the preview: whole words, as many lines as asked for, and no mark where it stops.
+        let preview_end = if normal { sx - 6.0 } else { text_end.min(sx - 6.0) };
+        // A Normal row's sender starts the line under the subject, in at most half of it, and the
+        // preview goes on after it; left out where the folder's name already says it (XDA › … from XDA).
+        let mut lead = 0.0;
+        if normal && !folder_rows {
+            let said_by_folder = folder_prefix.as_ref().is_some_and(|(_, name, _)| !name.is_empty() && name.trim().eq_ignore_ascii_case(who.trim()));
+            if !said_by_folder || m.draft {
+                let room = ((preview_end - left) * 0.5).max(0.0);
+                let mut who_x = left;
+                if m.draft {
+                    who_x += paint_clipped(p, pos2(left, line2), room, tl!("[Draft]"), regular(LIST_TEXT), ink(t.red)) + 5.0;
+                }
+                let who_font = if unread { semibold(LIST_TEXT) } else { regular(LIST_TEXT) };
+                let w = paint_clipped(p, pos2(who_x, line2), (left + room - who_x).max(0.0), &who, who_font, who_color);
+                app.hit.add("messageSender", row.id, Rect::from_min_max(pos2(left, line2 - 7.0), pos2(who_x + w, line2 + 7.0)));
+                lead = who_x + w - left + 8.0;
+            }
+        }
+        if let Some(said) = said.filter(|s| !s.trim().is_empty())
+            && preview_end - left - lead > 4.0
+        {
+            let format =
+                egui::text::TextFormat { font_id: regular(LIST_TEXT), color: t.text_dim, line_height: Some(PREVIEW_PITCH), ..Default::default() };
+            let mut job = egui::text::LayoutJob::default();
+            job.append(&said, lead, format);
+            job.wrap = egui::text::TextWrapping {
+                max_width: preview_end - left,
+                max_rows: usize::from(lines),
+                break_anywhere: false,
+                overflow_character: None,
+            };
+            let galley = p.layout_job(job);
+            // A word too long for the column runs on: it stops at the column's edge. It stops above
+            // the line under the row, not above where that line would be in a row moved with its
+            // lines: in a row short enough the preview would lose its lower part, and while the lines
+            // ease up after a body arrives it would run past the row's line.
+            let clip = Rect::from_min_max(pos2(left, rect.min.y), pos2(preview_end, row_bottom)).intersect(p.clip_rect());
+            let top = if normal { line2 - PREVIEW_PITCH / 2.0 - 0.5 } else { rect.min.y + PREVIEW_TOP };
+            p.with_clip_rect(clip).galley(pos2(left, top), galley, t.text_dim);
+        }
     }
 
     // Quick actions over the row under the pointer.
@@ -2200,7 +2218,9 @@ fn who(s: &mailcraft_engine::Session, m: &Message, under: bool) -> String {
         if names.is_empty() { tl!("(no recipients)").to_string() } else { names.join("; ") }
     } else {
         // fork: a simple login's original sender, as the row's lines name it.
-        m.simple_login().and_then(|identity| identity.original_from).map_or_else(|| m.from.display().to_string(), |sender| sender.display().to_string())
+        m.simple_login()
+            .and_then(|identity| identity.original_from)
+            .map_or_else(|| m.from.display().to_string(), |sender| sender.display().to_string())
     }
 }
 

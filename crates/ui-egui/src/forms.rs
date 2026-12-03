@@ -191,7 +191,13 @@ impl Form {
             Form::Event(f) => f.editing(),
             Form::Contact(f) => f.editing(),
             Form::Task(f) => f.editing(),
-            Form::Account(_) | Form::GnomeAccounts(_) | Form::Categories(_) | Form::Rules(_) | Form::Filing(_) | Form::SearchFolder(_) | Form::Junk(_) => None,
+            Form::Account(_)
+            | Form::GnomeAccounts(_)
+            | Form::Categories(_)
+            | Form::Rules(_)
+            | Form::Filing(_)
+            | Form::SearchFolder(_)
+            | Form::Junk(_) => None,
         }
     }
 
