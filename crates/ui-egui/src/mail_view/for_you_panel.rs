@@ -5,7 +5,8 @@
 //! drags, and the Mails heading of the list below, with All and Unread. Both lists are in view at
 //! once; the list below still lists every message, For you's among them. In a wide list (the
 //! reading pane off, or a very wide window) the two sit side by side instead, each the list's
-//! whole height ([`split`], owner, 0.12.53).
+//! whole height ([`split`], owner, 0.12.53): half each, until the owner drags the line between
+//! them (owner, 2026-12-03).
 
 use egui::{CursorIcon, Rect, Sense, Stroke, Ui, pos2, vec2};
 use mailcraft_engine::list::Row;
@@ -29,13 +30,19 @@ const TAB_TEXT: f32 = 13.0;
 const SHOW_ALL_H: f32 = 30.0;
 /// From this width on, For you and the list beside it sit side by side.
 pub(super) const SIDE_BY_SIDE_W: f32 = 1100.0;
-/// How much of the width For you takes side by side.
-const SIDE_SHARE: f32 = 0.4;
+/// How much of the width For you takes side by side until the owner drags the line.
+const SIDE_SHARE: f32 = 0.5;
+/// The narrowest either list gets side by side.
+pub(super) const SIDE_LEAST: f32 = 360.0;
+/// The band around the line between the two lists side by side, where the owner drags it.
+const SIDE_HANDLE_W: f32 = 7.0;
 
 /// How wide For you's column is in a list `width` wide when the two lists sit side by side, or
-/// `None` while it is too narrow for that and they are one above the other.
-pub(super) fn split(width: f32) -> Option<f32> {
-    (width >= SIDE_BY_SIDE_W).then(|| (width * SIDE_SHARE).round())
+/// `None` while it is too narrow for that and they are one above the other. `share`: the owner's
+/// (0: [`SIDE_SHARE`]); neither list narrower than [`SIDE_LEAST`].
+pub(super) fn split(width: f32, share: f32) -> Option<f32> {
+    let share = if share > 0.0 { share } else { SIDE_SHARE };
+    (width >= SIDE_BY_SIDE_W).then(|| (width * share).clamp(SIDE_LEAST, width - SIDE_LEAST).round())
 }
 
 /// The Mails heading in `mails`: its name where the rows' text starts, All and Unread at its
@@ -82,7 +89,7 @@ pub(super) fn show(
     let t = Tokens::get(ui.ctx());
     let outer = ui.available_rect_before_wrap();
     let extra = if show_all_row { SHOW_ALL_H } else { 0.0 };
-    let side = split(outer.width());
+    let side = split(outer.width(), app.ui.for_you_share);
     let (h, least, most) = height(outer.height() - MAILS_H, rows.len(), row_h, extra, app.ui.for_you_height);
     let panel = match side {
         Some(w) => Rect::from_min_size(outer.min, vec2(w, outer.height())),
@@ -122,9 +129,21 @@ pub(super) fn show(
         });
     });
     if let Some(w) = side {
-        // A line between the two, the list beside For you right of it.
+        // A line between the two, the list beside For you right of it; the owner drags it.
         let x = outer.min.x + w;
-        ui.painter().vline(x, outer.y_range(), Stroke::new(1.0, t.border_strong));
+        let handle = Rect::from_x_y_ranges((x - SIDE_HANDLE_W / 2.0)..=(x + SIDE_HANDLE_W / 2.0), outer.y_range());
+        let resp = ui
+            .interact(handle, ui.scope_id().with("for_you_side_divider"), Sense::drag())
+            .on_hover_cursor(CursorIcon::ResizeHorizontal)
+            .on_hover_text(tl!("Drag to make For you wider or narrower"));
+        app.hit.add("forYouSideDivider", 0, handle);
+        let active = resp.hovered() || resp.dragged();
+        let stroke = if active { Stroke::new(2.0, t.accent) } else { Stroke::new(1.0, t.border_strong) };
+        ui.painter().vline(x, outer.y_range(), stroke);
+        if resp.dragged() && outer.width() > 0.0 {
+            let wanted = (w + resp.drag_delta().x).clamp(SIDE_LEAST, outer.width() - SIDE_LEAST);
+            app.ui.for_you_share = wanted / outer.width();
+        }
         ui.advance_cursor_after_rect(outer);
         return (seen, Some(Rect::from_min_max(pos2(x + 1.0, outer.min.y), outer.max)));
     }

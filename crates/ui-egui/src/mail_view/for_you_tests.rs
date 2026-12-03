@@ -415,6 +415,27 @@ fn with_nothing_selected_the_list_takes_the_whole_width() {
 }
 
 #[test]
+fn close_in_the_reading_pane_lets_the_message_go() {
+    // Owner, 2026-12-03: Close in the pane's header; with the pane hidden while nothing is
+    // selected, the list takes the whole width again.
+    let mut a = app();
+    a.execute("view.readingPane", json!({"value": "right"})).unwrap();
+    a.execute("view.paneAutoHide", json!({"value": true})).unwrap();
+    a.execute("mail.select", json!({"ids": []})).unwrap();
+    let mut harness = window(a);
+    let wide = list_width(&mut harness);
+    let first = drawn(&mut harness).first().map(|(r, _)| r.id).unwrap();
+    harness.state_mut().execute("mail.select", json!({"id": first})).unwrap();
+    harness.run_steps(40);
+    assert!(list_width(&mut harness) < 600.0);
+    let close = harness.state().hit.rect("closeMessage", first).expect("Close in the pane");
+    click_at(&mut harness, close.center());
+    assert!(harness.state().session.sel.messages.is_empty());
+    harness.run_steps(3);
+    assert_eq!(list_width(&mut harness), wide);
+}
+
+#[test]
 fn the_auto_hide_never_shows_an_off_pane() {
     let mut a = app();
     a.execute("view.readingPane", json!({"value": "off"})).unwrap();
@@ -474,6 +495,10 @@ fn a_wide_list_has_for_you_and_mails_side_by_side() {
 
 #[test]
 fn only_a_wide_list_splits() {
-    assert_eq!(for_you_panel::split(900.0), None);
-    assert_eq!(for_you_panel::split(for_you_panel::SIDE_BY_SIDE_W), Some((for_you_panel::SIDE_BY_SIDE_W * 0.4).round()));
+    // Half each until the owner drags the line; neither narrower than SIDE_LEAST.
+    assert_eq!(for_you_panel::split(900.0, 0.0), None);
+    assert_eq!(for_you_panel::split(for_you_panel::SIDE_BY_SIDE_W, 0.0), Some((for_you_panel::SIDE_BY_SIDE_W * 0.5).round()));
+    assert_eq!(for_you_panel::split(2000.0, 0.3), Some(600.0));
+    assert_eq!(for_you_panel::split(1200.0, 0.1), Some(for_you_panel::SIDE_LEAST));
+    assert_eq!(for_you_panel::split(1200.0, 0.9), Some(1200.0 - for_you_panel::SIDE_LEAST));
 }

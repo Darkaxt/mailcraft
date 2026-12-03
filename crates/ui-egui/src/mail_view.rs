@@ -553,7 +553,7 @@ fn list_header(app: &mut MailApp, ui: &mut Ui, for_you: Option<(usize, bool)>) -
     // beside it, in the same row.
     if let Some((shown, more)) = for_you {
         let top = r.min.y + HEADER_H - lift;
-        let side = for_you_panel::split(r.width());
+        let side = for_you_panel::split(r.width(), app.ui.for_you_share);
         let title_end = side.map_or(rows_end, |w| r.min.x + w - 8.0);
         let title = Rect::from_min_max(pos2(r.min.x + TEXT_LEFT - 15.0, top + 2.0), pos2(title_end, top + 24.0));
         if let Some(w) = side {

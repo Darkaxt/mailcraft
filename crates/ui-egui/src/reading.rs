@@ -613,6 +613,14 @@ fn header(app: &mut MailApp, ui: &mut Ui, m: &Arc<Message>, place: Place, pictur
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Min), |ui| {
                 ui.spacing_mut().item_spacing = vec2(2.0, 0.0);
                 if place == Place::Pane {
+                    // fork (owner, 2026-12-03): Close, at the right end: the message is let go
+                    // of, and with the reading pane hidden while nothing is selected the list
+                    // is back as it was (For you and Mails side by side).
+                    let close = crate::widgets::icon_button(ui, "close", tl!("Close"), 17.0, true);
+                    app.hit.add("closeMessage", m.id, close.rect);
+                    if close.clicked() {
+                        let _ = app.run("mail.select", json!({"ids": []}));
+                    }
                     for (icon, tip, id) in ACTIONS.iter().rev() {
                         let sc = crate::widgets::shortcut_text(app, id);
                         if crate::widgets::icon_button(ui, icon, &format!("{} ({sc})", tl!(tip)), 17.0, true).clicked() {
