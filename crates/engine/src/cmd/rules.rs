@@ -12,7 +12,7 @@
 use std::sync::Arc;
 
 use mailcraft_model::{
-    Action, Condition, FlagDue, Id, Importance, Keep, MAX_NAME, MAX_WORD, MAX_WORDS_EACH, Mailbox, Message, Rule, Sensitivity, Words, clean_name,
+    Action, Condition, FlagDue, Id, Importance, Keep, MAX_NAME, MAX_WORD, MAX_WORDS_EACH, Mailbox, Message, Rule, RuleGone, Sensitivity, Words, clean_name,
 };
 use serde_json::{Value, json};
 
