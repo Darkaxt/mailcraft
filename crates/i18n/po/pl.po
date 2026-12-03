@@ -1475,6 +1475,16 @@ msgid "Addresses, separated by semicolons"
 msgstr "Adresy oddzielone średnikami"
 
 #. interface
+#: crates/ui-egui/src/controld.rs
+msgid "Ads & Tracking"
+msgstr ""
+
+#. interface
+#: crates/ui-egui/src/controld.rs
+msgid "Adult"
+msgstr ""
+
+#. interface
 #: crates/ui-egui/src/backstage.rs
 msgid "Advanced"
 msgstr ""
@@ -3100,6 +3110,11 @@ msgstr "Zablokuj nadawcę"
 msgid "Blocked Senders"
 msgstr "Zablokowani nadawcy"
 
+#. interface
+#: crates/ui-egui/src/controld.rs
+msgid "Blocked by ControlD {resolver}"
+msgstr ""
+
 #. interface, name
 #: crates/ui-egui/src/backstage.rs crates/ui-egui/src/ribbon.rs crates/ui-egui/src/theme/accent.rs
 #, fuzzy
@@ -4234,6 +4249,16 @@ msgstr "Klasyczny jasny"
 msgid "Classic Ribbon"
 msgstr "Wstążka klasyczna"
 
+#. command label
+#: crates/ui-egui/src/lib.rs
+msgid "Classify Links with ControlD"
+msgstr ""
+
+#. interface
+#: crates/ui-egui/src/controld.rs
+msgid "Classify links with ControlD"
+msgstr ""
+
 #. ribbon, ribbon location
 #: crates/engine/src/cmd/folder.rs crates/engine/src/cmd/imported_dupes.rs crates/engine/src/cmd/mail.rs crates/engine/src/cmd/rules.rs crates/ui-egui/src/ribbon.rs
 #, fuzzy
@@ -4735,6 +4760,16 @@ msgstr "Współtwórcy"
 #, fuzzy
 msgid "Contributors choose their own names; see docs/contributors.md."
 msgstr "Współtwórcy sami wybierają swoje nazwy; zobacz docs/contributors.md."
+
+#. interface
+#: crates/ui-egui/src/controld.rs crates/ui-egui/src/mail_view.rs
+msgid "ControlD: {category}"
+msgstr ""
+
+#. interface
+#: crates/ui-egui/src/controld.rs
+msgid "ControlD: {category} ({confidence})"
+msgstr ""
 
 #. android
 #: apps/mailcraft-android/app/src/main/kotlin/work/mailcraft/android/MailListBar.kt
@@ -11366,6 +11401,11 @@ msgstr ""
 #. interface
 #: crates/ui-egui/src/translate.rs
 msgid "Malayalam"
+msgstr ""
+
+#. interface
+#: crates/ui-egui/src/controld.rs
+msgid "Malware"
 msgstr ""
 
 #. ribbon, ribbon location
@@ -19449,6 +19489,11 @@ msgid "Shown in the folder pane, such as Work or Home. Leave it empty to show th
 msgstr "Pokazywana w okienku folderów, np. Praca lub Dom. Pozostaw puste, aby pokazać adres."
 
 #. interface
+#: crates/ui-egui/src/controld.rs
+msgid "Shows how ControlD classifies what a mail points to: an icon after each link, and a label on each mail in the list. The domains of links and senders (never addresses or whole links) are sent to ControlD's free resolvers and its Dragonfly classifier, and kept on this computer. Never for Junk E-mail, and a sender's domain only when your mail server confirms the mail is from them."
+msgstr ""
+
+#. interface
 #: crates/ui-egui/src/compose.rs
 #, fuzzy
 msgid "Shows the signature as it was designed again, as long as its text is unchanged"
@@ -19941,7 +19986,7 @@ msgid "Snoozed"
 msgstr "Odłożono"
 
 #. interface
-#: crates/ui-egui/src/nav.rs
+#: crates/ui-egui/src/controld.rs crates/ui-egui/src/nav.rs
 #, fuzzy
 msgid "Social"
 msgstr "Społecznościowe"

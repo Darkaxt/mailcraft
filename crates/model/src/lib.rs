@@ -20,6 +20,9 @@ mod contact;
 pub mod contact_sync;
 #[cfg(test)]
 mod contact_sync_tests;
+pub mod controld;
+#[cfg(test)]
+mod controld_tests;
 pub mod dav;
 pub mod dav_down;
 mod dav_find;

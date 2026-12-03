@@ -40,6 +40,8 @@ mod clipboard_mime;
 #[cfg(test)]
 mod control_challenge_flow;
 mod control_server;
+// fork: ControlD's classification of link and sender domains.
+mod controld;
 mod dav_find;
 #[cfg(test)]
 mod dav_find_flow;
@@ -1318,6 +1320,8 @@ fn services(
     let dav_find_ctx = ctx.clone();
     let pictures_kept = kept_pictures.clone();
     let (images_ctx, images_kept) = (ctx.clone(), kept_pictures.clone());
+    // fork: kept in the settings folder when the pictures are (not for the sample mailbox).
+    let (controld_ctx, controld_store) = (ctx.clone(), controld::store(kept_pictures.is_some()));
     let wipe_pictures = kept_pictures.clone();
     let busy_ctx = ctx.clone();
     let translate_ctx = ctx.clone();
@@ -1595,6 +1599,12 @@ fn services(
         sender_images: Some(Box::new(move |address, wanted| {
             let kept = images_kept.clone();
             background(&images_ctx, "sender image", move || sender_images::look_up(&address, kept.as_ref(), &wanted, mailcraft_net::pictures::fetch))
+        })),
+        // fork: what ControlD says of a link's or a sender's domain, once the owner turned that
+        // on: its free resolvers and Dragonfly, asked about the domain alone and kept on disk.
+        controld: Some(Box::new(move |domain, wanted| {
+            let store = controld_store.clone();
+            background(&controld_ctx, "controld", move || controld::look_up(&store, &domain, &wanted))
         })),
         // fork: Translate (0.12.50): on this computer, with packs downloaded when first needed.
         translate: cfg!(windows).then(|| translate::host(&translate_ctx)),

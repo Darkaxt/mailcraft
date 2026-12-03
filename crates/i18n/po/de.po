@@ -1404,6 +1404,16 @@ msgid "Addresses, separated by semicolons"
 msgstr "Adressen, durch Semikolons getrennt"
 
 #. interface
+#: crates/ui-egui/src/controld.rs
+msgid "Ads & Tracking"
+msgstr ""
+
+#. interface
+#: crates/ui-egui/src/controld.rs
+msgid "Adult"
+msgstr ""
+
+#. interface
 #: crates/ui-egui/src/backstage.rs
 msgid "Advanced"
 msgstr ""
@@ -2953,6 +2963,11 @@ msgstr "Absender blockieren"
 msgid "Blocked Senders"
 msgstr "Blockierte Absender"
 
+#. interface
+#: crates/ui-egui/src/controld.rs
+msgid "Blocked by ControlD {resolver}"
+msgstr ""
+
 #. interface, name
 #: crates/ui-egui/src/backstage.rs crates/ui-egui/src/ribbon.rs crates/ui-egui/src/theme/accent.rs
 msgid "Blue"
@@ -4045,6 +4060,16 @@ msgstr "Klassisch hell"
 msgid "Classic Ribbon"
 msgstr "Klassisches Menüband"
 
+#. command label
+#: crates/ui-egui/src/lib.rs
+msgid "Classify Links with ControlD"
+msgstr ""
+
+#. interface
+#: crates/ui-egui/src/controld.rs
+msgid "Classify links with ControlD"
+msgstr ""
+
 #. ribbon, ribbon location
 #: crates/engine/src/cmd/folder.rs crates/engine/src/cmd/imported_dupes.rs crates/engine/src/cmd/mail.rs crates/engine/src/cmd/rules.rs crates/ui-egui/src/ribbon.rs
 #, fuzzy
@@ -4525,6 +4550,16 @@ msgstr "Mitwirkende"
 #: crates/ui-egui/src/credits.rs
 msgid "Contributors choose their own names; see docs/contributors.md."
 msgstr "Mitwirkende wählen ihren Namen selbst; siehe docs/contributors.md."
+
+#. interface
+#: crates/ui-egui/src/controld.rs crates/ui-egui/src/mail_view.rs
+msgid "ControlD: {category}"
+msgstr ""
+
+#. interface
+#: crates/ui-egui/src/controld.rs
+msgid "ControlD: {category} ({confidence})"
+msgstr ""
 
 #. android
 #: apps/mailcraft-android/app/src/main/kotlin/work/mailcraft/android/MailListBar.kt
@@ -10769,6 +10804,11 @@ msgstr ""
 #. interface
 #: crates/ui-egui/src/translate.rs
 msgid "Malayalam"
+msgstr ""
+
+#. interface
+#: crates/ui-egui/src/controld.rs
+msgid "Malware"
 msgstr ""
 
 #. ribbon, ribbon location
@@ -18471,6 +18511,11 @@ msgid "Shown in the folder pane, such as Work or Home. Leave it empty to show th
 msgstr "Wird im Ordnerbereich angezeigt, zum Beispiel Arbeit oder Privat. Leer lassen, um die Adresse anzuzeigen."
 
 #. interface
+#: crates/ui-egui/src/controld.rs
+msgid "Shows how ControlD classifies what a mail points to: an icon after each link, and a label on each mail in the list. The domains of links and senders (never addresses or whole links) are sent to ControlD's free resolvers and its Dragonfly classifier, and kept on this computer. Never for Junk E-mail, and a sender's domain only when your mail server confirms the mail is from them."
+msgstr ""
+
+#. interface
 #: crates/ui-egui/src/compose.rs
 msgid "Shows the signature as it was designed again, as long as its text is unchanged"
 msgstr "Zeigt die Signatur wieder wie ursprünglich gestaltet an, solange ihr Text unverändert bleibt"
@@ -18943,7 +18988,7 @@ msgid "Snoozed"
 msgstr "Zurückgestellt"
 
 #. interface
-#: crates/ui-egui/src/nav.rs
+#: crates/ui-egui/src/controld.rs crates/ui-egui/src/nav.rs
 msgid "Social"
 msgstr "Soziale Netzwerke"
 

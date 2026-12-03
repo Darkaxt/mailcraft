@@ -1479,6 +1479,9 @@ fn message_row_content(app: &mut MailApp, ui: &mut Ui, row: &Row, rect: Rect, lo
     let Some(m) = app.session.mailbox.messages.get(&row.id).cloned() else { return };
     // A message listed under two categories is two rows, each with ids of its own.
     let key = (row.id, row.copy);
+    // fork: what ControlD says of its sender and links, worked out before the session is borrowed
+    // for the row (none while it is turned off).
+    let controld_label = crate::controld::row_label(app, ui.ctx(), &m);
     let resp = ui.interact(rect, ui.scope_id().with(("msg", key)), Sense::click_and_drag());
     if app.session.view.search_folder.is_some() || app.session.view.filing.is_some() || app.session.view.scope == mailcraft_engine::Scope::Inboxes {
         let account = app
@@ -1971,6 +1974,20 @@ fn message_row_content(app: &mut MailApp, ui: &mut Ui, row: &Row, rect: Rect, lo
             p.galley(at.min, galley, t.text_dim);
             app.hit.add("messageSize", row.id, at);
             sx = at.min.x - 6.0;
+        }
+        // fork: ControlD's label of it, a pill after the size; under the pointer, whose it is.
+        if let Some(label) = &controld_label {
+            let fill = crate::controld::label_fill(label, &t);
+            let text = crate::controld::label_text(label);
+            let galley = p.layout_no_wrap(text.clone(), regular(10.0), ink(fill));
+            let w = galley.size().x + 10.0;
+            let pill = Rect::from_min_max(pos2(sx - w, tail_y - 7.0), pos2(sx, tail_y + 7.0));
+            p.rect_filled(pill, 7.0, fill);
+            p.galley(pos2(pill.min.x + 5.0, tail_y - galley.size().y / 2.0), galley, ink(fill));
+            let tip = crate::i18n::fmt(tl!("ControlD: {category}"), &[("category", &text)]);
+            let _ = ui.interact(pill, ui.scope_id().with(("msg_controld", key)), Sense::hover()).on_hover_text(tip);
+            app.hit.add("messageControlD", row.id, pill);
+            sx = pill.min.x - 6.0;
         }
         // (And under an open conversation, a message of another folder: a reply in Sent Items, #503.)
         // It leads the subject's line (#fork, v0.12.25): its tag, or its icon in the origin's colour,

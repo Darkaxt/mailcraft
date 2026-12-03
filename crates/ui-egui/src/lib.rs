@@ -107,6 +107,8 @@ pub mod compose;
 #[cfg(test)]
 mod confirm_ids_tests;
 pub mod control;
+/// fork: ControlD's icons after links and labels on rows.
+pub(crate) mod controld;
 pub mod credits;
 pub mod data_removal;
 pub mod date_picker;
@@ -710,6 +712,11 @@ pub struct Services {
     /// window no longer wants it, and the host asks nothing more for it.
     /// Absent in the browser and the tests: senders keep their initials.
     pub sender_images: Option<Box<dyn Fn(String, std::sync::Weak<()>) -> Receiver<Result<Vec<u8>, String>>>>,
+    /// fork: desktop: what ControlD says of a registrable domain (a link's or a sender's), on a
+    /// background thread, once the owner turned that on (`controld`): its free resolvers and its
+    /// Dragonfly classifier, kept on disk. Once the token can't be upgraded (turned off) nothing
+    /// more is asked for it. Absent in the browser and the tests: no icon, no label.
+    pub controld: Option<Box<dyn Fn(String, std::sync::Weak<()>) -> Receiver<Result<mailcraft_model::controld::Verdict, String>>>>,
     /// Desktop: RFC 8058's one-click unsubscribe, `POST`ed to the `https:` address a message
     /// gave, on a background thread, as the owner asked (`mailcraft_net::pictures::unsubscribe`:
     /// public hosts only, no redirect, size and time capped). The answer, or why there is none,
@@ -1277,6 +1284,10 @@ pub struct UiState {
     /// in the message list, from Gravatar, favicon.im and Google. Off unless the owner turns it on:
     /// asking tells those services whose pictures are looked at.
     pub sender_images: bool,
+    /// fork: show how ControlD classifies the domains of links and senders: an icon after each
+    /// link, a label on each row (`controld`). Off unless the owner turns it on: the domains are
+    /// sent to ControlD.
+    pub controld: bool,
     /// fork: Translate (0.12.50). The language mail is translated into (Mozilla's code).
     pub translate_to: String,
     /// The languages the owner reads: mail in them is never offered translated.
@@ -1391,6 +1402,7 @@ impl Default for UiState {
             picture_senders: Vec::new(),
             picture_domains: Vec::new(),
             sender_images: false,
+            controld: false,
             translate_to: "en".to_string(),
             translate_read: vec!["en".to_string(), "es".to_string()],
             folder_icons: true,
@@ -1960,6 +1972,12 @@ pub const UI_COMMANDS: &[(&str, &str, &str, &str)] = &[
         "Show Folder Icons",
         "File › Options",
         r#"{"value"?: bool (default: toggle)} — a folder whose mail is nearly all from one company (nine in ten, at least three messages, your own replies not counted) shows that company's web site's icon before its name, in place of its emoji; a folder with less mail shows its parent folder's. The icon is asked of the site itself first, then favicon.im, then Google, and kept for a month"#,
+    ),
+    (
+        "ui.controld",
+        "Classify Links with ControlD",
+        "File › Options",
+        r#"{"value"?: bool (default: toggle)} — an icon after each link in the reading pane and a label on each mail in the list, from what ControlD's free resolvers (p1 malware, p2 ads and tracking, p3 social, family adult) and its Dragonfly classifier say of the link's or the sender's registrable domain; only the domain is sent, never for Junk E-mail, and a sender's domain only when the receiving server vouches for the sender (DMARC). Answers are kept: the resolvers' for a day, Dragonfly's for 30 days"#,
     ),
     (
         "ui.retryPictures",
@@ -2551,6 +2569,8 @@ pub struct MailApp {
     pub(crate) unsubscribing: reading::unsubscribe::Unsubscribing,
     /// The pictures of the senders in the message list, as far as they have come.
     pub(crate) sender_images: sender_images::SenderImages,
+    /// fork: what ControlD said of the domains on screen.
+    pub(crate) controld: controld::ControlD,
     pub(crate) translations: translate::Translations,
     /// What Microsoft Defender found in the attachments read, and the scans waiting ([`attachment_scan`]).
     pub(crate) scans: attachment_scan::Scans,
@@ -2801,6 +2821,7 @@ impl MailApp {
             print_job: None,
             unsubscribing: Default::default(),
             sender_images: Default::default(),
+            controld: Default::default(),
             translations: Default::default(),
             scans: Default::default(),
             out_of_sight: Default::default(),
@@ -4166,6 +4187,7 @@ impl MailApp {
                     .or_else(|| nav::ui_command(self, id, p))
                     .or_else(|| report_problem::ui_command(self, id, p))
                     .or_else(|| sender_images::ui_command(self, id, p))
+                    .or_else(|| controld::ui_command(self, id, p))
                     .or_else(|| translate::ui_command(self, id, p));
             }
         })

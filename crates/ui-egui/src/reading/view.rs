@@ -666,12 +666,19 @@ pub fn show(app: &mut MailApp, ui: &mut Ui, message: &Arc<Message>, place: Place
         (entry.key, entry.laid) = (Some(key), next);
     }
     drop(pictures);
+    // fork: what ControlD says of its links' domains: an icon after each, a line in its tip. Not
+    // in a quote or a preview.
+    let controld = if matches!(place, Place::Pane | Place::Window(_)) {
+        crate::controld::reader(app, &ctx, message, &entry.doc.blocks)
+    } else {
+        Default::default()
+    };
     let mut state = app.text_selection.state(place);
     // A copy that waited for the layout to be whole is due now.
     let due = state.as_deref_mut().and_then(|state| state.bind(&entry.doc, entry.laid.done));
     // fork: For you. Links opened so far this frame, to tell one opened from this body below.
     let opened_before = links_out(&ctx);
-    let (origin, asked) = paint(ui, &entry.laid, &t, access, state, &flagged);
+    let (origin, asked) = paint(ui, &entry.laid, &t, access, state, &flagged, &controld);
     #[cfg(test)]
     {
         entry.origin = origin;
@@ -809,7 +816,8 @@ struct Hover {
 /// its links, and through its text when it selects (`state` is the selection of the place the
 /// layout is shown in). Where its top left is, and what its menu was asked to do.
 /// `flagged` are the addresses of the links that go somewhere other than their text says: each
-/// wears a frame, and its tip says so.
+/// wears a frame, and its tip says so. fork: `controld` is what ControlD says of the links'
+/// domains: an icon after each it says anything of, and its words in the tip.
 pub fn paint(
     ui: &mut Ui,
     laid: &Laid,
@@ -817,6 +825,7 @@ pub fn paint(
     access: Access,
     mut state: Option<&mut select::PlaceState>,
     flagged: &[String],
+    controld: &crate::controld::Seen,
 ) -> (egui::Pos2, Option<Action>) {
     let (area, _) = ui.allocate_exact_size(vec2(laid.size.x.max(1.0), laid.size.y.max(1.0)), Sense::hover());
     let origin = area.min.to_vec2();
@@ -886,6 +895,12 @@ pub fn paint(
                 }
                 painter.galley(at, Arc::clone(&galley), t.text);
                 paint_link_underlines(&painter, at, &galley, &text.links);
+                for link in &text.links {
+                    let Some(icon) = controld.icon(&link.url) else { continue };
+                    if let Some(last) = char_rects(&galley, &link.range).last() {
+                        crate::controld::paint_icon(&painter, crate::controld::icon_rect(last.translate(at.to_vec2())), &icon, t);
+                    }
+                }
             }
             ItemKind::Picture(picture) => {
                 let store = pictures.get_or_insert_with(|| Pictures::of(&ctx));
@@ -976,6 +991,9 @@ pub fn paint(
                     ui.label(egui::RichText::new(tl!("This link goes somewhere other than its text says.")).color(t.orange).strong());
                 }
                 ui.label(link_tip(url));
+                for line in controld.tip(url) {
+                    ui.label(line);
+                }
             }
         });
     }

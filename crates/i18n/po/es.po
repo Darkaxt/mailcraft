@@ -1474,6 +1474,16 @@ msgid "Addresses, separated by semicolons"
 msgstr "Direcciones, separadas por punto y coma"
 
 #. interface
+#: crates/ui-egui/src/controld.rs
+msgid "Ads & Tracking"
+msgstr "Anuncios y seguimiento"
+
+#. interface
+#: crates/ui-egui/src/controld.rs
+msgid "Adult"
+msgstr "Adultos"
+
+#. interface
 #: crates/ui-egui/src/backstage.rs
 msgid "Advanced"
 msgstr ""
@@ -3094,6 +3104,11 @@ msgstr "Bloquear remitente"
 msgid "Blocked Senders"
 msgstr "Remitentes bloqueados"
 
+#. interface
+#: crates/ui-egui/src/controld.rs
+msgid "Blocked by ControlD {resolver}"
+msgstr "Bloqueado por ControlD {resolver}"
+
 #. interface, name
 #: crates/ui-egui/src/backstage.rs crates/ui-egui/src/ribbon.rs crates/ui-egui/src/theme/accent.rs
 #, fuzzy
@@ -4226,6 +4241,16 @@ msgstr "Claro clásico"
 msgid "Classic Ribbon"
 msgstr "Cinta clásica"
 
+#. command label
+#: crates/ui-egui/src/lib.rs
+msgid "Classify Links with ControlD"
+msgstr "Clasificar vínculos con ControlD"
+
+#. interface
+#: crates/ui-egui/src/controld.rs
+msgid "Classify links with ControlD"
+msgstr "Clasificar vínculos con ControlD"
+
 #. ribbon, ribbon location
 #: crates/engine/src/cmd/folder.rs crates/engine/src/cmd/imported_dupes.rs crates/engine/src/cmd/mail.rs crates/engine/src/cmd/rules.rs crates/ui-egui/src/ribbon.rs
 #, fuzzy
@@ -4727,6 +4752,16 @@ msgstr "Colaboradores"
 #, fuzzy
 msgid "Contributors choose their own names; see docs/contributors.md."
 msgstr "Los colaboradores eligen sus propios nombres; consulte docs/contributors.md."
+
+#. interface
+#: crates/ui-egui/src/controld.rs crates/ui-egui/src/mail_view.rs
+msgid "ControlD: {category}"
+msgstr "ControlD: {category}"
+
+#. interface
+#: crates/ui-egui/src/controld.rs
+msgid "ControlD: {category} ({confidence})"
+msgstr "ControlD: {category} ({confidence})"
 
 #. android
 #: apps/mailcraft-android/app/src/main/kotlin/work/mailcraft/android/MailListBar.kt
@@ -11333,6 +11368,11 @@ msgstr ""
 #: crates/ui-egui/src/translate.rs
 msgid "Malayalam"
 msgstr ""
+
+#. interface
+#: crates/ui-egui/src/controld.rs
+msgid "Malware"
+msgstr "Malware"
 
 #. ribbon, ribbon location
 #: crates/engine/src/cmd/calendar.rs crates/engine/src/cmd/calendar_settings.rs crates/engine/src/cmd/calendar_subscribed.rs crates/ui-egui/src/ribbon.rs
@@ -19394,6 +19434,11 @@ msgid "Shown in the folder pane, such as Work or Home. Leave it empty to show th
 msgstr "Se muestra en el panel de carpetas, por ejemplo Trabajo o Casa. Déjelo vacío para mostrar la dirección."
 
 #. interface
+#: crates/ui-egui/src/controld.rs
+msgid "Shows how ControlD classifies what a mail points to: an icon after each link, and a label on each mail in the list. The domains of links and senders (never addresses or whole links) are sent to ControlD's free resolvers and its Dragonfly classifier, and kept on this computer. Never for Junk E-mail, and a sender's domain only when your mail server confirms the mail is from them."
+msgstr "Muestra cómo clasifica ControlD aquello a lo que apunta un correo: un icono tras cada vínculo y una etiqueta en cada correo de la lista. Los dominios de los vínculos y de los remitentes (nunca direcciones ni vínculos completos) se envían a los resolvedores gratuitos de ControlD y a su clasificador Dragonfly, y se guardan en este equipo. Nunca para Correo no deseado, y el dominio de un remitente solo cuando su servidor de correo confirma que el correo es suyo."
+
+#. interface
 #: crates/ui-egui/src/compose.rs
 #, fuzzy
 msgid "Shows the signature as it was designed again, as long as its text is unchanged"
@@ -19883,7 +19928,7 @@ msgid "Snoozed"
 msgstr "Pospuestos"
 
 #. interface
-#: crates/ui-egui/src/nav.rs
+#: crates/ui-egui/src/controld.rs crates/ui-egui/src/nav.rs
 #, fuzzy
 msgid "Social"
 msgstr "Social"

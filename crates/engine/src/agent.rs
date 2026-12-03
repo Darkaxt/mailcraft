@@ -748,6 +748,7 @@ const SETTINGS: &[&str] = &[
     "ui.downloadPicturesFromContacts",
     "ui.senderImages",
     "ui.folderIcons",
+    "ui.controld",
     "ui.desktopAlerts",
     "ui.closeToTray",
     // Starting with Windows (fork): a change to what runs at sign-in, the owner's.

@@ -1315,6 +1315,7 @@ fn options(app: &mut MailApp, ui: &mut Ui, t: &Tokens) {
     section(ui, tl!("Pictures in mail"), t);
     crate::reading::remote::options(app, ui, t);
     crate::sender_images::options(app, ui, t);
+    crate::controld::options(app, ui, t);
     crate::reading::attachment_pictures::options(app, ui);
     crate::attachment_preview::options(app, ui);
     // A copy of the mailbox once a day (v0.12.9), where the mailbox is a file.
