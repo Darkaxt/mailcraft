@@ -1,3 +1,10 @@
+**MailCraft 0.12.54** — start in the tray, a Close button for the reading pane, folding groups, a columns view, printing, and the newest fixes from the original project
+- Options › General › "Start in the tray when I sign in" opens MailCraft quietly in the tray when Windows starts (it needs "Close to system tray" on).
+- The reading pane has a ✕ Close button that goes back to the two-column page.
+- For you and Mails share the page half and half; drag the line between them to make one bigger.
+- From the original project: conversation and sender groups fold and unfold (View › Collapse/Expand all), older mail can be grouped by month, a columns view for wide windows, sorting by attachments or flag, File › Print and Save as PDF, and a choice of what MailCraft opens on.
+- Updates still come only from this fork and only when you click Update now. Everything from 0.12.53 stays.
+
 **MailCraft 0.12.53** — For you beside your mail, a folder strip that opens on hover, and the newest fixes from the original project
 - In a wide window, For you and Mails sit side by side instead of one above the other.
 - With the folder pane collapsed, its strip shows your favourite folders by their icons, and opens the whole pane while the mouse rests on its empty space.
