@@ -6805,11 +6805,6 @@ msgstr ""
 msgid "Every other time that was proposed for this meeting."
 msgstr "Minden más alkalommal, amikor erre a találkozóra kérték fel."
 
-#. interface
-#: crates/ui-egui/src/unified_inbox.rs
-msgid "Every tag"
-msgstr ""
-
 #. android
 #: apps/mailcraft-android/app/src/main/kotlin/work/mailcraft/android/CalendarEditor.kt apps/mailcraft-android/app/src/main/kotlin/work/mailcraft/android/CalendarMapping.kt
 #, fuzzy
@@ -7235,11 +7230,6 @@ msgstr "Üzenetek szűrése"
 #, fuzzy
 msgid "Filter Tasks"
 msgstr "Feladatok szűrése"
-
-#. command label
-#: crates/engine/src/cmd/view.rs
-msgid "Filter by Tag"
-msgstr ""
 
 #. interface
 #: crates/ui-egui/src/search_folders.rs
@@ -19221,11 +19211,6 @@ msgid "Show on a light background"
 msgstr "Megjelenítés világos háttéren"
 
 #. interface
-#: crates/ui-egui/src/unified_inbox.rs
-msgid "Show only the mail of folders with this tag"
-msgstr ""
-
-#. interface
 #: crates/ui-egui/src/translate.rs
 msgid "Show original"
 msgstr ""
@@ -20564,13 +20549,8 @@ msgid "Tables"
 msgstr "Táblázatok"
 
 #. interface
-#: crates/ui-egui/src/nav.rs crates/ui-egui/src/unified_inbox.rs
+#: crates/ui-egui/src/nav.rs
 msgid "Tag"
-msgstr ""
-
-#. interface
-#: crates/ui-egui/src/unified_inbox.rs
-msgid "Tag: {tag}"
 msgstr ""
 
 #. interface

@@ -454,10 +454,6 @@ pub struct ViewState {
     pub filing: Option<Id>,
     /// Selected saved virtual query. Typing a different search leaves its definition intact.
     pub search_folder: Option<Id>,
-    /// In the unified mailbox (its Inbox, All mail, its folders, search folders), only the mail
-    /// of folders with this tag ([`mailcraft_model::Mailbox::tag_of`], `view.tag`); `None`: all.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub tag: Option<String>,
     pub reading_pane: Pane,
     pub folder_pane: bool,
     /// fork: For you. The section lists every row that qualifies, not only the first
@@ -534,7 +530,6 @@ impl Default for ViewState {
             kind: None,
             filing: None,
             search_folder: None,
-            tag: None,
             reading_pane: Pane::Right,
             folder_pane: true,
             for_you_all: false,
@@ -2291,9 +2286,10 @@ impl Session {
     }
 
     /// The search in view, made today with the owner's first day of the week (#329): what every
-    /// message is matched against (`received:today`, a date without a year).
+    /// message is matched against (`received:today`, a date without a year), its `tag:` and
+    /// `folder:` terms bound to the mailbox (fork).
     pub(crate) fn search_query(&self) -> mailcraft_model::search::Query {
-        mailcraft_model::search::Query::parse(&self.view.search).on(self.today(), self.prefs.week_start)
+        mailcraft_model::search::Query::parse(&self.view.search).on(self.today(), self.prefs.week_start).in_mailbox(&self.mailbox)
     }
 
     // ---- state ----

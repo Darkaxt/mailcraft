@@ -119,8 +119,8 @@ pub struct Folder {
     #[serde(skip_serializing_if = "is_zero")]
     pub favorite_rank: u32,
     /// The owner's tag of it (an emoji, or a short word): shown before its name in the folder
-    /// pane, and on the rows of its mail in the unified mailbox, whose list can be narrowed to it
-    /// (`folder.tag`, `view.tag`). The folders under it without one of their own wear it too
+    /// pane, and on the rows of its mail in the unified mailbox; the search `tag:` finds its mail
+    /// (`folder.tag`). The folders under it without one of their own wear it too
     /// ([`Mailbox::tag_of`]). Kept on this computer only.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub tag: String,

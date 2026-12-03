@@ -593,12 +593,6 @@ fn list_header(app: &mut MailApp, ui: &mut Ui, for_you: Option<(usize, bool)>) -
         let at = Rect::from_min_max(pos2(controls_left - 34.0, sr.min.y), pos2(controls_left - 4.0, sr.max.y));
         crate::unified_inbox::mode_dropdown(app, ui, at);
         controls_left = at.min.x;
-        // And beside it the tag filter (`view.tag`), once a folder has a tag.
-        if app.session.view.tag.is_some() || app.session.mailbox.folders.iter().any(|f| !f.tag.is_empty()) {
-            let at = Rect::from_min_max(pos2(controls_left - 40.0, sr.min.y), pos2(controls_left - 4.0, sr.max.y));
-            crate::unified_inbox::tag_dropdown(app, ui, at);
-            controls_left = at.min.x;
-        }
     }
 
     // fork (v0.12.46): over For you, its title in the tabs' font, how many it lists, Show all and

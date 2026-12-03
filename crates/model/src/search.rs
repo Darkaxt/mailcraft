@@ -73,6 +73,14 @@ enum Kind {
     Gmail(crate::GmailCategory),
     /// Text in one of Gmail's labels of a message (#1153).
     Label(String),
+    /// Fork: the tag a message's folder wears ([`crate::Mailbox::tag_of`]), the whole of it,
+    /// ignoring case (`tag:`), and text in the name of a message's folder (`folder:`). A message
+    /// names only its folder, so the search is bound to a mailbox first ([`Query::in_mailbox`]),
+    /// which turns each into the folders it means; unbound, they find nothing.
+    Tag(String),
+    Folder(String),
+    /// The folders a `tag:` or `folder:` term means in the mailbox searched.
+    InFolders(std::collections::BTreeSet<crate::Id>),
     HasAttachment,
     Unread,
     Read,
@@ -368,6 +376,8 @@ fn keyword_kind(body: &str) -> Option<Kind> {
         "category" | "categories" => Kind::Category(v),
         "gmail" => Kind::Gmail(crate::GmailCategory::parse(&v)?),
         "label" | "labels" => Kind::Label(v),
+        "tag" | "tags" => Kind::Tag(v),
+        "folder" | "folders" => Kind::Folder(v),
         "attachment" | "attachments" => words_in(ATTACHMENT, &v),
         "has" | "hasattachment" | "hasattachments" => match v.to_ascii_lowercase().as_str() {
             "attachment" | "attachments" | "yes" | "true" => Kind::HasAttachment,
@@ -460,6 +470,8 @@ pub fn keyword_value(value: &str) -> String {
 /// typed; a longer name of a person is cut).
 const MAX_SUGGESTIONS: usize = 8;
 const MAX_CATEGORIES_READ: usize = 1_000;
+/// Most folder names or tags looked through for `folder:` and `tag:`.
+const MAX_FOLDERS_READ: usize = 20_000;
 const MAX_PEOPLE_READ: usize = 100;
 const MAX_SUGGESTED_NAME: usize = 256;
 
@@ -480,6 +492,8 @@ const OFFERED: &[&str] = &[
     "category",
     "gmail",
     "label",
+    "tag",
+    "folder",
     "attachment",
     "has",
     "is",
@@ -532,6 +546,21 @@ pub fn suggestions(query: &str, cursor: usize, categories: &[Category]) -> Vec<S
 /// characters or characters that show nothing, its spaces run together, cut with an ellipsis at
 /// [`MAX_SUGGESTED_NAME`] characters; by its address when nothing of it shows.
 pub fn suggestions_with(query: &str, cursor: usize, categories: &[Category], people: impl FnOnce(&str) -> Vec<Address>) -> Vec<Suggestion> {
+    suggestions_in(query, cursor, categories, &[], &[], people)
+}
+
+/// Fork: [`suggestions_with`], and after `tag:` the mailbox's folder `tags`, after `folder:` its
+/// folder names (`folders`), each once: those that start with what was typed first, then those
+/// that hold it elsewhere, ignoring case; with nothing typed yet, the first of them. A value
+/// goes in quotes when it needs them ([`keyword_value`]).
+pub fn suggestions_in(
+    query: &str,
+    cursor: usize,
+    categories: &[Category],
+    tags: &[String],
+    folders: &[String],
+    people: impl FnOnce(&str) -> Vec<Address>,
+) -> Vec<Suggestion> {
     let mut cursor = cursor.min(query.len());
     while !query.is_char_boundary(cursor) {
         cursor = cursor.saturating_sub(1);
@@ -644,6 +673,33 @@ pub fn suggestions_with(query: &str, cursor: usize, categories: &[Category], peo
                     })
                 })
                 .take(MAX_SUGGESTIONS.saturating_add(1))
+                .collect()
+        }
+        "tag" | "tags" | "folder" | "folders" => {
+            let names = if key.starts_with("tag") { tags } else { folders };
+            let wanted = value.trim_matches(|c: char| c == '"' || c.is_whitespace()).to_lowercase();
+            let usable: Vec<&String> = names
+                .iter()
+                .take(MAX_FOLDERS_READ)
+                .filter(|n| !n.trim().is_empty() && n.chars().nth(MAX_SUGGESTED_NAME).is_none() && !n.chars().any(char::is_control))
+                .collect();
+            let starts: Vec<&String> = usable.iter().filter(|n| n.to_lowercase().starts_with(&wanted)).copied().collect();
+            let holds =
+                usable.iter().filter(|n| !wanted.is_empty() && !n.to_lowercase().starts_with(&wanted) && n.to_lowercase().contains(&wanted)).copied();
+            let mut seen: Vec<String> = Vec::new();
+            starts
+                .into_iter()
+                .chain(holds)
+                .filter(|n| {
+                    let folded = n.to_lowercase();
+                    let new = !seen.contains(&folded);
+                    if new {
+                        seen.push(folded);
+                    }
+                    new
+                })
+                .take(MAX_SUGGESTIONS.saturating_add(1))
+                .map(|n| offer(n, None))
                 .collect()
         }
         "is" => IS_VALUES.iter().filter(|v| v.starts_with(&typed)).map(|v| offer(v, None)).collect(),
@@ -824,6 +880,10 @@ pub(crate) const KEYWORDS: &[&str] = &[
     "gmail",
     "label",
     "labels",
+    "tag",
+    "tags",
+    "folder",
+    "folders",
     "attachment",
     "attachments",
     "has",
@@ -1030,6 +1090,42 @@ impl Query {
     /// words.
     pub fn needs_day(&self) -> bool {
         self.terms.iter().any(|t| matches!(t.kind, Kind::Dated(_)))
+    }
+
+    /// Whether a `tag:` or `folder:` term waits for the mailbox searched ([`Query::in_mailbox`]).
+    fn needs_mailbox(&self) -> bool {
+        self.terms.iter().any(|t| matches!(t.kind, Kind::Tag(_) | Kind::Folder(_)))
+    }
+
+    /// Fork: the search bound to the mailbox it is made in: each `tag:` term becomes the folders
+    /// whose mail wears that tag ([`crate::Mailbox::tag_of`], the whole tag, ignoring case), each
+    /// `folder:` term the folders with its text in their name (ignoring case). Quotes round the
+    /// value are not part of it. A value with nothing in it means no folder.
+    pub fn in_mailbox(mut self, mailbox: &crate::Mailbox) -> Query {
+        if !self.needs_mailbox() {
+            return self;
+        }
+        for t in &mut self.terms {
+            let wanted = |v: &str| v.trim_matches(|c: char| c == '"' || c.is_whitespace()).to_string();
+            let folders = match &t.kind {
+                Kind::Tag(v) => {
+                    let v = wanted(v);
+                    mailbox
+                        .folders
+                        .iter()
+                        .filter(|f| !v.is_empty() && mailbox.tag_of(f.id).is_some_and(|tag| tag.trim().to_lowercase() == v.to_lowercase()))
+                        .map(|f| f.id)
+                        .collect()
+                }
+                Kind::Folder(v) => {
+                    let v = wanted(v);
+                    mailbox.folders.iter().filter(|f| !v.is_empty() && contains_ci(&f.name, &v)).map(|f| f.id).collect()
+                }
+                _ => continue,
+            };
+            t.kind = Kind::InFolders(folders);
+        }
+        self
     }
 
     /// Whether any term is a date (`received:`, `on:`, `before:`, `after:`): such a search finds
@@ -1242,8 +1338,9 @@ impl Query {
         let day = || local(m.date);
         // When it came in; a message that doesn't say is taken to have come in when it was sent.
         let received = || local(if m.received != 0 { m.received } else { m.date });
-        // A date that needs the day the search is made on finds nothing without it, `-` or not.
-        if self.needs_day() {
+        // A date that needs the day the search is made on finds nothing without it, `-` or not;
+        // so does a `tag:` or `folder:` without the mailbox.
+        if self.needs_day() || self.needs_mailbox() {
             return Some(false);
         }
         let mut unknown = false;
@@ -1279,6 +1376,7 @@ impl Query {
                             let x = x.trim_matches(|c: char| c == '"' || c.is_whitespace());
                             !x.is_empty() && m.gmail_labels.iter().any(|l| contains_ci(crate::gmail::label_name(l), x))
                         }
+                        Kind::InFolders(folders) => folders.contains(&m.folder),
                         Kind::HasAttachment => m.has_attachments(),
                         Kind::Unread => !m.read,
                         Kind::Read => m.read,
@@ -1288,7 +1386,7 @@ impl Query {
                         Kind::After(d) => day() > *d,
                         Kind::On(d) => day() == *d,
                         Kind::Received(first, last) => (*first, *last).contains(&received()),
-                        Kind::Words { .. } | Kind::Dated(_) | Kind::Never => false,
+                        Kind::Words { .. } | Kind::Dated(_) | Kind::Tag(_) | Kind::Folder(_) | Kind::Never => false,
                     }),
                 },
             };
@@ -1535,5 +1633,58 @@ mod tests {
         let long = "x ".repeat(10_000);
         assert!(Query::parse(&long).terms.len() <= MAX_TERMS);
         let _ = Query::parse("\"unterminated from:").matches(&msg(), i32::MAX);
+    }
+
+    /// Fork: `tag:` and `folder:` (owner, 2026-12-03: the tag filter is a search).
+    fn tagged_mailbox() -> (crate::Mailbox, crate::Id, crate::Id) {
+        let mut mb = crate::Mailbox::default();
+        let account = mb.add_account(crate::Account { email: "ada@example.org".into(), ..Default::default() });
+        let invoices = mb.add_folder(account, None, "Invoices").unwrap();
+        let receipts = mb.add_folder(account, Some(invoices), "Receipts").unwrap();
+        mb.folder_mut(invoices).unwrap().tag = "Bank".into();
+        (mb, invoices, receipts)
+    }
+
+    #[test]
+    fn tag_and_folder_are_keywords_that_find_nothing_until_bound_to_a_mailbox() {
+        let (mb, invoices, receipts) = tagged_mailbox();
+        let m = Message { folder: receipts, ..msg() };
+        for q in ["tag:bank", "-tag:bank", "folder:rec", "-folder:rec", "tags:bank", "folders:rec"] {
+            assert!(!Query::parse(q).is_empty(), "{q} is a term");
+            assert!(!Query::parse(q).matches(&m, 0), "{q} unbound finds nothing");
+        }
+        let bound = |q: &str| Query::parse(q).in_mailbox(&mb);
+        assert!(bound("tag:bank").matches(&m, 0), "a folder under a tagged one wears its tag");
+        assert!(bound("tag:\"Bank\"").matches(&m, 0));
+        assert!(!bound("tag:ban").matches(&m, 0), "the whole tag");
+        assert!(!bound("-tag:bank").matches(&m, 0));
+        assert!(bound("folder:CEIPT").matches(&m, 0), "text in the name, any case");
+        assert!(!bound("folder:invoices").matches(&m, 0), "its own folder's name, not the one above it");
+        assert!(bound("-folder:invoices").matches(&m, 0));
+        assert!(bound("folder:inv").matches(&Message { folder: invoices, ..msg() }, 0));
+        assert!(bound("tag:bank subject:budget").matches(&m, 0));
+        assert!(!bound("tag:bank subject:nothing").matches(&m, 0));
+        // Not sent to a server: checked here.
+        let server = bound("tag:bank budget").for_server();
+        assert_eq!(server.local.len(), 1);
+        assert_eq!(server.terms.len(), 1);
+    }
+
+    #[test]
+    fn tags_and_folders_are_offered_letter_by_letter_after_their_keywords() {
+        let tags = ["Bank".to_string(), "Work stuff".to_string(), "bank".to_string()];
+        let folders = ["Inbox".to_string(), "Invoices".to_string(), "Old invoices".to_string(), "Inbox".to_string()];
+        let offered =
+            |q: &str| -> Vec<String> { suggestions_in(q, q.len(), &[], &tags, &folders, |_| Vec::new()).into_iter().map(|s| s.text).collect() };
+        assert!(offered("ta").contains(&"tag:".to_string()));
+        assert!(offered("fol").contains(&"folder:".to_string()));
+        assert_eq!(offered("tag:"), ["tag:Bank ", "tag:\"Work stuff\" "], "each once, ignoring case");
+        assert_eq!(offered("tag:w"), ["tag:\"Work stuff\" "]);
+        assert_eq!(offered("tag:wo"), ["tag:\"Work stuff\" "]);
+        assert!(offered("tag:wox").is_empty());
+        assert_eq!(offered("folder:in"), ["folder:Inbox ", "folder:Invoices ", "folder:\"Old invoices\" "], "those that start with it first");
+        assert_eq!(offered("folder:inv"), ["folder:Invoices ", "folder:\"Old invoices\" "]);
+        assert_eq!(offered("-folder:old"), ["-folder:\"Old invoices\" "]);
+        assert!(suggestions("tag:", 4, &[]).is_empty(), "nothing to offer without a mailbox");
     }
 }

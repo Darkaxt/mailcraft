@@ -60,9 +60,6 @@ pub fn specs() -> Vec<CommandSpec> {
         CommandSpec::new("view.filter", "Filter Email", "Home › Find", filter)
             .reads()
             .params(r#"{"value": "all"|"unread"|"flagged"|"attachments"|"toMe"}"#),
-        CommandSpec::new("view.tag", "Filter by Tag", "Home › Find", tag_filter).reads().params(
-            r#"{"tag"?: string | null (none or null: every tag)} — in the unified mailbox (its Inbox, All mail, its folders and search folders) only the mail of folders with that tag (`folder.tag`; a folder without one wears that of the nearest folder above it with one). Answers {"tag", "shown", "tags": [every tag a folder has]}"#,
-        ),
         CommandSpec::new("view.search", "Search", "Search", search)
             .reads()
             .key("Mod+E")
@@ -303,11 +300,6 @@ fn filter(s: &mut Session, v: &Value) -> CmdResult {
     Ok(json!({"value": s.view.filter, "shown": crate::list::listed(&s.rows())}))
 }
 
-fn tag_filter(s: &mut Session, v: &Value) -> CmdResult {
-    s.view.tag = p::str(v, "tag").map(str::trim).filter(|tag| !tag.is_empty()).map(str::to_string);
-    Ok(json!({"tag": s.view.tag, "shown": crate::list::listed(&s.rows()), "tags": crate::list::tags(s)}))
-}
-
 fn search(s: &mut Session, v: &Value) -> CmdResult {
     if let Some(why) = super::search_folders::active_problem(s) {
         return Err(super::fail(why));
@@ -424,7 +416,10 @@ pub fn search_suggestions(s: &Session, query: &str, cursor: usize) -> Vec<Sugges
         let recent = s.prefs.recent_searches();
         return recent.map(|q| Suggestion { label: q.to_string(), range: 0..query.len(), text: q.to_string(), color: None, address: None }).collect();
     }
-    mailcraft_model::search::suggestions_with(query, cursor, &s.mailbox.every_category(), |typed| {
+    // Fork: `tag:` offers the folders' tags, `folder:` the folders' names.
+    let tags = crate::list::tags(s);
+    let folders: Vec<String> = s.mailbox.folders.iter().map(|f| f.name.clone()).collect();
+    mailcraft_model::search::suggestions_in(query, cursor, &s.mailbox.every_category(), &tags, &folders, |typed| {
         let mut people: Vec<Address> =
             super::compose::suggest_excluding_own(s, typed, 20).into_iter().map(|who| Address::new(who.name, who.email)).collect();
         if let Some(typed) = super::compose::Typed::new(typed) {

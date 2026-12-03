@@ -57,7 +57,9 @@ fn sources(s: &mut Session, v: &Value) -> CmdResult {
         if p::bool(v, "close") != Some(true) && !s.mailbox.messages.contains_key(&document) {
             return Err(bad("the requested message is no longer in this mailbox"));
         }
-        let query = mailcraft_model::search::Query::parse(p::str(v, "query").unwrap_or(&s.view.search)).on(s.today(), s.prefs.week_start);
+        let query = mailcraft_model::search::Query::parse(p::str(v, "query").unwrap_or(&s.view.search))
+            .on(s.today(), s.prefs.week_start)
+            .in_mailbox(&s.mailbox);
         if let Some(why) = query.error() {
             return Err(bad(why));
         }

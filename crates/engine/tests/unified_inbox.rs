@@ -165,27 +165,59 @@ fn alias_custom_colours_override_only_their_account_and_reset_to_inheritance() {
 }
 
 #[test]
-fn a_folders_tag_narrows_the_unified_mailbox_and_the_folders_under_it_wear_it() {
+fn tag_and_folder_searches_find_the_mail_of_those_folders_and_the_folders_under_it_wear_the_tag() {
     let (mut s, accounts) = three();
     let a = message(&mut s, accounts[0], FolderKind::Inbox, "Invoice A", false);
     let b = message(&mut s, accounts[1], FolderKind::Inbox, "Invoice B", false);
     let inbox = s.mailbox.folder_of_kind(accounts[0], FolderKind::Inbox).unwrap();
-    let under = s.run("folder.new", &json!({"name": "Bills", "parent": inbox, "account": accounts[0]})).unwrap()["id"].as_u64().unwrap();
+    let under = s.run("folder.new", &json!({"name": "Invoices", "parent": inbox, "account": accounts[0]})).unwrap()["id"].as_u64().unwrap();
+    let filed = s
+        .mailbox
+        .add_message(Message {
+            account: accounts[0],
+            folder: under,
+            subject: "Invoice C".into(),
+            message_id: "filed-c@example.org".into(),
+            from: Address::new("Sender", "sender@example.org"),
+            body: Body { text: "offline body".into(), html: None },
+            date: 100,
+            received: 100,
+            ..Default::default()
+        })
+        .unwrap();
+    s.mailbox_changed();
     assert_eq!(s.mailbox.tag_of(under), None);
-    assert_eq!(s.run("folder.tag", &json!({"id": inbox, "tag": "🏦"})).unwrap()["tag"], "🏦");
-    assert_eq!(s.mailbox.tag_of(under), Some("🏦"), "a folder without a tag of its own wears the one above it");
-    s.run("view.allInboxes", &json!({})).unwrap();
-    assert_eq!(s.run("view.tag", &json!({"tag": "🏦"})).unwrap()["tags"], json!(["🏦"]));
-    assert_eq!(ids(&s.run("mail.list", &json!({})).unwrap()), [a]);
-    s.run("view.tag", &json!({})).unwrap();
-    let listed = ids(&s.run("mail.list", &json!({})).unwrap());
-    assert!(listed.contains(&a) && listed.contains(&b));
-    // Outside the unified mailbox the tag chosen changes nothing.
-    s.run("view.tag", &json!({"tag": "🏦"})).unwrap();
-    s.run("folder.select", &json!({"kind": "inbox", "account": accounts[1]})).unwrap();
-    assert_eq!(ids(&s.run("mail.list", &json!({})).unwrap()), [b]);
+    assert_eq!(s.run("folder.tag", &json!({"id": inbox, "tag": "Bank"})).unwrap()["tag"], "Bank");
+    assert_eq!(s.mailbox.tag_of(under), Some("Bank"), "a folder without a tag of its own wears the one above it");
+    // The tag filter is a search now (owner, 2026-12-03): `view.tag` is gone.
+    assert!(s.run("view.tag", &json!({"tag": "Bank"})).is_err());
+    let search = |s: &mut Session, query: &str| {
+        s.run("view.search", &json!({"query": query, "scope": "everywhere"})).unwrap();
+        let mut found = ids(&s.run("mail.list", &json!({})).unwrap());
+        found.sort_unstable();
+        found
+    };
+    let mut tagged = vec![a, filed];
+    tagged.sort_unstable();
+    assert_eq!(search(&mut s, "tag:bank"), tagged, "the whole tag, in any case");
+    assert_eq!(search(&mut s, "tag:ban"), Vec::<Id>::new(), "not part of a tag");
+    assert_eq!(search(&mut s, "-tag:Bank"), [b]);
+    assert_eq!(search(&mut s, "folder:inv"), [filed], "text in the folder's name");
+    assert_eq!(search(&mut s, "tag:Bank folder:inv"), [filed]);
+    assert_eq!(search(&mut s, "folder:nowhere"), Vec::<Id>::new());
+    // The search box offers the tags after `tag:` and the folders after `folder:`, letter by letter.
+    let offered = |s: &Session, query: &str| -> Vec<String> {
+        mailcraft_engine::cmd::view::search_suggestions(s, query, query.len()).into_iter().map(|x| x.text).collect()
+    };
+    assert_eq!(offered(&s, "tag:"), ["tag:Bank "]);
+    assert_eq!(offered(&s, "tag:b"), ["tag:Bank "]);
+    assert!(offered(&s, "tag:x").is_empty());
+    assert!(offered(&s, "folder:in").contains(&"folder:Invoices ".to_string()));
+    assert!(offered(&s, "folder:invo").contains(&"folder:Invoices ".to_string()));
+    assert!(!offered(&s, "folder:invoz").contains(&"folder:Invoices ".to_string()));
     // At most 16 characters; "" takes it off.
     assert!(s.run("folder.tag", &json!({"id": inbox, "tag": "x".repeat(17)})).is_err());
     s.run("folder.tag", &json!({"id": inbox, "tag": ""})).unwrap();
     assert_eq!(s.mailbox.tag_of(under), None);
+    assert_eq!(search(&mut s, "tag:Bank"), Vec::<Id>::new());
 }

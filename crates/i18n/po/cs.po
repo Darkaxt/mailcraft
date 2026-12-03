@@ -6822,11 +6822,6 @@ msgstr ""
 msgid "Every other time that was proposed for this meeting."
 msgstr "Všechny ostatní časy, které byly pro tuto schůzku navrženy."
 
-#. interface
-#: crates/ui-egui/src/unified_inbox.rs
-msgid "Every tag"
-msgstr ""
-
 #. android
 #: apps/mailcraft-android/app/src/main/kotlin/work/mailcraft/android/CalendarEditor.kt apps/mailcraft-android/app/src/main/kotlin/work/mailcraft/android/CalendarMapping.kt
 #, fuzzy
@@ -7260,11 +7255,6 @@ msgstr "Filtrovat e-maily"
 #, fuzzy
 msgid "Filter Tasks"
 msgstr "Filtrovat úkoly"
-
-#. command label
-#: crates/engine/src/cmd/view.rs
-msgid "Filter by Tag"
-msgstr ""
 
 #. interface
 #: crates/ui-egui/src/search_folders.rs
@@ -19285,11 +19275,6 @@ msgid "Show on a light background"
 msgstr "Zobrazit na světlém pozadí"
 
 #. interface
-#: crates/ui-egui/src/unified_inbox.rs
-msgid "Show only the mail of folders with this tag"
-msgstr ""
-
-#. interface
 #: crates/ui-egui/src/translate.rs
 msgid "Show original"
 msgstr ""
@@ -20628,13 +20613,8 @@ msgid "Tables"
 msgstr "Tabulky"
 
 #. interface
-#: crates/ui-egui/src/nav.rs crates/ui-egui/src/unified_inbox.rs
+#: crates/ui-egui/src/nav.rs
 msgid "Tag"
-msgstr ""
-
-#. interface
-#: crates/ui-egui/src/unified_inbox.rs
-msgid "Tag: {tag}"
 msgstr ""
 
 #. interface

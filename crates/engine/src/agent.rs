@@ -347,7 +347,6 @@ const SAFE: &[&str] = &[
     "sync.retryFailed",
     // View.
     "view.favorites",
-    "view.tag",
     "view.reminders",
     "view.mail",
     "view.allInboxes",

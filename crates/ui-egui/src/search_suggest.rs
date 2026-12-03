@@ -1,7 +1,8 @@
 // SPDX-FileCopyrightText: MailCraft contributors
 // SPDX-License-Identifier: MIT OR Apache-2.0
 //! The list under the search box that offers what the word being typed may be (#308): a keyword
-//! from its start (`cat` → `category:`), the mailbox's categories after `category:`, what `is:`
+//! from its start (`cat` → `category:`), the mailbox's categories after `category:`, the folders' tags
+//! after `tag:` and their names after `folder:` (fork), what `is:`
 //! and `has:` take, and people after `from:`, `to:` and `cc:`, each by name with the address
 //! beside it, from the contacts and the mail on this computer
 //! ([`mailcraft_engine::cmd::view::search_suggestions`] says what). The arrow keys
@@ -43,6 +44,9 @@ pub(crate) struct Suggesting {
     for_cursor: usize,
     for_categories: Vec<mailcraft_model::Category>,
     for_mailbox: (u64, u64),
+    /// Fork: the folders' names and tags `items` were made with (`folder:`, `tag:`), so that a
+    /// folder renamed or tagged is offered as it is now.
+    for_folders: u64,
 }
 
 impl Suggesting {
@@ -173,7 +177,8 @@ impl Suggesting {
     pub fn offer(&mut self, text: &str, cursor: usize, session: &mailcraft_engine::Session) {
         self.moved |= (self.for_text.as_str(), self.for_cursor) != (text, cursor);
         let mailbox = (session.rev(), session.openings());
-        if (self.for_text.as_str(), self.for_cursor, self.for_mailbox) == (text, cursor, mailbox)
+        let folders = folders_key(session);
+        if (self.for_text.as_str(), self.for_cursor, self.for_mailbox, self.for_folders) == (text, cursor, mailbox, folders)
             && self.for_categories.iter().eq(session.mailbox.all_categories())
         {
             return;
@@ -186,6 +191,7 @@ impl Suggesting {
         self.items = items;
         (self.for_text, self.for_cursor, self.for_mailbox) = (text.to_string(), cursor, mailbox);
         self.for_categories = session.mailbox.all_categories().cloned().collect();
+        self.for_folders = folders;
     }
 
     /// Closes the list and forgets what it offered: Advanced Search opened over it.
@@ -200,6 +206,17 @@ impl Suggesting {
 }
 
 /// The address shown beside a person's name: not when the name is the address.
+/// The folders' names and tags, as one number: another one when a folder is renamed, tagged,
+/// added or removed.
+fn folders_key(session: &mailcraft_engine::Session) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    for f in &session.mailbox.folders {
+        (f.id, &f.name, &f.tag).hash(&mut h);
+    }
+    h.finish()
+}
+
 fn shows_address(s: &Suggestion) -> Option<&str> {
     s.address.as_deref().filter(|address| !address.eq_ignore_ascii_case(&s.label))
 }

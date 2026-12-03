@@ -296,7 +296,7 @@ pub(crate) const NAMING_PARAMS: &[&str] = &[
     "fingerprint",
     // A filing preview's review stamp, handed back to `filing.apply` as it was given.
     "review",
-    // (The fork's own: a SimpleLogin alias, and a folder's tag as `view.tag` lists them.)
+    // (The fork's own: a SimpleLogin alias, and a folder's tag (`folder.tag`).)
     "alias",
     "tag",
     // (fork: For you's names the owner goes by on notifications, as senders' names show them.)
