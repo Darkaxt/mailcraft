@@ -52,6 +52,8 @@ const PATIENCE_MS: f64 = 90_000.0;
 /// again after 5 minutes), and one the host had nothing for.
 const PENDING_AGAIN_MS: f64 = 5.0 * 60_000.0 + 5_000.0;
 const MISSING_AGAIN_MS: f64 = 30.0 * 60_000.0;
+/// Most new messages waiting to have their domains asked about.
+const MAX_ARRIVED: usize = 64;
 
 /// What is known of one domain.
 enum Look {
@@ -78,6 +80,10 @@ pub struct ControlD {
     sites: HashMap<Id, Arc<[String]>>,
     /// Handed to the host with every look-up, weakly: gone with this state, it stops.
     alive: Arc<()>,
+    /// The newest message there was when last looked: what comes after it is new mail.
+    seen_up_to: Option<Id>,
+    /// New messages whose domains are still to be asked about, the oldest first.
+    arrived: VecDeque<Id>,
 }
 
 /// Whether anything is asked or shown at all.
@@ -319,6 +325,54 @@ pub fn reader(app: &mut MailApp, ctx: &egui::Context, m: &Message, blocks: &[mai
     Seen { verdicts }
 }
 
+/// New mail, as it arrives: its sender's and its links' domains are asked about as if its row had
+/// been shown, by the same rules (not in Junk E-mail, the sender only when vouched for, nothing
+/// while offline). Once a frame, while the switch is on; the mail there when it was turned on, or
+/// when the program started, waits for its row.
+pub(crate) fn arrivals(app: &mut MailApp, ctx: &egui::Context) {
+    if !on(app) {
+        return;
+    }
+    let newest = app.session.mailbox.messages.last_key_value().map(|(id, _)| *id);
+    let state = &mut app.controld;
+    match (state.seen_up_to, newest) {
+        (None, _) => state.seen_up_to = Some(newest.unwrap_or(0)),
+        (Some(last), Some(newest)) if newest > last => {
+            for (id, m) in app.session.mailbox.messages.range(last.saturating_add(1)..) {
+                if !m.draft && state.arrived.len() < MAX_ARRIVED {
+                    state.arrived.push_back(*id);
+                }
+            }
+            state.seen_up_to = Some(newest);
+        }
+        _ => {}
+    }
+    // Kept while working offline: asked about once back online.
+    if app.controld.arrived.is_empty() || app.offline() {
+        return;
+    }
+    tick(app, ctx);
+    while let Some(id) = app.controld.arrived.front().copied() {
+        let Some(m) = app.session.mailbox.messages.get(&id).cloned() else {
+            app.controld.arrived.pop_front();
+            continue;
+        };
+        if app.session.mailbox.in_junk(m.folder) {
+            app.controld.arrived.pop_front();
+            continue;
+        }
+        // Its body is read within the frame's budget: the rest in the next frames.
+        let Some(sites) = message_sites(app, ctx, &m) else { break };
+        app.controld.arrived.pop_front();
+        if let Some(site) = sender_site(app, &m) {
+            let _ = app.controld.known(&site, false);
+        }
+        for site in sites.iter() {
+            let _ = app.controld.known(site, false);
+        }
+    }
+}
+
 /// A security category's name, in the window's language.
 pub fn security_name(security: Security) -> &'static str {
     match security {
@@ -344,6 +398,24 @@ pub fn label_fill(label: &Label, t: &Tokens) -> Color32 {
         Severity::Sensitive => t.orange,
         _ => t.pressed,
     }
+}
+
+/// Paint a row's label as a pill that ends at `right`, centred on `y`; where it went. The same in
+/// the list with columns and without.
+pub fn paint_label(p: &Painter, label: &Label, right: f32, y: f32, t: &Tokens) -> Rect {
+    let fill = label_fill(label, t);
+    let ink = t.text_ink_on(t.text, fill);
+    let galley = p.layout_no_wrap(label_text(label), crate::theme::regular(10.0), ink);
+    let w = galley.size().x + 10.0;
+    let pill = Rect::from_min_max(pos2(right - w, y - 7.0), pos2(right, y + 7.0));
+    p.rect_filled(pill, 7.0, fill);
+    p.galley(pos2(pill.min.x + 5.0, y - galley.size().y / 2.0), galley, ink);
+    pill
+}
+
+/// What a row's label says under the pointer.
+pub fn label_tip(label: &Label) -> String {
+    crate::i18n::fmt(tl!("ControlD: {category}"), &[("category", &label_text(label))])
 }
 
 /// Paint `icon` into `r` (a square of about 10 points).

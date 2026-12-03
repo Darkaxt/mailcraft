@@ -204,26 +204,83 @@ fn the_switch_turns_it_on_and_off_and_off_forgets() {
     assert_eq!(frame(&mut app, &ctx, &shown), [None, None, None]);
 }
 
-#[test]
-fn the_list_shows_the_label_on_the_row() {
+/// Whether the shop's row wears its label once the host has answered, in the list `with_columns`
+/// or without.
+fn labelled_in_the_list(with_columns: bool) -> bool {
     let (mut app, _, shown) = window();
     app.ui.controld = true;
+    if with_columns {
+        app.execute("view.readingPane", json!({"value": "off"})).unwrap();
+        app.execute("view.columns", json!({"enabled": true})).unwrap();
+    }
     let ctx = egui::Context::default();
     crate::theme::install_fonts(&ctx);
     let list = |app: &mut MailApp| {
         app.hit.clear();
         let input =
-            egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1200.0, 800.0))), ..Default::default() };
+            egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1400.0, 800.0))), ..Default::default() };
         let mut out = ctx.run_ui(input, |ui| crate::mail_view::show(app, ui));
         out.textures_delta.clear();
         app.hit.rect("messageControlD", shown[0].id).is_some()
     };
-    let mut labelled = false;
-    for _ in 0..8 {
-        labelled = list(&mut app);
-        if labelled {
-            break;
-        }
+    (0..8).any(|_| list(&mut app))
+}
+
+#[test]
+fn the_list_shows_the_label_on_the_row() {
+    assert!(labelled_in_the_list(false), "the shop's row wears its label");
+}
+
+#[test]
+fn the_list_with_columns_shows_the_label_after_the_subject() {
+    assert!(labelled_in_the_list(true), "the shop's row wears its label in the Subject column");
+}
+
+/// One frame in which nothing is shown: only what the window does every frame for new mail.
+fn idle(app: &mut MailApp, ctx: &egui::Context) {
+    ctx.run_ui(egui::RawInput::default(), |ui| arrivals(app, ui.ctx())).drop_without_applying_deltas();
+}
+
+#[test]
+fn new_mail_is_asked_about_as_it_arrives_without_its_row_being_shown() {
+    let (mut app, noted, shown) = window();
+    app.ui.controld = true;
+    let ctx = egui::Context::default();
+    for _ in 0..4 {
+        idle(&mut app, &ctx);
     }
-    assert!(labelled, "the shop's row wears its label");
+    // The mail that was there waits for its row.
+    assert!(noted.lock().unwrap().is_empty());
+    // New mail comes: a vouched sender with a link, and mail in Junk E-mail.
+    let account = app.session.mailbox.accounts[0].id;
+    let junk = app.session.mailbox.folder_of_kind(account, FolderKind::Junk).unwrap();
+    let new = Message {
+        id: 0,
+        from: Address::new("", "ann@arrived.example"),
+        headers: vec![
+            ("Authentication-Results".into(), "mx.example.org; dmarc=pass header.from=arrived.example".into()),
+            ("Received".into(), INTAKE.into()),
+        ],
+        body: Body { text: String::new(), html: Some(r#"<p><a href="https://deals.example/x">Deals</a></p>"#.into()) },
+        ..shown[0].clone()
+    };
+    let spam = Message {
+        id: 0,
+        folder: junk,
+        body: Body { text: String::new(), html: Some(r#"<a href="https://spam-link.example/">x</a>"#.into()) },
+        ..new.clone()
+    };
+    app.session.mailbox.add_message(new).unwrap();
+    app.session.mailbox.add_message(spam).unwrap();
+    // Asked off line: nothing; back on line, the new mail's domains.
+    app.session.prefs.offline = true;
+    for _ in 0..3 {
+        idle(&mut app, &ctx);
+    }
+    assert!(noted.lock().unwrap().is_empty());
+    app.session.prefs.offline = false;
+    for _ in 0..4 {
+        idle(&mut app, &ctx);
+    }
+    assert_eq!(asked(&noted), ["arrived.example", "deals.example"]);
 }

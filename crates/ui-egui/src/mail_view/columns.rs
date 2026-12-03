@@ -250,7 +250,22 @@ pub(super) fn paint(app: &mut MailApp, ui: &Ui, m: &Message, rect: Rect, unread:
                 left += 16.0;
             }
         }
-        paint_clipped(&p, pos2(left, cell.center().y), (cell.max.x - left - 7.0).max(0.0), &text, font.clone(), ink);
+        // fork: ControlD's label of it, at the subject's end, as in the list without columns; not
+        // where the cell is too narrow to leave the subject some room.
+        let mut right = cell.max.x - 7.0;
+        if column == Column::Subject
+            && !server
+            && let Some(label) = crate::controld::row_label(app, ui.ctx(), m)
+        {
+            let width = p.layout_no_wrap(crate::controld::label_text(&label), regular(10.0), t.text).size().x + 10.0;
+            if right - width > left + 40.0 {
+                let pill = crate::controld::paint_label(&p, &label, right, cell.center().y, &t);
+                let _ = ui.interact(pill, ui.id().with(("column_controld", m.id)), Sense::hover()).on_hover_text(crate::controld::label_tip(&label));
+                app.hit.add("messageControlD", m.id, pill);
+                right = pill.min.x - 6.0;
+            }
+        }
+        paint_clipped(&p, pos2(left, cell.center().y), (right - left).max(0.0), &text, font.clone(), ink);
         // Cell bounds for deterministic UI tests; row interactions retain (id, copy).
         if !server {
             app.hit.add("messageColumn", (m.id.saturating_mul(16)).saturating_add(column as u64), cell);

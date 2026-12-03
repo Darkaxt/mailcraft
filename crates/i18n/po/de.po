@@ -4552,7 +4552,7 @@ msgid "Contributors choose their own names; see docs/contributors.md."
 msgstr "Mitwirkende wählen ihren Namen selbst; siehe docs/contributors.md."
 
 #. interface
-#: crates/ui-egui/src/controld.rs crates/ui-egui/src/mail_view.rs
+#: crates/ui-egui/src/controld.rs
 msgid "ControlD: {category}"
 msgstr ""
 

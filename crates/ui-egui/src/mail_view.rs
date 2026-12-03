@@ -1977,15 +1977,8 @@ fn message_row_content(app: &mut MailApp, ui: &mut Ui, row: &Row, rect: Rect, lo
         }
         // fork: ControlD's label of it, a pill after the size; under the pointer, whose it is.
         if let Some(label) = &controld_label {
-            let fill = crate::controld::label_fill(label, &t);
-            let text = crate::controld::label_text(label);
-            let galley = p.layout_no_wrap(text.clone(), regular(10.0), ink(fill));
-            let w = galley.size().x + 10.0;
-            let pill = Rect::from_min_max(pos2(sx - w, tail_y - 7.0), pos2(sx, tail_y + 7.0));
-            p.rect_filled(pill, 7.0, fill);
-            p.galley(pos2(pill.min.x + 5.0, tail_y - galley.size().y / 2.0), galley, ink(fill));
-            let tip = crate::i18n::fmt(tl!("ControlD: {category}"), &[("category", &text)]);
-            let _ = ui.interact(pill, ui.scope_id().with(("msg_controld", key)), Sense::hover()).on_hover_text(tip);
+            let pill = crate::controld::paint_label(p, label, sx, tail_y, &t);
+            let _ = ui.interact(pill, ui.scope_id().with(("msg_controld", key)), Sense::hover()).on_hover_text(crate::controld::label_tip(label));
             app.hit.add("messageControlD", row.id, pill);
             sx = pill.min.x - 6.0;
         }

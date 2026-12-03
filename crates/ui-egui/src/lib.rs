@@ -6488,6 +6488,8 @@ impl MailApp {
         }
         // Before anything can start or end a Send/Receive in this frame ([`alerts`]).
         alerts::tick(self, ctx);
+        // fork: ControlD is asked about new mail's domains as it arrives.
+        controld::arrivals(self, ctx);
         self.drain_control(ctx);
         // The owner answers agents' questions in the host's own small window, when it has one.
         if self.services.ask_owner.is_some() {
