@@ -65,6 +65,12 @@ fn dragonfly_complete_pending_failed_and_limited() {
 
     assert_eq!(parse_dragonfly(200, br#"{"body":{"features":{},"status":"in_progress"},"success":true}"#), Dragonfly::Pending);
     assert_eq!(parse_dragonfly(200, br#"{"body":{"status":"error"},"success":false}"#), Dragonfly::Failed);
+    // Another check failed (the screenshot), the classification stands.
+    let errored = br#"{"body":{"features":{"classification":{"categories":[
+        {"confidence":0.97,"confidenceLabel":"high","id":1100,"name":"Shopping"}]},"screenshot":{"collectedAt":"2026-12-04T12:00:05Z"}},"status":"error"},"success":true}"#;
+    let Dragonfly::Complete(list) = parse_dragonfly(200, errored) else { panic!("error with a classification") };
+    assert_eq!((list.len(), list[0].name.as_str()), (1, "Shopping"));
+    assert_eq!(parse_dragonfly(200, br#"{"body":{"features":{"classification":{"categories":[]}},"status":"error"}}"#), Dragonfly::Failed);
     assert_eq!(parse_dragonfly(500, complete), Dragonfly::Failed);
     assert_eq!(parse_dragonfly(200, b"<html>"), Dragonfly::Failed);
 

@@ -10,7 +10,8 @@
 //! - The free resolvers (`p1`, `p2`, `p3`, `family`) answer a blocked domain with `0.0.0.0`. They
 //!   are cumulative, so the first that blocks names the security category ([`ladder`]).
 //! - Dragonfly answers `{"body":{"status":"complete","features":{"classification":{"categories":[…]}}}}`,
-//!   or `in_progress` (ask again later), or refuses with 429 and a `resetAt` ([`parse_dragonfly`]).
+//!   or `in_progress` (ask again later), or `error` (a classification in it still counts), or
+//!   refuses with 429 and a `resetAt` ([`parse_dragonfly`]).
 //! - A row's label is its sender's, raised by a link only when that link is dangerous or adult:
 //!   a Facebook button by the signature, or a newsletter's tracking redirector, never makes a
 //!   shop's mail "Social" ([`row_label`]).
@@ -255,13 +256,16 @@ pub fn parse_dragonfly(status: u16, body: &[u8]) -> Dragonfly {
     }
     let Some(json) = json.filter(|_| status == 200) else { return Dragonfly::Failed };
     let Some(answer) = json.get("body") else { return Dragonfly::Failed };
-    match answer.get("status").and_then(Value::as_str) {
-        Some("in_progress") => return Dragonfly::Pending,
-        Some("complete") => {}
-        _ => return Dragonfly::Failed,
-    }
     let list = answer.pointer("/features/classification/categories").and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
-    Dragonfly::Complete(list.iter().take(MAX_CATEGORIES).filter_map(category).collect())
+    let categories: Vec<Category> = list.iter().take(MAX_CATEGORIES).filter_map(category).collect();
+    match answer.get("status").and_then(Value::as_str) {
+        Some("in_progress") => Dragonfly::Pending,
+        Some("complete") => Dragonfly::Complete(categories),
+        // "error" when one of its other checks (often the screenshot) failed: the classification
+        // in the same answer still stands (aliexpress.com, amazon.de, 2026-12-04).
+        Some("error") if !categories.is_empty() => Dragonfly::Complete(categories),
+        _ => Dragonfly::Failed,
+    }
 }
 
 /// One category of an answer; none for one without an id or a name.
