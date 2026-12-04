@@ -1363,8 +1363,8 @@ fn the_reading_pane_names_nothing_that_could_fetch() {
         checked += 1;
     }
     assert_eq!(
-        checked, 36,
-        "reading.rs and its complete local helper/test inventory, including appearance/preview, attachment pictures (and its tests), backdrop (and its tests), semantic dark colours, encrypted (and its tests), the font faces test, signature inspection, the floating controls, tracker blocking and unsubscribe (and its tests)"
+        checked, 37,
+        "reading.rs and its complete local helper/test inventory, including appearance/preview, attachment pictures (and its tests), backdrop (and its tests), semantic dark colours, copy_html (and its tests), encrypted (and its tests), the font faces test, signature inspection, the floating controls, tracker blocking and unsubscribe (and its tests)"
     );
 }
 
@@ -4396,6 +4396,7 @@ fn the_selection_commands_take_anything_and_never_panic() {
 // ---- meetings that arrive as mail ----
 
 mod bg_pictures;
+mod copy_html;
 mod inline_blocks;
 mod invitation;
 mod picture_lines;
