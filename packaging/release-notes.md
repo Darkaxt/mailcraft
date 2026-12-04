@@ -1,3 +1,10 @@
+**MailCraft 0.12.55** — ControlD labels for links and mail, tag: and folder: in search, and the newest fixes from the original project
+- ControlD (off until you turn it on in Options): a small icon beside each link in the reading pane says how ControlD classifies its site, and each mail in the list gets a label. The label follows the sender's site; a link only raises it when it is adult or dangerous, never for social or tracking links. Only site names are sent to ControlD, never addresses or whole links.
+- Search: type tag: or folder: and the box offers your tags and folders as you type each letter. The tag filter button next to the list is gone.
+- The Start menu has one MailCraft entry again: the installer no longer adds its own.
+- From the original project: copying from a message keeps its formatting and pictures, and the calendar's date navigator selects whole weeks.
+- Updates still come only from this fork and only when you click Update now. Everything from 0.12.54 stays.
+
 **MailCraft 0.12.54** — start in the tray, a Close button for the reading pane, folding groups, a columns view, printing, and the newest fixes from the original project
 - Options › General › "Start in the tray when I sign in" opens MailCraft quietly in the tray when Windows starts (it needs "Close to system tray" on).
 - The reading pane has a ✕ Close button that goes back to the two-column page.
