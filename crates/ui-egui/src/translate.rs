@@ -332,12 +332,7 @@ fn tick(app: &mut MailApp, ctx: &egui::Context) {
 /// Start translating `m` from `from` into `to`.
 fn start(app: &mut MailApp, m: &Message, from: &str, to: &str) -> Result<(), String> {
     let host = app.services.translate.as_ref().ok_or_else(|| tl!("Translation isn't available here.").to_string())?;
-    // The HTML as the reader shows it, when there is some; else what the reading pane shows of
-    // it as text (never a text part beside HTML that the pane doesn't show).
-    let (text, html) = match &m.body.html {
-        Some(h) if !h.trim().is_empty() && h.len() <= MAX_TEXT => (h.clone(), true),
-        _ => (m.shown_text().into_owned(), false),
-    };
+    let (text, html) = source(m);
     if text.trim().is_empty() {
         return Err(tl!("This message has no text.").to_string());
     }
@@ -349,6 +344,24 @@ fn start(app: &mut MailApp, m: &Message, from: &str, to: &str) -> Result<(), Str
     let state = State::Working { job, from: from.to_string(), to: to.to_string(), html };
     app.translations.states.insert(m.id, Entry { mark: body_mark(m), seen: std::ptr::from_ref(m) as usize, state });
     Ok(())
+}
+
+/// What is handed to the host: the message's HTML as the reader shows it, when there is some;
+/// else what the reading pane shows of it as text (never a text part beside HTML that the pane
+/// doesn't show). The HTML is written anew ([`mailcraft_html::quotable`]): the inside of its
+/// body, every tag closed, without the doctype, the head or comments, which the translation
+/// program's HTML reader refuses ("Not all tags were closed: <!doctype html="">", 2026-12-05).
+fn source(m: &Message) -> (String, bool) {
+    if let Some(h) = &m.body.html
+        && !h.trim().is_empty()
+        && h.len() <= MAX_TEXT
+    {
+        let written = mailcraft_html::quotable(h);
+        if !written.trim().is_empty() {
+            return (written, true);
+        }
+    }
+    (m.shown_text().into_owned(), false)
 }
 
 /// The copy of `m` to show in its place: its translation, while the owner wants it. The copy

@@ -46,3 +46,33 @@ fn every_language_told_has_a_name() {
         }
     }
 }
+
+#[test]
+fn the_html_handed_over_has_no_doctype_head_or_open_tags() {
+    let mut m = Message::default();
+    m.body = mailcraft_model::Body {
+        text: String::new(),
+        html: Some(
+            "<!DOCTYPE html><html><head><title>x</title><style>p{color:red}</style></head><!-- c --><body>\
+             <div><p>Alle Ihre Rechnungen <b>an einem Ort</p><ul><li>Alles zentral</ul></body></html>"
+                .into(),
+        ),
+    };
+    let (text, html) = source(&m);
+    assert!(html);
+    let lower = text.to_ascii_lowercase();
+    for gone in ["<!doctype", "<html", "<head", "<title", "<style", "<!--", "<body"] {
+        assert!(!lower.contains(gone), "{gone} in {text}");
+    }
+    assert!(text.contains("Alle Ihre Rechnungen") && text.contains("Alles zentral"));
+    for tag in ["div", "p", "b", "ul", "li"] {
+        assert_eq!(lower.matches(&format!("<{tag}")).count(), lower.matches(&format!("</{tag}>")).count(), "{tag} in {text}");
+    }
+}
+
+#[test]
+fn html_with_nothing_shown_goes_over_as_text() {
+    let mut m = Message::default();
+    m.body = mailcraft_model::Body { text: "Hallo".into(), html: Some("<!DOCTYPE html><html><head></head><body></body></html>".into()) };
+    assert!(!source(&m).1);
+}
