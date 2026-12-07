@@ -638,10 +638,8 @@ fn sec_b2_html_entities_and_all_fields_are_refused() {
     let mut s = session_with_sig();
     let html_ok = "<p>R&amp;D &lt;team&gt; &copy; 2026</p>";
     as_agent(&mut s, "signature.html", &json!({"name": SIG, "html": html_ok}), &[Class::Settings]).unwrap();
-    for name in [SIG] {
-        let own = s.mailbox.signature(name).unwrap().html().unwrap();
-        assert!(!own.chars().any(agent::draws_nothing), "{name}: {own}");
-    }
+    let own = s.mailbox.signature(SIG).unwrap().html().unwrap();
+    assert!(!own.chars().any(agent::draws_nothing), "{own}");
 
     // `agent_hid_text` walks every Signature field: name, body runs (text, link, table), pictures (name, alt), details.
     use crate::cmd::signature::agent_hid_text;
