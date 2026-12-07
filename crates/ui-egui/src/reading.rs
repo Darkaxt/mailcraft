@@ -592,7 +592,6 @@ pub(crate) const ACTIONS: [(&str, &str, &str); 4] = [
     ("delete", "Delete", "mail.delete"),
 ];
 
-
 /// Whether the date goes on a line of its own: the pane is too narrow to give the sender a
 /// useful row beside it.
 pub(crate) fn header_date_on_own_line(row: f32, date: f32) -> bool {

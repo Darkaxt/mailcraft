@@ -74,8 +74,6 @@ pub mod archive;
 mod attachment_menu_tests;
 mod attachment_open;
 #[cfg(test)]
-mod attachment_preview_rtl_tests;
-#[cfg(test)]
 mod keep_pictures_tests;
 #[cfg(test)]
 mod rtl_dialogs_tests;

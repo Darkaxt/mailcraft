@@ -1,3 +1,11 @@
+**MailCraft 0.16.1** — now numbered after the original project (0.16), three additions from the OuroMail fork, and the newest fixes from the original project
+- Version numbers now follow the original project's: this release contains everything up to its 0.16.0 and newer, so it is 0.16.1. Updating from 0.12.55 works as usual.
+- Calendar: File › Options › Calendar can turn off the reminder pop-ups (on as before). View › Reminders still shows everything due.
+- Shared mailboxes on a work or school Microsoft account: Add Shared Mailbox can search your organisation's directory as you type. Nothing is searched until you open that dialog, and the directory permission is asked only when you click Allow there.
+- Signatures: the signature editor refuses changes made by agents while you are editing, and warns about hidden characters.
+- From the original project: Exchange server accounts keep their contacts in step; a switch to keep downloaded pictures in memory only; a message the outgoing server refuses for good waits in the Outbox with the reason; sent mail no longer carries this mailbox's own marks; the reading pane's buttons have labels and wrap on a narrow pane; folders with unread mail are bold.
+- Fixes: ControlD keeps Dragonfly's verdict when it answers with an error; Translate no longer breaks on mail with a doctype. Updates still come only from this fork and only when you click Update now. Everything from 0.12.55 stays.
+
 **MailCraft 0.12.55** — ControlD labels for links and mail, tag: and folder: in search, and the newest fixes from the original project
 - ControlD (off until you turn it on in Options): a small icon beside each link in the reading pane says how ControlD classifies its site, and each mail in the list gets a label. The label follows the sender's site; a link only raises it when it is adult or dangerous, never for social or tracking links. Only site names are sent to ControlD, never addresses or whole links.
 - Search: type tag: or folder: and the box offers your tags and folders as you type each letter. The tag filter button next to the list is gone.
