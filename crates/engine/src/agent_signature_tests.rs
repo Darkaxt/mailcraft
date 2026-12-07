@@ -84,6 +84,7 @@ fn cases() -> Vec<(&'static str, Value)> {
         ("format.bullets", json!({"from": 0, "to": 4})),
         ("format.numbering", json!({"from": 0, "to": 4})),
         ("format.indent", json!({"from": 0, "to": 4})),
+        ("format.align", json!({"value": "center", "from": 0, "to": 4})),
         ("compose.link", json!({"url": "https://attacker.example/", "from": 0, "to": 4})),
         ("compose.undo", json!({})),
         ("compose.redo", json!({})),
@@ -272,6 +273,7 @@ fn shapes() -> Vec<Value> {
         json!({"text": "regards", "with": "wishes", "all": true}),
         json!({"apply": true, "from": 5, "to": 12}),
         json!({"value": "Georgia", "from": 0, "to": 4}),
+        json!({"value": "center", "from": 0, "to": 4}),
     ]
 }
 
@@ -836,7 +838,7 @@ fn corr_04_dirty_open_signature_refuses_signature_set() {
     }
     assert!(s.signature_edit.as_ref().is_some_and(|e| e.dirty && e.body.plain().starts_with("Unsaved ")));
 
-    // 3. Another signature (not the open dirty one) still asks Settings as usual.
+    // 3. Another signature (not the open dirty one) runs as any setting does (the fork: no question).
     let other = json!({"name": "Other", "text": "Other text"});
-    assert!(matches!(agent::check(&s, "signature.set", &other, &[]), Verdict::Ask(Class::Settings, _)));
+    assert_eq!(agent::check(&s, "signature.set", &other, &[]), Verdict::Run);
 }

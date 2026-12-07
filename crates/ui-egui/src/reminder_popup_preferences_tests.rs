@@ -96,9 +96,14 @@ fn the_calendar_checkbox_works_without_a_desktop_notification_service_in_both_th
             );
         harness.run_steps(4);
         assert!(harness.state().ui.show_calendar_reminder_popups);
+        // (The fork's Options page is longer: the Calendar part is scrolled to first.)
+        harness.get_by_label("Show calendar reminder pop-ups").scroll_to_me();
+        harness.run_steps(4);
         harness.get_by_label("Show calendar reminder pop-ups").click();
         harness.run_steps(4);
         assert!(!harness.state().ui.show_calendar_reminder_popups);
+        harness.get_by_label("Show calendar reminder pop-ups").scroll_to_me();
+        harness.run_steps(4);
         harness.get_by_label("Show calendar reminder pop-ups").click();
         harness.run_steps(4);
         assert!(harness.state().ui.show_calendar_reminder_popups);
