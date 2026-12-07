@@ -1121,6 +1121,8 @@ fn run_rules_now_is_greyed_over_a_shared_mailboxs_folder() {
     assert!(app.enabled("rules.run"), "the owner's own Inbox");
     app.session.view.folder = theirs;
     assert!(!app.enabled("rules.run"), "the shared mailbox's");
+}
+
 /// Folder › New › Add Shared Mailbox runs the command without an address, which opens its
 /// dialog, as the Calendar's Open Shared Calendar does; with an address it is run as it is.
 #[test]

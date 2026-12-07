@@ -810,6 +810,8 @@ fn run_rules_now_over_a_shared_mailbox_leaves_its_mail_alone() {
     // command refuses anyway.)
     let verdict = crate::agent::check(&s, "rules.run", &json!({"folder": their_inbox}), &[]);
     assert!(matches!(verdict, crate::agent::Verdict::Ask(crate::agent::Class::Delete, _)), "{verdict:?}");
+}
+
 /// Add Shared Mailbox can't be used for a personal Microsoft account (Outlook.com has no shared
 /// mailboxes): the command says so before it is run, as the window's own check does, so that a
 /// ribbon button that follows it is greyed rather than lit and then refused.

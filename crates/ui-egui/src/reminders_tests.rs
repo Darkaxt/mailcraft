@@ -212,6 +212,8 @@ fn a_dismissed_server_reminder_stays_dismissed_when_a_read_gives_it_a_new_id_her
     assert_ne!(again, id);
     refresh(&mut app);
     assert!(app.reminders.showing.is_empty(), "the dismissal follows the server's item, not the local id");
+}
+
 /// The system's notifications, recorded: the reminder switch must keep them quiet.
 #[derive(Clone, Default)]
 struct Toasts(Arc<Mutex<Vec<crate::alerts::DesktopAlert>>>);

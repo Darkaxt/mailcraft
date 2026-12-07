@@ -1004,6 +1004,8 @@ fn unread_by_account_counts_what_the_rows_show_unread() {
     assert!(unread_by_account(mb, &counts, |_| false).is_empty());
     assert_eq!(folded_count(0), Count::Nothing);
     assert_eq!(folded_count(4), Count::Unread(4));
+}
+
 /// The right-click menu of an account's heading offers Add Shared Mailbox… where a shared mailbox
 /// can be opened under it (a work or school Microsoft account), and opens the dialog for that
 /// account; a shared mailbox's own heading offers Remove Shared Mailbox… instead, which asks
