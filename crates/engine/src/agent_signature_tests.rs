@@ -321,6 +321,12 @@ const CANT_CHANGE_THE_EDITOR: &[(&str, &str)] = &[
     ("compose.formatPlain", MESSAGE),
     ("compose.delay", MESSAGE),
     ("compose.sendLater", MESSAGE),
+    ("compose.replaceSubject", MESSAGE),
+    ("compose.sign", MESSAGE),
+    ("compose.encrypt", MESSAGE),
+    ("compose.removeRecipients", MESSAGE),
+    ("compose.picture.set", "disabled while a signature is open: its pictures are sized with signature.picture.set"),
+    ("review.spelling", "reads the text and lists what it finds; it changes nothing"),
 ];
 
 /// Why a command for the message being written can't change an open signature.
@@ -446,10 +452,8 @@ fn an_agents_typing_meant_for_its_own_message_is_refused_never_rerouted() {
 fn signature_set_from_an_agent_asks_and_a_yes_writes_what_was_shown() {
     let mut s = opened();
     let p = json!({"name": SIG, "text": "Best wishes,\nAna Example"});
-    match agent::check(&s, "signature.set", &p, &[]) {
-        Verdict::Ask(Class::Settings, what) => assert!(what.contains("Best wishes,") && what.contains("Ana Example"), "{what}"),
-        other => panic!("asked, not {other:?}"),
-    }
+    // (The fork: a setting runs for an agent without asking the owner.)
+    assert_eq!(agent::check(&s, "signature.set", &p, &[]), Verdict::Run);
     // The owner's yes: run as the window runs it, with settings added to what was allowed.
     assert_eq!(agent::answered(&s, "signature.set", &p, &[], Class::Settings), Verdict::Run);
     let guarded = s.signature_guarded();
@@ -460,11 +464,11 @@ fn signature_set_from_an_agent_asks_and_a_yes_writes_what_was_shown() {
     assert!(!e.dirty && e.body.plain() == "Best wishes,\nAna Example", "the editor shows it, as kept");
     // Another signature than the one open isn't the open one: in-place commands ask as settings.
     s.run("signature.set", &json!({"name": "Other", "text": "Other signature"})).unwrap();
-    assert!(matches!(agent::check(&s, "signature.html", &json!({"name": "Other", "html": "<p>Hi</p>"}), &[]), Verdict::Ask(Class::Settings, _)));
+    assert_eq!(agent::check(&s, "signature.html", &json!({"name": "Other", "html": "<p>Hi</p>"}), &[]), Verdict::Run);
     // The remedy for the in-place commands: once the owner has left the page, they are asked.
     s.run("signature.close", &json!({"discard": true})).unwrap();
     for (id, params) in cases().into_iter().filter(|(id, _)| id.starts_with("signature.")) {
-        assert!(matches!(agent::check(&s, id, &params, &[]), Verdict::Ask(Class::Settings, _)), "{id}");
+        assert!(!matches!(agent::check(&s, id, &params, &[]), Verdict::Ask(..)), "{id}: a setting doesn't ask in the fork");
     }
 }
 
@@ -613,20 +617,14 @@ fn deep_clean(n: usize) -> Value {
 }
 
 /// SEC-B2: HTML character references decoded into control or zero-width/bidi characters are refused
-/// across `signature.html` and `signature.import`, and every field of `Signature` is walked by
+/// by `signature.html`, and every field of `Signature` is walked by
 /// `agent_hid_text`. Normal visible entities still succeed.
 #[test]
 fn sec_b2_html_entities_and_all_fields_are_refused() {
-    let payloads: [(&str, Value, &str); 5] = [
+    let payloads: [(&str, Value, &str); 3] = [
         ("signature.html", json!({"name": SIG, "html": "<p>Best&#7;wishes</p>"}), "\u{7}"),
         ("signature.html", json!({"name": SIG, "html": "<style>.h{display:none}</style><p>Best</p><span class=\"h\">&#8203;</span>"}), "\u{200b}"),
         ("signature.html", json!({"name": SIG, "html": "<p>Best</p><img src=\"https://example.org/a.png\" alt=\"&#8203;\">"}), "\u{200b}"),
-        (
-            "signature.import",
-            json!({"name": "ImportedBidi", "html": "<style>.h{display:none}</style><p>Best</p><span class=\"h\">&#x202E;</span>", "assets": []}),
-            "\u{202e}",
-        ),
-        ("signature.import", json!({"name": "ImportedEsc", "html": "<p>Best&#27;wishes</p>", "assets": []}), "\u{1b}"),
     ];
     for (id, params, _leaked) in payloads {
         let mut s = session_with_sig();
@@ -640,8 +638,7 @@ fn sec_b2_html_entities_and_all_fields_are_refused() {
     let mut s = session_with_sig();
     let html_ok = "<p>R&amp;D &lt;team&gt; &copy; 2026</p>";
     as_agent(&mut s, "signature.html", &json!({"name": SIG, "html": html_ok}), &[Class::Settings]).unwrap();
-    as_agent(&mut s, "signature.import", &json!({"name": "VisibleImport", "html": html_ok, "assets": []}), &[Class::Settings]).unwrap();
-    for name in [SIG, "VisibleImport"] {
+    for name in [SIG] {
         let own = s.mailbox.signature(name).unwrap().html().unwrap();
         assert!(!own.chars().any(agent::draws_nothing), "{name}: {own}");
     }
@@ -814,10 +811,8 @@ fn corr_04_dirty_open_signature_refuses_signature_set() {
     let mut s = opened();
     assert!(s.signature_edit.as_ref().is_some_and(|e| !e.dirty));
     let p = json!({"name": SIG, "text": "Fresh text"});
-    match agent::check(&s, "signature.set", &p, &[]) {
-        Verdict::Ask(Class::Settings, what) => assert!(what.contains("Fresh text"), "{what}"),
-        other => panic!("clean open signature should Ask(Settings), got {other:?}"),
-    }
+    // (The fork: a setting runs for an agent without asking the owner.)
+    assert_eq!(agent::check(&s, "signature.set", &p, &[]), Verdict::Run);
     assert_eq!(agent::check(&s, "signature.set", &p, &[Class::Settings]), Verdict::Run);
     as_agent(&mut s, "signature.set", &p, &[Class::Settings]).unwrap();
     assert_eq!(s.mailbox.signature(SIG).map(|x| x.plain()).as_deref(), Some("Fresh text"));

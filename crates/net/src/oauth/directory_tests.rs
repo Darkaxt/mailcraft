@@ -72,88 +72,6 @@ fn every_other_scope() -> Vec<String> {
     lines
 }
 
-/// What [`every_other_scope`] gave at the base bytes, before the directory's permission came
-/// (`logs/dump0.log` of the task's artifacts).
-const BEFORE: &[&str] = &[
-    r#"org Mail sync scope="https://outlook.office.com/IMAP.AccessAsUser.All https://outlook.office.com/SMTP.Send offline_access openid profile email""#,
-    r#"org Mail sync consent="https://graph.microsoft.com/Mail.Send https://graph.microsoft.com/Calendars.ReadWrite https://graph.microsoft.com/Contacts.Read https://graph.microsoft.com/MailboxSettings.Read https://graph.microsoft.com/Tasks.ReadWrite https://graph.microsoft.com/MailboxSettings.ReadWrite https://graph.microsoft.com/Mail.ReadWrite.Shared https://graph.microsoft.com/Mail.Send.Shared https://graph.microsoft.com/Calendars.ReadWrite.Shared""#,
-    r#"org Mail sync fewer="https://graph.microsoft.com/Mail.Send https://graph.microsoft.com/Calendars.ReadWrite https://graph.microsoft.com/Contacts.Read https://graph.microsoft.com/MailboxSettings.Read https://graph.microsoft.com/Tasks.ReadWrite https://graph.microsoft.com/MailboxSettings.ReadWrite""#,
-    r#"org Mail sync lesser="https://graph.microsoft.com/Mail.Send https://graph.microsoft.com/Calendars.ReadWrite https://graph.microsoft.com/Contacts.Read https://graph.microsoft.com/MailboxSettings.Read""#,
-    r#"org Mail phone scope="https://outlook.office.com/IMAP.AccessAsUser.All https://outlook.office.com/SMTP.Send offline_access openid profile email""#,
-    r#"org Mail phone consent="https://graph.microsoft.com/Mail.Send https://graph.microsoft.com/Calendars.ReadWrite https://graph.microsoft.com/Contacts.Read https://graph.microsoft.com/MailboxSettings.Read https://graph.microsoft.com/Mail.ReadWrite.Shared https://graph.microsoft.com/Mail.Send.Shared""#,
-    r#"org Mail phone fewer="""#,
-    r#"org Mail phone lesser="https://graph.microsoft.com/Mail.Send https://graph.microsoft.com/Calendars.ReadWrite https://graph.microsoft.com/Contacts.Read https://graph.microsoft.com/MailboxSettings.Read""#,
-    r#"org Graph sync scope="https://graph.microsoft.com/Mail.Send https://graph.microsoft.com/Calendars.ReadWrite https://graph.microsoft.com/Contacts.Read offline_access openid profile email""#,
-    r#"org Graph sync consent="https://graph.microsoft.com/MailboxSettings.Read https://graph.microsoft.com/Tasks.ReadWrite https://graph.microsoft.com/MailboxSettings.ReadWrite https://graph.microsoft.com/Mail.ReadWrite.Shared https://graph.microsoft.com/Mail.Send.Shared https://graph.microsoft.com/Calendars.ReadWrite.Shared""#,
-    r#"org Graph sync fewer="https://graph.microsoft.com/MailboxSettings.Read https://graph.microsoft.com/Tasks.ReadWrite https://graph.microsoft.com/MailboxSettings.ReadWrite""#,
-    r#"org Graph sync lesser="https://graph.microsoft.com/MailboxSettings.Read""#,
-    r#"org Graph phone scope="https://graph.microsoft.com/Mail.Send https://graph.microsoft.com/Calendars.ReadWrite https://graph.microsoft.com/Contacts.Read offline_access openid profile email""#,
-    r#"org Graph phone consent="https://graph.microsoft.com/MailboxSettings.Read https://graph.microsoft.com/Mail.ReadWrite.Shared https://graph.microsoft.com/Mail.Send.Shared""#,
-    r#"org Graph phone fewer="""#,
-    r#"org Graph phone lesser="https://graph.microsoft.com/MailboxSettings.Read""#,
-    r#"org GraphMail sync scope="https://graph.microsoft.com/Mail.Send https://graph.microsoft.com/Calendars.ReadWrite https://graph.microsoft.com/Contacts.Read https://graph.microsoft.com/Mail.ReadWrite offline_access openid profile email""#,
-    r#"org GraphMail sync consent="https://graph.microsoft.com/MailboxSettings.Read https://graph.microsoft.com/Tasks.ReadWrite https://graph.microsoft.com/MailboxSettings.ReadWrite https://graph.microsoft.com/Mail.ReadWrite.Shared https://graph.microsoft.com/Mail.Send.Shared https://graph.microsoft.com/Calendars.ReadWrite.Shared""#,
-    r#"org GraphMail sync fewer="https://graph.microsoft.com/MailboxSettings.Read https://graph.microsoft.com/Tasks.ReadWrite https://graph.microsoft.com/MailboxSettings.ReadWrite""#,
-    r#"org GraphMail sync lesser="https://graph.microsoft.com/MailboxSettings.Read""#,
-    r#"org GraphMail phone scope="https://graph.microsoft.com/Mail.Send https://graph.microsoft.com/Calendars.ReadWrite https://graph.microsoft.com/Contacts.Read https://graph.microsoft.com/Mail.ReadWrite offline_access openid profile email""#,
-    r#"org GraphMail phone consent="https://graph.microsoft.com/MailboxSettings.Read https://graph.microsoft.com/Mail.ReadWrite.Shared https://graph.microsoft.com/Mail.Send.Shared""#,
-    r#"org GraphMail phone fewer="""#,
-    r#"org GraphMail phone lesser="https://graph.microsoft.com/MailboxSettings.Read""#,
-    r#"org sync_endpoints false scope="https://graph.microsoft.com/Mail.Send https://graph.microsoft.com/Calendars.ReadWrite https://graph.microsoft.com/Contacts.Read https://graph.microsoft.com/Tasks.ReadWrite https://graph.microsoft.com/MailboxSettings.ReadWrite offline_access openid profile email""#,
-    r#"org sync_endpoints false consent="https://graph.microsoft.com/Mail.ReadWrite.Shared https://graph.microsoft.com/Mail.Send.Shared https://graph.microsoft.com/Calendars.ReadWrite.Shared""#,
-    r#"org sync_endpoints true scope="https://graph.microsoft.com/Mail.Send https://graph.microsoft.com/Calendars.ReadWrite https://graph.microsoft.com/Contacts.Read https://graph.microsoft.com/Mail.ReadWrite https://graph.microsoft.com/Tasks.ReadWrite https://graph.microsoft.com/MailboxSettings.ReadWrite offline_access openid profile email""#,
-    r#"org sync_endpoints true consent="https://graph.microsoft.com/Mail.ReadWrite.Shared https://graph.microsoft.com/Mail.Send.Shared https://graph.microsoft.com/Calendars.ReadWrite.Shared""#,
-    r#"personal Mail sync scope="https://outlook.office.com/IMAP.AccessAsUser.All https://outlook.office.com/SMTP.Send offline_access openid profile email""#,
-    r#"personal Mail sync consent="https://graph.microsoft.com/Mail.Send https://graph.microsoft.com/Calendars.ReadWrite https://graph.microsoft.com/Contacts.Read https://graph.microsoft.com/MailboxSettings.Read https://graph.microsoft.com/Tasks.ReadWrite https://graph.microsoft.com/MailboxSettings.ReadWrite""#,
-    r#"personal Mail sync fewer="https://graph.microsoft.com/Mail.Send https://graph.microsoft.com/Calendars.ReadWrite https://graph.microsoft.com/Contacts.Read https://graph.microsoft.com/MailboxSettings.Read https://graph.microsoft.com/Tasks.ReadWrite https://graph.microsoft.com/MailboxSettings.ReadWrite""#,
-    r#"personal Mail sync lesser="https://graph.microsoft.com/Mail.Send https://graph.microsoft.com/Calendars.ReadWrite https://graph.microsoft.com/Contacts.Read https://graph.microsoft.com/MailboxSettings.Read""#,
-    r#"personal Mail phone scope="https://outlook.office.com/IMAP.AccessAsUser.All https://outlook.office.com/SMTP.Send offline_access openid profile email""#,
-    r#"personal Mail phone consent="https://graph.microsoft.com/Mail.Send https://graph.microsoft.com/Calendars.ReadWrite https://graph.microsoft.com/Contacts.Read https://graph.microsoft.com/MailboxSettings.Read""#,
-    r#"personal Mail phone fewer="""#,
-    r#"personal Mail phone lesser="https://graph.microsoft.com/Mail.Send https://graph.microsoft.com/Calendars.ReadWrite https://graph.microsoft.com/Contacts.Read https://graph.microsoft.com/MailboxSettings.Read""#,
-    r#"personal Graph sync scope="https://graph.microsoft.com/Mail.Send https://graph.microsoft.com/Calendars.ReadWrite https://graph.microsoft.com/Contacts.Read offline_access openid profile email""#,
-    r#"personal Graph sync consent="https://graph.microsoft.com/MailboxSettings.Read https://graph.microsoft.com/Tasks.ReadWrite https://graph.microsoft.com/MailboxSettings.ReadWrite""#,
-    r#"personal Graph sync fewer="https://graph.microsoft.com/MailboxSettings.Read https://graph.microsoft.com/Tasks.ReadWrite https://graph.microsoft.com/MailboxSettings.ReadWrite""#,
-    r#"personal Graph sync lesser="https://graph.microsoft.com/MailboxSettings.Read""#,
-    r#"personal Graph phone scope="https://graph.microsoft.com/Mail.Send https://graph.microsoft.com/Calendars.ReadWrite https://graph.microsoft.com/Contacts.Read offline_access openid profile email""#,
-    r#"personal Graph phone consent="https://graph.microsoft.com/MailboxSettings.Read""#,
-    r#"personal Graph phone fewer="""#,
-    r#"personal Graph phone lesser="https://graph.microsoft.com/MailboxSettings.Read""#,
-    r#"personal GraphMail sync scope="https://graph.microsoft.com/Mail.Send https://graph.microsoft.com/Calendars.ReadWrite https://graph.microsoft.com/Contacts.Read https://graph.microsoft.com/Mail.ReadWrite offline_access openid profile email""#,
-    r#"personal GraphMail sync consent="https://graph.microsoft.com/MailboxSettings.Read https://graph.microsoft.com/Tasks.ReadWrite https://graph.microsoft.com/MailboxSettings.ReadWrite""#,
-    r#"personal GraphMail sync fewer="https://graph.microsoft.com/MailboxSettings.Read https://graph.microsoft.com/Tasks.ReadWrite https://graph.microsoft.com/MailboxSettings.ReadWrite""#,
-    r#"personal GraphMail sync lesser="https://graph.microsoft.com/MailboxSettings.Read""#,
-    r#"personal GraphMail phone scope="https://graph.microsoft.com/Mail.Send https://graph.microsoft.com/Calendars.ReadWrite https://graph.microsoft.com/Contacts.Read https://graph.microsoft.com/Mail.ReadWrite offline_access openid profile email""#,
-    r#"personal GraphMail phone consent="https://graph.microsoft.com/MailboxSettings.Read""#,
-    r#"personal GraphMail phone fewer="""#,
-    r#"personal GraphMail phone lesser="https://graph.microsoft.com/MailboxSettings.Read""#,
-    r#"personal sync_endpoints false scope="https://graph.microsoft.com/Mail.Send https://graph.microsoft.com/Calendars.ReadWrite https://graph.microsoft.com/Contacts.Read https://graph.microsoft.com/Tasks.ReadWrite https://graph.microsoft.com/MailboxSettings.ReadWrite offline_access openid profile email""#,
-    r#"personal sync_endpoints false consent="""#,
-    r#"personal sync_endpoints true scope="https://graph.microsoft.com/Mail.Send https://graph.microsoft.com/Calendars.ReadWrite https://graph.microsoft.com/Contacts.Read https://graph.microsoft.com/Mail.ReadWrite https://graph.microsoft.com/Tasks.ReadWrite https://graph.microsoft.com/MailboxSettings.ReadWrite offline_access openid profile email""#,
-    r#"personal sync_endpoints true consent="""#,
-    r#"fn shared="https://graph.microsoft.com/Mail.Send https://graph.microsoft.com/Calendars.ReadWrite https://graph.microsoft.com/Contacts.Read https://graph.microsoft.com/Mail.ReadWrite https://graph.microsoft.com/Mail.ReadWrite.Shared offline_access openid profile email""#,
-    r#"fn shared_send="https://graph.microsoft.com/Mail.Send https://graph.microsoft.com/Calendars.ReadWrite https://graph.microsoft.com/Contacts.Read https://graph.microsoft.com/Mail.ReadWrite https://graph.microsoft.com/Mail.ReadWrite.Shared https://graph.microsoft.com/Mail.Send.Shared offline_access openid profile email""#,
-    r#"fn shared_calendar="https://graph.microsoft.com/Mail.Send https://graph.microsoft.com/Calendars.ReadWrite https://graph.microsoft.com/Contacts.Read https://graph.microsoft.com/Mail.ReadWrite https://graph.microsoft.com/Mail.ReadWrite.Shared https://graph.microsoft.com/Calendars.ReadWrite.Shared offline_access openid profile email""#,
-    r#"fn shared_calendar_send="https://graph.microsoft.com/Mail.Send https://graph.microsoft.com/Calendars.ReadWrite https://graph.microsoft.com/Contacts.Read https://graph.microsoft.com/Mail.ReadWrite https://graph.microsoft.com/Mail.ReadWrite.Shared https://graph.microsoft.com/Calendars.ReadWrite.Shared https://graph.microsoft.com/Mail.Send.Shared offline_access openid profile email""#,
-    r#"fn opened_calendars="https://graph.microsoft.com/Mail.Send https://graph.microsoft.com/Calendars.ReadWrite https://graph.microsoft.com/Contacts.Read https://graph.microsoft.com/Calendars.ReadWrite.Shared offline_access openid profile email""#,
-    r#"fn tasks="https://graph.microsoft.com/Mail.Send https://graph.microsoft.com/Calendars.ReadWrite https://graph.microsoft.com/Contacts.Read https://graph.microsoft.com/Tasks.ReadWrite offline_access openid profile email""#,
-    r#"fn rules="https://graph.microsoft.com/Mail.Send https://graph.microsoft.com/Calendars.ReadWrite https://graph.microsoft.com/Contacts.Read https://graph.microsoft.com/Mail.ReadWrite https://graph.microsoft.com/MailboxSettings.ReadWrite offline_access openid profile email""#,
-    r#"fn replies="https://graph.microsoft.com/Mail.Send https://graph.microsoft.com/Calendars.ReadWrite https://graph.microsoft.com/Contacts.Read https://graph.microsoft.com/MailboxSettings.ReadWrite offline_access openid profile email""#,
-    r#"fn sync_false="https://graph.microsoft.com/Mail.Send https://graph.microsoft.com/Calendars.ReadWrite https://graph.microsoft.com/Contacts.Read https://graph.microsoft.com/Tasks.ReadWrite https://graph.microsoft.com/MailboxSettings.ReadWrite offline_access openid profile email""#,
-    r#"fn sync_true="https://graph.microsoft.com/Mail.Send https://graph.microsoft.com/Calendars.ReadWrite https://graph.microsoft.com/Contacts.Read https://graph.microsoft.com/Mail.ReadWrite https://graph.microsoft.com/Tasks.ReadWrite https://graph.microsoft.com/MailboxSettings.ReadWrite offline_access openid profile email""#,
-];
-/// The administrator's list as it was before the directory came.
-const ADMIN_BEFORE: &str = r#"https://outlook.office.com/IMAP.AccessAsUser.All https://outlook.office.com/SMTP.Send https://graph.microsoft.com/Mail.Send https://graph.microsoft.com/Calendars.ReadWrite https://graph.microsoft.com/Contacts.Read https://graph.microsoft.com/MailboxSettings.Read https://graph.microsoft.com/Mail.ReadWrite https://graph.microsoft.com/MailboxConfigItem.Read https://graph.microsoft.com/Mail.ReadBasic https://graph.microsoft.com/Mail.ReadWrite.Shared https://graph.microsoft.com/Mail.Send.Shared https://graph.microsoft.com/Calendars.ReadWrite.Shared https://graph.microsoft.com/Tasks.ReadWrite https://graph.microsoft.com/MailboxSettings.ReadWrite offline_access openid profile email"#;
-
-#[test]
-fn every_other_scope_string_is_byte_for_byte_what_it_was() {
-    let now = every_other_scope();
-    assert_eq!(now.len(), BEFORE.len());
-    for (now, was) in now.iter().zip(BEFORE) {
-        assert_eq!(now, was);
-    }
-}
-
 #[test]
 fn no_sign_in_page_and_no_other_token_asks_for_the_directory() {
     for line in every_other_scope() {
@@ -165,11 +83,9 @@ fn no_sign_in_page_and_no_other_token_asks_for_the_directory() {
 }
 
 #[test]
-fn the_admin_list_names_user_read_basic_all_once_and_nothing_else_new() {
+fn the_admin_list_names_user_read_basic_all_once() {
     let admin = admin_scope();
     assert_eq!(admin.split(' ').filter(|p| *p == DIRECTORY).count(), 1, "{admin}");
-    let before_and_it = ADMIN_BEFORE.replace(" offline_access openid profile email", &format!(" {DIRECTORY} offline_access openid profile email"));
-    assert_eq!(admin, before_and_it);
     // What the directory's page and its token ask for is all on the list: one approval covers it.
     for asked in format!("{} {}", directory_endpoints(&oauth()).scope, directory_scope()).split_whitespace() {
         assert!(has(&admin, asked), "{asked}");

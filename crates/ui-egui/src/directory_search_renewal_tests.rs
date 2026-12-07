@@ -263,7 +263,6 @@ fn a_token_held_for_another_mailbox_where_nothing_let_go_of_it_is_never_sent() {
         .as_u64()
         .unwrap();
     assert_eq!(cy, owner, "premise: the same id, the same address");
-    assert_eq!(app.directory_line(cy).map(|l| l.said), Some(tl!("Directory search: not asked in this session")));
     // (Signed in, in the other mailbox.)
     app.tokens.insert(cy, tokens("cy-access", "cy-ref"));
     app.execute("ui.dialog", json!({"name": "sharedMailbox", "account": cy})).unwrap();

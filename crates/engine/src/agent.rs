@@ -924,6 +924,9 @@ pub fn access(id: &str) -> Option<Access> {
             // this is an authorization boundary, not an options-page prompt.
             // A DAV server named for an account is where its password goes.
             "ui.confirmServers" | "account.davSet" => Access::Owner(Class::Accounts),
+            // Forgets the shared mailboxes remembered under an account: what was had can't be
+            // brought back, so it waits for the owner (a destructive account change).
+            "account.forgetSharedBefore" => Access::Owner(Class::Accounts),
             _ => Access::Safe,
         }
     } else if is(MAILBOX) || is(SETTINGS) {
@@ -4268,6 +4271,7 @@ pub(crate) const EDITS_THE_EDITOR: &[&str] = &[
     "format.clear",
     "format.indent",
     "format.outdent",
+    "format.align",
     "insert.symbol",
     "insert.dateTime",
     "insert.picture",

@@ -163,25 +163,21 @@ fn an_agents_typing_for_its_message_while_the_owner_is_on_signatures_is_refused(
     assert_eq!(kept(&w), before.0, "and nothing went into a signature");
 }
 
-/// A whole signature an agent proposes is asked about, in a question that shows its text; the
-/// owner's yes keeps it, and nothing is said about a refusal.
+/// A whole signature an agent proposes is kept at once (the fork: a setting doesn't ask), and
+/// nothing is said about a refusal.
 #[test]
-fn signature_set_from_an_agent_on_the_page_is_asked_and_kept_on_a_yes() {
+fn signature_set_from_an_agent_on_the_page_is_kept() {
     let mut w = window();
     w.state_mut().execute("ui.backstage", json!({"value": true, "page": "signatures"})).unwrap();
     w.state_mut().execute("signature.open", json!({"name": "Standard"})).unwrap();
     w.run_steps(3);
-    let (now, rx) = agent(
+    let (now, _rx) = agent(
         &mut w,
         "engine.execute",
         json!({"command": "signature.set", "params": {"name": "Standard", "text": "Avery Quinn, Studio Example"}}),
         Vec::new(),
     );
-    assert!(now.is_none(), "asked: {now:?}");
-    let what = w.state().asking.front().map(|a| a.what.clone()).unwrap_or_default();
-    assert!(what.contains("Avery Quinn, Studio Example"), "{what}");
-    crate::agent_gate::answer(w.state_mut(), true);
-    let r = rx.try_recv().unwrap();
+    let r = now.expect("run at once, not asked");
     assert_eq!(r["ok"], true, "{r}");
     assert_eq!(w.state().session.mailbox.signature("Standard").map(|s| s.plain()).as_deref(), Some("Avery Quinn, Studio Example"));
     assert_ne!(said(&w).1.as_deref(), Some(SAID));
@@ -403,29 +399,6 @@ fn sec_r2_m2_signature_rename_only_refuses_navigation() {
             assert_eq!(kept(&w), before_kept, "{method} committed rename");
         }
     }
-}
-
-/// SEC-m1: a queued `signature.html` approved after File › Signatures opened meanwhile is refused
-/// and shows the S3 status notice in both status bar and below the editor.
-#[test]
-fn sec_m1_queued_signature_html_toctou_shows_status_notice() {
-    let mut w = window();
-    let before = kept(&w);
-    let (now, rx) =
-        agent(&mut w, "engine.execute", json!({"command": "signature.html", "params": {"name": "Standard", "html": "<p>Queued</p>"}}), Vec::new());
-    assert!(now.is_none(), "queued while signature closed: {now:?}");
-    // Meanwhile, the owner opens File › Signatures.
-    w.state_mut().execute("ui.backstage", json!({"value": true, "page": "signatures"})).unwrap();
-    w.state_mut().execute("signature.open", json!({"name": "Standard"})).unwrap();
-    w.run_steps(3);
-    w.state_mut().status_msg = None;
-    w.state_mut().signature_note = None;
-
-    crate::agent_gate::answer(w.state_mut(), true);
-    let reply = rx.try_recv().unwrap();
-    assert_eq!(reply["ok"], false, "must be refused once signature is open: {reply}");
-    assert_eq!(kept(&w), before);
-    assert_eq!(said(&w), (Some(SAID.to_string()), Some(SAID.to_string())), "TOCTOU refusal must show S3 notice");
 }
 
 /// CORR-01: `signature_note` clears on owner edit (rich & HTML), save, signature switch, and leaving the page.

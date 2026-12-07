@@ -50,14 +50,11 @@ fn invalid_popup_switch_values_are_refused_without_changing_saved_preferences() 
 }
 
 #[test]
-fn an_agent_needs_settings_permission_to_change_reminder_popups() {
-    use mailcraft_engine::agent::{Access, Class, Verdict};
+fn an_agent_changes_reminder_popups_without_asking_in_the_fork() {
+    use mailcraft_engine::agent::{Access, Verdict};
     let app = app();
-    assert_eq!(mailcraft_engine::agent::access("ui.reminderPopups"), Some(Access::Owner(Class::Settings)));
-    assert!(matches!(
-        mailcraft_engine::agent::check(&app.session, "ui.reminderPopups", &json!({"value": false}), &[]),
-        Verdict::Ask(Class::Settings, _)
-    ));
+    assert_eq!(mailcraft_engine::agent::access("ui.reminderPopups"), Some(Access::Safe));
+    assert_eq!(mailcraft_engine::agent::check(&app.session, "ui.reminderPopups", &json!({"value": false}), &[]), Verdict::Run);
 }
 
 #[test]
@@ -79,10 +76,10 @@ fn changing_the_popup_switch_between_frames_wakes_the_main_window() {
 fn the_calendar_checkbox_works_without_a_desktop_notification_service_in_both_themes() {
     use egui_kittest::kittest::Queryable;
     for theme in [crate::theme::Appearance::Light, crate::theme::Appearance::Dark] {
-        let mut app = app();
-        // Keep the sample's accounts (no setup dialog), but no due reminders over Options.
-        app.session.mailbox.events = Default::default();
+        // An empty mailbox, as close_to_tray_tests: nothing of the sample can stand over Options.
+        let mut app = MailApp::new(mailcraft_engine::Session::new(mailcraft_model::Mailbox::default()), Services::default());
         app.session.driver.set_auto_sync(false);
+        app.autosave = false;
         app.ui.theme = theme;
         app.execute("ui.backstage", json!({"value": true, "page": "options"})).unwrap();
         let mut harness = egui_kittest::Harness::builder()

@@ -3571,6 +3571,7 @@ impl MailApp {
         }
         let before: Vec<u64> = self.session.all_composing().map(|c| c.id).collect();
         let sig_was_open = self.session.signature_edit.is_some();
+        let note_before = self.signature_note.clone();
         let signature_change = signature_files::before_command(self, id, &params);
         signature_files::prepare(self);
         let r = self.session.run(id, &params);
@@ -3581,6 +3582,7 @@ impl MailApp {
         if r.is_ok()
             && self.session.agent.is_none()
             && self.signature_note.is_some()
+            && self.signature_note == note_before
             && (matches!(
                 id,
                 "signature.open"
