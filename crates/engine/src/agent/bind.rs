@@ -124,6 +124,7 @@ pub fn object(id: &str) -> Option<Object> {
         | "account.archive.hide"
         | "account.archive.show"
         | "account.removeSharedMailbox"
+        | "account.forgetSharedBefore"
         | "account.setSenderAddresses"
         | "account.thinOffline"
         | "account.deviceLimits"

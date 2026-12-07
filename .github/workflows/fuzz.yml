@@ -46,7 +46,7 @@ jobs:
               dav_apply) echo crates/engine/ crates/model/ crates/ical/ ;;
               dav_*) echo crates/dav/ ;;
               ews*) echo crates/ews/ ;;
-              header_block) echo crates/model/ ;;
+              header_block|graph_directory) echo crates/model/ ;;
               html) echo crates/html/ crates/mime-model/ ;;
               sheet) echo crates/html/ ;;
               ical) echo crates/ical/ ;;

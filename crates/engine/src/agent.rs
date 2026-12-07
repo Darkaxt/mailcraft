@@ -660,6 +660,8 @@ const ACCOUNTS: &[&str] = &[
     // and so whether mail is read from it, is the owner's.
     "account.archive.hide",
     "account.archive.show",
+    // What is remembered of the shared mailboxes opened before, to be added again (Q4).
+    "account.forgetSharedBefore",
     // Another person's calendar, opened by address (#70): it reaches that person's mailbox with
     // the owner's sign-in, and removing one removes what is kept of it here.
     "calendar.openShared",
@@ -809,6 +811,14 @@ const NEVER: &[&str] = &[
     "sync.graphSearchRequest",
     "sync.applyGraphSearch",
     "ui.moreResultsOnServer",
+    // Nor a search of the organisation's directory (Add Shared Mailbox): it sends what is typed to
+    // Microsoft and brings back colleagues' names and addresses, and goes only on the owner's own
+    // typing. An agent that knows a shared mailbox names its address to `account.addSharedMailbox`.
+    "sync.directoryRequest",
+    "ui.searchDirectory",
+    // The owner's own answer to the directory's permission (`User.ReadBasic.All`), asked by itself:
+    // an agent never gives it, asked or not.
+    "ui.allowDirectory",
     "sync.holdSends",
     "sync.eventChanges",
     "sync.applyEventChanges",
@@ -3930,6 +3940,20 @@ fn what_it_does(s: &Session, id: &str, params: &Value) -> String {
                 format!(
                     "hide the copy of the calendar of the shared mailbox {address} that is listed under Shared Calendars, and remove its events from this computer (the shared mailbox's own calendar stays)"
                 )
+            }
+        }
+        "account.forgetSharedBefore" => {
+            let a = p::id(params, "account")
+                .and_then(|a| s.mailbox.account(a))
+                .map_or_else(|| "an account that isn't there".to_string(), |a| clip(&a.email, 80));
+            match params.get("address") {
+                None | Some(Value::Null) => {
+                    format!("forget every shared mailbox that {a} opened before (none of them is offered again in Add Shared Mailbox)")
+                }
+                Some(address) => format!(
+                    "forget the shared mailbox {} that {a} opened before (it is no longer offered again in Add Shared Mailbox)",
+                    clip(address.as_str().unwrap_or("that isn't an address"), 80)
+                ),
             }
         }
         "account.removeSharedMailbox" => {

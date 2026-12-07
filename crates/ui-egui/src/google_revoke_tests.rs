@@ -280,6 +280,7 @@ fn pending(a: &mut MailApp, account: Id) -> (mpsc::Sender<Result<Tokens, String>
         snapshot,
         shared: None,
         sync: false,
+        directory: false,
         browser: true,
         opening: a.session.openings(),
         rx,

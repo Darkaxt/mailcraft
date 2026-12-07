@@ -184,6 +184,7 @@ const ROWS: &[(&str, &str, Setup)] = &[
     ("account.archive.hide", r#"{"account": $account}"#, Setup::None),
     ("account.archive.show", r#"{"account": $account}"#, Setup::None),
     ("account.removeSharedMailbox", r#"{"address": "shared@example.org"}"#, Setup::None),
+    ("account.forgetSharedBefore", r#"{"account": $account}"#, Setup::None),
     ("account.setSenderAddresses", r#"{"id": $account, "addresses": [{"email": "help@example.org"}]}"#, Setup::None),
     ("account.thinOffline", r#"{"account": $account}"#, Setup::None),
     ("account.deviceLimits", r#"{"storage": 1073741824}"#, Setup::None),
