@@ -222,8 +222,15 @@ fn page_at(server: &FakeHttp, oauth: &OAuth) -> Endpoints {
 
 fn ask_page(server: &FakeHttp, settings: &OAuth, answers: &[&str]) -> (Result<Tokens, FavoritesRefusal>, Vec<String>) {
     let (back, open, pages) = answering(answers);
-    let got =
-        sign_in_for_directory_at(&page_at(server, settings), settings, "noor@example.org", &*open, &AtomicBool::new(false), PATIENCE, &via(&*back));
+    let got = sign_in_for_directory_at(
+        &page_at(server, settings),
+        settings,
+        "noor@example.org",
+        &*open,
+        &AtomicBool::new(false),
+        Some(PATIENCE),
+        &via(&*back),
+    );
     let pages = pages.lock().unwrap().clone();
     (got, pages)
 }

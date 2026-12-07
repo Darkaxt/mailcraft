@@ -842,7 +842,7 @@ fn directory_endpoints(oauth: &OAuth) -> Endpoints {
 /// [`NetError::ConsentNeeded`].
 pub fn sign_in_for_directory(oauth: &OAuth, login_hint: &str, open: &dyn Fn(&str), cancel: &AtomicBool) -> Result<Tokens, FavoritesRefusal> {
     let endpoints = directory_endpoints(oauth);
-    sign_in_for_directory_at(&endpoints, oauth, login_hint, open, cancel, SIGN_IN_TIMEOUT, &RedirectStrategy::Loopback)
+    sign_in_for_directory_at(&endpoints, oauth, login_hint, open, cancel, None, &RedirectStrategy::Loopback)
 }
 
 /// [`sign_in_for_directory`] at `endpoints`, waiting no longer than `patience`, coming back the
@@ -853,7 +853,7 @@ fn sign_in_for_directory_at(
     login_hint: &str,
     open: &dyn Fn(&str),
     cancel: &AtomicBool,
-    patience: Duration,
+    patience: Option<Duration>,
     via: &RedirectStrategy,
 ) -> Result<Tokens, FavoritesRefusal> {
     if oauth.provider != OAuthProvider::Microsoft || oauth.is_personal(login_hint) {
