@@ -105,7 +105,7 @@ fn source_branch_does_not_request_remote_images_even_when_rendered_mail_would() 
     let (mut app, id) = fixture(false);
     let asked = Arc::new(Mutex::new(Vec::<String>::new()));
     let seen = asked.clone();
-    app.services.pictures = Some(Box::new(move |request| {
+    app.services.pictures = Some(Box::new(move |request: String, _keep: bool| {
         seen.lock().unwrap().push(format!("{request:?}"));
         mpsc::channel().1
     }));

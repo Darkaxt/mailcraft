@@ -264,6 +264,7 @@ fn a_blocked_first_account_does_not_hold_an_eligible_waiter() {
         snapshot: app.session.mailbox.account(a).cloned(),
         shared: None,
         sync: false,
+        directory: false,
         browser: false,
         opening: app.session.openings(),
         rx,

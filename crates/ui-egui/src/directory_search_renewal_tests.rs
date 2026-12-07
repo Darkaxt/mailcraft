@@ -258,7 +258,7 @@ fn a_token_held_for_another_mailbox_where_nothing_let_go_of_it_is_never_sent() {
     app.directory_tick_at(PAUSE_MS + 1.0);
     app.dialog = None;
     // Another mailbox, without the window's letting go of what it held.
-    app.session.replace_mailbox(Session::empty().mailbox);
+    app.session.replace_mailbox(Session::empty().mailbox, None);
     let cy = app.execute("account.add", json!({"email": OWNER, "kind": "microsoft", "auth": "oauth2", "directory": "organisation"})).unwrap()["id"]
         .as_u64()
         .unwrap();

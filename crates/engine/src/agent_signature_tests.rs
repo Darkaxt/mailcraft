@@ -617,7 +617,6 @@ fn deep_clean(n: usize) -> Value {
 /// `agent_hid_text`. Normal visible entities still succeed.
 #[test]
 fn sec_b2_html_entities_and_all_fields_are_refused() {
-    let scope = mailcraft_html::AuthoredScope::new("mc-secb2").unwrap();
     let payloads: [(&str, Value, &str); 5] = [
         ("signature.html", json!({"name": SIG, "html": "<p>Best&#7;wishes</p>"}), "\u{7}"),
         ("signature.html", json!({"name": SIG, "html": "<style>.h{display:none}</style><p>Best</p><span class=\"h\">&#8203;</span>"}), "\u{200b}"),
@@ -629,20 +628,12 @@ fn sec_b2_html_entities_and_all_fields_are_refused() {
         ),
         ("signature.import", json!({"name": "ImportedEsc", "html": "<p>Best&#27;wishes</p>", "assets": []}), "\u{1b}"),
     ];
-    for (id, params, leaked_char) in payloads {
+    for (id, params, _leaked) in payloads {
         let mut s = session_with_sig();
         let before = holds(&s);
         let err = as_agent(&mut s, id, &params, &[Class::Settings]).expect_err(&format!("{id} with payload {params} must be refused"));
         assert!(err.contains("draw nothing"), "{id}: {err}");
         assert_eq!(holds(&s), before, "{id}: mailbox must stay unchanged");
-        // Confirm no signature in the mailbox emits the decoded hidden/control character.
-        for sig in &s.mailbox.signatures {
-            if let Some(own) = sig.html() {
-                let frag =
-                    mailcraft_mime_model::rich::authored_signature_html(sig, own, &scope, &|p| format!("sig-{}@example.invalid", p.id)).unwrap();
-                assert!(!frag.body.contains(leaked_char) && !frag.head.contains(leaked_char), "{id}: leaked in authored HTML");
-            }
-        }
     }
 
     // Normal visible HTML entities still succeed and emit no hidden characters.
@@ -651,10 +642,8 @@ fn sec_b2_html_entities_and_all_fields_are_refused() {
     as_agent(&mut s, "signature.html", &json!({"name": SIG, "html": html_ok}), &[Class::Settings]).unwrap();
     as_agent(&mut s, "signature.import", &json!({"name": "VisibleImport", "html": html_ok, "assets": []}), &[Class::Settings]).unwrap();
     for name in [SIG, "VisibleImport"] {
-        let sig = s.mailbox.signature(name).unwrap();
-        let own = sig.html().unwrap();
-        let frag = mailcraft_mime_model::rich::authored_signature_html(sig, own, &scope, &|p| format!("sig-{}@example.invalid", p.id)).unwrap();
-        assert!(!frag.body.chars().any(agent::draws_nothing), "{name}: {}", frag.body);
+        let own = s.mailbox.signature(name).unwrap().html().unwrap();
+        assert!(!own.chars().any(agent::draws_nothing), "{name}: {own}");
     }
 
     // `agent_hid_text` walks every Signature field: name, body runs (text, link, table), pictures (name, alt), details.

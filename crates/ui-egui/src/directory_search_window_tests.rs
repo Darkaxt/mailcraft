@@ -124,7 +124,7 @@ fn another_mailbox_whose_account_has_the_same_id_never_gets_the_old_directory_to
     given(&mut app, &jobs, owner, "zqxtokenA");
     app.dialog = None;
     app.directory_tick_at(PAUSE_MS + 2.0);
-    app.session.replace_mailbox(Session::empty().mailbox);
+    app.session.replace_mailbox(Session::empty().mailbox, None);
     app.drop_secrets_if_replaced();
     let cy = app
         .execute("account.add", json!({"email": "cy@other.example", "kind": "microsoft", "auth": "oauth2", "directory": "organisation"}))
@@ -149,7 +149,7 @@ fn a_mailbox_opened_while_a_search_is_on_its_way_keeps_none_of_its_answer() {
     let (mut app, owner, jobs, _) = window();
     let n = on_its_way(&mut app, &jobs);
     app.dialog = None;
-    app.session.replace_mailbox(Session::empty().mailbox);
+    app.session.replace_mailbox(Session::empty().mailbox, None);
     app.drop_secrets_if_replaced();
     late_answer_dropped(&mut app, &jobs, n, owner, "another mailbox");
 }
