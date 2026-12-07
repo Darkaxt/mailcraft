@@ -170,8 +170,7 @@ pub(crate) fn refusal_reason(data: &Value) -> String {
 /// different account cannot be silently treated as the requested one. An identity token must be
 /// Google's and for the client `id` ([`super::vouched`]).
 fn exchange(endpoint: &Url, fields: &[(&str, &str)], previous: &str, id: &str, secrets: &[&str], identify: bool) -> Result<Tokens, Refused> {
-    let answer =
-        http::post_form(endpoint, fields, TOKEN_TIMEOUT).map_err(|error| secrets.iter().fold(error, |error, secret| error.without(secret)))?;
+    let answer = http::post_form(endpoint, fields, TOKEN_TIMEOUT).map_err(|error| error.without_all(secrets))?;
     let parsed = serde_json::from_slice::<Value>(&answer.body).ok();
     // Why Google said no, for the log (0.12.5: a week-old sign-in ran out and the log said only
     // "Other"). Its machine-readable code, and its description only when it is one of Google's

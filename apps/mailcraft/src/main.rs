@@ -1323,6 +1323,8 @@ fn services(
     // fork: kept in the settings folder when the pictures are (not for the sample mailbox).
     let (controld_ctx, controld_store) = (ctx.clone(), controld::store(kept_pictures.is_some()));
     let wipe_pictures = kept_pictures.clone();
+    // The owner's "Keep downloaded pictures on this computer" (#1346): the cache's own switch.
+    let memory_only = kept_pictures.as_ref().map(|kept| kept.memory_only_switch()).unwrap_or_default();
     let busy_ctx = ctx.clone();
     let translate_ctx = ctx.clone();
     let check_ctx = ctx.clone();
@@ -1487,6 +1489,11 @@ fn services(
         // A JMAP account (M6): read over HTTPS, and its messages fetched whole.
         jmap: Some(Box::new(move |job| jmap_runner::run_mail(job, &jmap_ctx))),
         jmap_fetch: Some(Box::new(move |job| jmap_runner::run_fetch(job, &jmap_fetch_ctx))),
+        // Renewal alone; no mailbox download or second Send/Receive is started.
+        graph_mail_access: Some(Box::new({
+            let ctx = search_ctx.clone();
+            move |access| background(&ctx, "mail search authorization", move || mailcraft_host::fetch::with_access(access, |_| ()).1)
+        })),
         // A Microsoft mailbox searched on its server, a page at a time, on the owner's click (R6.2).
         graph_search: Some(Box::new(move |job: mailcraft_ui_egui::server_search::GraphSearchJob| {
             background(&search_ctx, "server search", move || mailcraft_net::graph::search_messages(&job.access, &job.request))
@@ -1563,9 +1570,10 @@ fn services(
         // there (never to this machine or a private network), and takes and waits only so much.
         // One that was downloaded before and is still kept comes from the disk instead: nobody
         // is asked, and so nobody is told again. Either way the window gets bytes to check.
-        pictures: Some(Box::new(move |url| {
+        // A picture of an opened Encrypted message (`keep` false) is held in memory only (#2413).
+        pictures: Some(Box::new(move |url, keep| {
             let kept = pictures_kept.clone();
-            background(&pictures_ctx, "picture", move || picture_cache::picture(&url, kept.as_ref()))
+            background(&pictures_ctx, "picture", move || picture_cache::picture(&url, kept.as_ref(), keep))
         })),
         // One-click unsubscribe (#1207): a POST the owner asked for, on its own thread.
         unsubscribe: Some(Box::new(move |url| background(&unsubscribe_ctx, "unsubscribe", move || mailcraft_net::pictures::unsubscribe(&url)))),
@@ -1608,6 +1616,7 @@ fn services(
         })),
         // fork: Translate (0.12.50): on this computer, with packs downloaded when first needed.
         translate: cfg!(windows).then(|| translate::host(&translate_ctx)),
+        pictures_memory_only: memory_only,
         picture_cache: kept_pictures.map(|kept| Box::new(picture_cache::Kept(kept)) as Box<dyn mailcraft_ui_egui::PictureCache>),
         // When the people of a meeting are free and busy, while its Find a Time page is open.
         free_busy: Some(Box::new({
