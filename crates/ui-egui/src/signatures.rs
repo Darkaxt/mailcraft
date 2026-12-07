@@ -163,6 +163,7 @@ fn choose(app: &mut MailApp, name: &str) {
     if app.session.signature_edit.as_ref().is_some_and(|e| e.dirty) && app.run("signature.save", json!({})).is_err() {
         return;
     }
+    app.signature_note = None;
     let _ = app.run("signature.open", json!({"name": name}));
 }
 
@@ -245,6 +246,13 @@ pub(crate) struct Rename {
     text: String,
 }
 
+#[cfg(test)]
+impl Rename {
+    pub(crate) fn for_test(from: &str, text: &str) -> Self {
+        Self { from: from.to_string(), text: text.to_string() }
+    }
+}
+
 /// Close the Rename field: rename the signature it was opened on to what was typed when `keep`
 /// (and that is a new name, not empty); let go of it otherwise.
 pub(crate) fn finish_rename(app: &mut MailApp, keep: bool) {
@@ -308,8 +316,8 @@ fn editing(app: &mut MailApp, ui: &mut Ui, t: &Tokens) {
     }
     let dirty = app.session.signature_edit.as_ref().is_some_and(|e| e.dirty);
     ui.horizontal(|ui| {
-        if ui.add_enabled(dirty, egui::Button::new(tl!("Save"))).clicked() {
-            let _ = app.run("signature.save", json!({}));
+        if ui.add_enabled(dirty, egui::Button::new(tl!("Save"))).clicked() && app.run("signature.save", json!({})).is_ok() {
+            app.signature_note = None;
         }
         if dirty {
             ui.label(egui::RichText::new(tl!("Changed: saved when you choose another signature or leave this page.")).color(t.text_dim));
@@ -368,10 +376,11 @@ fn html_source(app: &mut MailApp, ui: &mut Ui, t: &Tokens, mut source: String) {
         .desired_width(f32::INFINITY)
         .char_limit(MAX_HTML)
         .hint_text(tl!("Paste or write the signature's HTML"));
-    if crate::text_menu::field(ui.add(edit)).changed()
-        && let Err(why) = app.execute("signature.html", json!({"html": source}))
-    {
-        refuse(app, why);
+    if crate::text_menu::field(ui.add(edit)).changed() {
+        match app.execute("signature.html", json!({"html": source})) {
+            Ok(_) => app.signature_note = None,
+            Err(why) => refuse(app, why),
+        }
     }
     if let Some(note) = &app.signature_note {
         ui.label(egui::RichText::new(note.text.as_str()).color(if note.error { t.red } else { t.text_dim }));

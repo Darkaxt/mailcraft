@@ -1854,6 +1854,12 @@ msgstr "Tento kontakt vytvořil agent nebo mu přidal adresu. Dokud kontakt neup
 #. interface
 #: crates/ui-egui/src/agent_gate.rs
 #, fuzzy
+msgid "An agent tried to change the signature you are editing; it was left as it was."
+msgstr "Agent se pokusil změnit podpis, který upravujete; zůstal beze změny."
+
+#. interface
+#: crates/ui-egui/src/agent_gate.rs
+#, fuzzy
 msgid "An agent wants to {what}."
 msgstr "Agent chce {what}."
 

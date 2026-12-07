@@ -1851,6 +1851,12 @@ msgstr "Un agente ha creato questo contatto o gli ha aggiunto un indirizzo. Finc
 #. interface
 #: crates/ui-egui/src/agent_gate.rs
 #, fuzzy
+msgid "An agent tried to change the signature you are editing; it was left as it was."
+msgstr "Un agente ha tentato di modificare la firma che stai modificando; è rimasta com'era."
+
+#. interface
+#: crates/ui-egui/src/agent_gate.rs
+#, fuzzy
 msgid "An agent wants to {what}."
 msgstr "Un agente vuole {what}."
 

@@ -1393,6 +1393,8 @@ fn folder(app: &MailApp) -> Tab {
             vec![
                 Item::big("folderNew", "New\nFolder", "folder.new", no()).at(0, 1),
                 Item::big("search", "New Search\nFolder", "folder.newSearchFolder", no()).at(0, 2),
+                // (Greyed where no account can have one: the command's own rule, #70.)
+                Item::big("account", "Add Shared\nMailbox", "account.addSharedMailbox", no()).at(0, 3),
             ],
         ),
         g(

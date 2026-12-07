@@ -522,6 +522,7 @@ mod agent_gate_tests;
 mod agent_ids_tests;
 #[cfg(test)]
 mod agent_policy_tests;
+mod agent_signature_tests;
 #[cfg(test)]
 mod agent_tests;
 #[cfg(test)]

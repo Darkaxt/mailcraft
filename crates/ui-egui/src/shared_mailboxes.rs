@@ -30,18 +30,11 @@
 
 use mailcraft_engine::sync_driver::Pressed;
 use mailcraft_model::sync::SharedRefusal;
-use mailcraft_model::{Account, AccountKind, FolderKind, Id};
+use mailcraft_model::{Account, FolderKind, Id};
 use serde_json::{Value, json};
 
 use crate::dialogs::Dialog;
 use crate::{GraphRequest, GraphResult, MailApp, Tokens};
-
-/// Whether `a` is an account a shared mailbox may be opened under: a Microsoft account kept in
-/// step through Graph, of a work or school (not a personal Microsoft account, which has none),
-/// and no shared mailbox itself.
-pub(crate) fn can_open_shared(a: &Account) -> bool {
-    a.kind == AccountKind::Microsoft && !a.is_shared() && a.oauth.as_ref().is_none_or(|oauth| !oauth.is_personal(&a.email))
-}
 
 /// What the owner is told when Microsoft won't open the shared mailbox at `address` (S1).
 fn refused_words(why: SharedRefusal, address: &str) -> String {
@@ -426,9 +419,21 @@ impl MailApp {
         }
         self.shared_refused.remove(&shared);
         self.graph_tokens.remove(&shared);
+        // Remembered among those opened before only when it was added again from that list: a
+        // typed address that wasn't kept was never there for the owner (Q4).
+        let remember = self.shared_from_before.remove(&shared);
         if self.session.mailbox.account(shared).is_some_and(Account::is_shared) {
-            let _ = self.execute("account.removeSharedMailbox", json!({"id": shared}));
+            let _ = self.execute("account.removeSharedMailbox", json!({"id": shared, "remember": remember}));
         }
+    }
+
+    /// Note that the shared mailbox `shared` was just added again from Opened before (when
+    /// `from_before`), so that one that isn't kept is remembered again.
+    pub(crate) fn note_from_before(&mut self, shared: Id, from_before: bool) -> &mut Self {
+        if from_before {
+            self.shared_from_before.insert(shared);
+        }
+        self
     }
 
     /// What reading a shared mailbox being added came to: kept and the dialog closed, or removed
@@ -441,6 +446,7 @@ impl MailApp {
         match outcome {
             Ok(()) => {
                 self.shared_checking.remove(&shared);
+                self.shared_from_before.remove(&shared);
                 if ours {
                     self.set_dialog(None);
                 }
