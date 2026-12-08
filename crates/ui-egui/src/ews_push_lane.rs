@@ -25,11 +25,12 @@ use std::sync::mpsc::{Receiver, TryRecvError};
 
 use mailcraft_engine::cmd::ews_mail::apply_ews_mail;
 use mailcraft_engine::sync_driver::Waiting;
-use mailcraft_model::sync::{EwsMailRequest, EwsMailResult, SyncPhase};
+use mailcraft_model::sync::{EwsMailRequest, EwsMailResult, JmapMailResult, SyncPhase};
 use mailcraft_model::{AccountKind, Id};
 use serde_json::json;
 
 use crate::ews_mail::EwsJob;
+use crate::jmap_mail::JmapJob;
 use crate::{MailApp, MailRun, now_ms};
 
 /// How often the accounts are looked at for something to take up beside a busy run (milliseconds).
@@ -42,6 +43,30 @@ const MOST_FULL: usize = 2;
 /// What kind of account a run beside the first is for, and where its pieces come from.
 pub(crate) enum ExtraKind {
     Ews { pieces: Receiver<EwsMailResult> },
+    Jmap { pieces: Receiver<JmapMailResult> },
+}
+
+/// A piece of a run beside the first, of its kind.
+enum Piece {
+    Ews(EwsMailResult),
+    Jmap(JmapMailResult),
+}
+
+impl Piece {
+    /// The run's last piece.
+    fn last(&self) -> bool {
+        match self {
+            Piece::Ews(p) => !p.partial,
+            Piece::Jmap(p) => !p.partial,
+        }
+    }
+}
+
+/// What a run beside the first has gathered so far, for its end (the kinds that need it).
+#[derive(Default)]
+pub(crate) struct RunState {
+    /// What it made: changes taken up, messages sent (JMAP).
+    made: usize,
 }
 
 /// A run of an account beside the Send/Receive that is under way (fork: of any kind when the
@@ -67,6 +92,8 @@ pub(crate) struct ExtraRun {
     /// A piece said the server turned the password down, or a certificate asks the owner.
     refused: bool,
     untrusted: bool,
+    /// What it has gathered so far.
+    state: RunState,
 }
 
 impl ExtraRun {
@@ -215,6 +242,7 @@ impl MailApp {
     fn extra_ready(&self, account: Id) -> bool {
         match self.session.mailbox.account(account).map(|a| a.kind) {
             Some(AccountKind::Exchange) => self.services.ews.is_some() && self.ews_secret(account).is_some(),
+            Some(AccountKind::Jmap) => self.services.jmap.is_some() && self.jmap_secret(account).is_some(),
             _ => false,
         }
     }
@@ -223,8 +251,27 @@ impl MailApp {
     fn start_extra(&mut self, account: Id, quiet: bool) -> bool {
         match self.session.mailbox.account(account).map(|a| a.kind) {
             Some(AccountKind::Exchange) => self.start_ews_extra(account, quiet),
+            Some(AccountKind::Jmap) => self.start_jmap_extra(account, quiet),
             _ => false,
         }
+    }
+
+    /// Start a whole run of the JMAP account `account` beside the others, with a cancel of its
+    /// own; false when it can't go now (no secret at hand: nothing beside the first asks).
+    fn start_jmap_extra(&mut self, account: Id, quiet: bool) -> bool {
+        let Some(secret) = self.jmap_secret(account) else { return false };
+        let Ok(request) = self.jmap_request(account, quiet) else { return false };
+        // One mark of what is being sent at a time: a send waits while another run's marks are written.
+        if !request.sends.is_empty() && (self.send_gate.is_some() || self.session.driver.sending.gate_waits()) {
+            return false;
+        }
+        let cancel = Arc::new(AtomicBool::new(false));
+        let baseline = self.waiting_to_go(account);
+        let Ok(pieces) = self.hand_jmap(account, JmapJob { request, secret, cancel: cancel.clone() }) else { return false };
+        self.push_extra(account, ExtraKind::Jmap { pieces }, cancel, None, false, quiet, baseline);
+        log::info!("jmap run: this account's Send/Receive goes beside the one under way");
+        self.session.sync_progress.phase(account, SyncPhase::Folders);
+        true
     }
 
     /// Start a whole run of `account` beside the others; false when it can't go now.
@@ -260,10 +307,26 @@ impl MailApp {
         let sent = Some(secret.clone());
         let job = EwsJob { request, secret, cancel: cancel.clone() };
         let Ok(pieces) = self.hand_ews(account, job) else { return false };
+        self.push_extra(account, ExtraKind::Ews { pieces }, cancel, sent, push_only, quiet, baseline);
+        true
+    }
+
+    /// Keep a run handed to the host as one beside the first.
+    #[allow(clippy::too_many_arguments)]
+    fn push_extra(
+        &mut self,
+        account: Id,
+        kind: ExtraKind,
+        cancel: Arc<AtomicBool>,
+        sent: Option<String>,
+        push_only: bool,
+        quiet: bool,
+        baseline: usize,
+    ) {
         self.extra_runs.push(ExtraRun {
             account,
             opening: self.session.openings(),
-            kind: ExtraKind::Ews { pieces },
+            kind,
             cancel,
             push_only,
             quiet,
@@ -273,8 +336,8 @@ impl MailApp {
             sent,
             refused: false,
             untrusted: false,
+            state: RunState::default(),
         });
-        true
     }
 
     /// Start a run that only goes up for an Exchange server account (not one being read) that has
@@ -348,8 +411,11 @@ impl MailApp {
     /// Take in the pieces of the run at `at`, a few at a time; true when it is over.
     fn poll_extra(&mut self, at: usize) -> bool {
         for _ in 0..4 {
-            let ExtraKind::Ews { pieces } = &self.extra_runs[at].kind;
-            let piece = match pieces.try_recv() {
+            let got = match &self.extra_runs[at].kind {
+                ExtraKind::Ews { pieces } => pieces.try_recv().map(Piece::Ews),
+                ExtraKind::Jmap { pieces } => pieces.try_recv().map(Piece::Jmap),
+            };
+            let piece = match got {
                 Ok(piece) => piece,
                 Err(TryRecvError::Empty) => return false,
                 Err(TryRecvError::Disconnected) => {
@@ -357,12 +423,15 @@ impl MailApp {
                     return true;
                 }
             };
-            let last = !piece.partial;
+            let last = piece.last();
             if self.extra_runs[at].opening != self.session.openings() {
                 // Another mailbox took the place of the one the run was for: what it still brings is nobody's.
                 self.extra_runs[at].cancel();
             } else {
-                self.take_in_extra(at, piece);
+                match piece {
+                    Piece::Ews(piece) => self.take_in_extra(at, piece),
+                    Piece::Jmap(piece) => self.take_in_jmap_extra(at, piece),
+                }
             }
             if last {
                 return true;
@@ -381,6 +450,22 @@ impl MailApp {
             self.logged_problems.end_run(account, "mail");
         }
         self.note_pushed(account);
+    }
+
+    /// Take in a piece of the JMAP run at `at`; the last one ends it, as the first run's does
+    /// ([`MailApp::poll_jmap`]).
+    fn take_in_jmap_extra(&mut self, at: usize, piece: JmapMailResult) {
+        let (account, last) = (self.extra_runs[at].account, !piece.partial);
+        let (whole, refused, made) = self.jmap_piece(account, piece);
+        let run = &mut self.extra_runs[at];
+        run.refused |= refused;
+        run.state.made = run.state.made.saturating_add(made);
+        if last {
+            let run = &self.extra_runs[at];
+            let again = run.called_off.then_some((account, run.quiet));
+            let (refused, made) = (run.refused, run.state.made);
+            self.end_jmap_run(account, again, refused, whole, made);
+        }
     }
 
     /// Take in a piece of the run at `at`; the last one ends it.

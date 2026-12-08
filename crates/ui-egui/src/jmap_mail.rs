@@ -100,9 +100,7 @@ impl MailApp {
             self.set_dialog(dialog);
             return Ok(json!({"pending": "password"}));
         };
-        // (Through the command: a run begins afresh, whatever one that never ended had read.)
-        let request = self.session.run("sync.jmapRequest", &json!({"account": account, "background": quiet})).map_err(|e| e.to_string())?;
-        let request: JmapMailRequest = serde_json::from_value(request).map_err(|e| e.to_string())?;
+        let request = self.jmap_request(account, quiet)?;
         if self.services.jmap.is_none() {
             return Err(tl!("This build can't connect to mail servers").to_string());
         }
@@ -118,6 +116,71 @@ impl MailApp {
         self.session.sync_progress.phase(account, SyncPhase::Folders);
         self.session.sync_status = tl!("Sending and receiving…").to_string();
         Ok(json!({"started": true, "account": account, "jmap": true}))
+    }
+
+    /// What a run of the JMAP account `account` asks of its server. (Through the command: a run
+    /// begins afresh, whatever one that never ended had read.)
+    pub(crate) fn jmap_request(&mut self, account: Id, quiet: bool) -> Result<JmapMailRequest, String> {
+        let request = self.session.run("sync.jmapRequest", &json!({"account": account, "background": quiet})).map_err(|e| e.to_string())?;
+        serde_json::from_value(request).map_err(|e| e.to_string())
+    }
+
+    /// Take in a piece of a JMAP run of `account` (the first or one beside it): whether the run
+    /// went well so far by this piece, whether the server turned the secret down, and how much it
+    /// made (changes taken up, messages sent).
+    pub(crate) fn jmap_piece(&mut self, account: Id, piece: JmapMailResult) -> (bool, bool, usize) {
+        let (mut whole, refused) = (piece.whole, piece.auth_refused);
+        let mut made = 0;
+        // New mail may be waiting to be fetched whole: the background looks again.
+        if !piece.pages.is_empty() {
+            self.session.driver.fetch.wake();
+        }
+        match apply_jmap_mail(&mut self.session, piece) {
+            Ok(said) => {
+                let errors = said["errors"].as_array().map(|all| all.iter().filter_map(Value::as_str).map(str::to_string).collect::<Vec<_>>());
+                self.note_sync_problems(account, &errors.unwrap_or_default(), false);
+                // What the server wouldn't do in a run that went well otherwise (a change it
+                // refused, a message it wouldn't send) stays to be read in its problems.
+                whole &= said["refused"].as_u64().unwrap_or(0) == 0;
+                // What a run made: changes taken up, and messages sent (a run sends only so many,
+                // and what is left of a full Outbox goes with the next at once).
+                let n = said["pushed"].as_u64().unwrap_or(0).saturating_add(said["sent"].as_u64().unwrap_or(0));
+                made = usize::try_from(n).unwrap_or(usize::MAX);
+            }
+            Err(e) => {
+                self.status(e.to_string());
+                self.session.driver.sending.doubted();
+            }
+        }
+        (whole, refused, made)
+    }
+
+    /// The end of a JMAP run of `account` (the first or one beside it): `again` (the account, and
+    /// whether nobody asked) when it was called off and goes on after; whether the server turned the
+    /// secret down, whether it went well, and how much it made.
+    pub(crate) fn end_jmap_run(&mut self, account: Id, again: Option<(Id, bool)>, refused: bool, whole: bool, made: usize) {
+        self.logged_problems.end_run(account, "mail");
+        // What it sent is filed, and what it didn't is known not to have gone (AU3-26).
+        self.session.send_run_answered(account);
+        // Called off for something else (a shared mailbox's first read): it goes on after.
+        if let Some(again) = again {
+            self.session.driver.round.queue.push_front(again);
+        }
+        if refused {
+            self.jmap_secret_refused(account);
+        } else if whole {
+            // And nothing is left of the last run's problems.
+            self.note_sync_problems(account, &[], true);
+        }
+        self.note_pushed(account);
+        // What still waits after a run whose changes were all made never went with it (a
+        // mark made while it ran on a message whose other mark was going, or what came after
+        // as many as a run takes): it isn't something the server turned down, so it goes
+        // with a run of its own at once, not in a few minutes. A run that made nothing
+        // doesn't ask for another, so this ends.
+        if whole && made > 0 {
+            self.push_again_soon(account);
+        }
     }
 
     /// The owner pressed Send in the window and the message `sent` waits in an Outbox: when that
@@ -168,7 +231,7 @@ impl MailApp {
                     return;
                 }
             };
-            let (last, mut whole) = (!piece.partial, piece.whole);
+            let last = !piece.partial;
             // Another mailbox took the place of the one the run was for: its accounts are other
             // accounts, whatever their ids and addresses, and what the run brings is nobody's. The
             // run is called off, and what comes of it until its end is thrown away.
@@ -181,55 +244,20 @@ impl MailApp {
                 }
                 continue;
             }
-            self.sync_refused |= piece.auth_refused;
-            // New mail may be waiting to be fetched whole: the background looks again.
-            if !piece.pages.is_empty() {
-                self.session.driver.fetch.wake();
-            }
-            match apply_jmap_mail(&mut self.session, piece) {
-                Ok(said) => {
-                    let errors = said["errors"].as_array().map(|all| all.iter().filter_map(Value::as_str).map(str::to_string).collect::<Vec<_>>());
-                    self.note_sync_problems(account, &errors.unwrap_or_default(), false);
-                    // What the server wouldn't do in a run that went well otherwise (a change it
-                    // refused, a message it wouldn't send) stays to be read in its problems.
-                    whole &= said["refused"].as_u64().unwrap_or(0) == 0;
-                    // What a run made: changes taken up, and messages sent (a run sends only so many,
-                    // and what is left of a full Outbox goes with the next at once).
-                    let made = said["pushed"].as_u64().unwrap_or(0).saturating_add(said["sent"].as_u64().unwrap_or(0));
-                    self.jmap_made = self.jmap_made.saturating_add(usize::try_from(made).unwrap_or(usize::MAX));
-                }
-                Err(e) => {
-                    self.status(e.to_string());
-                    self.session.driver.sending.doubted();
-                }
-            }
+            let (whole, refused, made) = self.jmap_piece(account, piece);
+            self.sync_refused |= refused;
+            self.jmap_made = self.jmap_made.saturating_add(made);
             if !last {
                 continue;
             }
             // The run is over.
-            self.logged_problems.end_run(account, "mail");
             self.sync_rx = None;
-            // What it sent is filed, and what it didn't is known not to have gone (AU3-26).
-            self.session.send_run_answered(account);
-            // Called off for something else (a shared mailbox's first read): it goes on after.
-            if let Some((whose, _, true, quiet)) = self.sync_run.take() {
-                self.session.driver.round.queue.push_front((whose, quiet));
-            }
-            if std::mem::take(&mut self.sync_refused) {
-                self.jmap_secret_refused(account);
-            } else if whole {
-                // And nothing is left of the last run's problems.
-                self.note_sync_problems(account, &[], true);
-            }
-            self.note_pushed(account);
-            // What still waits after a run whose changes were all made never went with it (a
-            // mark made while it ran on a message whose other mark was going, or what came after
-            // as many as a run takes): it isn't something the server turned down, so it goes
-            // with a run of its own at once, not in a few minutes. A run that made nothing
-            // doesn't ask for another, so this ends.
-            if whole && std::mem::take(&mut self.jmap_made) > 0 {
-                self.push_again_soon(account);
-            }
+            let again = match self.sync_run.take() {
+                Some((whose, _, true, quiet)) => Some((whose, quiet)),
+                _ => None,
+            };
+            let (refused, made) = (std::mem::take(&mut self.sync_refused), std::mem::take(&mut self.jmap_made));
+            self.end_jmap_run(account, again, refused, whole, made);
             return;
         }
     }

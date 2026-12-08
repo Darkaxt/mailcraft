@@ -203,7 +203,12 @@ impl MailApp {
                 {
                     *pieces = run(*job);
                     true
-                } else if let (Some(run), Some(beside)) = (&self.services.ews, self.extra_runs.iter_mut().find(|beside| beside.account == account)) {
+                } else if let (Some(run), Some(beside)) = (
+                    &self.services.ews,
+                    self.extra_runs
+                        .iter_mut()
+                        .find(|beside| beside.account == account && matches!(beside.kind, crate::ews_push_lane::ExtraKind::Ews { .. })),
+                ) {
                     // (A run beside the Send/Receive waited for its marks too.)
                     beside.kind = crate::ews_push_lane::ExtraKind::Ews { pieces: run(*job) };
                     true
@@ -216,6 +221,15 @@ impl MailApp {
                     && *whose == account
                 {
                     *pieces = run(*job);
+                    true
+                } else if let (Some(run), Some(beside)) = (
+                    &self.services.jmap,
+                    self.extra_runs
+                        .iter_mut()
+                        .find(|beside| beside.account == account && matches!(beside.kind, crate::ews_push_lane::ExtraKind::Jmap { .. })),
+                ) {
+                    // (fork: a run beside the Send/Receive waited for its marks too.)
+                    beside.kind = crate::ews_push_lane::ExtraKind::Jmap { pieces: run(*job) };
                     true
                 } else {
                     false

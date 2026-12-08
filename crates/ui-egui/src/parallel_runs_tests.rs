@@ -4,11 +4,12 @@
 //! accounts at once", [`mailcraft_engine::Prefs::parallel_sync`]): off, a round reads one account
 //! after the other as it always did; on, up to three go together, one account never in two runs.
 
+use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex, mpsc};
 
 use mailcraft_engine::Session;
-use mailcraft_model::sync::JmapMailResult;
-use mailcraft_model::{Id, Mailbox};
+use mailcraft_model::sync::{FolderListing, GraphFolder, JmapMailResult};
+use mailcraft_model::{FolderKind, Id, Mailbox};
 use serde_json::json;
 
 use crate::jmap_mail::JmapJob;
@@ -88,4 +89,78 @@ fn a_shared_mailbox_and_its_owner_are_one_account() {
     assert!(!a.in_a_run(other));
     a.sync_run = Some((9_001, None, false, false));
     assert!(a.in_a_run(owner));
+}
+
+/// Two JMAP accounts, the setting on, and a round the owner asked for: both runs handed.
+fn two_together() -> (MailApp, Vec<Id>, Jobs) {
+    let (mut a, accounts, jobs) = jmap_window(&["ada@example.org", "bo@example.org"]);
+    a.session.prefs.parallel_sync = true;
+    assert_eq!(a.execute("ui.sync", json!({})).unwrap()["started"], true);
+    for _ in 0..3 {
+        a.auto_sync();
+    }
+    (a, accounts, jobs)
+}
+
+#[test]
+fn two_jmap_accounts_are_read_together_when_it_is_on() {
+    let (a, accounts, jobs) = two_together();
+    let jobs = jobs.lock().unwrap();
+    assert_eq!(jobs.len(), 2, "both handed before either ends");
+    assert!(accounts.iter().all(|id| jobs.iter().any(|(job, _)| job.request.account == *id)));
+    let (first, beside) = (&jobs[0].0, &jobs[1].0);
+    assert!(Arc::ptr_eq(&first.cancel, &a.services.sync_cancel), "the first run goes as it always did");
+    assert!(
+        !Arc::ptr_eq(&beside.cancel, &a.services.sync_cancel) && !Arc::ptr_eq(&beside.cancel, &first.cancel),
+        "the one beside has a cancel of its own"
+    );
+    assert!(a.syncing() && a.extra_runs_syncing());
+}
+
+#[test]
+fn cancelling_one_run_does_not_cancel_the_others() {
+    let (mut a, _, jobs) = two_together();
+    a.call_off_ews_extras();
+    {
+        let jobs = jobs.lock().unwrap();
+        assert!(jobs[1].0.cancel.load(Ordering::Relaxed), "the run beside is told to stop");
+        assert!(!jobs[0].0.cancel.load(Ordering::Relaxed), "the first goes on");
+        let (job, tx) = &jobs[0];
+        tx.send(done(job)).unwrap();
+    }
+    a.poll_sync();
+    assert!(a.extra_runs.is_empty() && a.sync_rx.is_none());
+}
+
+#[test]
+fn a_refused_secret_in_a_run_beside_the_first_is_forgotten_for_that_account_only() {
+    let (mut a, _, jobs) = two_together();
+    let (first, beside) = {
+        let jobs = jobs.lock().unwrap();
+        let (job, tx) = &jobs[1];
+        tx.send(JmapMailResult { auth_refused: true, ..done(job) }).unwrap();
+        (jobs[0].0.request.account, job.request.account)
+    };
+    a.poll_sync();
+    assert!(a.extra_runs.is_empty(), "the run beside is over");
+    assert!(!a.passwords.contains_key(&beside) && a.jmap_refused.contains(&beside));
+    assert!(a.passwords.contains_key(&first) && !a.jmap_refused.contains(&first), "the other account keeps its own");
+    assert!(a.sync_rx.is_some(), "and its run goes on");
+}
+
+#[test]
+fn a_mailbox_that_takes_the_place_of_the_open_one_throws_away_a_jmap_extras_pieces() {
+    let (mut a, _, jobs) = two_together();
+    a.execute("file.new", json!({})).unwrap();
+    let jobs = jobs.lock().unwrap();
+    let (job, tx) = &jobs[1];
+    assert!(job.cancel.load(Ordering::Relaxed), "the run beside was called off with its mailbox");
+    let inbox = GraphFolder { id: "M1".into(), name: "Inbox".into(), kind: FolderKind::Inbox, ..Default::default() };
+    let listing = Some(FolderListing { folders: vec![inbox], complete: true });
+    let _ = tx.send(JmapMailResult { partial: true, listing, ..done(job) });
+    let _ = tx.send(done(job));
+    drop(jobs);
+    a.poll_sync();
+    assert!(a.extra_runs.is_empty());
+    assert!(!a.session.mailbox.folders.iter().any(|f| f.server.is_some()), "nothing of the old run is here");
 }
