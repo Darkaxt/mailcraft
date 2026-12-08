@@ -439,7 +439,7 @@ fn wanted(app: &MailApp, id: Id) -> bool {
     let Some(m) = app.session.mailbox.message(id) else { return false };
     (app.ui.alert_for_you && mailcraft_engine::for_you::alerts_for(&app.session, m))
         || has_word(&app.ui.alert_words, &m.subject)
-        || has_word(&app.ui.alert_words, &m.body.text)
+        || has_word(&app.ui.alert_words, &m.shown_text())
 }
 
 /// Whether `text` has one of `words` (separated by commas, semicolons or lines) at the start of a
