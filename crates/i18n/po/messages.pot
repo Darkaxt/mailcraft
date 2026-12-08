@@ -15852,6 +15852,11 @@ msgid "Send and receive automatically"
 msgstr ""
 
 #. interface
+#: crates/ui-egui/src/backstage.rs
+msgid "Send and receive several accounts at once"
+msgstr ""
+
+#. interface
 #: crates/ui-egui/src/auto_replies.rs
 msgid "Send automatic replies"
 msgstr ""
@@ -21914,6 +21919,11 @@ msgstr ""
 #. what a command says
 #: crates/engine/src/cmd/ews_mail.rs crates/engine/src/cmd/graph_mail.rs crates/engine/src/cmd/jmap_mail.rs crates/model/src/sync.rs
 msgid "Up to date"
+msgstr ""
+
+#. interface
+#: crates/ui-egui/src/backstage.rs
+msgid "Up to three accounts are read together. Off: one after the other."
 msgstr ""
 
 #. name

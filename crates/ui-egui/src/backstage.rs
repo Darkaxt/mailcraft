@@ -721,6 +721,14 @@ fn mail_here(app: &mut MailApp, ui: &mut Ui, t: &Tokens, prefs: &mailcraft_engin
             }
         });
     });
+    let mut parallel = prefs.parallel_sync;
+    if ui
+        .checkbox(&mut parallel, tl!("Send and receive several accounts at once"))
+        .on_hover_text(tl!("Up to three accounts are read together. Off: one after the other."))
+        .changed()
+    {
+        let _ = app.run("file.options", json!({"parallelSync": parallel}));
+    }
     let accounts: Vec<mailcraft_model::Account> =
         app.session.mailbox.accounts.iter().filter(|a| a.kind != AccountKind::Local && !a.is_shared()).cloned().collect();
     for a in &accounts {

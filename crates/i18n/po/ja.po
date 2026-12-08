@@ -18666,6 +18666,11 @@ msgid "Send and receive automatically"
 msgstr "自動的に送受信する"
 
 #. interface
+#: crates/ui-egui/src/backstage.rs
+msgid "Send and receive several accounts at once"
+msgstr ""
+
+#. interface
 #: crates/ui-egui/src/auto_replies.rs
 #, fuzzy
 msgid "Send automatic replies"
@@ -25824,6 +25829,11 @@ msgstr "最大 50 MB"
 #, fuzzy
 msgid "Up to date"
 msgstr "最新の状態です"
+
+#. interface
+#: crates/ui-egui/src/backstage.rs
+msgid "Up to three accounts are read together. Off: one after the other."
+msgstr ""
 
 #. name
 #: crates/time/src/lib.rs

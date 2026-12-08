@@ -1212,6 +1212,9 @@ pub struct Prefs {
     pub sync_limit: u32,
     /// Minutes between automatic Send/Receive runs (0: only when asked).
     pub sync_minutes: u32,
+    /// fork: a Send/Receive reads up to three accounts together instead of one after the other
+    /// (the window's; off unless turned on).
+    pub parallel_sync: bool,
     /// The calendar's time scale: the minutes one row of its hours stands for (60, 30, 15, 10,
     /// 6 or 5; `view.timeScale`).
     pub time_scale: u8,
@@ -1325,6 +1328,7 @@ impl Default for Prefs {
             subject_first: false,
             sync_limit: 500,
             sync_minutes: 5,
+            parallel_sync: false,
             time_scale: 30,
             week_numbers: false,
             delete_answered_requests: false,

@@ -78,6 +78,8 @@ mod failing_messages_tests;
 #[cfg(test)]
 mod favorites_tests;
 pub mod file;
+#[cfg(test)]
+mod file_parallel_sync_tests;
 pub mod filing;
 pub mod folder;
 #[cfg(test)]
