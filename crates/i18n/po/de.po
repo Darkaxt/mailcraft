@@ -824,6 +824,11 @@ msgstr "Eine Regel braucht einen Namen und etwas, wonach gesucht wird."
 msgid "A rule needs something to do: an action, or a desktop alert."
 msgstr "Eine Regel muss etwas tun: eine Aktion oder eine Desktopbenachrichtigung."
 
+#. interface
+#: crates/ui-egui/src/alerts.rs
+msgid "A rule that shows a desktop alert still shows it."
+msgstr ""
+
 #. android
 #: apps/mailcraft-android/app/src/main/kotlin/work/mailcraft/android/CalendarEditor.kt
 #, fuzzy
@@ -10502,6 +10507,11 @@ msgid "Mail goes into an online archive only from its own mailbox: move it into 
 msgstr "E-Mails gelangen nur aus dem eigenen Postfach in ein Onlinearchiv: Verschieben Sie sie zuerst in dieses Postfach"
 
 #. interface
+#: crates/ui-egui/src/alerts.rs
+msgid "Mail in For you"
+msgstr ""
+
+#. interface
 #: crates/ui-egui/src/dialogs.rs
 #, fuzzy
 msgid "Mail in Junk E-mail still asks first. File › Options turns this off again."
@@ -10591,6 +10601,11 @@ msgstr "Offline verfügbare E-Mails"
 #, fuzzy
 msgid "Mail to keep offline"
 msgstr "Offline verfügbare E-Mails"
+
+#. interface
+#: crates/ui-egui/src/alerts.rs
+msgid "Mail with any of these words:"
+msgstr ""
 
 #. interface
 #: crates/ui-egui/src/for_you_view.rs
@@ -13996,6 +14011,11 @@ msgstr "Von hier wird nur eine Abmeldung per E-Mail gesendet: Ein Klick und eine
 msgid "Only confirm if you know these servers."
 msgstr "Bestätigen Sie nur, wenn Sie diesen Server kennen."
 
+#. interface
+#: crates/ui-egui/src/alerts.rs
+msgid "Only for some new mail"
+msgstr ""
+
 #. android
 #: apps/mailcraft-android/app/src/main/kotlin/work/mailcraft/android/PicturesSettings.kt
 #, fuzzy
@@ -17289,9 +17309,8 @@ msgstr "Geben Sie die Erinnerung an (`event` und `occurrence`) oder `all`"
 
 #. interface
 #: crates/ui-egui/src/lib.rs
-#, fuzzy
-msgid "Say which: `newMail`, `reminders` (true or false)"
-msgstr "Geben Sie an, welche: `newMail`, `reminders` (true oder false)"
+msgid "Say which: `newMail`, `reminders`, `selective`, `forYou` (true or false) or `words` (text)"
+msgstr ""
 
 #. interface
 #: crates/ui-egui/src/agent_gate.rs
@@ -18177,6 +18196,11 @@ msgstr "Sept."
 #, fuzzy
 msgid "Separate setup"
 msgstr "Separates Setup"
+
+#. interface
+#: crates/ui-egui/src/alerts.rs
+msgid "Separate words with commas; the subject and the text are searched"
+msgstr ""
 
 #. date and time
 #: crates/i18n/src/date.rs
@@ -26100,9 +26124,8 @@ msgstr "`minutes` ist 1 bis 10080"
 
 #. interface
 #: crates/ui-egui/src/lib.rs
-#, fuzzy
-msgid "`newMail` and `reminders` are true or false"
-msgstr "`newMail` und `reminders` sind true oder false"
+msgid "`newMail`, `reminders`, `selective` and `forYou` are true or false"
+msgstr ""
 
 #. interface
 #: crates/ui-egui/src/updates.rs
@@ -26119,6 +26142,16 @@ msgstr "`value` ist true oder false"
 #: crates/ui-egui/src/security.rs
 msgid "`verified` is true or false"
 msgstr "`verified` ist true oder false"
+
+#. interface
+#: crates/ui-egui/src/lib.rs
+msgid "`words` is text"
+msgstr ""
+
+#. interface
+#: crates/ui-egui/src/lib.rs
+msgid "`words` is too long"
+msgstr ""
 
 #. what a command says
 #: crates/engine/src/cmd/file.rs
@@ -32519,6 +32552,14 @@ msgstr "−Bin"
 #, fuzzy
 msgid "−Lines"
 msgstr "−Zeilen"
+
+#, fuzzy
+#~ msgid "Say which: `newMail`, `reminders` (true or false)"
+#~ msgstr "Geben Sie an, welche: `newMail`, `reminders` (true oder false)"
+
+#, fuzzy
+#~ msgid "`newMail` and `reminders` are true or false"
+#~ msgstr "`newMail` und `reminders` sind true oder false"
 
 #, fuzzy
 #~ msgid "A new version is downloaded in the background, kept only when MailCraft's own release signature says it is ours, and installed when you restart to update or quit."

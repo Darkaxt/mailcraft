@@ -1376,6 +1376,14 @@ pub struct UiState {
     pub alert_new_mail: bool,
     /// Show a desktop alert for each reminder as it falls due: on unless the owner turns it off.
     pub alert_reminders: bool,
+    /// fork: new mail is told of only when it is in For you ([`Self::alert_for_you`]) or has one
+    /// of [`Self::alert_words`]; a rule's alert always is. Off unless the owner turns it on.
+    pub alert_selective: bool,
+    /// With [`Self::alert_selective`]: mail For you would list is told of.
+    pub alert_for_you: bool,
+    /// With [`Self::alert_selective`]: mail whose subject or text has one of these words (separated
+    /// by commas or lines; a word matches at the start of a word, in any case) is told of.
+    pub alert_words: String,
     /// Automatically present calendar reminders, unless the owner turns their pop-ups off.
     pub show_calendar_reminder_popups: bool,
     /// Occurrences suppressed while pop-ups were off, never replayed automatically after a restart.
@@ -1481,6 +1489,9 @@ impl Default for UiState {
             software_told: false,
             alert_new_mail: true,
             alert_reminders: true,
+            alert_selective: false,
+            alert_for_you: true,
+            alert_words: "code, verification".into(),
             show_calendar_reminder_popups: true,
             suppressed_calendar_reminder_popups: Vec::new(),
             imported_keys: Vec::new(),
@@ -1954,7 +1965,7 @@ pub const UI_COMMANDS: &[(&str, &str, &str, &str)] = &[
         "ui.desktopAlerts",
         "Desktop Alerts",
         "File › Options",
-        r#"{"newMail"?: bool, "reminders"?: bool} — whether the system shows a desktop alert when new mail arrives in an Inbox of your own accounts while the window isn't in front, and for each reminder as it falls due (both on unless turned off). Nothing else is changed, and no alert is shown by this. Answers the two switches"#,
+        r#"{"newMail"?: bool, "reminders"?: bool, "selective"?: bool, "forYou"?: bool, "words"?: string} — whether the system shows a desktop alert when new mail arrives in an Inbox of your own accounts while the window isn't in front, and for each reminder as it falls due (both on unless turned off). With `selective` (off unless turned on), new mail is told of only when it is in For you (`forYou`) or its subject or text has one of `words` (separated by commas); a rule's alert always is. Nothing else is changed, and no alert is shown by this. Answers the switches"#,
     ),
     (
         "ui.reminderPopups",
@@ -4144,16 +4155,27 @@ impl MailApp {
             }
             "ui.desktopAlerts" => {
                 let (mail, reminders) = (p.get("newMail"), p.get("reminders"));
-                if mail.is_none() && reminders.is_none() {
-                    return Some(Err(tl!("Say which: `newMail`, `reminders` (true or false)").to_string()));
+                let (selective, for_you, words) = (p.get("selective"), p.get("forYou"), p.get("words"));
+                if mail.is_none() && reminders.is_none() && selective.is_none() && for_you.is_none() && words.is_none() {
+                    return Some(Err(tl!("Say which: `newMail`, `reminders`, `selective`, `forYou` (true or false) or `words` (text)").to_string()));
                 }
-                let (Some(mail), Some(reminders)) =
-                    (mail.map_or(Some(self.ui.alert_new_mail), Value::as_bool), reminders.map_or(Some(self.ui.alert_reminders), Value::as_bool))
-                else {
-                    return Some(Err(tl!("`newMail` and `reminders` are true or false").to_string()));
+                let (Some(mail), Some(reminders), Some(selective), Some(for_you)) = (
+                    mail.map_or(Some(self.ui.alert_new_mail), Value::as_bool),
+                    reminders.map_or(Some(self.ui.alert_reminders), Value::as_bool),
+                    selective.map_or(Some(self.ui.alert_selective), Value::as_bool),
+                    for_you.map_or(Some(self.ui.alert_for_you), Value::as_bool),
+                ) else {
+                    return Some(Err(tl!("`newMail`, `reminders`, `selective` and `forYou` are true or false").to_string()));
                 };
+                let Some(words) = words.map_or(Some(self.ui.alert_words.as_str()), Value::as_str).map(str::to_string) else {
+                    return Some(Err(tl!("`words` is text").to_string()));
+                };
+                if words.chars().count() > alerts::WORDS_CHARS {
+                    return Some(Err(tl!("`words` is too long").to_string()));
+                }
                 (self.ui.alert_new_mail, self.ui.alert_reminders) = (mail, reminders);
-                Ok(json!({"newMail": mail, "reminders": reminders}))
+                (self.ui.alert_selective, self.ui.alert_for_you, self.ui.alert_words) = (selective, for_you, words);
+                Ok(alerts::switches(self))
             }
             "ui.dismissReminder" => {
                 let one = p.get("event").and_then(Value::as_u64).zip(s("occurrence"));

@@ -522,3 +522,20 @@ fn without_groups_only_for_you_has_a_heading() {
     assert_eq!(rows.first().and_then(|r| r.group.as_deref()), Some(HEADING));
     assert!(rows.iter().skip(1).all(|r| r.group.is_none()));
 }
+
+#[test]
+fn alerts_for_a_new_sender_but_not_old_read_or_pinned_mail() {
+    let mut s = session();
+    let inbox = inbox(&s);
+    let new = add(&mut s, inbox, message("ana@people.example", 1, false));
+    let read = add(&mut s, inbox, message("cy@people.example", 1, true));
+    let old = add(&mut s, inbox, message("di@people.example", 400, false));
+    let mut pinned = message("eve@people.example", 1, false);
+    pinned.pinned = true;
+    let pinned = add(&mut s, inbox, pinned);
+    let says = |s: &Session, id: Id| crate::for_you::alerts_for(s, s.mailbox.message(id).unwrap());
+    assert!(says(&s, new));
+    assert!(!says(&s, read));
+    assert!(!says(&s, old));
+    assert!(!says(&s, pinned));
+}

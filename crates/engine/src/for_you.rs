@@ -559,6 +559,23 @@ pub(crate) fn section(s: &Session, out: &mut Vec<Row>) -> usize {
     n
 }
 
+/// Whether `m` would be in For you were it listed (a desktop alert asks, for mail just come):
+/// in a tier, or unread in a folder that is always in it; never pinned, past its folder's age
+/// limit or with a sender warning.
+pub fn alerts_for(s: &Session, m: &Message) -> bool {
+    let p = &s.prefs.for_you;
+    let now = s.now();
+    if m.pinned || too_old(p, m, now) {
+        return false;
+    }
+    let folder = !m.read && p.folder(m.folder).is_some_and(|f| f.always) && filed_folder(s, m.folder);
+    if !folder && tier(m, &s.for_you_stats(), p, &Own::of(&s.mailbox, p), now).is_none() {
+        return false;
+    }
+    let facts = s.last_facts().unwrap_or_else(|| Arc::new(FactsBuilder::default().accounts(s.mailbox.accounts.iter()).build()));
+    !warned(s, m, &facts)
+}
+
 /// Whether the sender warnings of `m` (its header alone) would show a banner.
 fn warned(s: &Session, m: &Message, facts: &Facts) -> bool {
     let account = s.mailbox.account(m.account);

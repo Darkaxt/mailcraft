@@ -350,6 +350,9 @@ pub fn tick(app: &mut MailApp, ctx: &egui::Context) {
         found.extend(arrivals::alerted(&app.session.mailbox, &fresh));
     }
     found.retain(|arrival| app.session.mailbox.account(arrival.account).is_some_and(|a| !a.mute_desktop_mail));
+    if app.ui.alert_selective {
+        found.retain(|a| a.rule || wanted(app, a.message));
+    }
     if !found.is_empty() {
         let focused = ctx.input(|i| i.focused);
         let on = app.ui.alert_new_mail;
@@ -427,19 +430,53 @@ pub fn open(app: &mut MailApp, ctx: &egui::Context, opens: Opens) {
     }
 }
 
+/// The longest list of words new mail is told of for ([`crate::UiState::alert_words`]).
+pub const WORDS_CHARS: usize = 2_000;
+
+/// With only some new mail told of: whether message `id` is (For you would list it, or it has one
+/// of the words).
+fn wanted(app: &MailApp, id: Id) -> bool {
+    let Some(m) = app.session.mailbox.message(id) else { return false };
+    (app.ui.alert_for_you && mailcraft_engine::for_you::alerts_for(&app.session, m))
+        || has_word(&app.ui.alert_words, &m.subject)
+        || has_word(&app.ui.alert_words, &m.body.text)
+}
+
+/// Whether `text` has one of `words` (separated by commas, semicolons or lines) at the start of a
+/// word, in any case: "code" is in "Your codes" but not in "barcode".
+pub fn has_word(words: &str, text: &str) -> bool {
+    let text = text.to_lowercase();
+    words
+        .split([',', ';', '\n'])
+        .map(|w| w.trim().to_lowercase())
+        .filter(|w| !w.is_empty())
+        .any(|w| text.match_indices(w.as_str()).any(|(at, _)| text[..at].chars().next_back().is_none_or(|c| !c.is_alphanumeric())))
+}
+
+/// The switches, as `ui.desktopAlerts` and `ui.alerts` answer them.
+pub fn switches(app: &MailApp) -> Value {
+    json!({
+        "newMail": app.ui.alert_new_mail,
+        "reminders": app.ui.alert_reminders,
+        "selective": app.ui.alert_selective,
+        "forYou": app.ui.alert_for_you,
+        "words": app.ui.alert_words,
+    })
+}
+
 /// `ui.alerts`: the switches, whether alerts can be shown here, and the alerts shown, newest last.
 pub fn inspect(app: &MailApp, p: &Value) -> Value {
     let most = p.get("limit").and_then(Value::as_u64).map_or(KEPT, |n| usize::try_from(n).unwrap_or(KEPT).min(KEPT));
     let skip = app.alerts.shown.len().saturating_sub(most);
     let shown: Vec<&DesktopAlert> = app.alerts.shown.iter().skip(skip).collect();
     let trouble = app.services.alert.as_ref().and_then(|h| h.trouble());
-    json!({
-        "newMail": app.ui.alert_new_mail,
-        "reminders": app.ui.alert_reminders,
-        "available": app.services.alert.is_some() && trouble.is_none(),
-        "trouble": trouble.map(AlertTrouble::code),
-        "shown": shown,
-    })
+    let mut out = switches(app);
+    if let Some(o) = out.as_object_mut() {
+        o.insert("available".into(), json!(app.services.alert.is_some() && trouble.is_none()));
+        o.insert("trouble".into(), json!(trouble.map(AlertTrouble::code)));
+        o.insert("shown".into(), json!(shown));
+    }
+    out
 }
 
 /// File › Options: the two switches, and why alerts can't be shown when they can't.
@@ -452,6 +489,36 @@ pub(crate) fn options(app: &mut MailApp, ui: &mut egui::Ui, t: &crate::theme::To
     {
         let _ = app.run("ui.desktopAlerts", json!({"newMail": mail}));
     }
+    ui.add_enabled_ui(mail, |ui| {
+        ui.indent("alert_selective", |ui| {
+            let mut selective = app.ui.alert_selective;
+            if ui
+                .checkbox(&mut selective, tl!("Only for some new mail"))
+                .on_hover_text(tl!("A rule that shows a desktop alert still shows it."))
+                .changed()
+            {
+                let _ = app.run("ui.desktopAlerts", json!({"selective": selective}));
+            }
+            ui.add_enabled_ui(selective, |ui| {
+                ui.indent("alert_which", |ui| {
+                    let mut for_you = app.ui.alert_for_you;
+                    if ui.checkbox(&mut for_you, tl!("Mail in For you")).changed() {
+                        let _ = app.run("ui.desktopAlerts", json!({"forYou": for_you}));
+                    }
+                    ui.label(tl!("Mail with any of these words:"));
+                    let mut words = app.ui.alert_words.clone();
+                    let field = ui.add(
+                        egui::TextEdit::singleline(&mut words)
+                            .char_limit(WORDS_CHARS)
+                            .hint_text(tl!("Separate words with commas; the subject and the text are searched")),
+                    );
+                    if field.changed() {
+                        let _ = app.run("ui.desktopAlerts", json!({"words": words}));
+                    }
+                });
+            });
+        });
+    });
     let mut reminders = app.ui.alert_reminders;
     if ui.checkbox(&mut reminders, tl!("Show a desktop alert for reminders")).changed() {
         let _ = app.run("ui.desktopAlerts", json!({"reminders": reminders}));

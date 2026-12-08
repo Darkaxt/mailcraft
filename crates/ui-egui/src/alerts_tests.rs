@@ -312,7 +312,10 @@ fn the_switches_are_kept_and_checked() {
     assert!(app.ui.alert_new_mail && app.ui.alert_reminders, "both on by default");
     assert!(app.execute("ui.desktopAlerts", json!({})).is_err());
     assert!(app.execute("ui.desktopAlerts", json!({"reminders": "no"})).is_err());
-    assert_eq!(app.execute("ui.desktopAlerts", json!({"reminders": false})).unwrap(), json!({"newMail": true, "reminders": false}));
+    assert_eq!(
+        app.execute("ui.desktopAlerts", json!({"reminders": false})).unwrap(),
+        json!({"newMail": true, "reminders": false, "selective": false, "forYou": true, "words": "code, verification"})
+    );
     let saved: crate::UiState = serde_json::from_value(serde_json::to_value(app.prefs()).unwrap()).unwrap();
     assert!(saved.alert_new_mail && !saved.alert_reminders);
     // An older settings file has neither: both on.
@@ -610,4 +613,39 @@ fn a_rule_alert_comes_once_from_the_download_of_the_message_the_owner_opened() {
     app.drive_fetch();
     frame(&mut app, &ctx, false);
     assert_eq!(told(&recorder).len(), 1, "once");
+}
+
+#[test]
+fn only_mail_with_a_keyword_is_told_of_when_selective() {
+    let (mut app, recorder, account, inbox) = window();
+    let ctx = egui::Context::default();
+    assert!(!app.ui.alert_selective, "off by default");
+    app.execute("ui.desktopAlerts", json!({"selective": true, "forYou": false, "words": "code"})).unwrap();
+    run(&mut app, &ctx, false, account, inbox, &[(2, "Bank", "Your verification CODES"), (3, "Rowan", "Lunch?"), (4, "Ada", "Unicode tips")]);
+    assert_eq!(told(&recorder), [("Bank".to_string(), "Your verification CODES".to_string())]);
+}
+
+#[test]
+fn a_word_matches_at_the_start_of_a_word() {
+    assert!(has_word("code, verification", "Your code is 1234"));
+    assert!(has_word("code", "codes"));
+    assert!(has_word(" Verification ;x", "VERIFICATION needed"));
+    assert!(!has_word("code", "barcode and unicode"));
+    assert!(!has_word(" , ,", "anything"));
+    assert!(has_word("café", "Le CAFÉ ouvre"));
+}
+
+#[test]
+fn the_selective_switches_are_kept_and_checked() {
+    let (mut app, ..) = window();
+    assert!(app.execute("ui.desktopAlerts", json!({"selective": "yes"})).is_err());
+    assert!(app.execute("ui.desktopAlerts", json!({"words": 3})).is_err());
+    assert!(app.execute("ui.desktopAlerts", json!({"words": "x".repeat(WORDS_CHARS + 1)})).is_err());
+    let said = app.execute("ui.desktopAlerts", json!({"selective": true, "forYou": false, "words": "otp"})).unwrap();
+    assert_eq!((said["selective"].clone(), said["forYou"].clone(), said["words"].clone()), (json!(true), json!(false), json!("otp")));
+    assert_eq!(inspect(&app, &json!({}))["words"], "otp");
+    let saved: crate::UiState = serde_json::from_value(serde_json::to_value(app.prefs()).unwrap()).unwrap();
+    assert!(saved.alert_selective && !saved.alert_for_you && saved.alert_words == "otp");
+    let old: crate::UiState = serde_json::from_value(json!({"theme": "dark"})).unwrap();
+    assert!(!old.alert_selective && old.alert_for_you && old.alert_words == "code, verification");
 }
