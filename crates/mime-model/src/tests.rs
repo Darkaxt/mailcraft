@@ -530,6 +530,7 @@ fn message() -> impl Strategy<Value = Message> {
             flag,
             importance,
             read_receipt: false,
+            writing_style: String::new(),
             reaction: false,
             categories,
             answered,
