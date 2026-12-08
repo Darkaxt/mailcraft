@@ -203,9 +203,9 @@ impl MailApp {
                 {
                     *pieces = run(*job);
                     true
-                } else if let (Some(run), Some(beside)) = (&self.services.ews, self.ews_extra.iter_mut().find(|beside| beside.account == account)) {
+                } else if let (Some(run), Some(beside)) = (&self.services.ews, self.extra_runs.iter_mut().find(|beside| beside.account == account)) {
                     // (A run beside the Send/Receive waited for its marks too.)
-                    beside.pieces = run(*job);
+                    beside.kind = crate::ews_push_lane::ExtraKind::Ews { pieces: run(*job) };
                     true
                 } else {
                     false

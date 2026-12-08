@@ -39,12 +39,18 @@ const RUN_LOOK_MS: f64 = 3_000.0;
 /// Most whole runs beside the first.
 const MOST_FULL: usize = 2;
 
-/// A run of an Exchange server account beside the Send/Receive that is under way.
+/// What kind of account a run beside the first is for, and where its pieces come from.
+pub(crate) enum ExtraKind {
+    Ews { pieces: Receiver<EwsMailResult> },
+}
+
+/// A run of an account beside the Send/Receive that is under way (fork: of any kind when the
+/// owner lets several accounts be read at once, [`mailcraft_engine::Prefs::parallel_sync`]).
 pub(crate) struct ExtraRun {
     pub(crate) account: Id,
     /// The mailbox opening it was started under ([`mailcraft_engine::Session::openings`]).
     opening: u64,
-    pub(crate) pieces: Receiver<EwsMailResult>,
+    pub(crate) kind: ExtraKind,
     cancel: Arc<AtomicBool>,
     /// It only takes up what was done here, and reads nothing.
     pub(crate) push_only: bool,
@@ -81,32 +87,43 @@ impl ExtraRun {
 
 impl MailApp {
     /// Whether a whole run beside the first is under way: a Send/Receive is running.
-    pub(crate) fn ews_extra_syncing(&self) -> bool {
-        self.ews_extra.iter().any(|run| !run.push_only)
+    pub(crate) fn extra_runs_syncing(&self) -> bool {
+        self.extra_runs.iter().any(|run| !run.push_only)
     }
 
     /// Whether Stop has something to stop: a Send/Receive under way, or a run beside the first,
     /// also one that only goes up and outlives the reads ([`MailApp::syncing`] is for what the round
     /// waits for, and does not count it).
     pub(crate) fn stoppable(&self) -> bool {
-        self.syncing() || !self.ews_extra.is_empty()
+        self.syncing() || !self.extra_runs.is_empty()
     }
 
     /// Whether a run of `account` is under way beside the first.
     pub(crate) fn ews_extra_for(&self, account: Id) -> bool {
-        self.ews_extra.iter().any(|run| run.account == account)
+        self.extra_runs.iter().any(|run| run.account == account)
+    }
+
+    /// Whether `account` is in a run that is under way, the first or one beside it; a shared
+    /// mailbox counts as its owner's account (they go over the same sign-in).
+    pub(crate) fn in_a_run(&self, account: Id) -> bool {
+        let mailbox = &self.session.mailbox;
+        let owner = |id: Id| mailbox.owner_of(id).map_or(id, |o| o.id);
+        let me = owner(account);
+        self.sync_run.is_some_and(|(whose, ..)| owner(whose) == me)
+            || self.graph_rx.as_ref().is_some_and(|(whose, ..)| owner(*whose) == me)
+            || self.extra_runs.iter().any(|run| owner(run.account) == me)
     }
 
     /// Call off every run beside the first (Stop, a mailbox that takes the place of the open one).
     pub(crate) fn call_off_ews_extras(&mut self) {
-        for run in self.ews_extra.drain(..) {
+        for run in self.extra_runs.drain(..) {
             run.cancel();
         }
     }
 
     /// Stop every run beside the first at its next safe place: what it brought stays.
     pub(crate) fn stop_ews_extras(&mut self) {
-        for run in &mut self.ews_extra {
+        for run in &mut self.extra_runs {
             run.cancel();
             run.called_off = false;
             run.stopped = true;
@@ -117,7 +134,6 @@ impl MailApp {
     /// answer, an unconfirmed mailbox) and the host runs Exchange.
     fn ews_extra_can_start(&self) -> bool {
         self.services.can_sync()
-            && self.services.ews.is_some()
             && self.dialog.is_none()
             && !self.offline()
             && !self.unconfirmed
@@ -130,29 +146,34 @@ impl MailApp {
     /// Beside a run that is under way, start the next account of the round (a whole run, up to
     /// [`MOST_FULL`] beside the first), and a run that only goes up for an account with something
     /// waiting to go. Called every frame by [`MailApp::auto_sync`].
-    pub(crate) fn ews_extra_runs(&mut self) {
-        let busy = self.sync_rx.is_some() || self.graph_rx.is_some() || self.ews_extra_syncing();
+    pub(crate) fn extra_runs_step(&mut self) {
+        let busy = self.sync_rx.is_some() || self.graph_rx.is_some() || self.extra_runs_syncing();
         if !busy || !self.ews_extra_can_start() {
             return;
         }
         self.call_off_extra_for_changes();
         // The next account of the round, a whole run beside the others (when what is under way is
         // an Exchange account's run: the rest of the round waits its turn as it did).
-        let exchange_run = matches!(self.sync_rx, Some(MailRun::Ews { .. })) || self.ews_extra_syncing();
-        let full = self.ews_extra.iter().filter(|run| !run.push_only).count();
-        if exchange_run
-            && full < MOST_FULL
+        // (fork: with several accounts read at once, the next account of any kind, beside a run of
+        // any kind; three together at most, also once the first is over.)
+        let parallel = self.session.prefs.parallel_sync;
+        let exchange_run = matches!(self.sync_rx, Some(MailRun::Ews { .. })) || self.extra_runs_syncing();
+        let full = self.extra_runs.iter().filter(|run| !run.push_only).count();
+        let most = if parallel && !self.run_under_way() { MOST_FULL + 1 } else { MOST_FULL };
+        if (exchange_run || parallel)
+            && full < most
             && self.session.driver.round.inbox_queue.is_empty()
             && let Some(&(account, quiet)) = self.session.driver.round.queue.front()
-            && self.session.mailbox.account(account).is_some_and(|a| a.kind == AccountKind::Exchange)
+            && self.session.mailbox.account(account).is_some_and(|a| parallel || a.kind == AccountKind::Exchange)
             && !self.calendar_job_for(account)
             && !self.ews_extra_for(account)
             && self.sync_run.is_none_or(|(whose, ..)| whose != account)
-            && self.ews_secret(account).is_some()
+            && (!parallel || !self.in_a_run(account))
+            && self.extra_ready(account)
             && (!quiet || self.can_sync_quietly(account))
         {
             self.session.driver.round.queue.pop_front();
-            if !self.start_ews_extra(account, quiet) {
+            if !self.start_extra(account, quiet) {
                 self.session.sync_progress.leave_out(account);
             }
             return;
@@ -170,7 +191,7 @@ impl MailApp {
         self.ews_extra_checked = now;
         // (A run the owner stopped is not called off again: it would be made again after.)
         let reading: Vec<(usize, Id)> = self
-            .ews_extra
+            .extra_runs
             .iter()
             .enumerate()
             .filter(|(_, run)| !run.push_only && !run.called_off && !run.stopped)
@@ -178,14 +199,31 @@ impl MailApp {
             .collect();
         for (at, account) in reading {
             let waiting = self.waiting_to_go(account);
-            if waiting > self.ews_extra[at].baseline {
-                self.ews_extra[at].cancel();
-                self.ews_extra[at].called_off = true;
+            if waiting > self.extra_runs[at].baseline {
+                self.extra_runs[at].cancel();
+                self.extra_runs[at].called_off = true;
             } else {
                 // What the server took meanwhile lowers the line: a change made after that counts.
                 // (What it refused stays, and stays counted: it is not a new change.)
-                self.ews_extra[at].baseline = waiting;
+                self.extra_runs[at].baseline = waiting;
             }
+        }
+    }
+
+    /// Whether a whole run of `account` could go beside the others without asking anything: the
+    /// host runs its kind and its secret or token is at hand.
+    fn extra_ready(&self, account: Id) -> bool {
+        match self.session.mailbox.account(account).map(|a| a.kind) {
+            Some(AccountKind::Exchange) => self.services.ews.is_some() && self.ews_secret(account).is_some(),
+            _ => false,
+        }
+    }
+
+    /// Start a whole run of `account` beside the others, by its kind; false when it can't go now.
+    fn start_extra(&mut self, account: Id, quiet: bool) -> bool {
+        match self.session.mailbox.account(account).map(|a| a.kind) {
+            Some(AccountKind::Exchange) => self.start_ews_extra(account, quiet),
+            _ => false,
         }
     }
 
@@ -222,10 +260,10 @@ impl MailApp {
         let sent = Some(secret.clone());
         let job = EwsJob { request, secret, cancel: cancel.clone() };
         let Ok(pieces) = self.hand_ews(account, job) else { return false };
-        self.ews_extra.push(ExtraRun {
+        self.extra_runs.push(ExtraRun {
             account,
             opening: self.session.openings(),
-            pieces,
+            kind: ExtraKind::Ews { pieces },
             cancel,
             push_only,
             quiet,
@@ -242,7 +280,7 @@ impl MailApp {
     /// Start a run that only goes up for an Exchange server account (not one being read) that has
     /// something waiting to go. Looks only every [`LOOK_MS`].
     fn ews_push_lane(&mut self) {
-        if self.ews_extra.iter().any(|run| run.push_only) {
+        if self.services.ews.is_none() || self.extra_runs.iter().any(|run| run.push_only) {
             return;
         }
         let now = now_ms();
@@ -250,7 +288,7 @@ impl MailApp {
             return;
         }
         self.ews_push_checked = now;
-        let reading: Vec<Id> = self.sync_run.iter().map(|(account, ..)| *account).chain(self.ews_extra.iter().map(|run| run.account)).collect();
+        let reading: Vec<Id> = self.sync_run.iter().map(|(account, ..)| *account).chain(self.extra_runs.iter().map(|run| run.account)).collect();
         let waiting: Vec<Waiting> = self
             .server_accounts()
             .into_iter()
@@ -298,9 +336,9 @@ impl MailApp {
     /// [`MailApp::poll_sync`].
     pub(crate) fn poll_ews_extras(&mut self) {
         let mut at = 0;
-        while at < self.ews_extra.len() {
+        while at < self.extra_runs.len() {
             if self.poll_extra(at) {
-                self.ews_extra.remove(at);
+                self.extra_runs.remove(at);
             } else {
                 at += 1;
             }
@@ -310,7 +348,8 @@ impl MailApp {
     /// Take in the pieces of the run at `at`, a few at a time; true when it is over.
     fn poll_extra(&mut self, at: usize) -> bool {
         for _ in 0..4 {
-            let piece = match self.ews_extra[at].pieces.try_recv() {
+            let ExtraKind::Ews { pieces } = &self.extra_runs[at].kind;
+            let piece = match pieces.try_recv() {
                 Ok(piece) => piece,
                 Err(TryRecvError::Empty) => return false,
                 Err(TryRecvError::Disconnected) => {
@@ -319,9 +358,9 @@ impl MailApp {
                 }
             };
             let last = !piece.partial;
-            if self.ews_extra[at].opening != self.session.openings() {
+            if self.extra_runs[at].opening != self.session.openings() {
                 // Another mailbox took the place of the one the run was for: what it still brings is nobody's.
-                self.ews_extra[at].cancel();
+                self.extra_runs[at].cancel();
             } else {
                 self.take_in_extra(at, piece);
             }
@@ -335,7 +374,7 @@ impl MailApp {
     /// The run at `at` ended without its last piece (its thread ended early): nothing more comes,
     /// and what waits to go is looked at again later, not at once.
     fn lost_extra(&mut self, at: usize) {
-        let (account, push_only) = (self.ews_extra[at].account, self.ews_extra[at].push_only);
+        let (account, push_only) = (self.extra_runs[at].account, self.extra_runs[at].push_only);
         log::warn!("ews run: a run beside the first stopped without its last piece (its thread ended early)");
         self.session.end_run_unfinished(account);
         if !push_only {
@@ -346,9 +385,9 @@ impl MailApp {
 
     /// Take in a piece of the run at `at`; the last one ends it.
     fn take_in_extra(&mut self, at: usize, piece: EwsMailResult) {
-        let (account, push_only) = (self.ews_extra[at].account, self.ews_extra[at].push_only);
+        let (account, push_only) = (self.extra_runs[at].account, self.extra_runs[at].push_only);
         let (last, whole) = (!piece.partial, piece.whole);
-        self.ews_extra[at].refused |= piece.auth_refused;
+        self.extra_runs[at].refused |= piece.auth_refused;
         // The server answered with its folders or its mail: it took the password (#802).
         if piece.server_answered() {
             self.keep_extra_password(at);
@@ -370,7 +409,7 @@ impl MailApp {
                 self.status(e.to_string());
                 self.session.driver.sending.doubted();
                 if !last {
-                    self.ews_extra[at].cancel();
+                    self.extra_runs[at].cancel();
                 }
             }
         }
@@ -382,18 +421,18 @@ impl MailApp {
     /// The password the run at `at` went with is worth remembering (when the owner lets it be): once
     /// a run at most, and never after a piece said a sign-in was refused.
     fn keep_extra_password(&mut self, at: usize) {
-        if self.ews_extra[at].refused || !self.ui.remember_sign_in {
+        if self.extra_runs[at].refused || !self.ui.remember_sign_in {
             return;
         }
-        let Some(sent) = self.ews_extra[at].sent.take() else { return };
-        let account = self.ews_extra[at].account;
+        let Some(sent) = self.extra_runs[at].sent.take() else { return };
+        let account = self.extra_runs[at].account;
         self.keep_password_sent(account, &sent);
     }
 
     /// What a piece of a run that reads says besides its mail: more to fetch whole, how the run
     /// signed in, a certificate that asks the owner.
     fn note_read_piece(&mut self, at: usize, piece: &EwsMailResult) {
-        let account = self.ews_extra[at].account;
+        let account = self.extra_runs[at].account;
         // New mail may be waiting to be fetched whole: the background looks again.
         if !piece.pages.is_empty() {
             self.session.driver.fetch.wake();
@@ -403,14 +442,14 @@ impl MailApp {
         }
         if !piece.untrusted.is_empty() {
             self.ews_certificate.insert(account, piece.untrusted.clone());
-            self.ews_extra[at].untrusted = true;
+            self.extra_runs[at].untrusted = true;
         }
     }
 
     /// The end of the run at `at`, as the first run's is ([`MailApp::poll_ews`]).
     fn finish_extra(&mut self, at: usize, whole: bool) {
         let (account, push_only, quiet, called_off, refused, untrusted) = {
-            let run = &self.ews_extra[at];
+            let run = &self.extra_runs[at];
             (run.account, run.push_only, run.quiet, run.called_off, run.refused, run.untrusted)
         };
         if !push_only {

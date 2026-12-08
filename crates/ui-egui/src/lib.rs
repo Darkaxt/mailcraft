@@ -178,6 +178,8 @@ mod for_you_view;
 mod foreign_sign_in_tests;
 /// Writing styles: the handwritten signature drawn from the account's font and name.
 mod handwriting;
+#[cfg(test)]
+mod parallel_runs_tests;
 pub mod signature_files;
 
 #[cfg(test)]
@@ -2484,7 +2486,7 @@ pub struct MailApp {
     sync_run: Option<(Id, Option<usize>, bool, bool)>,
     /// The runs of Exchange server accounts beside the run in flight ([`ews_push_lane`]), and when
     /// the accounts were last looked at for what waits to go and the runs for what was done meanwhile.
-    ews_extra: Vec<ews_push_lane::ExtraRun>,
+    extra_runs: Vec<ews_push_lane::ExtraRun>,
     ews_push_checked: f64,
     ews_extra_checked: f64,
     /// A piece of the run in flight said the server refused the sign-in.
@@ -2849,7 +2851,7 @@ impl MailApp {
             sync_rx: None,
             sync_totals: Default::default(),
             sync_run: None,
-            ews_extra: Vec::new(),
+            extra_runs: Vec::new(),
             ews_push_checked: 0.0,
             ews_extra_checked: 0.0,
             sync_refused: false,
@@ -3133,7 +3135,7 @@ impl MailApp {
                     && self.signing_in.is_none()
             }
             None if id == "ui.cancelSignIn" => self.signing_in.is_some() || self.approving(),
-            None if id == "ui.cancelSync" => self.sync_rx.is_some() || !self.ews_extra.is_empty(),
+            None if id == "ui.cancelSync" => self.sync_rx.is_some() || !self.extra_runs.is_empty(),
             None if id == "ui.cancelOpen" => self.reading_ahead.is_some(),
             None if id == "ui.moreResultsOnServer" => {
                 matches!(self.server_link(), server_search::Link::Ask | server_search::Link::NotConnected { retry: true })
@@ -5028,7 +5030,7 @@ impl MailApp {
         // The Inbox checked by itself gives way to a run (#276).
         self.give_up_inbox_check();
         // (A run that only goes up and waits for its marks to be written holds the one send gate.)
-        if self.run_under_way() || self.ews_extra_syncing() || self.send_gate.is_some() {
+        if self.run_under_way() || self.extra_runs_syncing() || self.send_gate.is_some() {
             return Err(tl!("Send/Receive is already running").to_string());
         }
         let cant_connect = || {
@@ -5456,7 +5458,7 @@ impl MailApp {
             self.session.sync_status = tl!("Sending your changes…").to_string();
         }
         // What was done to another Exchange account goes up beside a long read, not after it.
-        self.ews_extra_runs();
+        self.extra_runs_step();
         // A sign-in waiting for the owner on the provider's page (which may take as long as the
         // owner likes, or never come back) holds up only its own account: the others' rounds
         // and what waits in their Outboxes go on (owner, 0.12.5).
@@ -5479,7 +5481,7 @@ impl MailApp {
             // the first run: start_sync turns a start down then, and the account would be left out.
             // And while a run waits for its marks to be written: that run holds the one send gate.)
             let front_busy = self.session.driver.round.queue.front().is_some_and(|(account, _)| {
-                self.calendar_job_for(*account) || self.ews_extra_for(*account) || self.ews_extra_syncing() || self.send_gate.is_some()
+                self.calendar_job_for(*account) || self.ews_extra_for(*account) || self.extra_runs_syncing() || self.send_gate.is_some()
             });
             self.session.driver.round.next(|_| front_busy)
         };
@@ -6212,7 +6214,7 @@ impl MailApp {
     /// Whether a Send/Receive is running.
     pub fn syncing(&self) -> bool {
         // (The Inbox checked by itself is not one: it is quiet, #276.)
-        self.sync_rx.is_some() || self.ews_extra_syncing() || (self.graph_pieces.is_some() && !self.inbox_check.under_way())
+        self.sync_rx.is_some() || self.extra_runs_syncing() || (self.graph_pieces.is_some() && !self.inbox_check.under_way())
     }
 
     /// The server let `account`'s run in flight in: the password it went with is worth
