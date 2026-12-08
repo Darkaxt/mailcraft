@@ -4565,6 +4565,11 @@ msgstr "Ați închis pagina? Aceasta deschide din nou pagina de conectare a furn
 msgid "Closes this window. Nothing is kept."
 msgstr "Închide această fereastră. Nu se păstrează nimic."
 
+#. interface
+#: crates/ui-egui/src/account_setup/writing.rs
+msgid "Closing"
+msgstr ""
+
 #. command label, interface
 #: crates/engine/src/cmd/view.rs crates/ui-egui/src/ribbon.rs
 #, fuzzy
@@ -7345,7 +7350,7 @@ msgid "Fewer than two of these contacts are still here, so there is nothing to m
 msgstr "Mai puțin de două dintre aceste contacte mai sunt aici, deci nu e nimic de îmbinat."
 
 #. command label, interface, name, ribbon location
-#: crates/engine/src/cmd/account.rs crates/engine/src/cmd/archive.rs crates/engine/src/cmd/auto_replies.rs crates/engine/src/cmd/calendar/invitation.rs crates/engine/src/cmd/calendar_extra.rs crates/engine/src/cmd/calendar_opened.rs crates/engine/src/cmd/calendar_settings.rs crates/engine/src/cmd/calendar_subscribed.rs crates/engine/src/cmd/dav_account.rs crates/engine/src/cmd/device_limits.rs crates/engine/src/cmd/encrypting.rs crates/engine/src/cmd/file.rs crates/engine/src/cmd/folder.rs crates/engine/src/cmd/graph_switch.rs crates/engine/src/cmd/help.rs crates/engine/src/cmd/keys.rs crates/engine/src/cmd/offline.rs crates/engine/src/cmd/senders.rs crates/engine/src/cmd/shared.rs crates/engine/src/cmd/signature.rs crates/engine/src/cmd/signing.rs crates/engine/src/cmd/tasks_remote.rs crates/engine/src/cmd/zones.rs crates/ui-egui/src/lib.rs crates/ui-egui/src/menubar.rs crates/ui-egui/src/signatures.rs
+#: crates/engine/src/cmd/account.rs crates/engine/src/cmd/archive.rs crates/engine/src/cmd/auto_replies.rs crates/engine/src/cmd/calendar/invitation.rs crates/engine/src/cmd/calendar_extra.rs crates/engine/src/cmd/calendar_opened.rs crates/engine/src/cmd/calendar_settings.rs crates/engine/src/cmd/calendar_subscribed.rs crates/engine/src/cmd/dav_account.rs crates/engine/src/cmd/device_limits.rs crates/engine/src/cmd/encrypting.rs crates/engine/src/cmd/file.rs crates/engine/src/cmd/folder.rs crates/engine/src/cmd/graph_switch.rs crates/engine/src/cmd/help.rs crates/engine/src/cmd/keys.rs crates/engine/src/cmd/offline.rs crates/engine/src/cmd/senders.rs crates/engine/src/cmd/shared.rs crates/engine/src/cmd/signature.rs crates/engine/src/cmd/signing.rs crates/engine/src/cmd/tasks_remote.rs crates/engine/src/cmd/writing_style.rs crates/engine/src/cmd/zones.rs crates/ui-egui/src/lib.rs crates/ui-egui/src/menubar.rs crates/ui-egui/src/signatures.rs
 #, fuzzy
 msgid "File"
 msgstr "Fișier"
@@ -8671,6 +8676,16 @@ msgstr "Semnătură HTML"
 msgid "HTML source"
 msgstr ""
 
+#. interface
+#: crates/ui-egui/src/account_setup/writing.rs
+msgid "Handwriting font"
+msgstr ""
+
+#. command label
+#: crates/engine/src/cmd/writing_style.rs
+msgid "Handwritten Signature"
+msgstr ""
+
 #. name
 #: crates/engine/src/session.rs
 #, fuzzy
@@ -9524,7 +9539,7 @@ msgid "Inbox row color"
 msgstr ""
 
 #. ribbon, ribbon location
-#: crates/engine/src/cmd/calendar/share.rs crates/engine/src/cmd/compose.rs crates/engine/src/cmd/format.rs crates/ui-egui/src/lib.rs crates/ui-egui/src/ribbon.rs
+#: crates/engine/src/cmd/calendar/share.rs crates/engine/src/cmd/compose.rs crates/engine/src/cmd/compose_style.rs crates/engine/src/cmd/format.rs crates/ui-egui/src/lib.rs crates/ui-egui/src/ribbon.rs
 #, fuzzy
 msgid "Include"
 msgstr "Includere"
@@ -9585,7 +9600,7 @@ msgid "Indonesian"
 msgstr ""
 
 #. command label, interface, name, ribbon location
-#: crates/engine/src/cmd/account.rs crates/engine/src/cmd/auto_replies.rs crates/engine/src/cmd/calendar_subscribed.rs crates/engine/src/cmd/dav_account.rs crates/engine/src/cmd/device_limits.rs crates/engine/src/cmd/file.rs crates/engine/src/cmd/graph_switch.rs crates/engine/src/cmd/offline.rs crates/engine/src/cmd/shared.rs crates/engine/src/cmd/signing.rs crates/engine/src/cmd/tasks_remote.rs crates/ui-egui/src/backstage.rs crates/ui-egui/src/lib.rs crates/ui-egui/src/menubar.rs
+#: crates/engine/src/cmd/account.rs crates/engine/src/cmd/auto_replies.rs crates/engine/src/cmd/calendar_subscribed.rs crates/engine/src/cmd/dav_account.rs crates/engine/src/cmd/device_limits.rs crates/engine/src/cmd/file.rs crates/engine/src/cmd/graph_switch.rs crates/engine/src/cmd/offline.rs crates/engine/src/cmd/shared.rs crates/engine/src/cmd/signing.rs crates/engine/src/cmd/tasks_remote.rs crates/engine/src/cmd/writing_style.rs crates/ui-egui/src/backstage.rs crates/ui-egui/src/lib.rs crates/ui-egui/src/menubar.rs
 #, fuzzy
 msgid "Info"
 msgstr "Informații"
@@ -10625,7 +10640,7 @@ msgid "Let people know you're away or can't answer for a while: your mailbox rep
 msgstr "Anunțați-i pe ceilalți că sunteți plecat sau nu puteți răspunde o vreme: cutia poștală răspunde singură"
 
 #. interface
-#: crates/ui-egui/src/printing.rs
+#: crates/ui-egui/src/printing.rs crates/ui-egui/src/writing_style_ui.rs
 #, fuzzy
 msgid "Letter"
 msgstr "Letter"
@@ -10896,6 +10911,11 @@ msgstr "Looking for fonts…"
 #, fuzzy
 msgid "Looking for printers…"
 msgstr "Se caută imprimante…"
+
+#. interface
+#: crates/ui-egui/src/account_setup/writing.rs
+msgid "Looking for the fonts installed on this computer…"
+msgstr ""
 
 #. interface
 #: crates/ui-egui/src/reading/invitation.rs
@@ -11823,7 +11843,7 @@ msgid "Merged PRs"
 msgstr "PR-uri îmbinate"
 
 #. android, interface, name, ribbon, ribbon location
-#: apps/mailcraft-android/app/src/main/kotlin/work/mailcraft/android/ComposerScreen.kt crates/engine/src/cmd/compose.rs crates/engine/src/cmd/edit.rs crates/engine/src/cmd/format.rs crates/engine/src/cmd/send_later.rs crates/engine/src/cmd/unsubscribe.rs crates/ui-egui/src/lib.rs crates/ui-egui/src/menubar.rs crates/ui-egui/src/ribbon.rs crates/ui-egui/src/tasks_view.rs
+#: apps/mailcraft-android/app/src/main/kotlin/work/mailcraft/android/ComposerScreen.kt crates/engine/src/cmd/compose.rs crates/engine/src/cmd/compose_style.rs crates/engine/src/cmd/edit.rs crates/engine/src/cmd/format.rs crates/engine/src/cmd/send_later.rs crates/engine/src/cmd/unsubscribe.rs crates/engine/src/cmd/writing_style.rs crates/ui-egui/src/lib.rs crates/ui-egui/src/menubar.rs crates/ui-egui/src/ribbon.rs crates/ui-egui/src/tasks_view.rs
 #, fuzzy
 msgid "Message"
 msgstr "Mesaj"
@@ -13097,6 +13117,11 @@ msgstr "Doar „E-mail nou”"
 msgid "New mail only, Primary mail only"
 msgstr "Doar „E-mail nou”, doar e-mailul principal"
 
+#. interface
+#: crates/ui-egui/src/account_setup/writing.rs
+msgid "New mail starts laid out in it. Replies and forwards start without one."
+msgstr ""
+
 #. android, interface, what a command says
 #: apps/mailcraft-android/app/src/main/kotlin/work/mailcraft/android/ComposerScreen.kt apps/mailcraft-android/app/src/main/kotlin/work/mailcraft/android/Shell.kt crates/mobile/src/sync.rs crates/ui-egui/src/alerts.rs crates/ui-egui/src/compose.rs
 #, fuzzy
@@ -13542,6 +13567,11 @@ msgid "No folders match"
 msgstr "Niciun dosar nu se potrivește"
 
 #. interface
+#: crates/ui-egui/src/account_setup/writing.rs
+msgid "No handwriting font is installed"
+msgstr ""
+
+#. interface
 #: crates/ui-egui/src/scheduling.rs
 #, fuzzy
 msgid "No information"
@@ -13845,7 +13875,7 @@ msgid "Nobody, or more than one of your contacts, matches: {names}"
 msgstr "Nu se potrivește niciunul sau se potrivesc mai multe contacte: {names}"
 
 #. android, interface, name, what a command says
-#: apps/mailcraft-android/app/src/main/kotlin/work/mailcraft/android/SettingsSummaries.kt crates/engine/src/cmd/tasks/status.rs crates/ui-egui/src/account_setup.rs crates/ui-egui/src/backstage.rs crates/ui-egui/src/date_picker.rs crates/ui-egui/src/forms.rs crates/ui-egui/src/ribbon.rs crates/ui-egui/src/shortcuts_page.rs crates/ui-egui/src/swipe.rs crates/ui-egui/src/tasks_view.rs
+#: apps/mailcraft-android/app/src/main/kotlin/work/mailcraft/android/SettingsSummaries.kt crates/engine/src/cmd/tasks/status.rs crates/ui-egui/src/account_setup.rs crates/ui-egui/src/account_setup/writing.rs crates/ui-egui/src/backstage.rs crates/ui-egui/src/date_picker.rs crates/ui-egui/src/forms.rs crates/ui-egui/src/ribbon.rs crates/ui-egui/src/shortcuts_page.rs crates/ui-egui/src/swipe.rs crates/ui-egui/src/tasks_view.rs crates/ui-egui/src/writing_style_ui.rs
 #, fuzzy
 msgid "None"
 msgstr "Niciunul"
@@ -20697,8 +20727,8 @@ msgstr ""
 msgid "Stronger text and edges, in the light or the dark theme."
 msgstr "Text și margini mai pronunțate, în tema luminoasă sau întunecată."
 
-#. interface
-#: crates/ui-egui/src/printing.rs
+#. command label, interface, ribbon
+#: crates/engine/src/cmd/compose_style.rs crates/ui-egui/src/printing.rs crates/ui-egui/src/ribbon.rs
 #, fuzzy
 msgid "Style"
 msgstr "Stil"
@@ -22227,6 +22257,11 @@ msgstr "Fișierul de imprimat nu a putut fi scris: {error}"
 #, fuzzy
 msgid "The file's passphrase:"
 msgstr "Fraza de acces a fișierului:"
+
+#. interface
+#: crates/ui-egui/src/account_setup/writing.rs
+msgid "The first one installed"
+msgstr ""
 
 #. interface
 #: crates/ui-egui/src/dialogs.rs
@@ -25611,6 +25646,11 @@ msgid "Type your e-mail address and MailCraft finds the rest: Microsoft 365, Out
 msgstr "Scrieți adresa de e-mail și MailCraft găsește restul: Microsoft 365, Outlook.com, Google și alți furnizori sau o cutie poștală doar pe acest dispozitiv"
 
 #. interface
+#: crates/ui-egui/src/account_setup/writing.rs
+msgid "Type your name above to see your handwritten signature"
+msgstr ""
+
+#. interface
 #: crates/ui-egui/src/backstage.rs
 #, fuzzy
 msgid "Typing * or - and a space at the start of a line starts a bulleted list, 1. or 1) a numbered one. Undo puts what you typed back."
@@ -26800,6 +26840,26 @@ msgstr "Scrieți mesajul"
 msgid "Write your signature"
 msgstr "Scrieți semnătura"
 
+#. ribbon
+#: crates/ui-egui/src/ribbon.rs
+msgid "Writing Style"
+msgstr ""
+
+#. command label
+#: crates/engine/src/cmd/writing_style.rs
+msgid "Writing Style for New Mail"
+msgstr ""
+
+#. command label
+#: crates/engine/src/cmd/writing_style.rs
+msgid "Writing Styles"
+msgstr ""
+
+#. interface
+#: crates/ui-egui/src/account_setup/writing.rs
+msgid "Writing style for new mail"
+msgstr ""
+
 #. interface
 #: crates/ui-egui/src/translate.rs
 msgid "Written in"
@@ -27792,6 +27852,11 @@ msgstr "o sarcină are nevoie de un titlu"
 #. interface
 #: crates/ui-egui/src/attachment_scan.rs
 msgid "a threat"
+msgstr ""
+
+#. what a command says
+#: crates/engine/src/cmd/compose_style.rs
+msgid "a writing style is for new mail; replies and forwards are written as they are"
 msgstr ""
 
 #. what a command says
@@ -28978,7 +29043,7 @@ msgid "no message being written has the id {id}"
 msgstr "niciun mesaj în curs de scriere nu are ID-ul {id}"
 
 #. what a command says, why a command can't run
-#: crates/engine/src/cmd/compose.rs crates/engine/src/cmd/edit.rs crates/engine/src/cmd/encrypting.rs crates/engine/src/cmd/ews_mail.rs crates/engine/src/cmd/followup.rs crates/engine/src/cmd/format.rs crates/engine/src/cmd/mod.rs crates/engine/src/cmd/pasted_pictures.rs crates/engine/src/cmd/picture.rs crates/engine/src/cmd/send_later.rs crates/engine/src/cmd/signing.rs crates/engine/src/cmd/writing_tools.rs
+#: crates/engine/src/cmd/compose.rs crates/engine/src/cmd/compose_style.rs crates/engine/src/cmd/edit.rs crates/engine/src/cmd/encrypting.rs crates/engine/src/cmd/ews_mail.rs crates/engine/src/cmd/followup.rs crates/engine/src/cmd/format.rs crates/engine/src/cmd/mod.rs crates/engine/src/cmd/pasted_pictures.rs crates/engine/src/cmd/picture.rs crates/engine/src/cmd/send_later.rs crates/engine/src/cmd/signing.rs crates/engine/src/cmd/writing_tools.rs
 #, fuzzy
 msgid "no message is being written"
 msgstr "nu se scrie niciun mesaj"

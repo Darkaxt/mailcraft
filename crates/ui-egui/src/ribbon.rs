@@ -170,6 +170,8 @@ pub(crate) enum Menu {
     CategorizeTask,
     FilterTasks,
     Signature,
+    /// The writing style a new message is laid out in (Message › Include).
+    Style,
     MoveFolder,
     ReadingPane,
     GmailCategories,
@@ -227,7 +229,9 @@ pub(crate) fn usable(app: &MailApp, ctx: &egui::Context, item: &Item) -> bool {
 
 /// Whether a menu can be opened now: the command it stands for can run, or it stands for none.
 fn menu_usable(app: &MailApp, menu: Menu) -> bool {
-    (menu != Menu::RecentAttachments || crate::recent_attachments::available(app)) && menu.command().is_none_or(|command| app.enabled(command))
+    (menu != Menu::RecentAttachments || crate::recent_attachments::available(app))
+        && (menu != Menu::Style || crate::writing_style_ui::usable(app))
+        && menu.command().is_none_or(|command| app.enabled(command))
 }
 
 /// Whether a menu holds a text field the owner clicks in and types into: the font menu's search
@@ -265,6 +269,7 @@ pub(crate) fn holds_a_field(menu: Menu) -> bool {
         | Menu::CategorizeTask
         | Menu::FilterTasks
         | Menu::Signature
+        | Menu::Style
         | Menu::ReadingPane
         | Menu::GmailCategories
         | Menu::NavigationBar
@@ -1109,6 +1114,7 @@ fn message(app: &MailApp) -> Tab {
                 Item::small("attach", "Attach\nFile", "", "ui.attach", no()).at(2, 2),
                 Item::small("open", "Attach Item", "", "compose.attachItem", no()).classic_only(),
                 Item::small_menu("signature", "signature", "Signature", "Signature", Menu::Signature).at(2, 3),
+                Item::small_menu("style", "font", "Style", "Writing Style", Menu::Style).at(2, 3),
                 Item::small("insertLink", "Link", "Link", "compose.link", no()).checked(look.link && !look.plain).at(2, 3),
             ],
         ),
@@ -1285,6 +1291,7 @@ fn insert() -> Tab {
                 Item::big("people", "Contact\nCard", "insert.businessCard", no()).at(0, 4),
                 Item::small("calendar", "Calendar", "Insert Calendar", "insert.calendar", no()).at(0, 4),
                 Item::big_menu("signature", "signature", "Signature", "Signature", Menu::Signature).at(0, 3),
+                Item::big_menu("style", "font", "Style", "Writing Style", Menu::Style).at(0, 3),
             ],
         ),
         g("Tables", vec![Item::pending("insert.table", "Table", 1)]),
@@ -2160,6 +2167,7 @@ pub(crate) fn menu_contents(ui: &mut Ui, app: &mut MailApp, menu: Menu) {
                 let _ = app.run("ui.backstage", json!({"value": true, "page": "signatures"}));
             }
         }
+        Menu::Style => crate::writing_style_ui::menu(ui, app),
         Menu::MoveFolder => {
             if ui.add(egui::Button::new(tl!("Top Level")).min_size(vec2(200.0, 0.0))).clicked() {
                 let _ = app.run("folder.move", json!({"parent": null}));

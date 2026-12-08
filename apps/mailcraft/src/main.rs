@@ -138,6 +138,8 @@ mod single_instance;
 mod spelling;
 mod start_setup;
 mod startup;
+#[cfg(test)]
+mod styles_folder_tests;
 mod system_locale;
 mod system_motion;
 #[cfg(test)]
@@ -348,6 +350,34 @@ impl eframe::App for App {
 /// `ui.json` in the settings folder, which the MCP bridge also uses to find the control key.
 fn prefs_path() -> Option<PathBuf> {
     mailcraft_control_key::settings_dir().map(|b| b.join("ui.json"))
+}
+
+/// The most writing-style files read from the styles folder, and the largest one read.
+const MOST_STYLE_FILES: usize = 64;
+const MOST_STYLE_BYTES: u64 = 64 * 1024;
+
+/// The writing styles in `styles` beside `ui.json`: each `*.toml` file's stem and text, in the
+/// order of their names, the first [`MOST_STYLE_FILES`] of at most [`MOST_STYLE_BYTES`]. A file
+/// that can't be read is left out; one that doesn't hold a style is left out by the engine.
+fn read_styles() -> Vec<(String, String)> {
+    let Some(dir) = mailcraft_control_key::settings_dir().map(|b| b.join("styles")) else { return Vec::new() };
+    read_styles_in(&dir)
+}
+
+fn read_styles_in(dir: &std::path::Path) -> Vec<(String, String)> {
+    let Ok(entries) = std::fs::read_dir(dir) else { return Vec::new() };
+    let mut files: Vec<PathBuf> =
+        entries.filter_map(Result::ok).map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x.eq_ignore_ascii_case("toml"))).collect();
+    files.sort();
+    files
+        .into_iter()
+        .filter(|p| std::fs::metadata(p).is_ok_and(|m| m.is_file() && m.len() <= MOST_STYLE_BYTES))
+        .take(MOST_STYLE_FILES)
+        .filter_map(|p| {
+            let key = p.file_stem()?.to_str()?.to_string();
+            Some((key, std::fs::read_to_string(&p).ok()?))
+        })
+        .collect()
 }
 
 /// Where the mailbox is kept unless `--mailbox` says otherwise.
@@ -1391,6 +1421,7 @@ fn services(
         spelling: Some(spelling::host()),
         #[cfg(windows)]
         recent_attachments: Some(Box::new(|ctx| background(ctx, "recent attachments", recent_attachments::list))),
+        read_styles: Some(Box::new(read_styles)),
         // Mail arrives in pieces as the run goes (what was sent, then folder by folder), through a
         // channel short enough that a busy window holds the run back instead of piling pieces up.
         sync: Some(Box::new(move |request| {

@@ -22,6 +22,8 @@
 mod exchange;
 mod help;
 mod senders;
+/// Account Settings › Writing style.
+mod writing;
 
 use std::sync::mpsc::{Receiver, TryRecvError};
 use std::time::Duration;
@@ -555,6 +557,8 @@ pub struct AccountSetup {
     color: Option<(Option<Rgb>, Option<Rgb>)>,
     /// Default signatures selected in this dialog, applied only on Save.
     signature_changes: [Option<String>; 2],
+    /// For the settings of an account: its writing style, as it was and as the page has it now.
+    writing: Option<writing::Writing>,
     /// For the settings of a Gmail account: whether Gmail's categories are shown under its Inbox,
     /// and whether desktop alerts are for Primary alone (#911), each as it was and as its box has
     /// it now.
@@ -697,6 +701,7 @@ impl AccountSetup {
             senders: None,
             color: None,
             signature_changes: Default::default(),
+            writing: None,
             gmail: None,
             graph: false,
             shared: None,
@@ -792,6 +797,9 @@ impl AccountSetup {
         }
         w.graph = a.kind == AccountKind::Microsoft;
         w.newer = a.kind == AccountKind::Unknown;
+        if !w.newer && !a.is_shared() {
+            w.writing = Some(writing::Writing::of(a));
+        }
         if !w.newer {
             w.color = Some((a.color, a.color));
         }
@@ -1707,6 +1715,7 @@ impl AccountSetup {
         self.edit.as_ref().is_some_and(|edit| self.fields() == edit.baseline)
             && self.password.0.is_empty()
             && self.signature_changes.iter().all(Option::is_none)
+            && self.writing.as_ref().is_none_or(|w| !w.changed())
             && self.color.is_none_or(|(was, color)| was == color)
             && self.ask_conversation.is_none_or(|(was, ask)| was == ask)
             && self.keep_offline.is_none_or(|(was, keep)| was == keep)
@@ -1742,6 +1751,15 @@ impl AccountSetup {
                 return false;
             }
             self.signature_changes = Default::default();
+        }
+        if let Some((command, params)) = self.writing.as_ref().and_then(|w| w.command(id)) {
+            if let Err(e) = app.execute(command, params) {
+                self.error = e;
+                return false;
+            }
+            if let Some(w) = self.writing.as_mut() {
+                w.saved();
+            }
         }
         if let Some((_, on)) = self.desktop_mail_alerts.filter(|(was, on)| was != on) {
             if let Err(e) = app.execute("account.edit", json!({"id": id, "desktopMailAlerts": on})) {
@@ -2622,6 +2640,9 @@ impl AccountSetup {
             if let Some(senders) = self.senders.as_mut() {
                 senders.show(ui, &t, &signatures);
             }
+            if let Some(writing) = self.writing.as_mut() {
+                writing.show(ui, pass, &app.session.styles, &self.name);
+            }
             if let Some((_, color)) = self.color.as_mut() {
                 caption(ui, tl!("Colour"), &t);
                 if let Some(picked) = crate::widgets::color_swatch(ui, 24.0, *color, Some(tl!("No colour"))) {
@@ -3087,6 +3108,8 @@ mod tests {
     mod reveal;
     /// An address at a domain nobody here knows (#761).
     mod unknown_domain;
+    /// Writing style for new mail, the handwriting font and the closing (writing styles).
+    mod writing_style;
 
     /// Wednesday 2026-10-14 16:00 UTC.
     const NOW: i64 = 1_791_993_600;

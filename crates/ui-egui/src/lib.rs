@@ -431,6 +431,8 @@ pub mod window_chrome;
 pub mod window_geometry;
 pub mod window_places;
 pub mod windows;
+/// Writing styles: the composer's Style menu and the styles folder.
+mod writing_style_ui;
 #[cfg(test)]
 mod writing_tools_tests;
 #[cfg(test)]
@@ -464,6 +466,9 @@ pub struct Services {
     pub spelling: Option<spelling::Host>,
     /// The Windows host reads the local Recent Items folder on a worker, only when asked by the owner.
     pub recent_attachments: Option<recent_attachments::Loader>,
+    /// The writing styles in the styles folder beside the settings (`styles/*.toml`): each file's
+    /// stem and text. Read at the start and while the composer's Style menu is open.
+    pub read_styles: Option<Box<dyn Fn() -> Vec<(String, String)>>>,
 
     /// Linux: discover public GOA account metadata on the explicit import action, off the UI
     /// thread. Linked accounts resolve their credentials separately during Send/Receive.
@@ -6565,7 +6570,9 @@ impl MailApp {
         attachment_preview::poll(self, ctx);
         // One-click unsubscribes go one at a time, whatever message is shown (#1207).
         reading::unsubscribe::poll(self);
-        // A writing style's handwritten signature, drawn again when its font or name changes.
+        // The styles folder, once at the start; a writing style's handwritten signature, drawn
+        // again when its font or name changes.
+        writing_style_ui::reload(self, ctx, false);
         handwriting::keep_drawn(self, ctx);
         self.apply_language();
         // The system's authorities for mail, once the host has read them: what was checked
