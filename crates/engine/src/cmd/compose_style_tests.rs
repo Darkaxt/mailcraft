@@ -176,6 +176,29 @@ fn a_reopened_draft_keeps_its_style_and_none_still_works() {
 }
 
 #[test]
+fn none_on_a_reopened_draft_keeps_a_first_line_he_wrote_instead_of_the_greeting() {
+    let mut s = session();
+    letter_to_maria(&mut s);
+    run(&mut s, "compose.select", json!({"from": 0, "to": "Dear Maria,".len()}));
+    run(&mut s, "compose.type", json!({"text": "Hi Maria!"}));
+    assert!(
+        plain(&s).starts_with(
+            "Hi Maria!
+"
+        ),
+        "{:?}",
+        plain(&s)
+    );
+    let draft = run(&mut s, "compose.saveDraft", json!({}))["draft"].as_u64().unwrap();
+    run(&mut s, "compose.close", json!({}));
+    run(&mut s, "mail.editDraft", json!({"id": draft}));
+    run(&mut s, "compose.style", json!({"value": ""}));
+    let text = plain(&s);
+    assert!(text.starts_with("Hi Maria!"), "{text:?}");
+    assert!(!text.contains("Kind regards,"), "{text:?}");
+}
+
+#[test]
 fn what_is_typed_after_a_style_goes_under_the_greeting() {
     let mut s = session();
     letter_to_maria(&mut s);

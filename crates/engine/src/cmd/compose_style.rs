@@ -281,6 +281,17 @@ pub(crate) fn start_in_default(s: &mut Session) -> Result<(), CmdError> {
     Ok(())
 }
 
+/// Whether `line` reads as `template` filled in: the text before its first field and after its last.
+fn shaped_like(line: &str, template: &str) -> bool {
+    match (template.find('{'), template.rfind('}')) {
+        (Some(open), Some(close)) if open < close => {
+            let (head, tail) = (&template[..open], &template[close + 1..]);
+            line.len() >= head.len() + tail.len() && line.starts_with(head) && line.ends_with(tail)
+        }
+        _ => !line.is_empty() && line == template,
+    }
+}
+
 /// A draft laid out in a style opens with it: the greeting is the first line as it stands (no
 /// longer following the recipients), and the block from its closing on is the signature again,
 /// so that None still takes it off.
@@ -296,7 +307,13 @@ pub(crate) fn reopened(s: &Session, written: &str, c: &mut Compose) {
     for para in paragraphs.iter_mut().skip(at) {
         para.signature = true;
     }
-    let greeting = paragraphs.first().map(Paragraph::text).unwrap_or_default();
+    // The first line is the style's greeting only while it still has the template's shape; a
+    // line he wrote instead is his, and a line break (never inside a paragraph) matches nothing.
+    let greeting = paragraphs.first().map(Paragraph::text).filter(|first| shaped_like(first, &style.greeting)).unwrap_or_else(|| {
+        "
+"
+        .to_string()
+    });
     c.body = mailcraft_model::rich::RichBody::new(RichText::from_paragraphs(paragraphs));
     c.style = Some(AppliedStyle { key: style.key, greeting, follows_to: false });
 }

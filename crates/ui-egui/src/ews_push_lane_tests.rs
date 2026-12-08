@@ -133,6 +133,21 @@ fn the_accounts_of_a_round_are_read_together_three_at_most() {
     assert_eq!(jobs.lock().unwrap().len(), 4, "the fourth goes when one of them ends");
 }
 
+/// With several accounts at once off, an Exchange run beside the first still goes during the last
+/// Inbox pass, as it always did.
+#[test]
+fn off_an_exchange_run_beside_the_first_goes_during_the_last_inbox_pass() {
+    let (mut a, jobs, _pipes) = app();
+    assert!(!a.session.prefs.parallel_sync);
+    let first = account(&mut a, "ada@example.org", "M1");
+    let second = account(&mut a, "bo@example.org", "M2");
+    assert_eq!(a.execute("ui.sync", json!({})).unwrap()["started"], true);
+    assert!(a.session.driver.round.inbox_queue.is_empty());
+    a.inbox_run = Some(first);
+    a.auto_sync();
+    assert_eq!(*jobs.lock().unwrap(), [(first, false), (second, false)]);
+}
+
 /// Two accounts of a round, the second read beside the first.
 fn two_together() -> (MailApp, Jobs, Pipes, u64, u64) {
     let (mut a, jobs, pipes) = app();

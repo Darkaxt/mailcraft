@@ -208,7 +208,7 @@ impl MailApp {
         if (exchange_run || parallel)
             && full < most
             && self.session.driver.round.inbox_queue.is_empty()
-            && self.inbox_run.is_none()
+            && (!parallel || self.inbox_run.is_none())
             && let Some(&(account, quiet)) = self.session.driver.round.queue.front()
             && self.session.mailbox.account(account).is_some_and(|a| parallel || a.kind == AccountKind::Exchange)
             && !self.calendar_job_for(account)
