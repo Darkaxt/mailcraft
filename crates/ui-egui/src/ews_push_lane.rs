@@ -25,13 +25,13 @@ use std::sync::mpsc::{Receiver, TryRecvError};
 
 use mailcraft_engine::cmd::ews_mail::apply_ews_mail;
 use mailcraft_engine::sync_driver::Waiting;
-use mailcraft_model::sync::{EwsMailRequest, EwsMailResult, JmapMailResult, SyncPhase, SyncResult};
+use mailcraft_model::sync::{EwsMailRequest, EwsMailResult, GraphMailResult, JmapMailResult, SyncPhase, SyncResult};
 use mailcraft_model::{AccountKind, Id};
 use serde_json::json;
 
 use crate::ews_mail::EwsJob;
 use crate::jmap_mail::JmapJob;
-use crate::{MailApp, MailRun, now_ms};
+use crate::{GraphResult, MailApp, MailRun, now_ms};
 
 /// How often the accounts are looked at for something to take up beside a busy run (milliseconds).
 const LOOK_MS: f64 = 1_500.0;
@@ -42,9 +42,20 @@ const MOST_FULL: usize = 2;
 
 /// What kind of account a run beside the first is for, and where its pieces come from.
 pub(crate) enum ExtraKind {
-    Ews { pieces: Receiver<EwsMailResult> },
-    Jmap { pieces: Receiver<JmapMailResult> },
-    Imap { pieces: Receiver<SyncResult> },
+    Ews {
+        pieces: Receiver<EwsMailResult>,
+    },
+    Jmap {
+        pieces: Receiver<JmapMailResult>,
+    },
+    Imap {
+        pieces: Receiver<SyncResult>,
+    },
+    /// The job's answer, and its mail's pieces until the last of them is in.
+    Graph {
+        rx: Receiver<GraphResult>,
+        pieces: Option<Receiver<GraphMailResult>>,
+    },
 }
 
 /// A piece of a run beside the first, of its kind.
@@ -72,6 +83,8 @@ pub(crate) struct RunState {
     made: usize,
     /// What it brought so far (IMAP).
     totals: mailcraft_engine::cmd::account::SyncTotals,
+    /// What its mail's pieces said went wrong (Graph).
+    problems: Vec<String>,
 }
 
 /// A run of an account beside the Send/Receive that is under way (fork: of any kind when the
@@ -195,6 +208,7 @@ impl MailApp {
         if (exchange_run || parallel)
             && full < most
             && self.session.driver.round.inbox_queue.is_empty()
+            && self.inbox_run.is_none()
             && let Some(&(account, quiet)) = self.session.driver.round.queue.front()
             && self.session.mailbox.account(account).is_some_and(|a| parallel || a.kind == AccountKind::Exchange)
             && !self.calendar_job_for(account)
@@ -252,6 +266,12 @@ impl MailApp {
             Some(AccountKind::Imap) => {
                 self.services.sync_beside.is_some() && self.outbox_empty(account) && self.imap_secret_at_hand(account).is_some()
             }
+            // (A shared mailbox goes at its own turn: it is read with its owner's sign-in.)
+            Some(AccountKind::Microsoft) => {
+                self.services.graph.is_some()
+                    && self.session.mailbox.account(account).is_some_and(|a| !a.is_shared())
+                    && self.graph_refresh_at_hand(account).is_some()
+            }
             _ => false,
         }
     }
@@ -262,6 +282,7 @@ impl MailApp {
             Some(AccountKind::Exchange) => self.start_ews_extra(account, quiet),
             Some(AccountKind::Jmap) => self.start_jmap_extra(account, quiet),
             Some(AccountKind::Imap) => self.start_imap_extra(account, quiet),
+            Some(AccountKind::Microsoft) => self.start_graph_extra(account, quiet),
             _ => false,
         }
     }
@@ -271,6 +292,37 @@ impl MailApp {
     fn outbox_empty(&self, account: Id) -> bool {
         let mailbox = &self.session.mailbox;
         mailbox.folder_of_kind(account, mailcraft_model::FolderKind::Outbox).is_none_or(|outbox| mailbox.count(outbox) == 0)
+    }
+
+    /// The refresh token a Graph run of `account` would ask for its token with, when one is at hand
+    /// (kept this session, or with the operating system): without, the owner signs in at its turn.
+    fn graph_refresh_at_hand(&self, account: Id) -> Option<String> {
+        let kept = self.tokens.get(&account).or(self.graph_tokens.get(&account)).map(|t| t.refresh.clone());
+        let refresh = mailcraft_engine::sync_driver::refresh_token(kept.as_deref(), self.remembered("refresh", account));
+        (!refresh.is_empty()).then_some(refresh)
+    }
+
+    /// Start a whole run of the Microsoft account `account` (kept in step through Graph) beside the
+    /// others, with a cancel of its own; false when it can't go now (no sign-in at hand: nothing
+    /// beside the first asks the owner to sign in).
+    fn start_graph_extra(&mut self, account: Id, quiet: bool) -> bool {
+        use mailcraft_engine::sync_driver::{MailStart, plan_graph_mail};
+        if self.services.graph.is_none() || self.session.mailbox.account(account).is_none_or(|a| a.is_shared()) {
+            return false;
+        }
+        let Some(refresh) = self.graph_refresh_at_hand(account) else { return false };
+        let Ok(MailStart::Run(plan)) = plan_graph_mail(&self.session, account, true, refresh) else { return false };
+        // One mark of what is being sent at a time: a send waits while another run's marks are written.
+        if !plan.mail.sends.is_empty() && (self.send_gate.is_some() || self.session.driver.sending.gate_waits()) {
+            return false;
+        }
+        let cancel = Arc::new(AtomicBool::new(false));
+        let baseline = self.waiting_to_go(account);
+        let (ask, taken) = self.graph_mail_ask(*plan, cancel.clone());
+        let Ok(rx) = self.hand_graph(account, ask) else { return false };
+        self.push_extra(account, ExtraKind::Graph { rx, pieces: Some(taken) }, cancel, None, false, quiet, baseline);
+        log::info!("graph run: this account's Send/Receive goes beside the one under way");
+        true
     }
 
     /// Start a whole run of the IMAP account `account` beside the others, with a cancel of its own;
@@ -462,6 +514,8 @@ impl MailApp {
                 ExtraKind::Ews { pieces } => pieces.try_recv().map(Piece::Ews),
                 ExtraKind::Jmap { pieces } => pieces.try_recv().map(Piece::Jmap),
                 ExtraKind::Imap { pieces } => pieces.try_recv().map(Piece::Imap),
+                // (Its pieces, then the job's answer.)
+                ExtraKind::Graph { .. } => return self.poll_graph_extra(at),
             };
             let piece = match got {
                 Ok(piece) => piece,
@@ -515,6 +569,68 @@ impl MailApp {
             let (refused, made) = (run.refused, run.state.made);
             self.end_jmap_run(account, again, refused, whole, made);
         }
+    }
+
+    /// Take in what the Graph run at `at` brought, its mail's pieces a few at a time and then the
+    /// job's answer, which ends it as the first run's does ([`MailApp::poll_graph`]); true when it
+    /// is over.
+    fn poll_graph_extra(&mut self, at: usize) -> bool {
+        let (account, gone) = (self.extra_runs[at].account, self.extra_runs[at].opening != self.session.openings());
+        if let ExtraKind::Graph { pieces: Some(pieces), .. } = &self.extra_runs[at].kind {
+            let (mut taken, mut over) = (Vec::new(), false);
+            // A few a frame: each one redraws the lists, and the window should stay quick.
+            for _ in 0..4 {
+                match pieces.try_recv() {
+                    Ok(piece) => taken.push(piece),
+                    Err(TryRecvError::Empty) => break,
+                    Err(TryRecvError::Disconnected) => {
+                        over = true;
+                        break;
+                    }
+                }
+            }
+            if gone {
+                // Another mailbox took the place of the one the run was for: what it still brings is nobody's.
+                self.extra_runs[at].cancel();
+            } else if !taken.is_empty() {
+                let run = &mut self.extra_runs[at];
+                run.state.made = run.state.made.saturating_add(taken.len());
+                let mut problems = std::mem::take(&mut run.state.problems);
+                self.take_in_graph_pieces(account, taken, &mut problems);
+                self.extra_runs[at].state.problems = problems;
+            }
+            if !over {
+                return false;
+            }
+            if let ExtraKind::Graph { pieces, .. } = &mut self.extra_runs[at].kind {
+                *pieces = None;
+            }
+        }
+        let ExtraKind::Graph { rx, .. } = &self.extra_runs[at].kind else { return true };
+        let (mut result, answered) = match rx.try_recv() {
+            Ok(result) => (result, true),
+            Err(TryRecvError::Empty) => return false,
+            Err(TryRecvError::Disconnected) => {
+                log::warn!("graph, account {account}: a run beside the first ended without an answer (its thread ended early)");
+                self.session.end_run_unfinished(account);
+                (GraphResult { account, ..Default::default() }, false)
+            }
+        };
+        if gone {
+            return true;
+        }
+        self.graph_answer_held(account, &mut result, answered);
+        let (quiet, called_off, streamed) = (self.extra_runs[at].quiet, self.extra_runs[at].called_off, self.extra_runs[at].state.made > 0);
+        // Called off to let what was done meanwhile go up first: it goes on after.
+        if called_off && !self.session.driver.round.queue.iter().any(|(whose, _)| *whose == account) {
+            self.session.driver.round.queue.push_front((account, quiet));
+        }
+        let problems = std::mem::take(&mut self.extra_runs[at].state.problems);
+        if let Some(errors) = self.graph_answer_taken(account, quiet, false, result, streamed, false, problems) {
+            // (Only accounts kept in step through Graph go beside the first: none has a mail server's leg.)
+            self.note_sync_problems(account, &errors, true);
+        }
+        true
     }
 
     /// Take in a piece of the IMAP run at `at`; the last one ends it, as the first run's does

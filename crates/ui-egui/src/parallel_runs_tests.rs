@@ -8,12 +8,12 @@ use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex, mpsc};
 
 use mailcraft_engine::Session;
-use mailcraft_model::sync::{FolderListing, GraphFolder, JmapMailResult, SyncRequest, SyncResult};
+use mailcraft_model::sync::{FolderListing, GraphFolder, GraphMailResult, JmapMailResult, MessagePage, SyncRequest, SyncResult, Tokens};
 use mailcraft_model::{FolderKind, Id, Mailbox};
 use serde_json::json;
 
 use crate::jmap_mail::JmapJob;
-use crate::{MailApp, Services};
+use crate::{GraphRequest, GraphResult, MailApp, Services};
 
 const SESSION: &str = "https://jmap.example.org/jmap/session";
 
@@ -277,4 +277,151 @@ fn a_fourth_account_starts_when_any_run_ends() {
     a.auto_sync();
     assert_eq!(handed(&runs), accounts, "the fourth goes once one of them is over");
     assert!(a.extra_runs.iter().any(|run| run.account == accounts[3]), "beside the first, still under way");
+}
+
+/// What the Graph host was handed: the account, the job's cancel, where its mail's pieces go (until
+/// the test ends them) and where its answer goes.
+type GraphJobs = Arc<Mutex<Vec<(Id, Arc<std::sync::atomic::AtomicBool>, Option<mpsc::SyncSender<GraphMailResult>>, mpsc::Sender<GraphResult>)>>>;
+
+/// A host for Graph jobs that keeps every one, and a host for IMAP runs (the round leaves
+/// Microsoft accounts out where there is none).
+fn graph_host(app: &mut MailApp) -> GraphJobs {
+    let jobs: GraphJobs = Default::default();
+    let kept = jobs.clone();
+    app.services.graph = Some(Box::new(move |req: GraphRequest| {
+        let (tx, rx) = mpsc::channel();
+        kept.lock().unwrap().push((req.account.id, req.cancel.clone(), req.mail_pieces.clone(), tx));
+        rx
+    }));
+    if app.services.sync.is_none() {
+        app.services.sync = Some(Box::new(|_: SyncRequest| mpsc::channel().1));
+    }
+    jobs
+}
+
+/// A Microsoft account at `address`, signed in this session unless `signed_out`.
+fn microsoft(app: &mut MailApp, address: &str, signed_out: bool) -> Id {
+    let id = app.execute("account.add", json!({"email": address, "kind": "microsoft"})).unwrap()["id"].as_u64().unwrap();
+    if !signed_out {
+        let tokens = Tokens {
+            access: "invented-access".into(),
+            refresh: "invented-refresh".into(),
+            expires_at: mailcraft_time::now() + 3_600,
+            ..Default::default()
+        };
+        app.tokens.insert(id, tokens);
+    }
+    id
+}
+
+fn graph_accounts(jobs: &GraphJobs) -> Vec<Id> {
+    jobs.lock().unwrap().iter().map(|(account, ..)| *account).collect()
+}
+
+#[test]
+fn a_graph_and_a_jmap_account_are_read_together() {
+    let (mut a, accounts, jobs) = jmap_window(&["ada@example.org"]);
+    a.session.prefs.parallel_sync = true;
+    let graph = graph_host(&mut a);
+    let ms = microsoft(&mut a, "cy@example.org", false);
+    round(&mut a);
+    assert_eq!(jobs.lock().unwrap().len(), 1, "the JMAP account's run");
+    assert_eq!(graph_accounts(&graph), vec![ms], "and the Microsoft account's beside it");
+    {
+        let graph = graph.lock().unwrap();
+        assert!(!Arc::ptr_eq(&graph[0].1, &a.services.sync_cancel), "with a cancel of its own");
+    }
+    assert!(a.extra_runs.iter().any(|run| run.account == ms));
+    {
+        let mut graph = graph.lock().unwrap();
+        let (_, _, pieces, answer) = &mut graph[0];
+        pieces.take().unwrap().send(GraphMailResult { account: ms, email: "cy@example.org".into(), ..Default::default() }).unwrap();
+        answer.send(GraphResult { account: ms, ..Default::default() }).unwrap();
+    }
+    a.poll_sync();
+    a.poll_sync();
+    assert!(a.extra_runs.is_empty(), "the Microsoft account's run is over");
+    assert!(a.sync_rx.is_some() && jobs.lock().unwrap()[0].0.request.account == accounts[0], "the JMAP account's goes on");
+}
+
+#[test]
+fn stop_calls_off_every_run_of_every_kind() {
+    let (mut a, _, imap) = imap_window(&["ada@example.org"]);
+    let jmap: Jobs = Default::default();
+    let kept = jmap.clone();
+    a.services.jmap = Some(Box::new(move |job: JmapJob| {
+        let (tx, rx) = mpsc::channel();
+        kept.lock().unwrap().push((job, tx));
+        rx
+    }));
+    let bo =
+        a.execute("account.add", json!({"email": "bo@example.org", "kind": "jmap", "jmap": {"session": SESSION}})).unwrap()["id"].as_u64().unwrap();
+    a.passwords.insert(bo, "invented-password".into());
+    let graph = graph_host(&mut a);
+    microsoft(&mut a, "cy@example.org", false);
+    round(&mut a);
+    assert_eq!(handed(&imap).len(), 1);
+    assert_eq!(jmap.lock().unwrap().len(), 1);
+    assert_eq!(graph_accounts(&graph).len(), 1, "three together, one of each kind");
+    a.execute("ui.cancelSync", json!({})).unwrap();
+    assert!(a.services.sync_cancel.load(Ordering::Relaxed), "the first run is told to stop");
+    assert!(jmap.lock().unwrap()[0].0.cancel.load(Ordering::Relaxed), "and the JMAP run beside it");
+    assert!(graph.lock().unwrap()[0].1.load(Ordering::Relaxed), "and the Graph run");
+    assert!(a.extra_runs.iter().all(|run| run.is_cancelled()));
+    assert!(a.session.driver.round.queue.is_empty(), "none put back in line");
+}
+
+#[test]
+fn progress_rows_of_parallel_runs_end_each_on_its_own() {
+    use mailcraft_engine::cmd::sync_progress::RunState;
+    let (mut a, _, jobs) = two_together();
+    let (first, beside) = {
+        let jobs = jobs.lock().unwrap();
+        let (job, tx) = &jobs[1];
+        tx.send(done(job)).unwrap();
+        (jobs[0].0.request.account, job.request.account)
+    };
+    a.poll_sync();
+    let row = |id: Id| a.session.sync_progress.accounts.iter().find(|row| row.account == id).map(|row| row.state);
+    assert_eq!(row(beside), Some(RunState::Done), "the run beside the first is done");
+    assert!(!matches!(row(first), Some(RunState::Done | RunState::Stopped | RunState::Skipped)), "the first's row goes on: {:?}", row(first));
+}
+
+#[test]
+fn the_inbox_pass_comes_before_any_run_beside_the_first() {
+    let (mut a, _, jobs) = jmap_window(&[]);
+    a.session.prefs.parallel_sync = true;
+    let graph = graph_host(&mut a);
+    let ms = microsoft(&mut a, "cy@example.org", false);
+    let folders = vec![GraphFolder { id: "in".into(), name: "Inbox".into(), kind: FolderKind::Inbox, ..Default::default() }];
+    let link = "https://graph.microsoft.com/v1.0/me/mailFolders/in/messages/delta?$deltatoken=one";
+    let pages = vec![MessagePage { folder: "in".into(), link: link.into(), caught_up: true, ..Default::default() }];
+    let seed = GraphMailResult {
+        account: ms,
+        email: "cy@example.org".into(),
+        listing: Some(FolderListing { folders, complete: true }),
+        pages,
+        ..Default::default()
+    };
+    mailcraft_engine::cmd::graph_mail::apply_graph_mail(&mut a.session, seed).unwrap();
+    let bo =
+        a.execute("account.add", json!({"email": "bo@example.org", "kind": "jmap", "jmap": {"session": SESSION}})).unwrap()["id"].as_u64().unwrap();
+    a.passwords.insert(bo, "invented-password".into());
+    round(&mut a);
+    assert_eq!(graph_accounts(&graph), vec![ms], "the Inbox pass");
+    assert!(a.inbox_run.is_some());
+    assert!(jobs.lock().unwrap().is_empty() && a.extra_runs.is_empty(), "nothing goes beside an Inbox pass");
+}
+
+#[test]
+fn a_signed_out_microsoft_account_waits_its_turn() {
+    let (mut a, _, jobs) = jmap_window(&["ada@example.org"]);
+    a.session.prefs.parallel_sync = true;
+    let graph = graph_host(&mut a);
+    let ms = microsoft(&mut a, "cy@example.org", true);
+    round(&mut a);
+    assert_eq!(jobs.lock().unwrap().len(), 1);
+    assert!(graph_accounts(&graph).is_empty() && a.extra_runs.is_empty(), "no run beside the first for it");
+    assert!(a.dialog.is_none() && a.signing_in.is_none(), "nothing beside the first asks it to sign in");
+    assert_eq!(a.session.driver.round.queue.front().map(|(account, _)| *account), Some(ms), "it waits in the round");
 }

@@ -193,6 +193,16 @@ impl MailApp {
                 {
                     *rx = graph(*request);
                     true
+                } else if let (Some(graph), Some(crate::ews_push_lane::ExtraKind::Graph { rx, .. })) = (
+                    &self.services.graph,
+                    self.extra_runs
+                        .iter_mut()
+                        .find(|beside| beside.account == account && matches!(beside.kind, crate::ews_push_lane::ExtraKind::Graph { .. }))
+                        .map(|beside| &mut beside.kind),
+                ) {
+                    // (fork: a run beside the Send/Receive waited for its marks too.)
+                    *rx = graph(*request);
+                    true
                 } else {
                     false
                 }

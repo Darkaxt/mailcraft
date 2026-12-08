@@ -5248,39 +5248,7 @@ impl MailApp {
             Err(MailRefusal::NoSignIn) => return Err(tl!("This account has no sign-in with Microsoft").to_string()),
             Err(MailRefusal::NotGraph(why)) => return Err(why),
         };
-        let (owner, oauth, refresh, mail) = (plan.owner, plan.oauth, plan.refresh, plan.mail);
-        let signer = owner.clone();
-        // The Outbox goes with the mail run itself (R3.4.2): sent as drafts or with `sendMail`,
-        // and a message held there is not sent again by itself.
-        let outbox: Vec<mailcraft_model::Message> = Vec::new();
-        // The mail comes a piece at a time; a busy window holds the run back rather than letting
-        // pieces pile up.
-        let (pieces, taken) = std::sync::mpsc::sync_channel(8);
-        let ask = GraphRequest {
-            account: owner,
-            oauth: self.effective_oauth(oauth),
-            refresh,
-            // (Renewed for the job: a token kept from another job may not cover the mail.)
-            access: String::new(),
-            outbox,
-            // The calendar and the contacts are a job of their own after the round, so that they
-            // never hold up the next mailbox's mail ([`calendar_sync`], #276).
-            directory: false,
-            calendar: None,
-            changes: None,
-            asks: Vec::new(),
-            settings: false,
-            // (The calendar's own job reads them, with a token that covers them.)
-            favorites: false,
-            favorites_scopes: false,
-            mail: Some(mail),
-            mail_pieces: Some(pieces),
-            cancel: self.services.sync_cancel.clone(),
-            // A renewed sign-in that isn't the account's own stops the run before the Outbox or
-            // anything of the mail goes.
-            signer: Some(signer),
-            contacts: None,
-        };
+        let (ask, taken) = self.graph_mail_ask(plan, self.services.sync_cancel.clone());
         self.resume_fetch();
         self.services.sync_cancel.store(false, std::sync::atomic::Ordering::Relaxed);
         // What it sends is marked so, on disk, before it leaves (AU3-26).
@@ -5603,35 +5571,10 @@ impl MailApp {
                     }
                 }
             }
-            for piece in taken {
-                self.graph_pieces_taken = self.graph_pieces_taken.saturating_add(1);
-                // New mail may be waiting to be fetched whole: the background looks again.
-                if !piece.pages.is_empty() {
-                    self.session.driver.fetch.wake();
-                }
-                // A shared mailbox the server won't open for the owner (#70).
-                if let Some(why) = piece.refused {
-                    self.shared_refused.insert(account, why);
-                }
-                // The Inbox checked by itself leaves Send/Receive Progress and the status as
-                // they were: it is quiet (#276).
-                let kept = self.inbox_check.under_way().then(|| (self.session.sync_progress.clone(), self.session.sync_status.clone()));
-                match mailcraft_engine::cmd::graph_mail::apply_graph_mail(&mut self.session, piece) {
-                    Ok(said) => {
-                        crate::alerts::downloaded(self, &said);
-                        let errors =
-                            said["errors"].as_array().map(|all| all.iter().filter_map(Value::as_str).map(str::to_string).collect::<Vec<_>>());
-                        self.graph_problems.extend(errors.unwrap_or_default());
-                    }
-                    Err(e) => {
-                        self.graph_problems.push(e.to_string());
-                        self.session.driver.sending.doubted();
-                    }
-                }
-                if let Some((progress, status)) = kept {
-                    (self.session.sync_progress, self.session.sync_status) = (progress, status);
-                }
-            }
+            self.graph_pieces_taken = self.graph_pieces_taken.saturating_add(taken.len());
+            let mut problems = std::mem::take(&mut self.graph_problems);
+            self.take_in_graph_pieces(account, taken, &mut problems);
+            self.graph_problems = problems;
             // Its first piece made the changes made here and sent the Outbox; what waits beyond
             // what waits now was done here since, and calls the run off ([`MailApp::auto_sync`]).
             if self.graph_pieces_taken > 0
@@ -5669,6 +5612,115 @@ impl MailApp {
             self.graph_pieces_taken = 0;
             return self.finish_inbox_pass(account, result);
         }
+        let unsigned = self.graph_answer_held(account, &mut result, answered);
+        // Called off so that what the owner did could go out: it goes on at once, as it was.
+        if self.sync_run.is_some_and(|(whose, ..)| whose == account)
+            && let Some((whose, _, true, quiet)) = self.sync_run.take()
+            && !self.session.driver.round.queue.iter().any(|(a, _)| *a == whose)
+        {
+            self.session.driver.round.queue.push_front((whose, quiet));
+        }
+        let streamed = std::mem::take(&mut self.graph_pieces_taken) > 0;
+        let after_sign_in = self.graph_after_sign_in.take() == Some(account);
+        // A shared mailbox's run is its mail alone (#70).
+        if self.session.mailbox.account(account).is_some_and(|a| a.is_shared()) {
+            return self.finish_shared_mail(account, quiet, result);
+        }
+        let skip: Vec<Id> = result.sent.iter().chain(&result.held).copied().chain(result.unsigned.iter().map(|u| u.message)).collect();
+        let problems = std::mem::take(&mut self.graph_problems);
+        let Some(errors) = self.graph_answer_taken(account, quiet, directory, result, streamed, after_sign_in, problems) else { return };
+        self.note_sync_problems(account, &errors, false);
+        match self.start_sync(&json!({"account": account, "quiet": quiet, "afterGraph": true, "skip": skip})) {
+            Err(e) => {
+                self.session.sync_progress.end(account, false);
+                self.session.sync_status.clear();
+                self.status(e);
+            }
+            // The IMAP leg's run counts them among its own problems.
+            Ok(_) => self.sync_totals.errors.extend(unsigned),
+        }
+    }
+
+    /// The Graph job of the mail run `plan` of an account kept in step through Graph, called off
+    /// through `cancel`, and where its mail comes (the first run's, or one beside it,
+    /// [`crate::ews_push_lane`]).
+    pub(crate) fn graph_mail_ask(
+        &self,
+        plan: mailcraft_engine::sync_driver::MailPlan,
+        cancel: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    ) -> (GraphRequest, Receiver<mailcraft_model::sync::GraphMailResult>) {
+        let (owner, oauth, refresh, mail) = (plan.owner, plan.oauth, plan.refresh, plan.mail);
+        let signer = owner.clone();
+        // The Outbox goes with the mail run itself (R3.4.2): sent as drafts or with `sendMail`,
+        // and a message held there is not sent again by itself.
+        let outbox: Vec<mailcraft_model::Message> = Vec::new();
+        // The mail comes a piece at a time; a busy window holds the run back rather than letting
+        // pieces pile up.
+        let (pieces, taken) = std::sync::mpsc::sync_channel(8);
+        let ask = GraphRequest {
+            account: owner,
+            oauth: self.effective_oauth(oauth),
+            refresh,
+            // (Renewed for the job: a token kept from another job may not cover the mail.)
+            access: String::new(),
+            outbox,
+            // The calendar and the contacts are a job of their own after the round, so that they
+            // never hold up the next mailbox's mail ([`calendar_sync`], #276).
+            directory: false,
+            calendar: None,
+            changes: None,
+            asks: Vec::new(),
+            settings: false,
+            // (The calendar's own job reads them, with a token that covers them.)
+            favorites: false,
+            favorites_scopes: false,
+            mail: Some(mail),
+            mail_pieces: Some(pieces),
+            cancel,
+            // A renewed sign-in that isn't the account's own stops the run before the Outbox or
+            // anything of the mail goes.
+            signer: Some(signer),
+            contacts: None,
+        };
+        (ask, taken)
+    }
+
+    /// Take in pieces of the mail of a Graph run of `account` (the first run's, or one beside it),
+    /// what they said went wrong added to `problems`.
+    pub(crate) fn take_in_graph_pieces(&mut self, account: Id, taken: Vec<mailcraft_model::sync::GraphMailResult>, problems: &mut Vec<String>) {
+        for piece in taken {
+            // New mail may be waiting to be fetched whole: the background looks again.
+            if !piece.pages.is_empty() {
+                self.session.driver.fetch.wake();
+            }
+            // A shared mailbox the server won't open for the owner (#70).
+            if let Some(why) = piece.refused {
+                self.shared_refused.insert(account, why);
+            }
+            // The Inbox checked by itself leaves Send/Receive Progress and the status as
+            // they were: it is quiet (#276).
+            let kept = self.inbox_check.under_way().then(|| (self.session.sync_progress.clone(), self.session.sync_status.clone()));
+            match mailcraft_engine::cmd::graph_mail::apply_graph_mail(&mut self.session, piece) {
+                Ok(said) => {
+                    crate::alerts::downloaded(self, &said);
+                    let errors = said["errors"].as_array().map(|all| all.iter().filter_map(Value::as_str).map(str::to_string).collect::<Vec<_>>());
+                    problems.extend(errors.unwrap_or_default());
+                }
+                Err(e) => {
+                    problems.push(e.to_string());
+                    self.session.driver.sending.doubted();
+                }
+            }
+            if let Some((progress, status)) = kept {
+                (self.session.sync_progress, self.session.sync_status) = (progress, status);
+            }
+        }
+    }
+
+    /// What the answer of a Graph job of `account` says of what it sent: what may have gone is
+    /// held, what went Bcc is noted, and what couldn't be signed is among its errors (and said
+    /// back). The first run's, or one beside it.
+    pub(crate) fn graph_answer_held(&mut self, account: Id, result: &mut GraphResult, answered: bool) -> Vec<String> {
         // What was handed to Microsoft and whose answer was lost may have gone: held for the
         // owner, never sent again by itself (AU3-26).
         let (mut said, mut unsigned) = (Vec::new(), Vec::new());
@@ -5711,19 +5763,24 @@ impl MailApp {
         if answered && result.mail.is_none() {
             self.session.send_run_answered(account);
         }
-        // Called off so that what the owner did could go out: it goes on at once, as it was.
-        if self.sync_run.is_some_and(|(whose, ..)| whose == account)
-            && let Some((whose, _, true, quiet)) = self.sync_run.take()
-            && !self.session.driver.round.queue.iter().any(|(a, _)| *a == whose)
-        {
-            self.session.driver.round.queue.push_front((whose, quiet));
-        }
-        let streamed = std::mem::take(&mut self.graph_pieces_taken) > 0;
-        let after_sign_in = self.graph_after_sign_in.take() == Some(account);
-        // A shared mailbox's run is its mail alone (#70).
-        if self.session.mailbox.account(account).is_some_and(|a| a.is_shared()) {
-            return self.finish_shared_mail(account, quiet, result);
-        }
+        unsigned
+    }
+
+    /// The rest of the answer of a Graph job of `account`: its tokens, the calendar and contacts
+    /// that came along, and for an account kept in step through Graph the end of its run. The
+    /// run's errors when a mail server's leg follows (an account kept in step by IMAP), `None` when
+    /// the run is over. `problems` are what its mail's pieces said.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn graph_answer_taken(
+        &mut self,
+        account: Id,
+        quiet: bool,
+        directory: bool,
+        mut result: GraphResult,
+        streamed: bool,
+        after_sign_in: bool,
+        mut problems: Vec<String>,
+    ) -> Option<Vec<String>> {
         // The Favorites as Outlook has them, when they came along ([`favorites_sync`]).
         self.take_in_favorites(account, &mut result);
         let mut errors = result.errors;
@@ -5790,14 +5847,14 @@ impl MailApp {
         // An account kept in step through Graph: its folders, and the run is over (no IMAP leg).
         if kept_in_step {
             self.session.sync_progress.end(account, false);
-            errors.append(&mut self.graph_problems);
+            errors.append(&mut problems);
             // What still waits after this run doesn't start another every few seconds.
             self.note_pushed(account);
             // No token for the mail: Microsoft wants the owner's say-so for it, or the sign-in has
             // run out. There is no IMAP leg to ask instead, so the owner is asked here (#124).
             if result.mail.is_none() && (result.consent_needed || result.sign_in_refused) {
                 self.graph_mail_needs_sign_in(account, quiet, after_sign_in, result.consent_needed);
-                return;
+                return None;
             }
             let status = self.session.sync_status.clone();
             match result.mail.take() {
@@ -5837,19 +5894,9 @@ impl MailApp {
                 self.session.sync_status.clear();
             }
             self.note_sync_problems(account, &errors, true);
-            return;
+            return None;
         }
-        self.note_sync_problems(account, &errors, false);
-        let skip: Vec<Id> = result.sent.iter().chain(&result.held).copied().chain(result.unsigned.iter().map(|u| u.message)).collect();
-        match self.start_sync(&json!({"account": account, "quiet": quiet, "afterGraph": true, "skip": skip})) {
-            Err(e) => {
-                self.session.sync_progress.end(account, false);
-                self.session.sync_status.clear();
-                self.status(e);
-            }
-            // The IMAP leg's run counts them among its own problems.
-            Ok(_) => self.sync_totals.errors.extend(unsigned),
-        }
+        Some(errors)
     }
 
     /// A Graph run of an account kept in step through Graph got no token for the mail: the owner
