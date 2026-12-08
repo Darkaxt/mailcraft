@@ -1535,6 +1535,9 @@ pub struct Session {
     /// Called afresh when a message chooses its account's default signature.
     pub signature_file: Option<Box<dyn Fn(&str) -> Result<Option<mailcraft_model::Signature>, String> + Send + Sync>>,
     pub(crate) signature_file_warning: std::sync::Mutex<Option<String>>,
+    /// The writing styles there are: Letter, then those the host read from the styles folder
+    /// ([`Session::set_styles`]). Trusted host settings, never loaded from a mailbox.
+    pub styles: Vec<mailcraft_model::writing_style::WritingStyle>,
     pub mailbox: Mailbox,
     pub view: ViewState,
     pub sel: Selection,
@@ -1993,12 +1996,19 @@ impl Session {
         Session::with_clock(mailbox, Clock::default())
     }
 
+    /// The writing styles from the styles folder's files (stem, text): Letter, then each file that
+    /// reads as a style. A broken file is left out.
+    pub fn set_styles(&mut self, files: &[(String, String)]) {
+        self.styles = mailcraft_model::writing_style::load_all(files);
+    }
+
     /// A session that reads the time and the zone from `clock`. (The clock is there before the
     /// mailbox is looked at: what zone its times are in is settled by it, [`Session::settle_zone`].)
     pub fn with_clock(mailbox: Mailbox, clock: Clock) -> Self {
         let mut s = Session {
             signature_file: None,
             signature_file_warning: Default::default(),
+            styles: vec![mailcraft_model::writing_style::letter()],
             mailbox,
             view: ViewState::default(),
             sel: Selection::default(),

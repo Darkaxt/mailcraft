@@ -340,6 +340,11 @@ const SAFE: &[&str] = &[
     // stays the one it was), and Undo puts it back.
     "account.move",
     "account.rowColor",
+    // The writing styles there are, read only.
+    "styles.list",
+    // Lays the message being written out in a writing style, or takes it off (None): what the
+    // style set is taken back, the owner's words stay. Nothing leaves this computer.
+    "compose.style",
     // A folder's or a favourite's place in the folder pane (#1514): the same, kept on this
     // computer alone.
     "folder.reorder",
@@ -646,6 +651,10 @@ const DELETE: &[&str] = &[
 const ACCOUNTS: &[&str] = &[
     "account.add",
     "account.edit",
+    // An account's writing style for new mail, closing and handwritten signature: its own
+    // preferences on this computer, nothing removed (fork policy: they run).
+    "account.writingStyle",
+    "account.handwriting",
     "account.remove",
     // An Exchange server account stops trusting the certificate its owner chose to trust (#252).
     "account.forgetEwsCertificate",

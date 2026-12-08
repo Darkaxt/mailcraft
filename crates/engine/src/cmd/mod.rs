@@ -238,6 +238,12 @@ pub mod senders;
 mod senders_tests;
 pub mod shared;
 pub mod signature;
+pub mod writing_style;
+#[cfg(test)]
+mod writing_style_tests;
+pub mod compose_style;
+#[cfg(test)]
+mod compose_style_tests;
 #[cfg(test)]
 mod signature_tests;
 pub mod signing;
@@ -352,6 +358,8 @@ pub fn registry() -> Registry {
     v.extend(search_server::specs());
     v.extend(search_index::specs());
     v.extend(search_folders::specs());
+    v.extend(writing_style::specs());
+    v.extend(compose_style::specs());
     Registry::new(v)
 }
 
