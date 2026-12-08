@@ -368,6 +368,10 @@ pub struct Message {
     /// own message; a request in mail that comes in is never read into it, and never answered.
     #[serde(skip_serializing_if = "is_false")]
     pub read_receipt: bool,
+    /// The writing style (a key) the owner's own draft was laid out with; empty for none. Kept
+    /// here only, so that a reopened draft can still take its style back off.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub writing_style: String,
     /// Written by React (#1544): its text is one emoji, sent as a reaction (RFC 9078) with
     /// `Content-Disposition: reaction`. Only ever set by the owner's own reaction; the reader of
     /// mail never sets it, so mail that comes in is not taken for one.

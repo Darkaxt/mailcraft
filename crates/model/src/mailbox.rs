@@ -573,6 +573,9 @@ pub struct Account {
     /// before there were two, which has [`Account::signature`] for both ([`Account::reply_signature`]).
     #[serde(skip_serializing_if = "Option::is_none", deserialize_with = "crate::sync::lenient")]
     pub reply_signature: Option<String>,
+    /// Writing styles: the style new mail starts with, the closing and the handwritten signature.
+    #[serde(skip_serializing_if = "crate::writing_style::AccountWriting::is_default")]
+    pub writing: crate::writing_style::AccountWriting,
     /// Set when the owner signs in on the provider's own page (OAuth 2.0) instead of with a
     /// password. No token is ever stored here.
     #[serde(skip_serializing_if = "Option::is_none")]

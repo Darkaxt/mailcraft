@@ -88,6 +88,9 @@ pub mod thread_index;
 pub mod unsubscribe;
 pub mod update;
 pub mod words;
+pub mod writing_style;
+#[cfg(test)]
+mod writing_style_tests;
 mod zimbra_server;
 pub mod zoned;
 
