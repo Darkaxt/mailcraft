@@ -25,7 +25,7 @@ use std::sync::mpsc::{Receiver, TryRecvError};
 
 use mailcraft_engine::cmd::ews_mail::apply_ews_mail;
 use mailcraft_engine::sync_driver::Waiting;
-use mailcraft_model::sync::{EwsMailRequest, EwsMailResult, JmapMailResult, SyncPhase};
+use mailcraft_model::sync::{EwsMailRequest, EwsMailResult, JmapMailResult, SyncPhase, SyncResult};
 use mailcraft_model::{AccountKind, Id};
 use serde_json::json;
 
@@ -44,12 +44,14 @@ const MOST_FULL: usize = 2;
 pub(crate) enum ExtraKind {
     Ews { pieces: Receiver<EwsMailResult> },
     Jmap { pieces: Receiver<JmapMailResult> },
+    Imap { pieces: Receiver<SyncResult> },
 }
 
 /// A piece of a run beside the first, of its kind.
 enum Piece {
     Ews(EwsMailResult),
     Jmap(JmapMailResult),
+    Imap(SyncResult),
 }
 
 impl Piece {
@@ -58,6 +60,7 @@ impl Piece {
         match self {
             Piece::Ews(p) => !p.partial,
             Piece::Jmap(p) => !p.partial,
+            Piece::Imap(p) => !p.partial,
         }
     }
 }
@@ -67,6 +70,8 @@ impl Piece {
 pub(crate) struct RunState {
     /// What it made: changes taken up, messages sent (JMAP).
     made: usize,
+    /// What it brought so far (IMAP).
+    totals: mailcraft_engine::cmd::account::SyncTotals,
 }
 
 /// A run of an account beside the Send/Receive that is under way (fork: of any kind when the
@@ -243,6 +248,10 @@ impl MailApp {
         match self.session.mailbox.account(account).map(|a| a.kind) {
             Some(AccountKind::Exchange) => self.services.ews.is_some() && self.ews_secret(account).is_some(),
             Some(AccountKind::Jmap) => self.services.jmap.is_some() && self.jmap_secret(account).is_some(),
+            // (A run with mail to send waits its turn: one run marks what it sends at a time.)
+            Some(AccountKind::Imap) => {
+                self.services.sync_beside.is_some() && self.outbox_empty(account) && self.imap_secret_at_hand(account).is_some()
+            }
             _ => false,
         }
     }
@@ -252,8 +261,46 @@ impl MailApp {
         match self.session.mailbox.account(account).map(|a| a.kind) {
             Some(AccountKind::Exchange) => self.start_ews_extra(account, quiet),
             Some(AccountKind::Jmap) => self.start_jmap_extra(account, quiet),
+            Some(AccountKind::Imap) => self.start_imap_extra(account, quiet),
             _ => false,
         }
+    }
+
+    /// Whether nothing of `account` waits in its Outbox (held or not: either way, a run beside the
+    /// first leaves it to the account's own turn).
+    fn outbox_empty(&self, account: Id) -> bool {
+        let mailbox = &self.session.mailbox;
+        mailbox.folder_of_kind(account, mailcraft_model::FolderKind::Outbox).is_none_or(|outbox| mailbox.count(outbox) == 0)
+    }
+
+    /// Start a whole run of the IMAP account `account` beside the others, with a cancel of its own;
+    /// false when it can't go now (mail to send, or no password or token at hand: nothing beside
+    /// the first asks or signs in).
+    fn start_imap_extra(&mut self, account: Id, quiet: bool) -> bool {
+        if self.services.sync_beside.is_none() || !self.outbox_empty(account) {
+            return false;
+        }
+        let Some((password, access)) = self.imap_secret_at_hand(account) else { return false };
+        let Ok(mut request) = mailcraft_engine::cmd::account::sync_request(&self.session, account) else { return false };
+        if !request.outbox.is_empty() {
+            return false;
+        }
+        if let Some(first) = self.session.send_hold_unanswered(account) {
+            self.status(first);
+        }
+        if !password.is_empty() {
+            self.passwords.insert(account, password.clone());
+        }
+        // A run that only tells the server what changed here, when that is all it was started for.
+        request.push_only = self.session.driver.round.push_only_next.remove(&account) && quiet;
+        (request.password, request.access_token) = (password.clone(), access);
+        let cancel = Arc::new(AtomicBool::new(false));
+        let baseline = self.waiting_to_go(account);
+        let Some(pieces) = self.services.sync_beside.as_ref().map(|run| run(request, cancel.clone())) else { return false };
+        let sent = Some(password).filter(|password| !password.is_empty());
+        self.push_extra(account, ExtraKind::Imap { pieces }, cancel, sent, false, quiet, baseline);
+        log::info!("imap run: this account's Send/Receive goes beside the one under way");
+        true
     }
 
     /// Start a whole run of the JMAP account `account` beside the others, with a cancel of its
@@ -414,6 +461,7 @@ impl MailApp {
             let got = match &self.extra_runs[at].kind {
                 ExtraKind::Ews { pieces } => pieces.try_recv().map(Piece::Ews),
                 ExtraKind::Jmap { pieces } => pieces.try_recv().map(Piece::Jmap),
+                ExtraKind::Imap { pieces } => pieces.try_recv().map(Piece::Imap),
             };
             let piece = match got {
                 Ok(piece) => piece,
@@ -431,6 +479,7 @@ impl MailApp {
                 match piece {
                     Piece::Ews(piece) => self.take_in_extra(at, piece),
                     Piece::Jmap(piece) => self.take_in_jmap_extra(at, piece),
+                    Piece::Imap(piece) => self.take_in_imap_extra(at, piece),
                 }
             }
             if last {
@@ -466,6 +515,34 @@ impl MailApp {
             let (refused, made) = (run.refused, run.state.made);
             self.end_jmap_run(account, again, refused, whole, made);
         }
+    }
+
+    /// Take in a piece of the IMAP run at `at`; the last one ends it, as the first run's does
+    /// ([`MailApp::poll_sync`]).
+    fn take_in_imap_extra(&mut self, at: usize, piece: SyncResult) {
+        let (account, last) = (self.extra_runs[at].account, !piece.partial);
+        let mut totals = std::mem::take(&mut self.extra_runs[at].state.totals);
+        let (refused, signed_in) = self.take_in_imap(account, vec![piece], &mut totals);
+        self.extra_runs[at].state.totals = totals;
+        self.extra_runs[at].refused |= refused;
+        // The server let the run in: the password it went with is worth remembering (#802).
+        if signed_in {
+            self.keep_extra_password(at);
+        }
+        if !last {
+            return;
+        }
+        self.logged_problems.end_run(account, "mail");
+        // What it sent is filed, and what it didn't is known not to have gone (AU3-26).
+        self.session.send_run_answered(account);
+        // Called off to let what was done meanwhile go up first: it goes on after.
+        let (called_off, quiet) = (self.extra_runs[at].called_off, self.extra_runs[at].quiet);
+        if called_off {
+            self.session.driver.round.queue.push_front((account, quiet));
+        }
+        let run = &mut self.extra_runs[at];
+        let (totals, refused, sent) = (std::mem::take(&mut run.state.totals), run.refused, run.sent.take());
+        self.end_imap_run(account, totals, refused, sent);
     }
 
     /// Take in a piece of the run at `at`; the last one ends it.

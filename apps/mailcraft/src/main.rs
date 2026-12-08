@@ -1344,6 +1344,49 @@ fn auto_replies_job(job: mailcraft_ui_egui::auto_replies::AutoRepliesJob) -> mai
 /// mail servers, checking an account, asking whether a new version is out), each on a background
 /// thread; and the credential store.
 /// `kept_pictures` is where downloaded pictures are kept between runs, when they are.
+/// Run a Send/Receive of an account on a thread of its own. Mail arrives in pieces as the run
+/// goes (what was sent, then folder by folder), through a channel short enough that a busy
+/// window holds the run back instead of piling pieces up; `cancel` stops it at its next safe place.
+fn run_imap(
+    request: mailcraft_model::sync::SyncRequest,
+    cancel: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    wake: egui::Context,
+) -> std::sync::mpsc::Receiver<mailcraft_model::sync::SyncResult> {
+    use std::sync::atomic::Ordering;
+    let (tx, rx) = std::sync::mpsc::sync_channel(8);
+    let spawned = std::thread::Builder::new().name("send/receive".into()).spawn(move || {
+        // What is to go Digitally signed is signed first; what can't be is held (#30).
+        let mut deliver = |piece| {
+            // Nobody is listening any more (the window closed): stop.
+            let listening = tx.send(piece).is_ok();
+            if !listening {
+                cancel.store(true, Ordering::Relaxed);
+            }
+            wake.request_repaint();
+            listening
+        };
+        signing::signed_run(
+            request,
+            &signing::sign_now,
+            &|| cancel.load(Ordering::Relaxed),
+            |request, deliver| {
+                #[cfg(target_os = "linux")]
+                if request.account.goa.is_some() {
+                    gnome_accounts::sync(request, &cancel, deliver);
+                    return;
+                }
+                mailcraft_net::sync_with_password_retry(request, &cancel, deliver);
+            },
+            &mut deliver,
+        );
+    });
+    // A dropped sender reads as "stopped unexpectedly" in the app.
+    if let Err(e) = spawned {
+        log::error!("couldn't start Send/Receive: {e}");
+    }
+    rx
+}
+
 fn services(
     file_dialog: Option<file_dialogs::Hook>,
     ctx: egui::Context,
@@ -1396,6 +1439,7 @@ fn services(
     let (sync_ctx, sign_in_ctx, graph_ctx, mx_ctx, test_ctx) = (ctx.clone(), ctx.clone(), ctx.clone(), ctx.clone(), ctx);
     let sync_cancel = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
     let cancel = sync_cancel.clone();
+    let beside_ctx = sync_ctx.clone();
     let idle_ctx = tasks_ctx.clone();
     // The host: what the platform gives the program, held by the threads that run its jobs. The
     // desktop's platform asks the window, by message, for what only the window may do.
@@ -1425,42 +1469,12 @@ fn services(
         // Mail arrives in pieces as the run goes (what was sent, then folder by folder), through a
         // channel short enough that a busy window holds the run back instead of piling pieces up.
         sync: Some(Box::new(move |request| {
-            use std::sync::atomic::Ordering;
-            let (tx, rx) = std::sync::mpsc::sync_channel(8);
-            let (wake, cancel) = (sync_ctx.clone(), cancel.clone());
-            cancel.store(false, Ordering::Relaxed);
-            let spawned = std::thread::Builder::new().name("send/receive".into()).spawn(move || {
-                // What is to go Digitally signed is signed first; what can't be is held (#30).
-                let mut deliver = |piece| {
-                    // Nobody is listening any more (the window closed): stop.
-                    let listening = tx.send(piece).is_ok();
-                    if !listening {
-                        cancel.store(true, Ordering::Relaxed);
-                    }
-                    wake.request_repaint();
-                    listening
-                };
-                signing::signed_run(
-                    request,
-                    &signing::sign_now,
-                    &|| cancel.load(Ordering::Relaxed),
-                    |request, deliver| {
-                        #[cfg(target_os = "linux")]
-                        if request.account.goa.is_some() {
-                            gnome_accounts::sync(request, &cancel, deliver);
-                            return;
-                        }
-                        mailcraft_net::sync_with_password_retry(request, &cancel, deliver);
-                    },
-                    &mut deliver,
-                );
-            });
-            // A dropped sender reads as "stopped unexpectedly" in the app.
-            if let Err(e) = spawned {
-                log::error!("couldn't start Send/Receive: {e}");
-            }
-            rx
+            cancel.store(false, std::sync::atomic::Ordering::Relaxed);
+            run_imap(request, cancel.clone(), sync_ctx.clone())
         })),
+        // fork: a run beside the first (several accounts read at once), with a cancel of its own
+        // that no other run resets.
+        sync_beside: Some(Box::new(move |request, cancel| run_imap(request, cancel, beside_ctx.clone()))),
         sync_cancel,
         // Waiting for new mail in IDLE (#276): one thread an account, which ends when its flag is set.
         idle: Some(Box::new(move |request| {

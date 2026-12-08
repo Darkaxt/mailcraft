@@ -531,6 +531,10 @@ pub struct Services {
     /// Set to call a Send/Receive off: the host's run stops at the next safe place and says so
     /// in its last piece. The host clears it when it starts a run.
     pub sync_cancel: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    /// fork: as [`Self::sync`], for a run beside the first ([`crate::ews_push_lane`]), with a
+    /// cancel of its own that no other run resets. Absent: IMAP accounts never go beside others.
+    #[allow(clippy::type_complexity)]
+    pub sync_beside: Option<Box<dyn Fn(SyncRequest, std::sync::Arc<std::sync::atomic::AtomicBool>) -> Receiver<SyncResult>>>,
     /// Desktop: keep a connection to an IMAP account's server open in IDLE on its Inbox, on a
     /// thread of the host's, and say when mail arrives (#276, [`idle_watch`]). The watch ends when
     /// its flag is set. Absent in the browser, and where the host doesn't listen.
@@ -6305,42 +6309,12 @@ impl MailApp {
             let account = pieces.first().map_or(*whose, |piece| piece.account);
             let last = pieces.last().is_some_and(|piece| !piece.partial);
             let downloading = pieces.iter().any(|piece| !piece.folders.is_empty());
-            let signed_in = pieces.iter().any(|piece| piece.step.as_ref().is_some_and(|step| step.stage.signed_in()));
-            let refused = pieces.iter().any(|piece| {
-                piece.auth_refused.unwrap_or_else(|| {
-                    piece.errors.iter().any(|e| {
-                        let e = e.to_lowercase();
-                        // Microsoft's word for a token that ran out during the run.
-                        e.contains("sign-in") || e.contains("sign in") || e.contains("accesstokenexpired")
-                    })
-                })
-            });
+            let mut totals = std::mem::take(&mut self.sync_totals);
+            let (refused, signed_in) = self.take_in_imap(account, pieces, &mut totals);
+            self.sync_totals = totals;
             self.sync_refused |= refused;
             if signed_in {
                 self.keep_accepted_password(account);
-            }
-            for piece in &pieces {
-                self.note_said_problems(account, piece.problems(), false);
-            }
-            match mailcraft_engine::cmd::account::apply_sync_parts(&mut self.session, &mut self.sync_totals, pieces) {
-                // New mail doesn't ask the taskbar for attention: KDE and Windows keep the button lit
-                // until the window is clicked, and a first download lit it all day. System
-                // notifications (R7.1) are how new mail is announced; reminders still ask.
-                Ok(answer) => {
-                    // Mail whose rules waited for time to read it, acted on now (`alerts`).
-                    crate::alerts::downloaded(self, &answer);
-                    // What the engine added after taking it in (a snooze given up): the run's
-                    // own problems did not include it, and the owner is to be told.
-                    let said: Vec<String> =
-                        answer["said"].as_array().map(|all| all.iter().filter_map(Value::as_str).map(str::to_string).collect()).unwrap_or_default();
-                    if !said.is_empty() {
-                        self.note_sync_problems(account, &said, false);
-                    }
-                }
-                Err(e) => {
-                    self.status(e.to_string());
-                    self.session.driver.sending.doubted();
-                }
             }
             // Once it brings mail down, the run has told the server what there was to tell: what
             // waits beyond what waits at this moment was done here since.
@@ -6361,34 +6335,105 @@ impl MailApp {
                 self.session.driver.round.queue.push_front((whose, quiet));
             }
             let totals = std::mem::take(&mut self.sync_totals);
-            if std::mem::take(&mut self.sync_refused) {
-                // Forget the password so the next try asks again, and the access token so the
-                // next try renews it (the refresh token stays for that).
-                self.passwords.remove(&account);
-                if let (Some(store), Some(a)) = (&self.services.secrets, self.session.mailbox.account(account)) {
-                    let key = Self::secret_key("password", a);
-                    store.delete(&key);
-                    self.secret_cache.remove(&key);
-                }
-                if let Some(tokens) = self.tokens.get_mut(&account) {
-                    tokens.access.clear();
-                }
-            } else if totals.errors.is_empty() {
-                // It went through: this password is worth remembering, if no piece said so before
-                // (a run called off may have been before it signed in, and proves nothing).
-                if !totals.stopped {
-                    self.keep_accepted_password(account);
-                }
-                // And nothing is left of the last run's problems.
-                self.note_sync_problems(account, &[], true);
-            }
-            self.sync_password = None;
-            let summary = self.sync_summary_said(account, totals.summary_in(i18n::current()));
-            self.status(summary);
-            self.note_pushed(account);
-            self.graph_switch_after_sync(account, totals.errors.is_empty() && !totals.stopped);
+            let refused = std::mem::take(&mut self.sync_refused);
+            let sent = self.sync_password.take();
+            self.end_imap_run(account, totals, refused, sent);
             return;
         }
+    }
+
+    /// Take in pieces of an IMAP run of `account` (the first run's, or one beside it,
+    /// [`crate::ews_push_lane`]), adding what they bring to `totals`: whether a piece said the
+    /// server turned the sign-in down, and whether one said the run signed in.
+    pub(crate) fn take_in_imap(
+        &mut self,
+        account: Id,
+        pieces: Vec<SyncResult>,
+        totals: &mut mailcraft_engine::cmd::account::SyncTotals,
+    ) -> (bool, bool) {
+        let signed_in = pieces.iter().any(|piece| piece.step.as_ref().is_some_and(|step| step.stage.signed_in()));
+        let refused = pieces.iter().any(|piece| {
+            piece.auth_refused.unwrap_or_else(|| {
+                piece.errors.iter().any(|e| {
+                    let e = e.to_lowercase();
+                    // Microsoft's word for a token that ran out during the run.
+                    e.contains("sign-in") || e.contains("sign in") || e.contains("accesstokenexpired")
+                })
+            })
+        });
+        for piece in &pieces {
+            self.note_said_problems(account, piece.problems(), false);
+        }
+        match mailcraft_engine::cmd::account::apply_sync_parts(&mut self.session, totals, pieces) {
+            // New mail doesn't ask the taskbar for attention: KDE and Windows keep the button lit
+            // until the window is clicked, and a first download lit it all day. System
+            // notifications (R7.1) are how new mail is announced; reminders still ask.
+            Ok(answer) => {
+                // Mail whose rules waited for time to read it, acted on now (`alerts`).
+                crate::alerts::downloaded(self, &answer);
+                // What the engine added after taking it in (a snooze given up): the run's
+                // own problems did not include it, and the owner is to be told.
+                let said: Vec<String> =
+                    answer["said"].as_array().map(|all| all.iter().filter_map(Value::as_str).map(str::to_string).collect()).unwrap_or_default();
+                if !said.is_empty() {
+                    self.note_sync_problems(account, &said, false);
+                }
+            }
+            Err(e) => {
+                self.status(e.to_string());
+                self.session.driver.sending.doubted();
+            }
+        }
+        (refused, signed_in)
+    }
+
+    /// The end of an IMAP run of `account` that brought `totals`: a refused sign-in is forgotten,
+    /// and the password `sent` it went with kept once it went through.
+    pub(crate) fn end_imap_run(&mut self, account: Id, totals: mailcraft_engine::cmd::account::SyncTotals, refused: bool, sent: Option<String>) {
+        if refused {
+            // Forget the password so the next try asks again, and the access token so the
+            // next try renews it (the refresh token stays for that).
+            self.passwords.remove(&account);
+            if let (Some(store), Some(a)) = (&self.services.secrets, self.session.mailbox.account(account)) {
+                let key = Self::secret_key("password", a);
+                store.delete(&key);
+                self.secret_cache.remove(&key);
+            }
+            if let Some(tokens) = self.tokens.get_mut(&account) {
+                tokens.access.clear();
+            }
+        } else if totals.errors.is_empty() {
+            // It went through: this password is worth remembering, if no piece said so before
+            // (a run called off may have been before it signed in, and proves nothing).
+            if !totals.stopped
+                && self.ui.remember_sign_in
+                && let Some(sent) = sent
+            {
+                self.keep_password_sent(account, &sent);
+            }
+            // And nothing is left of the last run's problems.
+            self.note_sync_problems(account, &[], true);
+        }
+        let summary = self.sync_summary_said(account, totals.summary_in(i18n::current()));
+        self.status(summary);
+        self.note_pushed(account);
+        self.graph_switch_after_sync(account, totals.errors.is_empty() && !totals.stopped);
+    }
+
+    /// The password or the access token an IMAP run of `account` would go with, when one is at
+    /// hand without asking anything (no dialog, no sign-in): `(password, access token)`, both
+    /// empty for an account whose host signs in by itself (GNOME Online Accounts).
+    pub(crate) fn imap_secret_at_hand(&self, account: Id) -> Option<(String, String)> {
+        let a = self.session.mailbox.account(account)?;
+        if a.goa.is_some() {
+            return Some((String::new(), String::new()));
+        }
+        if a.oauth.is_some() {
+            let token = self.tokens.get(&account).filter(|t| t.fresh(mailcraft_time::now() + 600))?;
+            return Some((String::new(), token.access.clone()));
+        }
+        let password = self.passwords.get(&account).cloned().or_else(|| self.remembered("password", account))?;
+        Some((password, String::new()))
     }
 
     /// Open a file by path (the command line, the system's Open With): a mailbox opens, a

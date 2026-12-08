@@ -8,7 +8,7 @@ use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex, mpsc};
 
 use mailcraft_engine::Session;
-use mailcraft_model::sync::{FolderListing, GraphFolder, JmapMailResult};
+use mailcraft_model::sync::{FolderListing, GraphFolder, JmapMailResult, SyncRequest, SyncResult};
 use mailcraft_model::{FolderKind, Id, Mailbox};
 use serde_json::json;
 
@@ -163,4 +163,118 @@ fn a_mailbox_that_takes_the_place_of_the_open_one_throws_away_a_jmap_extras_piec
     a.poll_sync();
     assert!(a.extra_runs.is_empty());
     assert!(!a.session.mailbox.folders.iter().any(|f| f.server.is_some()), "nothing of the old run is here");
+}
+
+/// What the IMAP host was handed: the account, the run's own cancel when it went beside the first
+/// (`None`: through [`Services::sync`], as the first run always goes), and where its pieces go.
+type ImapRuns = Arc<Mutex<Vec<(Id, Option<Arc<std::sync::atomic::AtomicBool>>, mpsc::Sender<SyncResult>)>>>;
+
+/// A window with IMAP accounts at these addresses, their passwords at hand, several accounts
+/// read at once, and a host that keeps every run.
+fn imap_window(addresses: &[&str]) -> (MailApp, Vec<Id>, ImapRuns) {
+    let mut app = MailApp::new(Session::at(Mailbox::with_local_account("", ""), 1_791_993_600, 0), Services::default());
+    app.autosave = false;
+    app.session.prefs.parallel_sync = true;
+    let runs: ImapRuns = Default::default();
+    let (first, beside) = (runs.clone(), runs.clone());
+    app.services.sync = Some(Box::new(move |request: SyncRequest| {
+        let (tx, rx) = mpsc::channel();
+        first.lock().unwrap().push((request.account.id, None, tx));
+        rx
+    }));
+    app.services.sync_beside = Some(Box::new(move |request: SyncRequest, cancel| {
+        let (tx, rx) = mpsc::channel();
+        beside.lock().unwrap().push((request.account.id, Some(cancel), tx));
+        rx
+    }));
+    let accounts: Vec<Id> = addresses
+        .iter()
+        .map(|address| {
+            let account = json!({"email": address, "incoming": {"host": "imap.example.org", "port": 993}, "outgoing": {"host": "smtp.example.org", "port": 465}});
+            app.execute("account.add", account).unwrap()["id"].as_u64().unwrap()
+        })
+        .collect();
+    for id in &accounts {
+        app.passwords.insert(*id, "invented-password".into());
+    }
+    (app, accounts, runs)
+}
+
+/// A round the owner asked for, and a few frames for the runs beside the first to start.
+fn round(a: &mut MailApp) {
+    assert_eq!(a.execute("ui.sync", json!({})).unwrap()["started"], true);
+    for _ in 0..3 {
+        a.auto_sync();
+    }
+}
+
+fn handed(runs: &ImapRuns) -> Vec<Id> {
+    runs.lock().unwrap().iter().map(|(account, ..)| *account).collect()
+}
+
+/// The last piece of the run of `account`.
+fn end_imap(runs: &ImapRuns, account: Id) {
+    let runs = runs.lock().unwrap();
+    let (_, _, tx) = runs.iter().find(|(whose, ..)| *whose == account).unwrap();
+    tx.send(SyncResult { account, ..Default::default() }).unwrap();
+}
+
+#[test]
+fn two_imap_accounts_are_read_together_when_it_is_on() {
+    let (mut a, accounts, runs) = imap_window(&["ada@example.org", "bo@example.org"]);
+    round(&mut a);
+    let all = runs.lock().unwrap();
+    assert_eq!(all.len(), 2, "both handed before either ends");
+    assert!(accounts.iter().all(|id| all.iter().any(|(whose, ..)| whose == id)));
+    assert!(all[0].1.is_none(), "the first run goes as it always did");
+    let beside = all[1].1.as_ref().expect("the second goes beside it");
+    assert!(!Arc::ptr_eq(beside, &a.services.sync_cancel), "with a cancel of its own");
+    assert!(a.syncing() && a.extra_runs_syncing());
+    drop(all);
+    a.call_off_ews_extras();
+    assert!(runs.lock().unwrap()[1].1.as_ref().unwrap().load(Ordering::Relaxed), "the run beside is told to stop");
+    assert!(!a.services.sync_cancel.load(Ordering::Relaxed), "the first goes on");
+}
+
+#[test]
+fn an_imap_account_with_mail_to_send_waits_its_turn() {
+    let (mut a, accounts, runs) = imap_window(&["ada@example.org", "bo@example.org"]);
+    let outbox = a.session.mailbox.folder_of_kind(accounts[1], FolderKind::Outbox).unwrap();
+    let waiting = mailcraft_model::Message {
+        folder: outbox,
+        subject: "Minutes".into(),
+        to: vec![mailcraft_model::Address::new("", "kit@example.org")],
+        ..Default::default()
+    };
+    a.session.mailbox.add_message(waiting).unwrap();
+    round(&mut a);
+    assert_eq!(handed(&runs), vec![accounts[0]], "the account with mail to send is not read beside the first");
+    assert!(a.extra_runs.is_empty());
+    end_imap(&runs, accounts[0]);
+    a.poll_sync();
+    a.auto_sync();
+    assert_eq!(handed(&runs), accounts, "its own turn comes after");
+    assert!(runs.lock().unwrap()[1].1.is_none(), "as the first run, which sends");
+}
+
+#[test]
+fn an_imap_account_whose_password_isnt_at_hand_waits_its_turn() {
+    let (mut a, accounts, runs) = imap_window(&["ada@example.org", "bo@example.org"]);
+    a.passwords.remove(&accounts[1]);
+    round(&mut a);
+    assert_eq!(handed(&runs), vec![accounts[0]]);
+    assert!(a.dialog.is_none(), "nothing beside the first asks for a password");
+    assert_eq!(a.session.driver.round.queue.front().map(|(account, _)| *account), Some(accounts[1]), "it waits in the round");
+}
+
+#[test]
+fn a_fourth_account_starts_when_any_run_ends() {
+    let (mut a, accounts, runs) = imap_window(&["ada@example.org", "bo@example.org", "cy@example.org", "di@example.org"]);
+    round(&mut a);
+    assert_eq!(handed(&runs), accounts[..3].to_vec(), "three together at most");
+    end_imap(&runs, accounts[1]);
+    a.poll_sync();
+    a.auto_sync();
+    assert_eq!(handed(&runs), accounts, "the fourth goes once one of them is over");
+    assert!(a.extra_runs.iter().any(|run| run.account == accounts[3]), "beside the first, still under way");
 }
