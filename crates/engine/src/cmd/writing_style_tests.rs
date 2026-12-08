@@ -32,7 +32,10 @@ fn writing_style_is_set_and_checked() {
     let mut s = session();
     let a = account(&s);
     let set = run(&mut s, "account.writingStyle", json!({"account": a, "newMail": "letter", "font": "Ink Free", "closing": "Yours sincerely,"}));
-    assert_eq!((set["newMail"].as_str(), set["font"].as_str(), set["closing"].as_str()), (Some("letter"), Some("Ink Free"), Some("Yours sincerely,")));
+    assert_eq!(
+        (set["newMail"].as_str(), set["font"].as_str(), set["closing"].as_str()),
+        (Some("letter"), Some("Ink Free"), Some("Yours sincerely,"))
+    );
     assert_eq!(s.mailbox.account(a).unwrap().writing.closing(), "Yours sincerely,");
     // Unknown style, a closing too long or on two lines: refused, nothing changes.
     assert!(s.run("account.writingStyle", &json!({"account": a, "newMail": "memo"})).is_err());

@@ -1,0 +1,284 @@
+// SPDX-FileCopyrightText: MailCraft contributors
+// SPDX-License-Identifier: MIT OR Apache-2.0
+//! Laying a new message out in a writing style (`compose.style`): a preset over the rich-text
+//! editor. Applying one gives the owner's unstyled text the style's font and size, puts the
+//! greeting first, and signs with a block (closing, handwritten picture, typed name) put in where
+//! the signature goes, so what is sent is what the editor shows. None takes back only what the
+//! style set: the owner's words, and the formatting he chose himself, stay.
+
+use mailcraft_model::rich::{Font, ListKind, Paragraph, RichText, Run, Style};
+use mailcraft_model::signature::{Layout, Picture, Signature};
+use mailcraft_model::writing_style::{Fields, WritingStyle, fill, greeting_name};
+use mailcraft_model::{Address, Id};
+use serde_json::{Value, json};
+
+use super::compose::{chosen_signature, compose_mut, put_signature, signature_file_warning};
+use super::{fail, needs_compose};
+use crate::{AppliedStyle, BodyFormat, CmdError, CmdResult, CommandSpec, Compose, ComposeMode, Session, p};
+
+/// What the style block is called as the message's signature.
+const BLOCK_NAME: &str = "Writing style";
+/// The width the handwritten signature is shown at, in pixels (it is drawn at twice that).
+pub const HAND_WIDTH: u16 = 200;
+
+pub fn specs() -> Vec<CommandSpec> {
+    vec![
+        CommandSpec::new("compose.style", "Style", "Message › Include", style)
+            .pure()
+            .params(r#"{"value": string (a style key from styles.list, or "" for None)} — lays the new message out in a writing style: the style's font and size on text that has none of its own, the greeting first (Dear {first_name},), and the closing, the handwritten signature and the typed name in place of the signature. "" takes back what the style set; the words stay. New mail only. Answers {"value"}"#)
+            .when_writing(needs_compose),
+    ]
+}
+
+fn style(s: &mut Session, v: &Value) -> CmdResult {
+    let value = p::req_str(v, "value")?.trim().to_string();
+    let (new_mail, current) = {
+        let c = s.compose.as_ref().ok_or_else(|| fail("no message is being written"))?;
+        (styleable(c), c.style.as_ref().map(|st| st.key.clone()))
+    };
+    if current.as_deref() == Some(value.as_str()) || (value.is_empty() && current.is_none()) {
+        return Ok(json!({"value": value}));
+    }
+    if !value.is_empty() {
+        if !new_mail {
+            return Err(fail("a writing style is for new mail; replies and forwards are written as they are"));
+        }
+        if !s.styles.iter().any(|st| st.key == value) {
+            return Err(fail(format!("there is no writing style \"{value}\" (styles.list)")));
+        }
+    }
+    if current.is_some() {
+        take_off(s)?;
+    }
+    if let Some(st) = s.styles.iter().find(|st| st.key == value).cloned() {
+        apply(s, &st)?;
+    }
+    compose_mut(s)?.dirty = true;
+    Ok(json!({"value": value}))
+}
+
+/// Whether the message being written is new mail, which a writing style lays out: a new message,
+/// or a draft of one (not of a reply or a forward).
+pub fn styleable(c: &Compose) -> bool {
+    match c.mode {
+        ComposeMode::New => true,
+        ComposeMode::Draft => c.quote.is_none() && c.in_reply_to.is_empty(),
+        _ => false,
+    }
+}
+
+/// The style named `key`, among those there are.
+fn find(s: &Session, key: &str) -> Option<WritingStyle> {
+    s.styles.iter().find(|st| st.key == key).cloned()
+}
+
+/// The style's font and size, as a run's style has them.
+fn look(style: &WritingStyle) -> Style {
+    Style { font: Font::parse(&style.body_font), size: Some(style.body_size), ..Style::default() }
+}
+
+/// The owner's name as recipients see it: the account's display name, else its address.
+fn my_name(s: &Session, account: Id) -> String {
+    s.mailbox
+        .account(account)
+        .map(|a| if a.display_name.trim().is_empty() { a.email.clone() } else { a.display_name.trim().to_string() })
+        .unwrap_or_default()
+}
+
+/// What the fields stand for in the message being written to `to` from `account`.
+fn fields(s: &Session, account: Id, to: &str) -> Fields {
+    let to = Address::parse_list(to);
+    let first = |email: &str| s.mailbox.contact_by_email(email).map(|c| c.first.clone());
+    Fields {
+        first_name: greeting_name(&to, first),
+        name: match to.as_slice() {
+            [one] if !one.name.trim().is_empty() => one.name.trim().to_string(),
+            [one] => one.email.clone(),
+            _ => String::new(),
+        },
+        my_name: my_name(s, account),
+        date: s.today().long(),
+    }
+}
+
+/// The greeting for the message being written to `to` from `account`.
+fn greeting(s: &Session, style: &WritingStyle, account: Id, to: &str) -> String {
+    fill(&style.greeting, &fields(s, account, to))
+}
+
+/// The block a style signs with, for `account`: the closing, the handwritten picture (when the
+/// style signs by hand and the account has one) and the typed name.
+pub(crate) fn style_block(s: &Session, account: Id, style: &WritingStyle) -> Signature {
+    let a = s.mailbox.account(account);
+    let f = fields(s, account, "");
+    let closing =
+        style.closing.clone().unwrap_or_else(|| a.map_or(mailcraft_model::writing_style::DEFAULT_CLOSING, |a| a.writing.closing()).to_string());
+    let st = look(style);
+    let line = |text: String| Paragraph::new(vec![Run::new(text, st.clone())], ListKind::None);
+    let mut paragraphs = vec![line(fill(&closing, &f))];
+    let mut pictures = Vec::new();
+    if style.handwritten
+        && let Some(hand) = a.and_then(|a| a.writing.picture.as_ref())
+    {
+        paragraphs.push(Paragraph::new(vec![Run::picture(1, Style::default())], ListKind::None));
+        pictures.push(Picture {
+            id: 1,
+            name: "signature.png".to_string(),
+            mime: "image/png".to_string(),
+            data: hand.data.clone(),
+            width: Some(HAND_WIDTH),
+            alt: String::new(),
+        });
+    }
+    if style.typed_name && !f.my_name.is_empty() {
+        paragraphs.push(line(f.my_name));
+    }
+    Signature::assemble(BLOCK_NAME, RichText::from_paragraphs(paragraphs), &pictures, Layout::Inline)
+}
+
+/// Lay the message being written out in `style`.
+pub(crate) fn apply(s: &mut Session, style: &WritingStyle) -> Result<(), CmdError> {
+    let (account, to) = s.compose.as_ref().map(|c| (c.account, c.to.clone())).ok_or_else(|| fail("no message is being written"))?;
+    let greeting = greeting(s, style, account, &to);
+    let block = style_block(s, account, style);
+    let st = look(style);
+    let c = compose_mut(s)?;
+    c.format = BodyFormat::Html;
+    let mut paragraphs = c.body.text().paragraphs().to_vec();
+    for para in paragraphs.iter_mut().filter(|para| !para.signature) {
+        for run in para.runs.iter_mut().filter(|r| r.table.is_none()) {
+            if run.style.font.is_none() {
+                run.style.font = st.font.clone();
+            }
+            if run.style.size.is_none() {
+                run.style.size = st.size;
+            }
+        }
+    }
+    if paragraphs.first().map(Paragraph::text).as_deref() != Some(greeting.as_str()) {
+        let mut with = vec![Paragraph::new(vec![Run::new(greeting.clone(), st.clone())], ListKind::None), Paragraph::new(Vec::new(), ListKind::None)];
+        with.append(&mut paragraphs);
+        paragraphs = with;
+    }
+    // A blank line between the owner's text and the closing.
+    if !paragraphs.iter().any(|para| para.signature) && paragraphs.last().is_some_and(|para| !para.text().is_empty()) {
+        paragraphs.push(Paragraph::new(Vec::new(), ListKind::None));
+    }
+    c.body.replace(RichText::from_paragraphs(paragraphs)).map_err(|e| fail(e.to_string()))?;
+    c.note_body_edit();
+    let end = c.body.text().len();
+    put_signature(c, Some(&block), end)?;
+    c.style = Some(AppliedStyle { key: style.key.clone(), greeting, follows_to: true });
+    Ok(())
+}
+
+/// Take the style off the message being written: what it set goes, the owner's words stay, and
+/// the account's own signature comes back.
+fn take_off(s: &mut Session) -> Result<(), CmdError> {
+    let (account, from, applied) = {
+        let c = s.compose.as_ref().ok_or_else(|| fail("no message is being written"))?;
+        (c.account, c.from.clone(), c.style.clone())
+    };
+    let Some(applied) = applied else { return Ok(()) };
+    let st = find(s, &applied.key).map(|style| look(&style));
+    let sig = chosen_signature(s, account, &from, None, false);
+    let warning = signature_file_warning(s);
+    let c = compose_mut(s)?;
+    let mut paragraphs = c.body.text().paragraphs().to_vec();
+    if let Some(st) = &st {
+        for para in paragraphs.iter_mut().filter(|para| !para.signature) {
+            for run in para.runs.iter_mut() {
+                if st.font.is_some() && run.style.font == st.font {
+                    run.style.font = None;
+                }
+                if run.style.size == st.size {
+                    run.style.size = None;
+                }
+            }
+        }
+    }
+    if paragraphs.first().is_some_and(|para| !para.signature && para.text() == applied.greeting) {
+        paragraphs.remove(0);
+        if paragraphs.first().is_some_and(|para| !para.signature && para.text().is_empty()) && paragraphs.len() > 1 {
+            paragraphs.remove(0);
+        }
+    }
+    c.body.replace(RichText::from_paragraphs(paragraphs)).map_err(|e| fail(e.to_string()))?;
+    c.note_body_edit();
+    let end = c.body.text().len();
+    put_signature(c, sig.as_ref(), end)?;
+    c.signature_file_warning = warning;
+    c.style = None;
+    Ok(())
+}
+
+/// The recipients changed: a greeting the owner hasn't touched names the new ones, until the
+/// draft is first saved. One he edited stays his, and stops following.
+pub(crate) fn follow_to(s: &mut Session) -> Result<(), CmdError> {
+    let Some((account, to, applied, draft)) = s.compose.as_ref().and_then(|c| Some((c.account, c.to.clone(), c.style.clone()?, c.draft))) else {
+        return Ok(());
+    };
+    let Some(style) = find(s, &applied.key) else { return Ok(()) };
+    let c = compose_mut(s)?;
+    let first = c.body.text().paragraphs().first().map(Paragraph::text);
+    if !applied.follows_to || draft.is_some() || first.as_deref() != Some(applied.greeting.as_str()) {
+        if let Some(st) = c.style.as_mut() {
+            st.follows_to = false;
+        }
+        return Ok(());
+    }
+    let new = greeting(s, &style, account, &to);
+    if new == applied.greeting {
+        return Ok(());
+    }
+    let c = compose_mut(s)?;
+    let mut paragraphs = c.body.text().paragraphs().to_vec();
+    if let Some(para) = paragraphs.first_mut() {
+        let look = para.runs.first().map(|r| r.style.clone()).unwrap_or_default();
+        para.runs = vec![Run::new(new.clone(), look)];
+    }
+    c.body.replace(RichText::from_paragraphs(paragraphs)).map_err(|e| fail(e.to_string()))?;
+    c.note_body_edit();
+    if let Some(st) = c.style.as_mut() {
+        st.greeting = new;
+    }
+    Ok(())
+}
+
+/// The From account changed in a styled message: the new account's block, not its signature.
+pub(crate) fn block_for(s: &Session, account: Id) -> Option<Signature> {
+    let key = s.compose.as_ref()?.style.as_ref()?.key.clone();
+    Some(style_block(s, account, &find(s, &key)?))
+}
+
+/// A new message from `account` starts in the account's style for new mail, when it has one. How
+/// it starts is not a step to undo.
+pub(crate) fn start_in_default(s: &mut Session) -> Result<(), CmdError> {
+    let Some(account) = s.compose.as_ref().filter(|c| c.mode == ComposeMode::New && c.style.is_none()).map(|c| c.account) else { return Ok(()) };
+    let key = s.mailbox.account(account).map(|a| a.writing.new_mail.clone()).unwrap_or_default();
+    let Some(style) = find(s, &key) else { return Ok(()) };
+    apply(s, &style)?;
+    let c = compose_mut(s)?;
+    c.body = mailcraft_model::rich::RichBody::new(c.body.text().clone());
+    Ok(())
+}
+
+/// A draft laid out in a style opens with it: the greeting is the first line as it stands (no
+/// longer following the recipients), and the block from its closing on is the signature again,
+/// so that None still takes it off.
+pub(crate) fn reopened(s: &Session, written: &str, c: &mut Compose) {
+    let Some(style) = find(s, written) else { return };
+    let closing = style
+        .closing
+        .clone()
+        .unwrap_or_else(|| s.mailbox.account(c.account).map_or(mailcraft_model::writing_style::DEFAULT_CLOSING, |a| a.writing.closing()).to_string());
+    let closing = fill(&closing, &fields(s, c.account, ""));
+    let mut paragraphs = c.body.text().paragraphs().to_vec();
+    let Some(at) = paragraphs.iter().rposition(|para| para.text().trim() == closing.trim()) else { return };
+    for para in paragraphs.iter_mut().skip(at) {
+        para.signature = true;
+    }
+    let greeting = paragraphs.first().map(Paragraph::text).unwrap_or_default();
+    c.body = mailcraft_model::rich::RichBody::new(RichText::from_paragraphs(paragraphs));
+    c.style = Some(AppliedStyle { key: style.key, greeting, follows_to: false });
+}

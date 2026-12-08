@@ -209,14 +209,14 @@ pub fn unsaved(s: &Session, c: &Compose) -> bool {
     c.dirty || c.autosaved || draft_gone(s, c)
 }
 
-fn compose_mut(s: &mut Session) -> Result<&mut Compose, CmdError> {
+pub(super) fn compose_mut(s: &mut Session) -> Result<&mut Compose, CmdError> {
     s.compose.as_mut().ok_or_else(|| fail("no message is being written"))
 }
 
 /// The signature `name` names, else that of the sender address `from` when it has one of its
 /// own (#797; a signature that is gone is passed over), else the account's for new messages, or
 /// for replies and forwards when `reply`; `None` when that is none, or one with nothing in it.
-fn chosen_signature(s: &Session, account: Id, from: &str, name: Option<&str>, reply: bool) -> Option<Signature> {
+pub(super) fn chosen_signature(s: &Session, account: Id, from: &str, name: Option<&str>, reply: bool) -> Option<Signature> {
     if let Ok(mut warning) = s.signature_file_warning.lock() {
         *warning = None;
     }
@@ -239,13 +239,13 @@ fn chosen_signature(s: &Session, account: Id, from: &str, name: Option<&str>, re
     s.mailbox.signature(&name).filter(|sig| !sig.plain().trim().is_empty() || !sig.pictures().is_empty() || sig.html().is_some()).cloned()
 }
 
-fn signature_file_warning(s: &Session) -> String {
+pub(super) fn signature_file_warning(s: &Session) -> String {
     s.signature_file_warning.lock().ok().and_then(|mut w| w.take()).unwrap_or_default()
 }
 
 /// Put `sig` in the message as its signature (in place of the one there, else at `at`), or take
 /// it out; and remember what went in, to tell later whether the owner has edited it.
-fn put_signature(c: &mut Compose, sig: Option<&Signature>, at: usize) -> Result<(), CmdError> {
+pub(super) fn put_signature(c: &mut Compose, sig: Option<&Signature>, at: usize) -> Result<(), CmdError> {
     let before = c.body.text().clone();
     c.body.put_signature(sig.map(Signature::body), at).map_err(|e| fail(e.to_string()))?;
     if c.body.text() != &before {
@@ -349,6 +349,8 @@ fn new(s: &mut Session, v: &Value) -> CmdResult {
         start_with(&mut c, sig, end)?;
     }
     let compose = s.open_compose(c)?;
+    // The account's writing style for new mail, when it has one (off unless chosen).
+    super::compose_style::start_in_default(s)?;
     s.view.module = crate::Module::Mail;
     Ok(json!({"composing": true, "compose": compose}))
 }
@@ -1332,7 +1334,7 @@ fn reopened(s: &Session, m: &Message) -> Compose {
     let picture_seq = pictures.iter().map(|p| p.id.saturating_sub(mailcraft_model::pictures::FIRST_ID).saturating_add(1)).max().unwrap_or(0);
     let attachments = quoted_files.unwrap_or_else(|| m.attachments.clone());
     let attachments: Vec<Attachment> = attachments.into_iter().filter(|a| !taken.contains(&a.content_id)).collect();
-    Compose {
+    let mut c = Compose {
         account: m.account,
         // From the sender address it was from, while the account still has it (#797).
         from: s.mailbox.account(m.account).and_then(|a| a.sender_address(&m.from.email)).map(|x| x.email.clone()).unwrap_or_default(),
@@ -1361,7 +1363,10 @@ fn reopened(s: &Session, m: &Message) -> Compose {
         in_reply_to: m.in_reply_to.clone(),
         references: m.references.clone(),
         ..Default::default()
-    }
+    };
+    // Laid out in a writing style, it opens with it.
+    super::compose_style::reopened(s, &m.writing_style, &mut c);
+    c
 }
 
 fn set(s: &mut Session, v: &Value) -> CmdResult {
@@ -1388,6 +1393,8 @@ fn set(s: &mut Session, v: &Value) -> CmdResult {
     // edited the one in it.
     // ponytail: a message that started with no signature gets none; add one when owners ask.
     let swap = match s.compose.as_ref() {
+        // Laid out in a writing style: the new account's block, as the style signs.
+        Some(c) if c.style.is_some() && new_account != c.account && c.signature_unedited() => Some(super::compose_style::block_for(s, new_account)),
         Some(c) if (new_account != c.account || !new_from.eq_ignore_ascii_case(&c.from)) && c.signature_unedited() => {
             Some(chosen_signature(s, new_account, &new_from, None, is_response(c.mode)))
         }
@@ -1459,6 +1466,9 @@ fn set(s: &mut Session, v: &Value) -> CmdResult {
         if !signs(s, &after) {
             compose_mut(s)?.sign = Some(true);
         }
+    }
+    if p::str(v, "to").is_some() {
+        super::compose_style::follow_to(s)?;
     }
     let c = compose_mut(s)?;
     if *c != before {
@@ -2030,6 +2040,7 @@ fn build_as(s: &Session, c: &Compose, strict: bool, message_id: Option<&str>) ->
         read: true,
         importance: c.importance,
         read_receipt: c.read_receipt,
+        writing_style: c.style.as_ref().map(|st| st.key.clone()).unwrap_or_default(),
         sign: c.sign,
         encrypt: c.encrypt,
         follow_up: c.follow_up.map(|plan| {

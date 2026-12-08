@@ -1001,6 +1001,9 @@ pub struct Compose {
     /// out its first picture, and the pictures it carries. `None` when there is none.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub signature: Option<InsertedSignature>,
+    /// The writing style the message is laid out in (`compose.style`); `None` for none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub style: Option<AppliedStyle>,
     /// The pictures put in the text with Insert › Pictures (#547): the text has a picture run for
     /// each it shows (ids from `mailcraft_model::pictures::FIRST_ID`). Those the text no longer
     /// shows stay until a cap needs the room, so that undo can bring one back; none is sent then.
@@ -1101,6 +1104,18 @@ fn is_zero_u32(n: &u32) -> bool {
 
 fn is_zero_u8(n: &u8) -> bool {
     *n == 0
+}
+
+/// The writing style a message being written is laid out in (`compose.style`).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct AppliedStyle {
+    /// The style's key.
+    pub key: String,
+    /// The greeting as it was put in: a first line that still reads so is the style's.
+    pub greeting: String,
+    /// The greeting names the recipients as they change (until the owner edits it).
+    pub follows_to: bool,
 }
 
 /// The signature in a message being written (R4.5): what went in, so that it can be told whether

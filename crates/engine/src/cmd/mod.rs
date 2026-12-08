@@ -42,6 +42,9 @@ mod clock_choice_tests;
 pub mod compose;
 #[cfg(test)]
 mod compose_send_counts_tests;
+pub mod compose_style;
+#[cfg(test)]
+mod compose_style_tests;
 #[cfg(test)]
 mod compose_subject_tests;
 #[cfg(test)]
@@ -238,12 +241,6 @@ pub mod senders;
 mod senders_tests;
 pub mod shared;
 pub mod signature;
-pub mod writing_style;
-#[cfg(test)]
-mod writing_style_tests;
-pub mod compose_style;
-#[cfg(test)]
-mod compose_style_tests;
 #[cfg(test)]
 mod signature_tests;
 pub mod signing;
@@ -272,6 +269,9 @@ mod upcoming_reminders_tests;
 pub mod view;
 #[cfg(test)]
 mod wipe_tests;
+pub mod writing_style;
+#[cfg(test)]
+mod writing_style_tests;
 pub mod writing_tools;
 #[cfg(test)]
 mod writing_tools_tests;

@@ -307,6 +307,7 @@ const CANT_CHANGE_THE_EDITOR: &[(&str, &str)] = &[
     ("insert.businessCard", MESSAGE),
     ("compose.removeAttachment", MESSAGE),
     ("compose.signature", MESSAGE),
+    ("compose.style", MESSAGE),
     ("compose.signatureAsText", MESSAGE),
     ("compose.checkNames", MESSAGE),
     ("compose.replyTo", MESSAGE),
