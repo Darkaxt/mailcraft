@@ -1164,7 +1164,7 @@ fn message(app: &MailApp) -> Tab {
             ],
         ),
         // The reading pane's message into a window of its own (#286; a window's ribbon leaves it out).
-        g("Window", vec![Item::big("popOut", "Pop\nOut", "compose.popOut", no()).at(6, 4)]),
+        g("Window", vec![Item::big("popOut", "Pop\nOut", "compose.popOut", no()).at(6, 3)]),
     ])
 }
 
