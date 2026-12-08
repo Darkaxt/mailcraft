@@ -1339,11 +1339,6 @@ fn auto_replies_job(job: mailcraft_ui_egui::auto_replies::AutoRepliesJob) -> mai
     out
 }
 
-/// What the app needs from the system: native file dialogs, shown without blocking the window
-/// (`file_dialogs`); everything that opens a socket (Send/Receive, signing in, finding a domain's
-/// mail servers, checking an account, asking whether a new version is out), each on a background
-/// thread; and the credential store.
-/// `kept_pictures` is where downloaded pictures are kept between runs, when they are.
 /// Run a Send/Receive of an account on a thread of its own. Mail arrives in pieces as the run
 /// goes (what was sent, then folder by folder), through a channel short enough that a busy
 /// window holds the run back instead of piling pieces up; `cancel` stops it at its next safe place.
@@ -1387,6 +1382,11 @@ fn run_imap(
     rx
 }
 
+/// What the app needs from the system: native file dialogs, shown without blocking the window
+/// (`file_dialogs`); everything that opens a socket (Send/Receive, signing in, finding a domain's
+/// mail servers, checking an account, asking whether a new version is out), each on a background
+/// thread; and the credential store.
+/// `kept_pictures` is where downloaded pictures are kept between runs, when they are.
 fn services(
     file_dialog: Option<file_dialogs::Hook>,
     ctx: egui::Context,
