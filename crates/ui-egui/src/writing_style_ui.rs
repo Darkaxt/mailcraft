@@ -18,7 +18,7 @@ const LOOK_AGAIN: f64 = 2.0;
 struct Looked(Option<f64>);
 
 fn looked_id() -> egui::Id {
-    egui::Id::new("mailcraft-writing-styles-read")
+    egui::Id::unique("mailcraft-writing-styles-read")
 }
 
 /// Read the styles folder again through the host, when it has one: at once the first time, and

@@ -138,7 +138,7 @@ impl Default for Drawing {
 }
 
 fn state(ctx: &egui::Context) -> Arc<Mutex<Drawing>> {
-    ctx.data_mut(|d| d.get_temp_mut_or_default::<Arc<Mutex<Drawing>>>(egui::Id::new("mailcraft-handwriting")).clone())
+    ctx.data_mut(|d| d.get_temp_mut_or_default::<Arc<Mutex<Drawing>>>(egui::Id::unique("mailcraft-handwriting")).clone())
 }
 
 /// Keeps each account's handwritten signature drawn from its font and name: an account that
