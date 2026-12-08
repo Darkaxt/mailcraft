@@ -1114,7 +1114,8 @@ fn message(app: &MailApp) -> Tab {
                 Item::small("attach", "Attach\nFile", "", "ui.attach", no()).at(2, 2),
                 Item::small("open", "Attach Item", "", "compose.attachItem", no()).classic_only(),
                 Item::small_menu("signature", "signature", "Signature", "Signature", Menu::Signature).at(2, 3),
-                Item::small_menu("style", "font", "Style", "Writing Style", Menu::Style).at(2, 3),
+                // New mail only, and less used than Pop Out: it goes behind `…` first.
+                Item::small_menu("style", "font", "Style", "Writing Style", Menu::Style).at(2, 6),
                 Item::small("insertLink", "Link", "Link", "compose.link", no()).checked(look.link && !look.plain).at(2, 3),
             ],
         ),

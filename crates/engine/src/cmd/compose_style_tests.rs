@@ -176,6 +176,33 @@ fn a_reopened_draft_keeps_its_style_and_none_still_works() {
 }
 
 #[test]
+fn what_is_typed_after_a_style_goes_under_the_greeting() {
+    let mut s = session();
+    letter_to_maria(&mut s);
+    run(&mut s, "compose.type", json!({"text": "Hi"}));
+    assert!(
+        plain(&s).starts_with(
+            "Dear Maria,
+
+Hi"
+        ),
+        "{:?}",
+        plain(&s)
+    );
+    run(&mut s, "compose.set", json!({"to": "Maria Lopez <m@x.test>; John Smith <j@x.test>"}));
+    run(&mut s, "compose.type", json!({"text": " there"}));
+    assert!(
+        plain(&s).starts_with(
+            "Dear Maria and John,
+
+Hi there"
+        ),
+        "{:?}",
+        plain(&s)
+    );
+}
+
+#[test]
 fn applying_twice_is_one_application() {
     let mut s = session();
     letter_to_maria(&mut s);

@@ -144,6 +144,9 @@ pub(crate) fn apply(s: &mut Session, style: &WritingStyle) -> Result<(), CmdErro
     let st = look(style);
     let c = compose_mut(s)?;
     c.format = BodyFormat::Html;
+    // The caret stays where it was in the owner's text, after the greeting put before it.
+    let sel = c.body.selection();
+    let mut shift = 0;
     let mut paragraphs = c.body.text().paragraphs().to_vec();
     for para in paragraphs.iter_mut().filter(|para| !para.signature) {
         for run in para.runs.iter_mut().filter(|r| r.table.is_none()) {
@@ -156,6 +159,7 @@ pub(crate) fn apply(s: &mut Session, style: &WritingStyle) -> Result<(), CmdErro
         }
     }
     if paragraphs.first().map(Paragraph::text).as_deref() != Some(greeting.as_str()) {
+        shift = greeting.chars().count() + 2;
         let mut with = vec![Paragraph::new(vec![Run::new(greeting.clone(), st.clone())], ListKind::None), Paragraph::new(Vec::new(), ListKind::None)];
         with.append(&mut paragraphs);
         paragraphs = with;
@@ -165,6 +169,7 @@ pub(crate) fn apply(s: &mut Session, style: &WritingStyle) -> Result<(), CmdErro
         paragraphs.push(Paragraph::new(Vec::new(), ListKind::None));
     }
     c.body.replace(RichText::from_paragraphs(paragraphs)).map_err(|e| fail(e.to_string()))?;
+    c.body.select(sel.anchor + shift, sel.head + shift).map_err(|e| fail(e.to_string()))?;
     c.note_body_edit();
     let end = c.body.text().len();
     put_signature(c, Some(&block), end)?;
@@ -184,6 +189,8 @@ fn take_off(s: &mut Session) -> Result<(), CmdError> {
     let sig = chosen_signature(s, account, &from, None, false);
     let warning = signature_file_warning(s);
     let c = compose_mut(s)?;
+    let sel = c.body.selection();
+    let mut removed = 0;
     let mut paragraphs = c.body.text().paragraphs().to_vec();
     if let Some(st) = &st {
         for para in paragraphs.iter_mut().filter(|para| !para.signature) {
@@ -199,11 +206,15 @@ fn take_off(s: &mut Session) -> Result<(), CmdError> {
     }
     if paragraphs.first().is_some_and(|para| !para.signature && para.text() == applied.greeting) {
         paragraphs.remove(0);
+        removed = applied.greeting.chars().count() + 1;
         if paragraphs.first().is_some_and(|para| !para.signature && para.text().is_empty()) && paragraphs.len() > 1 {
             paragraphs.remove(0);
+            removed += 1;
         }
     }
     c.body.replace(RichText::from_paragraphs(paragraphs)).map_err(|e| fail(e.to_string()))?;
+    let len = c.body.text().len();
+    c.body.select(sel.anchor.saturating_sub(removed).min(len), sel.head.saturating_sub(removed).min(len)).map_err(|e| fail(e.to_string()))?;
     c.note_body_edit();
     let end = c.body.text().len();
     put_signature(c, sig.as_ref(), end)?;
@@ -232,12 +243,17 @@ pub(crate) fn follow_to(s: &mut Session) -> Result<(), CmdError> {
         return Ok(());
     }
     let c = compose_mut(s)?;
+    let sel = c.body.selection();
+    let (old_len, new_len) = (applied.greeting.chars().count(), new.chars().count());
+    // A place after the greeting moves with the text; one inside it stays inside it.
+    let moved = |at: usize| if at > old_len { at - old_len + new_len } else { at.min(new_len) };
     let mut paragraphs = c.body.text().paragraphs().to_vec();
     if let Some(para) = paragraphs.first_mut() {
         let look = para.runs.first().map(|r| r.style.clone()).unwrap_or_default();
         para.runs = vec![Run::new(new.clone(), look)];
     }
     c.body.replace(RichText::from_paragraphs(paragraphs)).map_err(|e| fail(e.to_string()))?;
+    c.body.select(moved(sel.anchor), moved(sel.head)).map_err(|e| fail(e.to_string()))?;
     c.note_body_edit();
     if let Some(st) = c.style.as_mut() {
         st.greeting = new;
@@ -259,7 +275,9 @@ pub(crate) fn start_in_default(s: &mut Session) -> Result<(), CmdError> {
     let Some(style) = find(s, &key) else { return Ok(()) };
     apply(s, &style)?;
     let c = compose_mut(s)?;
+    let sel = c.body.selection();
     c.body = mailcraft_model::rich::RichBody::new(c.body.text().clone());
+    c.body.select(sel.anchor, sel.head).map_err(|e| fail(e.to_string()))?;
     Ok(())
 }
 

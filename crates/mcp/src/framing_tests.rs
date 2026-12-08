@@ -1007,6 +1007,12 @@ const WRITTEN_PARAMS: &[&str] = &[
     // `compose.sign`'s answer: the label of the key the account signs with (#30). The key itself
     // is chosen only in the window (`account.setSigning` is never an agent's).
     "key",
+    // Writing styles: a style's key and font (words of the program's), the closing and the
+    // handwritten name (written).
+    "newMail",
+    "font",
+    "closing",
+    "drawn",
 ];
 
 #[test]
