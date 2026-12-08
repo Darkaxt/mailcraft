@@ -43,7 +43,7 @@ use std::sync::mpsc::TryRecvError;
 
 use mailcraft_engine::cmd::jmap_mail::apply_jmap_mail;
 use mailcraft_model::Id;
-use mailcraft_model::sync::{JmapFetchRequest, JmapMailRequest, SyncPhase};
+use mailcraft_model::sync::{JmapFetchRequest, JmapMailRequest, JmapMailResult, SyncPhase};
 use serde_json::{Value, json};
 
 use crate::{MailApp, MailRun, dialogs};
