@@ -288,7 +288,7 @@ fn a_conversation_with_an_older_unread_qualifying_message_moves_once() {
         in_reply_to: "first@people.example".into(),
         references: vec!["first@people.example".into()],
         subject: "Re: Plans".into(),
-        ..message("someone@else.example", 1, true)
+        ..bulk(message("someone@else.example", 1, false))
     };
     let newest = add(&mut s, inbox, reply);
     let rows = s.rows();
@@ -297,6 +297,50 @@ fn a_conversation_with_an_older_unread_qualifying_message_moves_once() {
     assert_eq!((section[0].id, section[0].for_you, section[0].copy), (newest, Some(Tier::NewSender), COPY));
     // Once in the list below too, as its conversation's row.
     assert_eq!(rows.iter().filter(|r| r.for_you.is_none() && r.members.contains(&older)).count(), 1);
+}
+
+/// Two messages of a conversation from a new sender, both unread.
+fn a_conversation_of_two(s: &mut Session) -> (Id, Id) {
+    s.run("view.allMail", &json!({})).unwrap();
+    s.view.conversations = true;
+    let inbox = inbox(s);
+    let first = Message { message_id: "first@shop.example".into(), subject: "Your order".into(), ..message("ship@shop.example", 1, false) };
+    let older = add(s, inbox, first);
+    let next = Message {
+        message_id: "next@shop.example".into(),
+        in_reply_to: "first@shop.example".into(),
+        references: vec!["first@shop.example".into()],
+        subject: "Re: Your order".into(),
+        date: NOW - 3_600,
+        received: NOW - 3_600,
+        ..message("ship@shop.example", 1, false)
+    };
+    let newest = add(s, inbox, next);
+    (older, newest)
+}
+
+#[test]
+fn reading_a_conversations_newest_message_drops_it_though_an_older_one_is_unread() {
+    let mut s = session();
+    let (older, newest) = a_conversation_of_two(&mut s);
+    assert_eq!(section(&mut s).len(), 1);
+    s.mailbox.message_mut(newest).unwrap().read = true;
+    s.rev += 1;
+    assert!(section(&mut s).is_empty(), "{:?}", section(&mut s));
+    assert!(!s.mailbox.message(older).unwrap().read);
+}
+
+#[test]
+fn an_open_conversation_stays_in_for_you_with_its_messages_under_it() {
+    let mut s = session();
+    let (older, newest) = a_conversation_of_two(&mut s);
+    s.run("mail.expandConversation", &json!({"id": newest})).unwrap();
+    s.rev += 1;
+    let rows = s.rows();
+    let mine: Vec<(Id, u16, Option<Id>)> = rows.iter().take_while(|r| r.for_you.is_some()).map(|r| (r.id, r.copy, r.under)).collect();
+    assert_eq!(mine.first().map(|r| (r.0, r.1)), Some((newest, COPY)), "{mine:?}");
+    assert!(mine.iter().skip(1).all(|r| r.1 == crate::for_you::UNDER_COPY && r.2 == Some(newest)), "{mine:?}");
+    assert!(mine.iter().any(|r| r.0 == older), "{mine:?}");
 }
 
 #[test]

@@ -32,6 +32,8 @@ pub const HEADING: &str = "For you";
 /// Which of its message's rows a row of the section is ([`Row::copy`]): the section is a list of
 /// its own above the list (v0.12.45), and its messages are listed there too, as copy 0.
 pub const COPY: u16 = u16::MAX;
+/// Which of its message's rows a message listed in the section under its open conversation is.
+pub const UNDER_COPY: u16 = u16::MAX - 1;
 
 /// Why a message is in the section. In the order the section lists them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -494,15 +496,25 @@ pub(crate) fn section(s: &Session, out: &mut Vec<Row>) -> usize {
         let kept_tier = before.get(&m.id).copied().filter(|t| kept(&m.id) && (place == Where::AllMail || *t != Tier::Folder));
         folder_tier(m).or_else(|| tier(m, &stats, p, &own, now)).or(kept_tier)
     };
+    // fork: a conversation he has read on from (its newest message opened from For you, owner,
+    // 2026-12-08) no longer brings it back for an older unread message of it.
     let tiers_of = |members: &[Id]| -> Vec<(Tier, Id)> {
-        let mut t: Vec<(Tier, Id)> = members.iter().filter_map(|id| mb.message(*id)).filter_map(|m| tier_of(m).map(|t| (t, m.id))).collect();
+        let seen = members.iter().filter_map(|id| mb.message(*id)).filter(|m| m.read).map(when).max();
+        let mut t: Vec<(Tier, Id)> = members
+            .iter()
+            .filter_map(|id| mb.message(*id))
+            .filter(|m| seen.is_none_or(|seen| when(m) >= seen))
+            .filter_map(|m| tier_of(m).map(|t| (t, m.id)))
+            .collect();
         t.sort();
         t
     };
     let mut candidates: Vec<Candidate> = Vec::new();
     for row in out.iter() {
-        // An open conversation or run, and what is listed under it, aren't the section's.
-        if row.under.is_some() || row.open || mb.message(row.id).is_none_or(|m| m.pinned) {
+        // What is listed under an open conversation or run is its row's: an open one stays in the
+        // section, its messages under it there too (fork, owner, 2026-12-08: opening it there took
+        // it out).
+        if row.under.is_some() || mb.message(row.id).is_none_or(|m| m.pinned) {
             continue;
         }
         let tiers = tiers_of(&row.members);
@@ -547,8 +559,19 @@ pub(crate) fn section(s: &Session, out: &mut Vec<Row>) -> usize {
     if chosen.is_empty() {
         return 0;
     }
-    let mut rows: Vec<Row> =
-        chosen.iter().filter_map(|(i, t)| candidates.get(*i).map(|c| Row { for_you: Some(*t), group: None, copy: COPY, ..c.row.clone() })).collect();
+    let mut rows: Vec<Row> = Vec::new();
+    for (i, t) in &chosen {
+        let Some(c) = candidates.get(*i) else { continue };
+        rows.push(Row { for_you: Some(*t), group: None, copy: COPY, ..c.row.clone() });
+        if c.row.open {
+            rows.extend(out.iter().filter(|r| r.under == Some(c.row.id)).map(|r| Row {
+                for_you: Some(*t),
+                group: None,
+                copy: UNDER_COPY,
+                ..r.clone()
+            }));
+        }
+    }
     if let Some(first) = rows.first_mut() {
         first.group = Some(HEADING.into());
         first.for_you_more = more;

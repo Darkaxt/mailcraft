@@ -865,7 +865,7 @@ fn list(app: &mut MailApp, ui: &mut Ui) {
     // fork: For you's title is the header's while For you lists anything (v0.12.46).
     let for_you = {
         let rows = app.session.rows();
-        let n = rows.iter().take_while(|r| r.for_you.is_some()).count();
+        let n = rows.iter().take_while(|r| r.for_you.is_some()).filter(|r| r.under.is_none()).count();
         (n > 0).then(|| (n, rows.first().is_some_and(|r| r.for_you_more)))
     };
     let show_all_placed = list_header(app, ui, for_you);
@@ -1112,7 +1112,7 @@ fn list_body(app: &mut MailApp, ui: &mut Ui, in_columns: bool, show_all_placed: 
         let first = tops.partition_point(|top| top + row_h < viewport.min.y).saturating_sub(1);
         // (A swipe on a row of For you is For you's: [`for_you_panel`].)
         crate::swipe::reconcile(ui, swipe_scope, |id, copy| {
-            if copy == mailcraft_engine::for_you::COPY {
+            if matches!(copy, mailcraft_engine::for_you::COPY | mailcraft_engine::for_you::UNDER_COPY) {
                 return section_seen.contains(&id);
             }
             main.iter()
@@ -1499,7 +1499,8 @@ fn message_row_content(app: &mut MailApp, ui: &mut Ui, row: &Row, rect: Rect, lo
         });
     }
     // (fork: a row of For you is told from the message's row in the list below.)
-    app.hit.add(if row.copy == mailcraft_engine::for_you::COPY { "forYouMessage" } else { "message" }, row.id, rect);
+    let for_you = matches!(row.copy, mailcraft_engine::for_you::COPY | mailcraft_engine::for_you::UNDER_COPY);
+    app.hit.add(if for_you { "forYouMessage" } else { "message" }, row.id, rect);
     let unread = row.unread > 0;
     // The strip down the left edge is a switch between read and unread. It sits on top of the
     // row, so a click there changes the mark and leaves the selection alone.
@@ -1857,7 +1858,7 @@ fn message_row_content(app: &mut MailApp, ui: &mut Ui, row: &Row, rect: Rect, lo
             marker("forward", t.text_dim);
         }
         // fork: why a row of For you is there (v0.12.45), the first thing before the marks.
-        if let Some(tier) = row.for_you {
+        if let Some(tier) = row.for_you.filter(|_| row.under.is_none()) {
             let start = paint_for_you_tag(p, pos2(x - 4.0, line1), tier, &t);
             app.hit.add("forYouTag", row.id, Rect::from_min_max(pos2(start, line1 - 8.0), pos2(x - 4.0, line1 + 8.0)));
             x = start - 6.0;
