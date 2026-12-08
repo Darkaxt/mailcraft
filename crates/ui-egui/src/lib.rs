@@ -176,6 +176,8 @@ mod font_index;
 mod for_you_view;
 #[cfg(test)]
 mod foreign_sign_in_tests;
+/// Writing styles: the handwritten signature drawn from the account's font and name.
+mod handwriting;
 pub mod signature_files;
 
 #[cfg(test)]
@@ -6563,6 +6565,8 @@ impl MailApp {
         attachment_preview::poll(self, ctx);
         // One-click unsubscribes go one at a time, whatever message is shown (#1207).
         reading::unsubscribe::poll(self);
+        // A writing style's handwritten signature, drawn again when its font or name changes.
+        handwriting::keep_drawn(self, ctx);
         self.apply_language();
         // The system's authorities for mail, once the host has read them: what was checked
         // without them is checked again (#30).

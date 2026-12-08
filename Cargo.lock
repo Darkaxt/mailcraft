@@ -3544,6 +3544,7 @@ dependencies = [
  "serde",
  "serde_json",
  "thiserror 2.0.21",
+ "toml",
 ]
 
 [[package]]
@@ -3726,6 +3727,7 @@ dependencies = [
  "sha2 0.11.1",
  "skrifa 0.50.0",
  "tempfile",
+ "tiny-skia 0.12.0",
  "toml",
  "whatlang",
  "zeroize",
