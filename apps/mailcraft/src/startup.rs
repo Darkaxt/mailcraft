@@ -9,7 +9,6 @@ pub(crate) struct Startup {
     pub files: Vec<String>,
     pub prefs: Option<UiState>,
     pub settings_unread: Option<SettingsUnread>,
-    pub restored: Option<WindowGeometry>,
     pub updates: Option<HostUpdates>,
     pub update_start: mailcraft_ui_egui::updates::UpdateStart,
     pub claimer: Option<single_instance::Claimer>,

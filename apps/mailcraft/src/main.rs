@@ -2156,19 +2156,8 @@ fn main() -> eframe::Result {
         );
     #[cfg(not(any(target_os = "linux", target_os = "freebsd")))]
     let clipboard_keys = false;
-    let startup = startup::Startup {
-        sample,
-        files,
-        prefs,
-        settings_unread,
-        restored,
-        updates: updates.clone(),
-        update_start,
-        claimer,
-        hidden,
-        headless,
-        clipboard_keys,
-    };
+    let startup =
+        startup::Startup { sample, files, prefs, settings_unread, updates: updates.clone(), update_start, claimer, hidden, headless, clipboard_keys };
     if headless {
         return headless::run(startup, guard, mailbox_path, control_port).map_err(|e| eframe::Error::AppCreation(e.into()));
     }
