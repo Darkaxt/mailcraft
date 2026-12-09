@@ -1504,11 +1504,15 @@ fn message_row_content(app: &mut MailApp, ui: &mut Ui, row: &Row, rect: Rect, lo
     let unread = row.unread > 0;
     // The strip down the left edge is a switch between read and unread. It sits on top of the
     // row, so a click there changes the mark and leaves the selection alone.
+    let read_switch = |ui: &mut Ui, at: Rect, tag: &'static str| {
+        ui.interact(at, ui.scope_id().with((tag, key)), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(if unread {
+            tl!("Mark as read")
+        } else {
+            tl!("Mark as unread")
+        })
+    };
     let strip = Rect::from_min_max(rect.min, pos2(rect.min.x + READ_STRIP, rect.max.y));
-    let read_resp = ui
-        .interact(strip, ui.scope_id().with(("msg_read", key)), Sense::click())
-        .on_hover_cursor(egui::CursorIcon::PointingHand)
-        .on_hover_text(if unread { tl!("Mark as read") } else { tl!("Mark as unread") });
+    let read_resp = read_switch(ui, strip, "msg_read");
     app.hit.add("messageRead", row.id, strip);
     let one = app.session.prefs.one_line || in_columns;
     // fork: Folder & subject rows: the folder (the sender, in an Inbox) and the time on the first
@@ -1550,10 +1554,16 @@ fn message_row_content(app: &mut MailApp, ui: &mut Ui, row: &Row, rect: Rect, lo
     };
     let lift = row_tightening(app.session.prefs.tight_spacing, t.dense, one || normal) / 2.0 - drop;
     let (line1, line2) = if one { (line1, line2) } else { (line1 - lift, line2 - lift) };
-    // A conversation's row has an arrow between the read switch and the text (#503): a click opens
-    // or closes it, as Right and Left do.
+    // The unread dot (8.5..15.5 from the row's edge) extends a few points past `strip` (0..12), so
+    // clicking or hovering its right half works as the read switch too while staying clear of a
+    // conversation's arrow (17..29, #2475).
+    let dot_resp = read_switch(ui, Rect::from_min_max(pos2(strip.max.x, line1 - 11.0), pos2(rect.min.x + 16.5, line1 + 11.0)), "msg_read_dot");
+    let read_hovered = read_resp.hovered() || dot_resp.hovered();
+    let read_clicked = read_resp.clicked() || dot_resp.clicked();
+    // A conversation's row has an arrow centered between the unread dot and the text (#503, #2475):
+    // a click opens or closes it, as Right and Left do.
     let conversation = row.conversation();
-    let arrow_rect = Rect::from_min_max(pos2(strip.max.x, line1 - 11.0), pos2(rect.min.x + TEXT_LEFT, line1 + 11.0));
+    let arrow_rect = Rect::from_min_max(pos2(rect.min.x + 17.0, line1 - 11.0), pos2(rect.min.x + 29.0, line1 + 11.0));
     let arrow = conversation.then(|| {
         let tip = match (row.run, row.open) {
             (true, true) => tl!("Hide the messages from this sender"),
@@ -1578,6 +1588,9 @@ fn message_row_content(app: &mut MailApp, ui: &mut Ui, row: &Row, rect: Rect, lo
     let pin_rect = delete_rect.translate(vec2(-(QUICK_TARGET.x + QUICK_GAP), 0.0));
     let flagged = m.flag == FlagStatus::Flagged;
     let pinned = m.pinned;
+    // A completed message keeps its check mark under the pointer, and a click clears it rather
+    // than flagging it again (#2001).
+    let complete = m.flag == FlagStatus::Complete;
     let quick = over.then(|| {
         let pin = ui.interact(pin_rect, ui.scope_id().with(("msg_pin", key)), Sense::click()).on_hover_text(if pinned {
             tl!("Unpin")
@@ -1585,7 +1598,7 @@ fn message_row_content(app: &mut MailApp, ui: &mut Ui, row: &Row, rect: Rect, lo
             tl!("Pin to the top of the list")
         });
         let delete = ui.interact(delete_rect, ui.scope_id().with(("msg_delete", key)), Sense::click()).on_hover_text(tl!("Delete"));
-        let flag = ui.interact(flag_target, ui.scope_id().with(("msg_flag", key)), Sense::click()).on_hover_text(if flagged {
+        let flag = ui.interact(flag_target, ui.scope_id().with(("msg_flag", key)), Sense::click()).on_hover_text(if flagged || complete {
             tl!("Clear flag")
         } else {
             tl!("Flag for follow-up")
@@ -1605,7 +1618,7 @@ fn message_row_content(app: &mut MailApp, ui: &mut Ui, row: &Row, rect: Rect, lo
     let body = Rect::from_min_max(pos2(rect.min.x + ROW_INSET, rect.min.y), pos2(rect.max.x, rect.max.y - 1.0));
     let follow_up = FollowUp::of(&m, &app.session);
     let flag_tint = matches!(follow_up, FollowUp::Flagged | FollowUp::Overdue);
-    let hovered = resp.hovered() || read_resp.hovered() || arrow.as_ref().is_some_and(egui::Response::hovered) || quick.is_some();
+    let hovered = resp.hovered() || read_hovered || arrow.as_ref().is_some_and(egui::Response::hovered) || quick.is_some();
     // The row's layers, bottom up; its coloured text (an unread sender in the accent's colour, an
     // overdue one in red, "[Draft]") is fitted to what they make, which no one colour of the
     // palette is (#1657).
@@ -1690,7 +1703,8 @@ fn message_row_content(app: &mut MailApp, ui: &mut Ui, row: &Row, rect: Rect, lo
     let dot = pos2(body.min.x + 13.0, line1);
     if arrow.is_none() && unread {
         p.circle_filled(dot, 4.0, t.accent);
-    } else if arrow.is_none() && read_resp.hovered() {
+        app.hit.add("messageUnreadDot", row.id, Rect::from_center_size(dot, vec2(8.0, 8.0)));
+    } else if arrow.is_none() && read_hovered {
         p.circle_stroke(dot, 3.5, Stroke::new(1.2, t.selection_edge_unfocused));
     }
     if !selected {
@@ -1733,7 +1747,7 @@ fn message_row_content(app: &mut MailApp, ui: &mut Ui, row: &Row, rect: Rect, lo
             for (resp, at, icon, color) in [
                 (pin, pin_rect, "pin", if pinned { t.icon } else { t.text_dim }),
                 (delete, delete_rect, "delete", t.text_dim),
-                (flag, flag_target, "flag", if flagged { t.icon } else { t.text_dim }),
+                (flag, flag_target, if complete { "complete" } else { "flag" }, if flagged || complete { t.icon } else { t.text_dim }),
             ] {
                 if resp.hovered() {
                     p.rect_filled(at, 4.0, t.pressed);
@@ -1791,7 +1805,7 @@ fn message_row_content(app: &mut MailApp, ui: &mut Ui, row: &Row, rect: Rect, lo
             for (resp, at, icon, color) in [
                 (pin, pin_rect, "pin", if pinned { t.icon } else { t.text_dim }),
                 (delete, delete_rect, "delete", t.text_dim),
-                (flag, flag_target, "flag", if flagged { t.icon } else { t.text_dim }),
+                (flag, flag_target, if complete { "complete" } else { "flag" }, if flagged || complete { t.icon } else { t.text_dim }),
             ] {
                 if resp.hovered() {
                     p.rect_filled(at, 4.0, t.pressed);
@@ -2190,7 +2204,8 @@ fn message_row_content(app: &mut MailApp, ui: &mut Ui, row: &Row, rect: Rect, lo
             return;
         }
         if flag.clicked() {
-            let _ = app.run("mail.toggleFlag", json!({"ids": [row.id]}));
+            let command = if complete { "mail.clearFlag" } else { "mail.toggleFlag" };
+            let _ = app.run(command, json!({"ids": [row.id]}));
         }
     }
     if let Some(arrow) = &arrow
@@ -2200,7 +2215,7 @@ fn message_row_content(app: &mut MailApp, ui: &mut Ui, row: &Row, rect: Rect, lo
         let _ = app.run(command, json!({"id": row.id}));
         return;
     }
-    if read_resp.clicked() {
+    if read_clicked {
         // A conversation is read once all of it is; its newest message makes it unread again.
         let (command, ids) = if unread { ("mail.markRead", row.members.clone()) } else { ("mail.markUnread", vec![row.id]) };
         let _ = app.run(command, json!({"ids": ids}));
@@ -2308,6 +2323,8 @@ fn clicks(app: &mut MailApp, ui: &Ui, resp: &egui::Response, row: &Row, m: &Mess
                 });
             });
         });
+        // Create Rule… and Always Move for this row's message, as Home › Rules has them (#2257).
+        ui.menu_button(tl!("Rules"), |ui| crate::ribbon::rules_menu(ui, app, Some(id)));
         // Gmail's categories, for mail of a Gmail Inbox, where moves between them are on (#911).
         crate::gmail_move::menu(app, ui);
         mi(ui, app, "Archive", "mail.archive", json!({}));
@@ -2334,11 +2351,14 @@ fn clicks(app: &mut MailApp, ui: &Ui, resp: &egui::Response, row: &Row, m: &Mess
         mi(ui, app, "Print…", "file.print", json!({}));
         mi(ui, app, "Save as PDF…", "file.saveAsPdf", json!({}));
         mi(ui, app, "View Source", "mail.viewSource", json!({}));
+        mi(ui, app, "Details", "mail.details", json!({"id": id}));
     });
 }
 
 #[cfg(test)]
 mod account_stripe_tests;
+#[cfg(test)]
+mod complete_quick_tests;
 #[cfg(test)]
 mod density_tests;
 #[cfg(test)]

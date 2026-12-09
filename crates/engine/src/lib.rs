@@ -29,6 +29,7 @@ pub mod aliases;
 pub mod arrivals;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod attachment_pages;
+pub mod attext;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod backup;
 #[cfg(test)]

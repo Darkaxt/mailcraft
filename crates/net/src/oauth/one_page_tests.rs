@@ -25,6 +25,7 @@ const SHARED_CALENDARS: &str = "https://graph.microsoft.com/Calendars.ReadWrite.
 const TASKS: &str = "https://graph.microsoft.com/Tasks.ReadWrite";
 const SETTINGS_WRITE: &str = "https://graph.microsoft.com/MailboxSettings.ReadWrite";
 const FAVORITES: [&str; 2] = ["https://graph.microsoft.com/MailboxConfigItem.Read", "https://graph.microsoft.com/Mail.ReadBasic"];
+const GROUPS: &str = "https://graph.microsoft.com/Group.Read.All";
 
 fn oauth() -> OAuth {
     OAuth { provider: OAuthProvider::Microsoft, client_id: "client-1".into(), ..Default::default() }
@@ -112,7 +113,7 @@ fn the_phones_page_asks_for_the_shared_mailboxes_it_reads_and_nothing_it_keeps_n
 }
 
 #[test]
-fn one_approval_is_exactly_what_the_pages_ask_the_favorites_and_the_directory() {
+fn one_approval_is_exactly_what_the_pages_ask_the_favorites_the_directory_and_reading_groups() {
     let mut asked = BTreeSet::new();
     for resource in [Resource::Mail, Resource::Graph, Resource::GraphMail] {
         for page in [Endpoints::for_resource(&oauth(), resource), Endpoints::for_resource_without_sync(&oauth(), resource)] {
@@ -126,6 +127,8 @@ fn one_approval_is_exactly_what_the_pages_ask_the_favorites_and_the_directory() 
     asked.extend(FAVORITES.iter().map(|p| p.to_string()));
     // And the directory's, asked for by itself too: its page and its token (Add Shared Mailbox).
     asked.extend(words(&format!("{} {}", directory_endpoints(&oauth()).scope, directory_scope())));
+    // (Reading groups, for the calendars of Microsoft 365 groups: a job asks for it by itself.)
+    asked.insert(GROUPS.to_string());
     assert_eq!(words(&admin_scope()), asked);
 }
 

@@ -87,12 +87,23 @@ fn named<'a>(s: &'a mut Session, v: &Value) -> Result<&'a mut Signature, CmdErro
     s.mailbox.signatures.iter_mut().find(|x| x.name.eq_ignore_ascii_case(&name)).ok_or_else(|| failed!("no signature named \"{name}\"", name))
 }
 
+/// The highest picture id `sig` holds: an edit of it gives out only higher ones.
+fn last_picture(sig: &mailcraft_model::signature::Signature) -> u32 {
+    sig.pictures().iter().map(|p| p.id).max().unwrap_or(0)
+}
+
 /// The open signature's text is what `set` gave the signature of that name.
 fn reopen(s: &mut Session, name: &str) {
     let open = s.signature_edit.as_ref().is_some_and(|e| e.signature.name.eq_ignore_ascii_case(name));
     if open && let Some(sig) = s.mailbox.signature(name).cloned() {
         let generation = s.next_signature_editor();
-        s.signature_edit = Some(SignatureEdit { body: RichBody::new(sig.body().clone()), signature: sig, dirty: false, generation });
+        s.signature_edit = Some(SignatureEdit {
+            body: RichBody::new(sig.body().clone()),
+            picture_seq: last_picture(&sig),
+            signature: sig,
+            dirty: false,
+            generation,
+        });
     }
 }
 
@@ -147,7 +158,8 @@ fn open(s: &mut Session, v: &Value) -> CmdResult {
         return done();
     }
     let generation = s.next_signature_editor();
-    s.signature_edit = Some(SignatureEdit { body: RichBody::new(sig.body().clone()), signature: sig, dirty: false, generation });
+    s.signature_edit =
+        Some(SignatureEdit { body: RichBody::new(sig.body().clone()), picture_seq: last_picture(&sig), signature: sig, dirty: false, generation });
     done()
 }
 
@@ -276,7 +288,13 @@ fn close(s: &mut Session, v: &Value) -> CmdResult {
 }
 
 fn set(s: &mut Session, v: &Value) -> CmdResult {
-    let name = clean_name(p::req_str(v, "name")?).ok_or_else(|| bad("`name` is empty"))?;
+    let given = p::req_str(v, "name")?;
+    // (One saved by an earlier version under a name the cleaning would change now, or leave
+    // nothing of, is found by the name as it is written, and keeps it, #454.)
+    let name = match s.mailbox.signature(given) {
+        Some(had) => had.name.clone(),
+        None => clean_name(given).ok_or_else(|| bad("`name` is empty"))?,
+    };
     let body = match (v.get("body"), p::str(v, "html"), p::str(v, "text")) {
         (Some(body), _, _) => serde_json::from_value::<RichText>(body.clone()).map_err(|e| bad(format!("`body` is not rich text: {e}")))?,
         (None, Some(html), _) => {
@@ -427,7 +445,8 @@ fn picture_add(s: &mut Session, v: &Value) -> CmdResult {
         // ponytail: the open one's pictures are first made what its text holds now, so a picture
         // deleted and then brought back by undo is gone; add it again.
         let mut sig = edited(e)?;
-        let id = sig.add_picture(file, bytes, alt, None).map_err(|err| fail(err.to_string()))?;
+        let id = sig.add_picture_after(e.picture_seq, file, bytes, alt, None).map_err(|err| fail(err.to_string()))?;
+        e.picture_seq = id;
         if let Some(at) = at {
             e.body.select(at, at).map_err(|err| fail(err.to_string()))?;
         }

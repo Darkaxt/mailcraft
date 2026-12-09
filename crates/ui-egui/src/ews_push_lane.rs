@@ -658,7 +658,7 @@ impl MailApp {
         }
         let run = &mut self.extra_runs[at];
         let (totals, refused, sent) = (std::mem::take(&mut run.state.totals), run.refused, run.sent.take());
-        self.end_imap_run(account, totals, refused, sent);
+        self.end_imap_run(account, totals, refused, sent, None, false);
     }
 
     /// Take in a piece of the run at `at`; the last one ends it.

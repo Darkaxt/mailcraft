@@ -26,12 +26,12 @@ pub fn specs() -> Vec<CommandSpec> {
     vec![
         CommandSpec::new("rules.add", "Create Rule", "Home › Move", add).params(
             concat!(
-                r#"{"name": string, "conditions": [condition] (at most 20, as exceptions and actions), "exceptions"?: [condition] (any one of them holding leaves the message alone), "actions": [{"type": "moveTo"|"copyTo", "value": folder id} | {"type": "categorize", "value": string} | {"type": "flag"} | {"type": "flagFor", "value": "today"|"tomorrow"|"thisWeek"|"nextWeek"} | {"type": "clearFlag"} | {"type": "clearCategories"} | {"type": "markRead"} | {"type": "setImportance", "value": string} | {"type": "delete"} (to Deleted Items; mail there already stays)], "stop"?: bool, "alert"?: bool (a desktop alert for the mail it acts on as it arrives), "account"?: number (whose arriving mail it is for; 0: every account's; default: the account of the folder in view, a shared mailbox's owner's), "server"?: bool (false keeps it on this computer; true refuses a rule the server can't keep; default: on the server when it can)}, where a condition is {"type": "fromContains"|"toContains"|"subjectContains"|"bodyContains"|"subjectOrBodyContains"|"headerContains", "value": string or [string] (any one of the words)} | {"type": "from"|"sentTo", "value": address or [address]} | {"type": "category", "value": string or [string]} | {"type": "sentOnlyToMe"|"toMe"|"ccMe"|"toOrCcMe"|"notToMe"|"hasAttachment"|"meetingRequest"|"automaticReply"|"flagged"} | {"type": "importance", "value": "high"|"normal"|"low"} | {"type": "sensitivity", "value": "normal"|"personal"|"private"|"confidential"} | {"type": "sizeBetween", "value": {"min": KB, "max": KB}} | {"type": "receivedBetween", "value": {"from"?: "YYYY-MM-DD", "to"?: "YYYY-MM-DD"} (the days in the calendar's time zone, both included)} — on a Microsoft account the rule is kept on its server when the server can do all of it (it then runs there, whether MailCraft is open or not; the sender's and recipients' words are looked for in their addresses alone, as the server does); answers {"id", "keep": "server"|"here"}."#,
+                r#"{"name": string, "conditions": [condition] (at most 20, as exceptions and actions), "exceptions"?: [condition] (any one of them holding leaves the message alone), "actions": [{"type": "moveTo"|"copyTo", "value": folder id} | {"type": "categorize", "value": string} | {"type": "flag"} | {"type": "flagFor", "value": "today"|"tomorrow"|"thisWeek"|"nextWeek"} | {"type": "clearFlag"} | {"type": "clearCategories"} | {"type": "markRead"} | {"type": "setImportance", "value": string} | {"type": "delete"} (to Deleted Items; mail there already stays)], "stop"?: bool, "alert"?: bool (a desktop alert for the mail it acts on as it arrives), "account"?: number (whose arriving mail it is for, an online archive's owner for the archive; 0: every account's; default: the account of the folder in view, a shared mailbox's owner's), "server"?: bool (false keeps it on this computer; true refuses a rule the server can't keep; default: on the server when it can)}, where a condition is {"type": "fromContains"|"toContains"|"subjectContains"|"bodyContains"|"subjectOrBodyContains"|"headerContains", "value": string or [string] (any one of the words)} | {"type": "from"|"sentTo", "value": address or [address]} | {"type": "category", "value": string or [string]} | {"type": "sentOnlyToMe"|"toMe"|"ccMe"|"toOrCcMe"|"notToMe"|"hasAttachment"|"meetingRequest"|"automaticReply"|"flagged"} | {"type": "importance", "value": "high"|"normal"|"low"} | {"type": "sensitivity", "value": "normal"|"personal"|"private"|"confidential"} | {"type": "sizeBetween", "value": {"min": KB, "max": KB}} | {"type": "receivedBetween", "value": {"from"?: "YYYY-MM-DD", "to"?: "YYYY-MM-DD"} (the days in the calendar's time zone, both included)} — on a Microsoft account the rule is kept on its server when the server can do all of it (it then runs there, whether MailCraft is open or not; the sender's and recipients' words are looked for in their addresses alone, as the server does); answers {"id", "keep": "server"|"here"}."#,
                 r#" Also (this computer only): "enabled"?: bool (default true), "runIn"?: folder id (runs only the new rule over that folder at once, before consolidation); conditions {"type": "fromAny", "value": [string]} (up to 200 sender substrings) | {"type": "fromAddresses"|"toAddresses", "value": [string]} (up to 200 exact plain transport sender or To/Cc addresses, ASCII case-insensitive, no display-name matching, 254 UTF-8 bytes each) | {"type": "text", "value": {"field": "from"|"to"|"subject"|"body", "pattern": string, "regex"?: bool, "caseSensitive"?: bool}} (advanced pattern at most 4096 UTF-8 bytes); oversized values are refused, never truncated; those rules stay on this computer. Adjacent compatible sender filing rules consolidate automatically. Answers {"id" (survivor), "keep": "server"|"here", "mergedIds": [retired ids], "execution"?: result}. See docs/local-rules.md."#,
             ),
         ),
         CommandSpec::new("rules.edit", "Edit Rule", "Home › Move", edit).params(
-            r#"{"id": number, "name"?: string, "conditions"?: [condition], "exceptions"?: [condition], "actions"?: [action], "stop"?: bool, "alert"?: bool, "account"?: number (the rule's own; another's is refused), "server"?: bool (true: keep it on its Microsoft account's server, refused when the server can't do all of it; false: keep it on this computer, deleting it from the server or no longer sending it there)} — edit a rule; what isn't given stays, and conditions and actions are as for `rules.add`. A rule kept on the server is changed there, and an edit that adds what the server can't do is refused; one with parts MailCraft doesn't know is switched on or off, moved or deleted only, never rewritten; one whose making the server hasn't answered yet is edited once it has. A rule kept on this computer (fork) also takes the local conditions of `rules.add`, keeps whether it is on, is refused when its filing would compete with another rule's, and merges with compatible ones. Answers {"id"} (kept here: {"id" (survivor), "keep": "here", "enabled", "mergedIds"})"#,
+            r#"{"id": number, "name"?: string, "conditions"?: [condition], "exceptions"?: [condition], "actions"?: [action], "stop"?: bool, "alert"?: bool, "account"?: number (the rule's own, an online archive's owner's for the archive; another's is refused), "server"?: bool (true: keep it on its Microsoft account's server, refused when the server can't do all of it; false: keep it on this computer, deleting it from the server or no longer sending it there)} — edit a rule; what isn't given stays, and conditions and actions are as for `rules.add`. A rule kept on the server is changed there, and an edit that adds what the server can't do is refused; one with parts MailCraft doesn't know is switched on or off, moved or deleted only, never rewritten; one whose making the server hasn't answered yet is edited once it has. A rule kept on this computer (fork) also takes the local conditions of `rules.add`, keeps whether it is on, is refused when its filing would compete with another rule's, and merges with compatible ones. Answers {"id"} (kept here: {"id" (survivor), "keep": "here", "enabled", "mergedIds"})"#,
         ),
         CommandSpec::new("rules.remove", "Delete Rule", "Home › Move", remove).params(r#"{"id": number} — a rule its server has is deleted there too"#),
         CommandSpec::new("rules.preview", "Preview Rules", "Home › Move", preview).reads()
@@ -47,7 +47,7 @@ pub fn specs() -> Vec<CommandSpec> {
         CommandSpec::new("rules.run", "Run Rules Now", "Folder › Clean Up", run)
             .params(r#"{"folder"?: number (default: the folder in view), "id"?: number (that rule alone)} — execute enabled rules for the folder's account, including server rules (not a shared mailbox's folder: the rules leave its mail alone). Answers examined/matched/applied message counts, failed rule count and first 100 failure details (with truncation flag); each failure includes rule/message ids and completedActions. Invalid local destinations pause the rule before any action. Source removal still waits for safe cross-account placement."#),
         CommandSpec::new("rules.fromMessage", "Always Move Messages From", "Home › Move", from_message)
-            .params(r#"{"folder": number, "id"?: number, "server"?: bool (as for `rules.add`)} — a rule moving this sender's mail to the folder, run at once over the mail in the message's folder (not for a shared mailbox's message: its rules are its own); the window opens the New rule builder filled in instead (`ui.dialog` "rules" with "folder")"#)
+            .params(r#"{"folder": number, "id"?: number, "server"?: bool (as for `rules.add`)} — a rule moving this sender's mail to the folder, run at once over the mail in the message's folder (not for a shared mailbox's message: its rules are its own; for an online archive's, its owner's rule); the window opens the New rule builder filled in instead (`ui.dialog` "rules" with "folder")"#)
             .selection(needs_message),
         CommandSpec::new("rules.move", "Move Rule", "Home › Move", move_rule).params(
             r#"{"id": number, "direction": "up"|"down", "account"?: number (the list it is moved in, for a rule for every account; default: the account of the folder in view)} — within its list: the rules its account's server keeps, or those of this computer"#,
@@ -320,7 +320,7 @@ fn condition(v: &Value) -> Result<Condition, CmdError> {
         "category" => {
             // (A name longer than a category's is refused, not cut: an exception for it would never hold.)
             let names: Vec<String> =
-                words_of(v, "categories", MAX_WORD, Words::Categories)?.iter().map(|c| category_name(c)).collect::<Result<_, _>>()?;
+                words_of(v, "categories", MAX_WORD, Words::Categories)?.iter().map(|c| rule_category(c)).collect::<Result<_, _>>()?;
             if names.is_empty() {
                 return Err(bad("category needs a category name"));
             }
@@ -380,7 +380,7 @@ fn action(s: &Session, v: &Value) -> Result<Action, CmdError> {
     Ok(match kind {
         "moveTo" => Action::MoveTo(folder()?),
         "copyTo" => Action::CopyTo(folder()?),
-        "categorize" => Action::Categorize(category_name(p::str(v, "value").unwrap_or(""))?),
+        "categorize" => Action::Categorize(rule_category(p::str(v, "value").unwrap_or(""))?),
         "flag" => alone(v, kind, Action::Flag)?,
         "flagFor" => {
             Action::FlagFor(FlagDue::parse(p::str(v, "value").unwrap_or("")).ok_or_else(|| bad("flagFor is today, tomorrow, thisWeek or nextWeek"))?)
@@ -398,11 +398,11 @@ fn action(s: &Session, v: &Value) -> Result<Action, CmdError> {
 
 /// A category's name as a rule keeps it: one longer than a name can be is refused, not cut, as a
 /// category of that name would be another (#566).
-fn category_name(name: &str) -> Result<String, CmdError> {
-    if name.trim().chars().filter(|c| !c.is_control()).count() > MAX_NAME {
+fn rule_category(name: &str) -> Result<String, CmdError> {
+    if mailcraft_model::remote::is_category_name_cut(name) {
         return Err(bad(format!("a category's name is at most {MAX_NAME} characters")));
     }
-    clean_name(name).ok_or_else(|| bad("a category needs a name"))
+    mailcraft_model::remote::category_name(name).ok_or_else(|| bad("a category needs a name"))
 }
 
 /// A condition or an action that is a yes or no, which takes no `value`: one given `false` (or a
@@ -417,10 +417,12 @@ fn refuse_send_queue(s: &Session, folder: Id) -> Result<(), CmdError> {
 }
 
 /// The account whose own mail a folder's is: a shared mailbox's is its owner's (rules leave a
-/// shared mailbox's mail alone, and are made for the account it is opened through).
+/// shared mailbox's mail alone, and are made for the account it is opened through), and so is an
+/// online archive's, which has no rules of its own (#566, #1818).
 fn own_account(mb: &Mailbox, account: Id) -> Id {
     match mb.account(account) {
         Some(a) if a.is_shared() => mb.owner_of(account).map_or(account, |o| o.id),
+        Some(a) if a.is_archive() => mb.archive_owner(account).map_or(account, |o| o.id),
         _ => account,
     }
 }
@@ -435,7 +437,8 @@ fn rule_account(s: &Session, v: &Value) -> Result<Id, CmdError> {
         return Ok(0);
     }
     let account = match p::id_strict(v, "account")? {
-        Some(account) => account,
+        // (An online archive named: its owner, whose rules are its, #2276.)
+        Some(account) => s.mailbox.rules_owner(account),
         None => s
             .mailbox
             .folder(s.view.folder)
@@ -602,9 +605,12 @@ fn server_cannot_change(mb: &Mailbox, before: &Rule, after: &Rule) -> Option<Not
             })
             .collect()
     };
+    // The actions go to the server whole, with the stop flag: a move or copy they keep has to be
+    // one the server can be told of, or the server's rule would lose it (#2430).
+    let actions_go = after.actions != before.actions || after.stop != before.stop;
     let unchanged = mailcraft_model::same_conditions(&after.conditions, &before.conditions)
         && mailcraft_model::same_conditions(&after.exceptions, &before.exceptions)
-        && after.actions == before.actions
+        && !actions_go
         && after.alert == before.alert;
     if unchanged {
         return None;
@@ -612,7 +618,12 @@ fn server_cannot_change(mb: &Mailbox, before: &Rule, after: &Rule) -> Option<Not
     let probe = Rule {
         conditions: added(&after.conditions, &before.conditions),
         exceptions: added(&after.exceptions, &before.exceptions),
-        actions: after.actions.iter().filter(|a| !before.actions.contains(a)).cloned().collect(),
+        actions: after
+            .actions
+            .iter()
+            .filter(|a| !before.actions.contains(a) || (actions_go && matches!(a, Action::MoveTo(_) | Action::CopyTo(_))))
+            .cloned()
+            .collect(),
         alert: after.alert && !before.alert,
         account: after.account,
         ..Default::default()
@@ -714,11 +725,12 @@ pub(crate) fn rule_for_edit(s: &Session, existing: &Rule, v: &Value) -> Result<R
     if existing.unanswered {
         return Err(fail("the server hasn't said yet whether it made this rule: change it after the next Send/Receive"));
     }
-    // A rule is for the mail it was made for; `account` only says which (the Rules dialog's).
+    // A rule is for the mail it was made for; `account` only says which (the Rules dialog's), an
+    // online archive's being its owner's (#2276).
     // (fork: `0` names a rule for every account's mail, as `rules.add` takes it.)
     let named = if v.get("account").and_then(Value::as_u64) == Some(0) { Some(0) } else { p::id_strict(v, "account")? };
     if let Some(account) = named
-        && account != existing.account
+        && s.mailbox.rules_owner(account) != existing.account
     {
         return Err(fail("a rule stays for the mail of its own account: make a new one for another account's"));
     }
@@ -800,7 +812,8 @@ fn list(s: &mut Session, v: &Value) -> CmdResult {
         return Err(failed!("no folder with id {id}", id));
     }
     let order: Vec<usize> = match p::id_strict(v, "account")? {
-        Some(account) => mb.rules_in_order(account),
+        // (An online archive's: its owner's, which are its rules, #2276.)
+        Some(account) => mb.rules_in_order(mb.rules_owner(account)),
         None => (0..mb.rules.len()).collect(),
     };
     let rules: Vec<Value> = order
@@ -907,7 +920,8 @@ fn classifiable(s: &Session, folder: Id) -> (Vec<Id>, usize) {
 fn run_on(s: &mut Session, folder: Id, only: Option<Id>) -> CmdResult {
     receiving(s, folder)?;
     let (ids, skipped) = classifiable(s, folder);
-    let account = s.mailbox.folder(folder).map_or(0, |f| f.account);
+    // (An online archive's folder: its owner's rules, #2276.)
+    let account = s.mailbox.folder(folder).map_or(0, |f| s.mailbox.rules_owner(f.account));
     // A rule that reads the body reads it whole, and a calendar part: one kept on disk is brought
     // in first (one that can't be read says so in its place, and is matched as that). A calendar
     // part too large to be shown isn't brought in for a rule either.
@@ -1101,7 +1115,9 @@ pub(crate) fn rule_from_message(s: &Session, v: &Value) -> Result<(Rule, Id), Cm
         enabled: true,
         conditions: vec![from],
         actions: vec![Action::MoveTo(folder)],
-        account: m.account,
+        // (An online archive's message: its owner's rule, which it runs over the archive's mail
+        // at once all the same, #2276.)
+        account: own_account(&s.mailbox, m.account),
         ..Default::default()
     };
     place(s, &mut rule, v)?;

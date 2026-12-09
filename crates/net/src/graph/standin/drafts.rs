@@ -93,6 +93,7 @@ pub(super) struct Written {
     pub reply_to: Option<Vec<String>>,
     pub from: Option<String>,
     pub read_receipt: Option<bool>,
+    pub delivery_receipt: Option<bool>,
 }
 
 impl Written {
@@ -105,6 +106,7 @@ impl Written {
             || self.reply_to.is_some()
             || self.from.is_some()
             || self.read_receipt.is_some()
+            || self.delivery_receipt.is_some()
     }
 
     /// Take `name` when it is one of a draft's own parts: whether it was.
@@ -122,6 +124,9 @@ impl Written {
             "from" => self.from = recipients(&Value::Array(vec![value.clone()]), name)?.pop(),
             "isReadReceiptRequested" => {
                 self.read_receipt = Some(value.as_bool().ok_or_else(|| bad("'isReadReceiptRequested' is true or false."))?);
+            }
+            "isDeliveryReceiptRequested" => {
+                self.delivery_receipt = Some(value.as_bool().ok_or_else(|| bad("'isDeliveryReceiptRequested' is true or false."))?);
             }
             _ => return Ok(false),
         }
@@ -153,6 +158,9 @@ impl Written {
         }
         if let Some(read_receipt) = self.read_receipt {
             m.read_receipt = read_receipt;
+        }
+        if let Some(delivery_receipt) = self.delivery_receipt {
+            m.delivery_receipt = delivery_receipt;
         }
     }
 }
