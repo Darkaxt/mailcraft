@@ -4528,7 +4528,7 @@ impl Mailbox {
                         let marked = Some(crate::Marks::of(m));
                         m.rules_waiting = Some(Box::new(crate::RulesWaiting { folder: m.folder, rules, marked, binned, deferred: true, found }));
                     }
-                    return (ran, problems);
+                    return ran;
                 }
             }
         } else {
@@ -4666,9 +4666,6 @@ impl Mailbox {
                             });
                         }
                     }
-                    if let Some(why) = problem {
-                        problems.push((rule.name.clone(), why));
-                    }
                 }
             }
             if rule.stop {
@@ -4689,7 +4686,7 @@ impl Mailbox {
                 m.rules_waiting = Some(Box::new(crate::RulesWaiting { folder: m.folder, rules: waiting, marked, binned, ..Default::default() }));
             }
         }
-        (ran, problems)
+        ran
     }
 
     /// Once a message is here whole, the rules that couldn't tell of it as it arrived have their
@@ -4906,7 +4903,7 @@ impl Mailbox {
         self.validate_rule_actions(actions).map_err(|error| (0, error))?;
         let mut ordered: Vec<&Action> = actions.iter().collect();
         ordered.sort_by_key(|a| a.stage());
-        let (mut did, mut problem) = (false, None);
+        let mut did = false;
         // The categories it was given, for the list of the account it ends up in: a move into
         // another account's folder comes after them ([`Action::stage`]), and so does a copy, for
         // the list of the account the copy is in.
