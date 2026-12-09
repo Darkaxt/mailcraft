@@ -320,9 +320,15 @@ fn follows_the_server(held: bool) {
     let inbox = s.mailbox.folder_of_kind(account, FolderKind::Inbox).unwrap();
     // A message of the server's, filed here in the Outbox though the server has it in the Inbox:
     // not queued here (being sent, or a draft saved from here), so it goes where the server says.
+    // (The fork: the server last listed it in the Outbox too, or it would be a move made here,
+    // which stays where it was put until it goes up.)
+    let outbox_there = s.mailbox.folder(outbox).and_then(|f| f.server.as_ref()).map(|f| f.id.clone()).unwrap_or_default();
     {
         let m = s.mailbox.message_mut(a).unwrap();
         m.folder = outbox;
+        if let Some(server) = m.server.as_mut() {
+            server.folder = outbox_there;
+        }
         if held {
             m.held = "held".into();
         }

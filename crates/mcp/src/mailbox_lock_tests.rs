@@ -70,8 +70,9 @@ fn a_mailbox_an_agent_opens_by_name_is_never_written() {
     let mut owner = sample();
     owner.run("file.saveAs", &json!({"path": x})).unwrap();
     let before = std::fs::read(&x).unwrap();
-    let mut b = Headless::new(sample(), vec![Class::Mailbox]);
-    let pol = Policy { files: Some(FilesDir::new(&d).unwrap()), allow: vec![Class::Mailbox] };
+    // (The fork: opening another mailbox over an unsaved one discards it, which is Delete's.)
+    let mut b = Headless::new(sample(), vec![Class::Mailbox, Class::Delete]);
+    let pol = Policy { files: Some(FilesDir::new(&d).unwrap()), allow: vec![Class::Mailbox, Class::Delete] };
     assert_eq!(err(&mut b, &pol, "open_mailbox", json!({"path": "x.mailcraft"})), None);
     assert_eq!(b.session.path, None);
     b.session.mailbox.accounts[0].name = "Edited by the agent".into();

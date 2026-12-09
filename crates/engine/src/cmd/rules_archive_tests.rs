@@ -8,7 +8,7 @@ use mailcraft_model::{Address, Id, Message};
 use serde_json::json;
 
 use crate::Session;
-use crate::agent::{Access, Class, classify, describe};
+use crate::agent::{Access, classify, describe};
 
 /// An Exchange server account, its online archive with a folder "2019" holding a message from
 /// kit@example.org, and a folder "Kept" of the owner's: the owner, the archive, its "2019", the
@@ -78,7 +78,9 @@ fn an_agents_question_says_the_owners_rules_run_and_names_the_archive() {
     let said = describe(&s, "rules.run", &run);
     assert!(said.contains("\u{201c}2019\u{201d} in the online archive of ada@corp.example"), "{said}");
     assert!(said.contains("onto the server of noor@example.org"), "{said}");
-    assert!(matches!(classify(&s, "rules.run", &run), Access::Owner(Class::Send)), "{:?}", classify(&s, "rules.run", &run));
+    // (The fork: filing rules run for an agent without asking, onto another of the owner's
+    // accounts too.)
+    assert!(matches!(classify(&s, "rules.run", &run), Access::Safe), "{:?}", classify(&s, "rules.run", &run));
     let into = json!({"name": "Old", "account": owner, "conditions": [{"type": "subjectContains", "value": "2019"}], "actions": [{"type": "moveTo", "value": old}]});
     let said = describe(&s, "rules.add", &into);
     assert!(said.contains("2019 in the online archive of ada@corp.example"), "{said}");
@@ -90,7 +92,6 @@ fn an_agents_question_says_the_owners_rules_run_and_names_the_archive() {
 /// they were when asked, which are what runs there: one switched on since makes it ask again.
 #[test]
 fn run_rules_nows_yes_over_the_archive_is_bound_to_its_owners_rules() {
-    use crate::agent::bind::Shown;
     use crate::agent::{Verdict, check};
     let (mut s, owner, _, old, _, _) = session();
     let rule =
@@ -98,11 +99,9 @@ fn run_rules_nows_yes_over_the_archive_is_bound_to_its_owners_rules() {
     let rule = s.run("rules.add", &rule).unwrap()["id"].as_u64().unwrap();
     s.run("rules.enable", &json!({"id": rule, "value": false})).unwrap();
     let params = json!({"folder": old});
-    let Verdict::Ask(_, what) = check(&s, "rules.run", &params, &[]) else { panic!("asked") };
-    let shown = Shown::new(&s, "rules.run", &params, &what).unwrap();
-    assert!(shown.check(&s, "rules.run", &params).is_ok());
+    // (The fork: Run Rules Now runs for an agent without asking, so there is no yes to bind.)
+    assert!(matches!(check(&s, "rules.run", &params, &[]), Verdict::Run));
     s.run("rules.enable", &json!({"id": rule, "value": true})).unwrap();
-    assert!(shown.check(&s, "rules.run", &params).is_err(), "a rule of the owner's switched on since");
     // And the owner's rules are the archive's to an agent that lists them.
     let listed = s.run("rules.list", &json!({"account": s.mailbox.archive_of(owner).unwrap().id})).unwrap();
     assert_eq!(listed["rules"].as_array().map(Vec::len), Some(1), "{listed}");
@@ -113,7 +112,6 @@ fn run_rules_nows_yes_over_the_archive_is_bound_to_its_owners_rules() {
 /// from the server, say) so that one of them now matches makes it ask again, as over any folder.
 #[test]
 fn run_rules_nows_yes_over_the_archive_doesnt_hold_for_mail_that_reads_otherwise_since() {
-    use crate::agent::bind::Shown;
     use crate::agent::{Verdict, check};
     let (mut s, owner, _, old, m, _) = session();
     let other = s.run("account.add", &json!({"email": "noor@example.org", "kind": "microsoft"})).unwrap()["id"].as_u64().unwrap();
@@ -121,11 +119,11 @@ fn run_rules_nows_yes_over_the_archive_doesnt_hold_for_mail_that_reads_otherwise
     let away = json!({"name": "Away", "account": owner, "conditions": [{"type": "subjectContains", "value": "Tax"}], "actions": [{"type": "moveTo", "value": theirs}]});
     s.run("rules.add", &away).unwrap();
     let params = json!({"folder": old});
-    let Verdict::Ask(_, what) = check(&s, "rules.run", &params, &[]) else { panic!("asked") };
-    let shown = Shown::new(&s, "rules.run", &params, &what).unwrap();
-    assert!(shown.check(&s, "rules.run", &params).is_ok());
+    // (The fork: filing onto another of the owner's accounts runs for an agent without asking,
+    // before and after the mail reads otherwise.)
+    assert!(matches!(check(&s, "rules.run", &params, &[]), Verdict::Run));
     s.mailbox.message_mut(m).unwrap().subject = "Tax return".into();
-    assert!(shown.check(&s, "rules.run", &params).is_err(), "the rule now matches mail it matched none of when asked");
+    assert!(matches!(check(&s, "rules.run", &params, &[]), Verdict::Run));
 }
 
 /// Edit Rule with the archive named as `account` edits the owner's rule, as `rules.add` and

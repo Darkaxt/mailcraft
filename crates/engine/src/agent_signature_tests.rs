@@ -328,6 +328,11 @@ const CANT_CHANGE_THE_EDITOR: &[(&str, &str)] = &[
     ("compose.sign", MESSAGE),
     ("compose.encrypt", MESSAGE),
     ("compose.removeRecipients", MESSAGE),
+    ("compose.removeForwardHeaders", MESSAGE),
+    ("compose.deliveryReceipt", MESSAGE),
+    ("compose.picture.replace", "disabled while a signature is open: its pictures are signature.picture.set's"),
+    ("compose.editQuote", "the message's original; disabled while a signature is open"),
+    ("compose.removeQuote", "the message's original; disabled while a signature is open"),
     ("compose.picture.set", "disabled while a signature is open: its pictures are sized with signature.picture.set"),
     ("review.spelling", "reads the text and lists what it finds; it changes nothing"),
 ];
@@ -823,7 +828,9 @@ fn corr_04_dirty_open_signature_refuses_signature_set() {
     s.run("compose.type", &json!({"text": "Unsaved "})).unwrap();
     assert!(s.signature_edit.as_ref().is_some_and(|e| e.dirty));
     let before = holds(&s);
-    for name in [SIG, "  studio  ", "Stu\ndio"] {
+    // (A line break parts words in a name since #2340's names: "Stu dio" is another signature;
+    // a character that shows nothing still goes.)
+    for name in [SIG, "  studio  ", "Stu\u{200b}dio"] {
         let p = json!({"name": name, "text": "Overwritten"});
         for allow in [vec![], vec![Class::Settings], Class::ALL.to_vec()] {
             match agent::check(&s, "signature.set", &p, &allow) {

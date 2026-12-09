@@ -238,7 +238,8 @@ fn always_move_from_an_online_archives_mail_fills_in_its_owners_rule() {
     let (command, params) = f.command();
     let rule = s.run(command, &params).unwrap()["id"].as_u64().unwrap();
     assert_eq!(s.mailbox.rules.iter().find(|r| r.id == rule).map(|r| r.account), Some(owner));
-    assert_eq!(s.run("rules.run", &json!({"folder": old, "id": rule})).unwrap()["matched"], 1);
+    // (The fork: Add runs it over the folder at once, `runIn`.)
+    assert_eq!(s.mailbox.message(m).map(|m| m.folder), Some(kept), "run over the archive's folder as it was added");
 }
 
 /// #2276, CodeRabbit on #2308: the Rules window's Run Rules Now, showing the rules of an online
