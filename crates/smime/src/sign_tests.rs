@@ -30,6 +30,20 @@ pub(crate) struct Random(ring::rand::SystemRandom);
 
 impl rsa::rand_core::TryRng for Random {
     type Error = std::convert::Infallible;
+    fn try_next_u32(&mut self) -> Result<u32, Self::Error> {
+        let mut b = [0u8; 4];
+        self.try_fill_bytes(&mut b)?;
+        Ok(u32::from_le_bytes(b))
+    }
+    fn try_next_u64(&mut self) -> Result<u64, Self::Error> {
+        let mut b = [0u8; 8];
+        self.try_fill_bytes(&mut b)?;
+        Ok(u64::from_le_bytes(b))
+    }
+    fn try_fill_bytes(&mut self, dst: &mut [u8]) -> Result<(), Self::Error> {
+        ring::rand::SecureRandom::fill(&self.0, dst).unwrap();
+        Ok(())
+    }
 }
 
 impl rsa::rand_core::TryCryptoRng for Random {}
@@ -72,8 +86,14 @@ pub(crate) struct Public {
     pub(crate) alg: &'static rcgen::SignatureAlgorithm,
 }
 
-impl rcgen::PublicKeyData for Public {}
-
+impl rcgen::PublicKeyData for Public {
+    fn der_bytes(&self) -> &[u8] {
+        &self.der
+    }
+    fn algorithm(&self) -> &'static rcgen::SignatureAlgorithm {
+        self.alg
+    }
+}
 pub(crate) fn rsa_public(key: &rsa::PrivateKey) -> Public {
     Public { der: key.to_public_key().to_pkcs1_der().unwrap().as_bytes().to_vec(), alg: &rcgen::PKCS_RSA_SHA256 }
 }

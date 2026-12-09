@@ -27,8 +27,11 @@ impl Scratch {
     }
 }
 
-impl Drop for Scratch {}
-
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
 fn roots(scratch: &Scratch) -> Roots {
     let settings = scratch.join("config/mailcraft");
     let attachments = scratch.join("cache/MailCraft/Attachments");

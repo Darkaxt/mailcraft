@@ -83,8 +83,13 @@ struct Fake {
     answers: RefCell<Vec<(u16, &'static str)>>,
 }
 
-impl Http for Fake {}
-
+impl Http for Fake {
+    fn send(&self, request: &Request) -> Result<(u16, Vec<u8>), String> {
+        self.seen.borrow_mut().push((request.step.to_string(), curl_config(request)));
+        let (status, body) = self.answers.borrow_mut().remove(0);
+        Ok((status, body.as_bytes().to_vec()))
+    }
+}
 fn fake(answers: Vec<(u16, &'static str)>) -> Fake {
     Fake { seen: RefCell::new(Vec::new()), answers: RefCell::new(answers) }
 }

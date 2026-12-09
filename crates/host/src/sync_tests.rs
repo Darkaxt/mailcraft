@@ -31,6 +31,9 @@ impl SecretStore for Store {
         self.0.lock().unwrap().insert(key.into(), secret.into());
         Ok(())
     }
+    fn delete(&self, key: &str) {
+        self.0.lock().unwrap().remove(key);
+    }
 }
 
 fn host() -> Host {

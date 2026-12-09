@@ -31,8 +31,14 @@ impl Script {
     }
 }
 
-impl crate::http::HttpExchange for Script {}
-
+impl crate::http::HttpExchange for Script {
+    fn exchange(&self, request: &crate::http::HttpRequest) -> impl Future<Output = Result<crate::http::HttpResponse, crate::http::TransportError>> {
+        self.asked.lock().unwrap().push(String::from_utf8_lossy(request.body()).into_owned());
+        self.repeatable.lock().unwrap().push(request.is_repeatable());
+        let body = self.answers.lock().unwrap().pop_front().unwrap_or_else(|| response("Nothing", ""));
+        ready(Ok(crate::http::HttpResponse::new(200, body.into_bytes())))
+    }
+}
 pub(super) fn ok(operation: &str, items: &str) -> String {
     response(
         operation,

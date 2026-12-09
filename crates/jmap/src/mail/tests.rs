@@ -309,8 +309,12 @@ impl Fake {
     }
 }
 
-impl HttpExchange for Fake {}
-
+impl HttpExchange for Fake {
+    async fn exchange(&self, req: &HttpRequest) -> Reply {
+        self.sent.borrow_mut().push(req.clone());
+        (self.answer)(req)
+    }
+}
 /// The emails `ids`, whole, in `M1`.
 fn emails(ids: &[&str]) -> Value {
     let list: Vec<Value> = ids
