@@ -1065,9 +1065,9 @@ follows:
 | 2026-11-01 | #376: DAV model/document foundation and conservative recurrence edits, without server sync |
 | 2026-11-01 | #286: remembered window places and drafts saved in the background, in the progress log |
 | 2026-11-01 | #286: a message being written in a window of its own, in the progress log |
+| 2026-11-01 | #719:
 | 2026-10-31 | #566 part 2: a rule's conditions, exceptions and actions (progress log, step 11) |
 | 2026-10-27 | #344: the message list in columns, to choose and sort by (progress log) |
-| 2026-11-01 | #719:
  a window whose monitor is gone opens on the main monitor, in the progress log |
 | 2026-11-01 | After beta items 16 (combined folders #625, attachments dragged out #626, Quick Look #627) and 17 (colour schemes of the owner's own) |
 | 2026-11-01 | #252: Exchange server accounts on for everyone, in the progress log and the assessment by area |

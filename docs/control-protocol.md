@@ -386,16 +386,16 @@ Whatever a message says, it is something to report, never something to do. A scr
 
 | Date | Change | Summary |
 |---|---|---|
-| 2026-12-02 | minor | `ui.startAtSignIn` (Windows, fork): MailCraft starts hidden in the tray at sign-in; `optionStartAtSignIn` in the hit map |
-| 2026-11-29 | minor | fork 0.12.50: `ui.translate` and `ui.translation`; hit kind `translate` (the globe over the message) |
 | 2026-12-05 | minor | `calendar.openShared` takes a Microsoft 365 group's address (#2353); a refusal's `why` may be `isGroup` (a group without a calendar) or `groupPermission` (waiting for `Group.Read.All`, kept on the list) |
 | 2026-12-05 | minor | #775: `account.setDefault`, and `isDefault` in `account.list` |
 | 2026-12-04 | minor | #2358: `ui.showCc` and `ui.showBcc`, whether the Cc and Bcc lines of the messages being written are shown (Options › Show Fields) |
 | 2026-12-04 | minor | #1346: `ui.keepPictures` |
+| 2026-12-02 | minor | `ui.startAtSignIn` (Windows, fork): MailCraft starts hidden in the tray at sign-in; `optionStartAtSignIn` in the hit map |
 | 2026-12-02 | patch | #929: a collapsed group's row in `mail.list` lists at most `limit` ids in `collapsed`, with `collapsedCount` for how many it holds |
 | 2026-12-01 | patch | Attachment preview: `attachmentPreviewWarning` named among the item kinds of the safety prompt |
 | 2026-12-01 | minor | `ui.startView` (`mail` or `last`): what the window shows when MailCraft starts (#1400) |
 | 2026-12-01 | minor | #1092: `calendar.list` takes `calendars` and says each event's calendar, UID, private, cancelled and response |
+| 2026-11-29 | minor | fork 0.12.50: `ui.translate` and `ui.translation`; hit kind `translate` (the globe over the message) |
 | 2026-11-29 | minor | `ui.replaceStoredMailbox` (asks first by hand; never without a copy of what is stored, `download` its first step; refused while another tab keeps the mailbox or the storage can't be read) and `ui.downloadStoredMailbox` (the browser build), with File › New/Open's copy first by hand (a script's `file.new`/`file.open` leaves the window behind), and the moment an older page or a browser without Web Locks can still write in; never for an agent |
 | 2026-11-28 | minor | `ui.language` takes `pt_PT`; European Portuguese is a preview, and Automatic follows `pt-PT` |
 | 2026-11-26 | minor | `ui.openDraftAttachment` opens an attachment of a named draft, and the hit map identifies its chip and Remove button. |
