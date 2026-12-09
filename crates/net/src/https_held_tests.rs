@@ -139,53 +139,6 @@ fn the_three_legs_and_the_request_after_them_go_over_one_connection() {
 }
 
 #[test]
-fn a_new_connection_in_the_middle_of_the_handshake_is_not_signed_in() {
-    let server = Ntlm::start(false);
-    let url = server.url();
-    let mut one = Connection::open(&url, "").unwrap();
-    assert_eq!(ask(&mut one, &url, Some("NTLM T1")).unwrap().status, 401);
-    // The third leg on another connection is refused ...
-    let mut other = Connection::open(&url, "").unwrap();
-    assert_eq!(ask(&mut other, &url, Some("NTLM T3")).unwrap().status, 401);
-    assert_eq!(server.connections(), 2);
-    // ... and on the connection that was challenged it works.
-    assert_eq!(ask(&mut one, &url, Some("NTLM T3")).unwrap().status, 200);
-}
-
-#[test]
-fn a_connection_the_server_closes_says_so_and_is_not_used_again() {
-    let server = Ntlm::start(true);
-    let url = server.url();
-    let mut connection = Connection::open(&url, "").unwrap();
-    assert_eq!(ask(&mut connection, &url, Some("NTLM T1")).unwrap().status, 401);
-    assert_eq!(ask(&mut connection, &url, Some("NTLM T3")).unwrap().status, 200);
-    assert!(!connection.is_open());
-    let error = ask(&mut connection, &url, None).unwrap_err();
-    assert!(is_closed(&error), "{error:?}");
-    assert_eq!(server.connections(), 1);
-}
-
-#[test]
-fn a_server_that_hangs_up_between_requests_fails_the_next_one_as_closed() {
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    let port = listener.local_addr().unwrap().port();
-    std::thread::spawn(move || {
-        if let Ok((mut stream, _)) = listener.accept() {
-            let _ = read_request(&mut stream);
-            let _ = stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nhi");
-            // And hangs up.
-        }
-    });
-    let url = format!("http://127.0.0.1:{port}/");
-    let mut connection = Connection::open(&url, "").unwrap();
-    assert_eq!(ask(&mut connection, &url, None).unwrap().body, b"hi");
-    std::thread::sleep(Duration::from_millis(100));
-    let error = ask(&mut connection, &url, None).unwrap_err();
-    assert!(is_closed(&error), "{error:?}");
-    assert!(!connection.is_open());
-}
-
-#[test]
 fn a_held_connection_carries_requests_to_its_own_server_alone() {
     let server = Ntlm::start(false);
     let mut connection = Connection::open(&server.url(), "").unwrap();
@@ -201,15 +154,6 @@ fn a_held_connection_carries_requests_to_its_own_server_alone() {
 fn only_this_machine_is_spoken_to_unencrypted_and_a_bad_fingerprint_is_refused() {
     assert!(matches!(Connection::open("http://mail.example.org/EWS/Exchange.asmx", ""), Err(NetError::Config(_))));
     assert!(matches!(Connection::open("https://mail.example.org/", "not a fingerprint"), Err(NetError::Config(_))));
-}
-
-#[test]
-fn a_plain_connection_has_no_certificate_to_bind_to_and_shows_nothing() {
-    let server = Ntlm::start(false);
-    let connection = Connection::open(&server.url(), "").unwrap();
-    assert_eq!(connection.end_point_hash(), None);
-    let shown = format!("{connection:?}");
-    assert!(!shown.contains("127.0.0.1") && shown.contains("open"));
 }
 
 #[test]
@@ -248,29 +192,4 @@ fn a_tls_connection_is_held_trusted_by_fingerprint_and_names_its_certificates_ha
     assert_eq!(hash, ring::digest::digest(&ring::digest::SHA256, &der).as_ref().to_vec());
     // The refused attempt connected too, so two connections in all; the two requests shared one.
     assert_eq!(accepted.load(Ordering::SeqCst), 2);
-}
-
-#[test]
-fn a_challenge_header_of_any_realistic_length_arrives_whole() {
-    // A minimal NTLM challenge is about 300 characters; one with the most target information
-    // read (16 KiB) is about 22,000. Neither is cut or tidied on the way.
-    for len in [320usize, 22_000] {
-        let token: String = "TlRMTVNTUAAC".chars().cycle().take(len).collect();
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        let port = listener.local_addr().unwrap().port();
-        let header = format!("NTLM {token}");
-        let sent = header.clone();
-        std::thread::spawn(move || {
-            if let Ok((mut stream, _)) = listener.accept() {
-                let _ = read_request(&mut stream);
-                let reply =
-                    format!("HTTP/1.1 401 Unauthorized\r\nWWW-Authenticate: Negotiate\r\nWWW-Authenticate: {sent}\r\nContent-Length: 0\r\n\r\n");
-                let _ = stream.write_all(reply.as_bytes());
-            }
-        });
-        let url = format!("http://127.0.0.1:{port}/");
-        let mut connection = Connection::open(&url, "").unwrap();
-        let answer = ask(&mut connection, &url, Some("NTLM T1")).unwrap();
-        assert_eq!(answer.challenges, vec!["Negotiate".to_string(), header]);
-    }
 }

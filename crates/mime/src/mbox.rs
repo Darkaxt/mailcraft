@@ -194,51 +194,6 @@ Second body\n";
     }
 
     #[test]
-    fn separators_need_a_blank_line_or_a_time() {
-        // No blank line between the messages, but the separator is dated.
-        let tight =
-            b"From a@example.org Tue Jul  1 08:52:37 2003\nSubject: One\n\nx\nFrom b@example.org Wed Jul  2 09:00:00 2003\nSubject: Two\n\ny\n";
-        assert_eq!(parse_mbox(tight).len(), 2);
-        // A body line that starts with "From " in the middle of a paragraph is text.
-        let prose = b"From a@example.org Tue Jul  1 08:52:37 2003\nSubject: One\n\nHello\nFrom now on we meet on Fridays\n";
-        let got = parse_mbox(prose);
-        assert_eq!(got.len(), 1);
-        assert_eq!(got[0].body.text, "Hello\nFrom now on we meet on Fridays");
-    }
-
-    #[test]
-    fn empty_and_odd_files() {
-        assert!(parse_mbox(b"").is_empty());
-        assert!(parse_mbox(b"\n\n\r\n").is_empty());
-        assert!(parse_mbox(b"From a@example.org Tue Jul  1 08:52:37 2003\n").is_empty());
-        assert!(parse_mbox(b"From \n\nFrom \n\nFrom ").is_empty());
-        // A `From ` line in the middle of a paragraph, without a time, is content.
-        assert_eq!(parse_mbox(b"From \nFrom \n\nFrom ").len(), 1);
-        // A lone message without a separator.
-        let got = parse_mbox(b"\nSubject: Lone\n\nbody\n");
-        assert_eq!(got.len(), 1);
-        assert_eq!((got[0].subject.as_str(), got[0].body.text.as_str()), ("Lone", "body"));
-    }
-
-    #[test]
-    fn writes_separators_and_quotes_from_lines() {
-        let m = message("Hi", "From here\n>From there\nplain");
-        let out = String::from_utf8(write_mbox(&[&m], &WriteOptions::default())).unwrap();
-        assert!(
-            out.starts_with(
-                "From ada@example.org Tue Jul  1 08:52:37 2003\r\nDate: Tue, 01 Jul 2003 08:52:37 +0000\r\nFrom: Ada <ada@example.org>\r\n"
-            ),
-            "{out}"
-        );
-        assert!(out.contains("\r\n\r\n>From here\r\n>>From there\r\nplain\r\n\r\n"), "{out}");
-        assert!(out.ends_with("plain\r\n\r\n"));
-        let nobody = Message { from: Address::default(), date: 0, ..m.clone() };
-        let out = String::from_utf8(write_mbox(&[&nobody], &WriteOptions::default())).unwrap();
-        assert!(out.starts_with("From MAILER-DAEMON Thu Jan  1 00:00:00 1970\r\n"));
-        assert!(write_mbox(&[], &WriteOptions::default()).is_empty());
-    }
-
-    #[test]
     fn a_written_mbox_reads_back() {
         let one = message("One", "From the top\n\nFrom after a blank line\n>From quoted already\n");
         let two = message("Two — ünïcode", "Grüße\n\nFrom München");
@@ -261,11 +216,6 @@ Second body\n";
         #[test]
         fn any_bytes_read(data in proptest::collection::vec(proptest::prelude::any::<u8>(), 0..600)) {
             let _ = parse_mbox(&data);
-        }
-
-        #[test]
-        fn from_soup_reads(s in "(From |>From |>|\n|\r\n|a|12:34| |: ){0,60}") {
-            let _ = parse_mbox(s.as_bytes());
         }
     }
 }

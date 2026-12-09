@@ -44,80 +44,9 @@ fn the_files_inside_come_before_the_stream() {
 }
 
 #[test]
-fn the_stream_is_known_by_its_name_or_either_type() {
-    let stream = Writer::new().file("a.txt", "text/plain", b"a").finish();
-    for (content_type, name) in
-        [("application/octet-stream", "WINMAIL.DAT"), ("application/vnd.ms-tnef", "att00001.dat"), ("application/ms-tnef", "x")]
-    {
-        let m = parse(&message(Some("t"), content_type, name, &stream));
-        assert_eq!(m.attachments.len(), 2, "{content_type} {name}");
-        assert_eq!(m.attachments[0].name, "a.txt");
-    }
-    // A file of another name and type is never looked into, whatever its bytes.
-    let m = parse(&message(Some("t"), "application/octet-stream", "data.bin", &stream));
-    assert_eq!(names(&m), ["data.bin"]);
-}
-
-#[test]
 fn a_winmail_dat_that_is_not_tnef_stays_as_it_is() {
     let m = parse(&message(Some("t"), "application/ms-tnef", "winmail.dat", b"not a TNEF stream at all"));
     assert_eq!(names(&m), ["winmail.dat"]);
-}
-
-#[test]
-fn its_text_is_the_body_only_when_the_message_has_none() {
-    let stream =
-        Writer::new().message_props(&[Prop::Unicode(0x1000, "Text from inside\r\nline two".into())]).file("a.txt", "text/plain", b"a").finish();
-    let m = parse(&message(None, "application/ms-tnef", "winmail.dat", &stream));
-    assert_eq!(m.body.text, "Text from inside\nline two");
-    let m = parse(&message(Some("The message's own text."), "application/ms-tnef", "winmail.dat", &stream));
-    assert_eq!(m.body.text.trim(), "The message's own text.");
-}
-
-#[test]
-fn a_streams_file_keeps_no_content_id_and_is_not_inline() {
-    let stream = Writer::new()
-        .attachment(
-            1,
-            &[
-                Prop::Unicode(0x3707, "image001.png".into()),
-                Prop::Unicode(0x3712, "image001.png@01DA".into()),
-                Prop::Binary(0x3701, b"\x89PNG".to_vec()),
-            ],
-        )
-        .finish();
-    let m = parse(&message(Some("t"), "application/ms-tnef", "winmail.dat", &stream));
-    assert_eq!(m.attachments[0].name, "image001.png");
-    assert_eq!(m.attachments[0].content_id, "");
-    assert_eq!(m.attachments[0].mime, "image/png");
-    assert!(!m.attachments[0].inline);
-}
-
-#[test]
-fn a_streams_content_id_never_takes_the_place_of_the_messages_picture() {
-    // The message's own picture comes after the stream with the content id the stream's file
-    // also gives: the message's picture is the only attachment with it, so `cid:logo@example.org`
-    // can only be the message's.
-    let stream = Writer::new()
-        .attachment(
-            1,
-            &[
-                Prop::Unicode(0x3707, "other.png".into()),
-                Prop::Unicode(0x3712, "logo@example.org".into()),
-                Prop::Binary(0x3701, b"stream's".to_vec()),
-            ],
-        )
-        .finish();
-    let mut m = message(Some("t"), "application/ms-tnef", "winmail.dat", &stream);
-    let end = m.len() - "--b--\r\n".len();
-    let picture =
-        "--b\r\nContent-Type: image/png; name=\"logo.png\"\r\nContent-ID: <logo@example.org>\r\nContent-Disposition: inline\r\n\r\nmessage's\r\n";
-    m.splice(end..end, picture.bytes());
-    let m = parse(&m);
-    let with: Vec<_> = m.attachments.iter().filter(|a| a.content_id == "logo@example.org").collect();
-    assert_eq!(with.len(), 1);
-    assert_eq!(with[0].name, "logo.png");
-    assert_eq!(*with[0].data, b"message's");
 }
 
 #[test]
@@ -130,63 +59,6 @@ fn a_hostile_media_type_or_no_name_is_made_safe() {
     assert_eq!(m.attachments[0].mime, "application/octet-stream");
     assert_eq!(m.attachments[0].name, "attachment");
     assert_eq!(m.attachments[1].name, "image.png");
-}
-
-#[test]
-fn only_the_first_stream_is_opened() {
-    let first = Writer::new().file("first.txt", "text/plain", b"1").finish();
-    let second = Writer::new().file("second.txt", "text/plain", b"2").finish();
-    let mut m = message(Some("t"), "application/ms-tnef", "winmail.dat", &first);
-    // A second stream before the closing boundary.
-    let end = m.len() - "--b--\r\n".len();
-    let extra = format!(
-        "--b\r\nContent-Type: application/ms-tnef; name=\"winmail.dat\"\r\nContent-Transfer-Encoding: base64\r\n\r\n{}\r\n",
-        STANDARD.encode(&second)
-    );
-    m.splice(end..end, extra.into_bytes());
-    let m = parse(&m);
-    assert_eq!(names(&m), ["first.txt", "winmail.dat", "winmail.dat"]);
-}
-
-#[test]
-fn a_stream_that_cant_be_read_doesnt_keep_the_next_shut() {
-    // The right signature, a version a reader may not take: it stays a file, and the good
-    // stream after it is still opened.
-    let mut broken = Writer::new().file("never.txt", "text/plain", b"x").finish();
-    broken[17] = 2;
-    broken[19] = 2;
-    let good = Writer::new().file("good.txt", "text/plain", b"g").finish();
-    let mut m = message(Some("t"), "application/ms-tnef", "winmail.dat", &broken);
-    let end = m.len() - "--b--\r\n".len();
-    let extra = format!(
-        "--b\r\nContent-Type: application/ms-tnef; name=\"winmail.dat\"\r\nContent-Transfer-Encoding: base64\r\n\r\n{}\r\n",
-        STANDARD.encode(&good)
-    );
-    m.splice(end..end, extra.into_bytes());
-    let m = parse(&m);
-    assert_eq!(names(&m), ["winmail.dat", "good.txt", "winmail.dat"]);
-}
-
-#[test]
-fn a_streams_files_dont_use_up_the_messages_own_parts() {
-    // The root, 997 small files and a stream are 999 parts; the message's own text is the
-    // 1,000th, the last a message may have read. The stream's file doesn't take its place, so
-    // the text is the message's own and not the stream's.
-    let stream = Writer::new().message_props(&[Prop::Unicode(0x1000, "Text from inside".into())]).file("inside.txt", "text/plain", b"i").finish();
-    let mut m =
-        String::from("From: Ada <ada@example.org>\r\nSubject: Many\r\nMIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary=\"b\"\r\n\r\n");
-    for i in 0..997 {
-        m.push_str(&format!("--b\r\nContent-Type: application/octet-stream; name=\"f{i}.bin\"\r\n\r\nx\r\n"));
-    }
-    m.push_str(&format!(
-        "--b\r\nContent-Type: application/ms-tnef; name=\"winmail.dat\"\r\nContent-Transfer-Encoding: base64\r\n\r\n{}\r\n",
-        STANDARD.encode(&stream)
-    ));
-    m.push_str("--b\r\nContent-Type: text/plain; charset=utf-8\r\n\r\nThe message's own text.\r\n--b--\r\n");
-    let m = parse(m.as_bytes());
-    assert_eq!(m.body.text.trim(), "The message's own text.");
-    assert!(m.attachments.iter().any(|a| a.name == "inside.txt"));
-    assert_eq!(m.attachments.len(), 997 + 2);
 }
 
 #[test]

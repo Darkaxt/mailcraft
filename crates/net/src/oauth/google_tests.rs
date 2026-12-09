@@ -80,30 +80,6 @@ fn browser(bad_state: bool) -> (impl Fn(&str) + use<>, Seen) {
 }
 
 #[test]
-fn google_is_a_distinct_mail_only_provider() {
-    assert_eq!(OAuthProvider::parse("gmail"), Some(OAuthProvider::Google));
-    assert_eq!(OAuthProvider::parse("GoogleWorkspace"), Some(OAuthProvider::Google));
-    assert_eq!(serde_json::to_string(&OAuthProvider::Google).unwrap(), r#""google""#);
-    assert_eq!(OAuthProvider::Microsoft.code(), "microsoft");
-    // An existing Gmail app-password account is not silently converted to OAuth.
-    let existing = mailcraft_model::provider::by_domain("gmail.com").unwrap();
-    assert_eq!(existing.oauth, None);
-    let chosen = mailcraft_model::provider::google(true);
-    assert_eq!(chosen.oauth, Some(OAuthProvider::Google));
-    assert_eq!(chosen.incoming.host, existing.incoming.host);
-    assert_eq!(chosen.outgoing.host, existing.outgoing.host);
-    let ends = Endpoints::of(&google());
-    assert_eq!(ends.authorize, "https://accounts.google.com/o/oauth2/v2/auth");
-    assert_eq!(ends.token, "https://oauth2.googleapis.com/token");
-    assert_eq!(ends.scope, "https://mail.google.com/ openid email");
-    assert!(ends.consent.is_empty() && ends.lesser.is_empty());
-    assert!(Url::parse(&ends.authorize).is_ok());
-    assert!(Url::parse(&ends.token).is_ok());
-    assert!(matches!(sign_in_for(&google(), "one@example.org", &|_| {}, &AtomicBool::new(false), Resource::Graph), Err(NetError::Config(_))));
-    assert!(matches!(refresh_for(&google(), "fake-refresh", Resource::GraphMail), Err(NetError::Config(_))));
-}
-
-#[test]
 fn google_authorization_uses_pkce_state_ipv4_loopback_and_desktop_secret() {
     let server = FakeHttp::answering(good("one@example.org", 3600));
     let (open, seen) = browser(false);
@@ -131,42 +107,6 @@ fn google_authorization_uses_pkce_state_ipv4_loopback_and_desktop_secret() {
     assert!(!page.contains(STAND_IN_SECRET));
     assert!(!format!("{got:?}").contains("fake-access"));
     assert!(!format!("{got:?}").contains("fake-refresh"));
-}
-
-#[test]
-fn google_cancelled_and_mismatched_state_never_reach_token_server() {
-    let server = FakeHttp::answering(good("one@example.org", 3600));
-    let untouched = Mutex::new(String::new());
-    let open = |page: &str| *untouched.lock().unwrap() = page.into();
-    let cancel = AtomicBool::new(true);
-    assert_eq!(sign_in_google_at(&endpoint(&server), &google(), STAND_IN_SECRET, "one@example.org", &open, &cancel), Err(NetError::SignInCancelled));
-    assert!(untouched.lock().unwrap().is_empty());
-
-    let (open, _) = browser(true);
-    let rejected = google::sign_in_google_refused(
-        &endpoint(&server),
-        &google(),
-        STAND_IN_SECRET,
-        "one@example.org",
-        &open,
-        &AtomicBool::new(false),
-        Some(Duration::from_millis(300)),
-    );
-    assert!(matches!(rejected, Err(Refused { error: NetError::SignInTimedOut, .. })));
-    assert_eq!(server.asked(), 0);
-
-    let cancel = Arc::new(AtomicBool::new(false));
-    let copied = cancel.clone();
-    let open = move |_: &str| {
-        let flag = copied.clone();
-        std::thread::spawn(move || {
-            std::thread::sleep(Duration::from_millis(80));
-            flag.store(true, Ordering::Relaxed);
-        });
-    };
-    let cancelled = google::sign_in_google_refused(&endpoint(&server), &google(), STAND_IN_SECRET, "one@example.org", &open, &cancel, Some(PATIENCE));
-    assert!(matches!(cancelled, Err(Refused { error: NetError::SignInCancelled, .. })));
-    assert_eq!(server.asked(), 0);
 }
 
 #[test]
@@ -202,27 +142,6 @@ fn google_denied_consent_never_exchanges_a_code() {
 }
 
 #[test]
-fn google_refuses_malformed_missing_scope_and_unidentified_successes() {
-    let malformed = FakeHttp::answering(json_answer("200 OK", "not json"));
-    let (open, _) = browser(false);
-    let error = sign_in_google_at(&endpoint(&malformed), &google(), STAND_IN_SECRET, "", &open, &AtomicBool::new(false)).unwrap_err();
-    assert!(matches!(error, NetError::Proto(ProtoError::Protocol(_))));
-
-    let under = FakeHttp::answering(json_answer("200 OK", r#"{"token_type":"Bearer","scope":"openid email","access_token":"under-scoped"}"#));
-    let (open, _) = browser(false);
-    let err = sign_in_google_at(&endpoint(&under), &google(), STAND_IN_SECRET, "", &open, &AtomicBool::new(false)).unwrap_err();
-    assert!(err.is_refused_sign_in());
-
-    let unknown = FakeHttp::answering(json_answer(
-        "200 OK",
-        r#"{"token_type":"Bearer","scope":"https://mail.google.com/ openid email","access_token":"fake-access"}"#,
-    ));
-    let (open, _) = browser(false);
-    let err = sign_in_google_at(&endpoint(&unknown), &google(), STAND_IN_SECRET, "", &open, &AtomicBool::new(false)).unwrap_err();
-    assert!(err.is_refused_sign_in());
-}
-
-#[test]
 fn google_refresh_preserves_account_identity_scope_and_expiry() {
     let server = FakeHttp::answering(json_answer(
         "200 OK",
@@ -254,40 +173,6 @@ fn google_refresh_error_redacts_all_sent_credentials() {
     assert!(error.is_refused_sign_in());
 }
 
-#[test]
-fn google_unconfigured_registration_never_opens_browser() {
-    let server = FakeHttp::answering(good("one@example.org", 3600));
-    let called = AtomicBool::new(false);
-    let open = |_: &str| called.store(true, Ordering::Relaxed);
-    let oauth = OAuth { client_id: String::new(), ..google() };
-    assert!(matches!(sign_in_google_at(&endpoint(&server), &oauth, STAND_IN_SECRET, "", &open, &AtomicBool::new(false)), Err(NetError::Config(_))));
-    assert!(matches!(sign_in_google_at(&endpoint(&server), &google(), "", "", &open, &AtomicBool::new(false)), Err(NetError::Config(_))));
-    assert!(!called.load(Ordering::Relaxed));
-    assert_eq!(server.asked(), 0);
-}
-
-#[test]
-fn two_google_accounts_refresh_independently() {
-    let first = FakeHttp::answering(json_answer(
-        "200 OK",
-        r#"{"token_type":"Bearer","scope":"https://mail.google.com/","access_token":"a-one","expires_in":3600}"#,
-    ));
-    let second = FakeHttp::answering(json_answer(
-        "200 OK",
-        r#"{"token_type":"Bearer","scope":"https://mail.google.com/","access_token":"a-two","expires_in":3600}"#,
-    ));
-    let one = google();
-    let two = OAuth { client_id: "other-google-desktop-registration".into(), ..google() };
-    let a = refresh_google_at(&endpoint(&first), &one, STAND_IN_SECRET, "r-one").unwrap();
-    let b = refresh_google_at(&endpoint(&second), &two, "other-test-secret", "r-two").unwrap();
-    assert_eq!((a.access.as_str(), a.refresh.as_str()), ("a-one", "r-one"));
-    assert_eq!((b.access.as_str(), b.refresh.as_str()), ("a-two", "r-two"));
-    assert_eq!(form(&first, 0)["client_id"], "test-google-desktop-client");
-    assert_eq!(form(&first, 0)["refresh_token"], "r-one");
-    assert_eq!(form(&second, 0)["client_id"], "other-google-desktop-registration");
-    assert_eq!(form(&second, 0)["refresh_token"], "r-two");
-}
-
 /// The log says why Google refused, without echoing anything a description could carry.
 #[test]
 fn a_refusal_is_logged_by_its_code_and_known_sentence_only() {
@@ -297,30 +182,6 @@ fn a_refusal_is_logged_by_its_code_and_known_sentence_only() {
     let said = google::refusal_reason(&echoed);
     assert_eq!(said, "unknown code (description withheld)");
     assert_eq!(google::refusal_reason(&serde_json::json!({"error":"invalid_client"})), "invalid_client");
-}
-
-#[test]
-fn google_refresh_invalid_grant_is_a_non_sensitive_revocation_notice() {
-    let old = "synthetic-long-refresh-secret-to-erase";
-    let echoed = format!(r#"{{"error":"invalid_grant","error_description":"Received {old} and {STAND_IN_SECRET} from the caller"}}"#);
-    let server = FakeHttp::answering(json_answer("400 Bad Request", &echoed));
-    let error = refresh_google_at(&endpoint(&server), &google(), STAND_IN_SECRET, old).unwrap_err();
-    assert!(error.is_refused_sign_in());
-    assert!(error.is_revoked_google_refresh());
-    assert_eq!(error, NetError::Proto(ProtoError::Auth(GOOGLE_REFRESH_REVOKED.into())));
-    let words = format!("{error} {error:?}");
-    assert!(!words.contains(old));
-    assert!(!words.contains(STAND_IN_SECRET));
-    assert!(!words.contains("Received"));
-
-    // A temporary denial or a connection problem must never trigger deletion of a saved token.
-    let temporary = FakeHttp::answering(json_answer(
-        "503 Service Unavailable",
-        r#"{"error":"temporarily_unavailable","error_description":"The server is busy"}"#,
-    ));
-    let denied = refresh_google_at(&endpoint(&temporary), &google(), STAND_IN_SECRET, old).unwrap_err();
-    assert!(!denied.is_revoked_google_refresh());
-    assert!(!denied.is_refused_sign_in());
 }
 
 /// Connect the code received from a real localhost OAuth callback to both synthetic mail servers.

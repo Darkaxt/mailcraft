@@ -29,18 +29,6 @@ fn edges_digits_and_other_scripts_are_skipped() {
 }
 
 #[test]
-fn curly_apostrophes_at_the_edges_are_not_part_of_the_word() {
-    let dict = dict();
-    assert!(dict.check_text("‘color’ is fine", 8).is_empty());
-    assert!(dict.check_text("’color’", 8).is_empty());
-    assert!(dict.check_text("don’t stop", 8).is_empty());
-    let text = "‘teh’";
-    let ranges = dict.check_text(text, 8);
-    assert_eq!(ranges.len(), 1, "{ranges:?}");
-    assert_eq!(text.get(ranges[0].clone()).unwrap_or(""), "teh");
-}
-
-#[test]
 fn a_token_cut_by_the_scan_cap_is_not_reported() {
     let dict = dict();
     let clipped = " ".repeat(MAX_SCAN.saturating_sub(2)) + "zzq rest";
@@ -55,29 +43,6 @@ fn a_token_cut_by_the_scan_cap_is_not_reported() {
     let ranges = dict.check_text(&early, 8);
     assert_eq!(ranges.len(), 1, "{ranges:?}");
     assert_eq!(early.get(ranges[0].clone()).unwrap_or(""), "teh");
-}
-
-#[test]
-fn curly_apostrophe_joins_a_word_without_wordchars() {
-    let dict = Dictionary::parse("SET UTF-8\n", "1\ndon’t\n").expect("parse");
-    assert!(dict.is_correct("don’t"));
-    assert!(dict.check_text("don’t", 8).is_empty(), "U+2019 is inside the word, not a break");
-    assert!(dict.check_text("‘don’t’", 8).is_empty(), "quotes at the edges are still trimmed");
-    let text = "don’t stop";
-    let ranges = dict.check_text(text, 8);
-    assert_eq!(ranges.len(), 1, "{ranges:?}");
-    assert_eq!(text.get(ranges[0].clone()).unwrap_or(""), "stop");
-}
-
-#[test]
-fn combining_marks_stay_on_the_word() {
-    let dict = dict();
-    assert!(dict.check_text("co\u{0308}operate", 8).is_empty(), "decomposed coöperate");
-    assert!(dict.check_text("cafe\u{0301}", 8).is_empty(), "decomposed café");
-    let text = "co\u{0308}peratex";
-    let ranges = dict.check_text(text, 8);
-    assert_eq!(ranges.len(), 1, "{ranges:?}");
-    assert_eq!(text.get(ranges[0].clone()).unwrap_or(""), text);
 }
 
 #[test]

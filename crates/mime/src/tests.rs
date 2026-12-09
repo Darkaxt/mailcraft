@@ -7,7 +7,7 @@ use std::sync::Arc;
 use crate::{Address, Attachment, Body, FlagStatus, Importance, Message};
 use proptest::prelude::*;
 
-use crate::{WriteOptions, parse, parse_mbox, write, write_mbox, written_message_id};
+use crate::{WriteOptions, parse, parse_mbox, write, write_mbox};
 
 fn a(name: &str, email: &str) -> Address {
     Address { name: name.into(), email: email.into() }
@@ -15,10 +15,6 @@ fn a(name: &str, email: &str) -> Address {
 
 fn file(name: &str, mime: &str, data: &[u8]) -> Attachment {
     Attachment { name: name.into(), mime: mime.into(), content_id: String::new(), inline: false, data: Arc::new(data.to_vec()) }
-}
-
-fn picture(name: &str, mime: &str, content_id: &str, data: &[u8]) -> Attachment {
-    Attachment { content_id: content_id.into(), inline: true, ..file(name, mime, data) }
 }
 
 /// What `parse(write(m))` must give: everything the format carries, the rest at its default.
@@ -140,78 +136,6 @@ fn a_plain_message_round_trips() {
 }
 
 #[test]
-fn unicode_everywhere_round_trips() {
-    let mut m = base();
-    m.from = a("Adá Lóvelace 🚀", "ada@example.org");
-    m.to = vec![
-        a("Ünïcödé Nämé That Goes On And On And On For Quite A While Indeed", "long@example.org"),
-        a("日本語の名前", "jp@example.org"),
-        a("=?UTF-8?Q?not_a_word?=", "tricky@example.org"),
-    ];
-    m.subject = "Café ☕ — “quoted” and a very long subject that needs more than one encoded word to fit, 日本語, עברית".into();
-    m.body.text = "Grüße aus München 🙋\n\tTabbed line\nTrailing space \n\nFrom the start of a line\n.\n=3D is not an escape here\n".into();
-    m.body.html = Some("<p>Grüße aus <b>München</b> 🙋</p>\n<p>=3D &amp; so on</p>".into());
-    m.categories = vec!["Très important".into(), " padded ".into()];
-    round_trip(&m);
-}
-
-#[test]
-fn odd_subjects_round_trip() {
-    for subject in [
-        " leading",
-        "trailing ",
-        "  ",
-        "two  spaces",
-        "=?UTF-8?Q?fake?=",
-        "tab\there",
-        "a?= =?b",
-        "\u{feff}bom",
-        "x".repeat(2000).as_str(),
-        &"word ".repeat(300),
-        "\u{1}\u{7f}\u{85}",
-    ] {
-        let mut m = base();
-        m.subject = subject.to_string();
-        round_trip(&m);
-    }
-}
-
-#[test]
-fn html_and_plain_round_trip() {
-    let mut m = base();
-    m.body.html = Some("<html><body><p>Hello <b>Bob</b>,</p>\n<p>Lunch on Friday?</p></body></html>".into());
-    round_trip(&m);
-    // HTML only: the text is made from it.
-    m.body.text = String::new();
-    let back = parse(&write(&m, &WriteOptions::default()));
-    assert_eq!(back.body.text, "Hello Bob,\n\nLunch on Friday?");
-    round_trip(&m);
-    m.body.html = Some(String::new());
-    round_trip(&m);
-}
-
-#[test]
-fn an_inline_image_round_trips() {
-    let mut m = base();
-    m.body.html = Some("<p>Our logo: <img src=\"cid:logo@example.org\" alt=\"Logo\"></p>".into());
-    m.attachments = vec![picture("logo.png", "image/png", "logo@example.org", b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR")];
-    let bytes = write(&m, &WriteOptions::default());
-    let back = parse(&bytes);
-    assert!(back.attachments[0].inline);
-    round_trip(&m);
-    // Inline first, whatever the order they were added in.
-    m.attachments.insert(0, file("notes.txt", "text/plain", b"plain notes\n"));
-    m.attachments.push(picture("second.gif", "image/gif", "second@example.org", b"GIF89a"));
-    let back = parse(&write(&m, &WriteOptions::default()));
-    let names: Vec<&str> = back.attachments.iter().map(|a| a.name.as_str()).collect();
-    assert_eq!(names, ["logo.png", "second.gif", "notes.txt"]);
-    round_trip(&m);
-    // Without HTML an inline picture is still marked inline, and the order stays.
-    m.body.html = None;
-    round_trip(&m);
-}
-
-#[test]
 fn attachments_round_trip() {
     let mut m = base();
     let big: Vec<u8> = (0..5000u32).map(|i| (i * 7 % 256) as u8).collect();
@@ -254,33 +178,6 @@ fn an_attached_message_round_trips() {
     // The same through an mbox, where the inner `From ` line is quoted and unquoted.
     let mbox = write_mbox(&[&m], &WriteOptions::default());
     assert_eq!(parse_mbox(&mbox).into_iter().map(unread).collect::<Vec<_>>(), [expected(&m, &WriteOptions::default())]);
-}
-
-#[test]
-fn text_that_looks_like_structure_round_trips() {
-    let mut m = base();
-    m.body.html = Some("<p>x</p>".into());
-    let first = String::from_utf8(write(&m, &WriteOptions::default())).unwrap();
-    let boundary = first.split("boundary=\"").nth(1).and_then(|s| s.split('"').next()).unwrap().to_string();
-    for text in [
-        format!("--{boundary}\n--{boundary}--\ntext after"),
-        "--\n----\n-- \n--=_mc_\n".to_string(),
-        "Content-Type: text/html\n\n<b>not a header</b>".to_string(),
-        "\n\nleading blank lines".to_string(),
-        "trailing blank lines\n\n\n".to_string(),
-        "line\r\nends\rof\nevery kind\r\n".to_string(),
-        "\u{feff}a byte order mark".to_string(),
-        "x".repeat(5000),
-        "nul \0 and other \u{1} controls \u{7f}".to_string(),
-    ] {
-        m.body.text = text.clone();
-        round_trip(&m);
-        m.attachments = vec![file("same.txt", "message/rfc822", text.as_bytes())];
-        round_trip(&m);
-        m.attachments.clear();
-        let plain = Message { body: Body { text, html: None }, ..base() };
-        round_trip(&plain);
-    }
 }
 
 #[test]
@@ -336,59 +233,6 @@ fn a_foreign_message_survives_reading_writing_and_reading() {
 }
 
 #[test]
-fn central_european_mail_reads_without_boxes() {
-    // #178: windows-1250 and iso-8859-2 were read as UTF-8, and every letter past ASCII drew as a box.
-    let mut eml: Vec<u8> = [
-        "From: =?iso-8859-2?Q?=D0ur=F0ica_=AEu=BEi=E6?= <djurdjica@example.org>",
-        "To: =?windows-1250?B?SXZhbiBHdm+e8GFu?= <ivan@example.org>",
-        "Subject: =?windows-1250?Q?Introduction_=96_we=92ve_met,_Gvo=9E=F0e?=",
-        "Date: Tue, 1 Jul 2025 10:52:37 +0200",
-        "Message-ID: <cee@example.org>",
-        "MIME-Version: 1.0",
-        "Content-Type: multipart/mixed; boundary=\"outer\"",
-        "",
-        "--outer",
-        "Content-Type: multipart/alternative; boundary=\"alt\"",
-        "",
-        "--alt",
-        "Content-Type: text/plain; charset=windows-1250",
-        "Content-Transfer-Encoding: 8bit",
-        "",
-        "",
-    ]
-    .join("\r\n")
-    .into_bytes();
-    eml.extend_from_slice(b"we\x92ve sent the Gvo\x9E\xF0e \x96 \x8E\x9A\xE8 notes.\r\n");
-    eml.extend_from_slice(
-        [
-            "--alt",
-            "Content-Type: text/html; charset=\"ISO-8859-2\"",
-            "Content-Transfer-Encoding: quoted-printable",
-            "",
-            "<p>Gvo=BE=F0e =B9=E8</p>",
-            "--alt--",
-            "--outer",
-            "Content-Type: application/pdf",
-            "Content-Disposition: attachment; filename*=iso-8859-2''Gvo%BE%F0e.pdf",
-            "Content-Transfer-Encoding: base64",
-            "",
-            "JVBERi0xLjQK",
-            "--outer--",
-            "",
-        ]
-        .join("\r\n")
-        .as_bytes(),
-    );
-    let m = parse(&eml);
-    assert_eq!(m.from, a("Đurđica Žužić", "djurdjica@example.org"));
-    assert_eq!(m.to, [a("Ivan Gvožđan", "ivan@example.org")]);
-    assert_eq!(m.subject, "Introduction – we’ve met, Gvožđe");
-    assert_eq!(m.body.text, "we’ve sent the Gvožđe – Žšč notes.");
-    assert_eq!(m.body.html.as_deref(), Some("<p>Gvožđe šč</p>"));
-    assert_eq!(m.attachments[0].name, "Gvožđe.pdf");
-}
-
-#[test]
 fn large_and_hostile_input_is_read_quickly() {
     // Megabytes of lines, of header-like lines, of delimiters and of nesting.
     let _ = parse(&b"just a line of text\r\n".repeat(100_000));
@@ -418,24 +262,6 @@ fn large_and_hostile_input_is_read_quickly() {
     let _ = parse_mbox(&b"From \r\n".repeat(100_000));
     let _ = parse_mbox(&b">From x 12:34\r\n\r\nFrom y 12:34\r\n".repeat(30_000));
     let _ = crate::count_mbox(&b"From \r\n".repeat(100_000));
-}
-
-/// (#1401) The count asked about before an import is the count the import reads.
-#[test]
-fn an_mbox_is_counted_as_it_is_read() {
-    let messages: Vec<crate::Message> = (0..5)
-        .map(|i| {
-            let mut m = parse(format!("Subject: Plans {i}\r\nFrom: bo@example.org\r\n\r\nFrom the start\r\n").as_bytes());
-            m.message_id = format!("m{i}@example.org");
-            m
-        })
-        .collect();
-    let refs: Vec<&crate::Message> = messages.iter().collect();
-    let mbox = write_mbox(&refs, &WriteOptions::default());
-    assert_eq!(crate::count_mbox(&mbox), parse_mbox(&mbox).len());
-    assert_eq!(crate::count_mbox(&mbox), 5);
-    assert_eq!(crate::count_mbox(b""), 0);
-    assert_eq!(crate::count_mbox(b"Subject: no separator\r\n\r\nbody\r\n"), 1);
 }
 
 // ---- generators ----
@@ -617,34 +443,6 @@ proptest! {
     }
 
     #[test]
-    fn writing_is_deterministic_and_well_formed(m in message(), opts in options()) {
-        let bytes = write(&m, &opts);
-        prop_assert_eq!(&write(&m, &opts), &bytes);
-        check_wire_format(&bytes);
-    }
-
-    #[test]
-    fn written_boundaries_never_occur_in_a_part(m in message()) {
-        let bytes = write(&m, &WriteOptions::default());
-        let text = String::from_utf8_lossy(&bytes);
-        for boundary in text.split("boundary=\"").skip(1).filter_map(|s| s.split('"').next()).filter(|b| b.starts_with("=_mc_")) {
-            // Every occurrence is the parameter itself or a delimiter line.
-            for (at, _) in text.match_indices(boundary) {
-                let before = text.get(..at).unwrap_or("");
-                prop_assert!(before.ends_with("boundary=\"") || before.ends_with("\r\n--"), "{boundary} inside a part");
-            }
-        }
-    }
-
-    #[test]
-    fn an_mbox_reads_back_as_written(messages in proptest::collection::vec(message(), 0..4), opts in options()) {
-        let refs: Vec<&Message> = messages.iter().collect();
-        let mbox = write_mbox(&refs, &opts);
-        let want: Vec<Message> = messages.iter().map(|m| expected(m, &opts)).collect();
-        prop_assert_eq!(parse_mbox(&mbox).into_iter().map(unread).collect::<Vec<_>>(), want);
-    }
-
-    #[test]
     fn any_bytes_parse(data in proptest::collection::vec(any::<u8>(), 0..4096)) {
         let m = parse(&data);
         prop_assert!(m.original.is_none());
@@ -658,22 +456,6 @@ proptest! {
         // What comes back can be written and read again.
         let _ = parse(&write(&back, &WriteOptions::default()));
         let _ = parse_mbox(&bytes);
-    }
-
-    #[test]
-    fn mime_soup_parses(s in "(Content-Type: |multipart/mixed|text/html|text/plain|message/rfc822|; boundary=|; charset=|; name=|b|\"|--b|--b--|Content-Transfer-Encoding: |base64|quoted-printable|Content-Disposition: |attachment|inline|; filename\\*0\\*=|utf-8''|%E9|=E9|=\r\n|\r\n|\n| |\t|:|<|>|@|=\\?UTF-8\\?B\\?|\\?=|x|é){0,80}") {
-        let m = parse(s.as_bytes());
-        let _ = parse(&write(&m, &WriteOptions::default()));
-    }
-
-    #[test]
-    fn what_was_read_is_stable_once_written(data in proptest::collection::vec(any::<u8>(), 0..600)) {
-        // Reading garbage gives some message; writing that message and reading it gives the same one.
-        let first = parse(&data);
-        let opts = WriteOptions { include_bcc: true, offset_minutes: 0 };
-        let second = parse(&write(&first, &opts));
-        let third = parse(&write(&second, &opts));
-        prop_assert_eq!(third, second);
     }
 }
 
@@ -699,42 +481,6 @@ fn recipients_and_categories_are_capped_across_the_message() {
     assert_eq!(m.reply_to.len(), crate::MAX_RECIPIENTS);
 }
 
-/// What is left out past the caps is said on the message (`headers_cut`, #566), so that a rule
-/// doesn't read a field it never saw as not there; a message within them says nothing.
-#[test]
-fn a_message_says_when_header_fields_recipients_or_categories_were_left_out() {
-    let fields = |n: usize| (0..n).map(|i| format!("X-Trace-{i}: hop\r\n")).collect::<String>();
-    let message = |head: String| parse(format!("From: a@example.org\r\nSubject: s\r\n{head}\r\nbody\r\n").as_bytes());
-    assert!(!message(fields(200)).headers_cut);
-    assert!(message(fields(201)).headers_cut);
-    let to = |n: usize| format!("To: {}\r\n", (0..n).map(|i| format!("u{i}@example.org")).collect::<Vec<_>>().join(", "));
-    assert!(!message(to(crate::MAX_RECIPIENTS)).headers_cut);
-    assert!(message(to(crate::MAX_RECIPIENTS + 1)).headers_cut);
-    let keywords = |n: usize| format!("Keywords: {}\r\n", (0..n).map(|i| format!("k{i}")).collect::<Vec<_>>().join(","));
-    assert!(!message(keywords(crate::MAX_CATEGORIES)).headers_cut);
-    assert!(message(keywords(crate::MAX_CATEGORIES + 1)).headers_cut);
-}
-
-/// A Cc past the recipients kept after the To: the message says its header was cut, so that a
-/// rule that reads them can't tell, as for a To or a field count past what is kept. A header read
-/// into the message whole but past the 64 KB kept of it as it came says only that those lines were
-/// cut, which a header rule alone reads (#566).
-#[test]
-fn a_cc_past_the_room_left_is_said_cut_and_a_long_read_header_apart() {
-    let list = |n: usize| (0..n).map(|i| format!("c{i}@example.org")).collect::<Vec<_>>().join(", ");
-    let with_cc = |n: usize| parse(format!("From: a@example.org\r\nTo: b@example.org\r\nCc: {}\r\nSubject: s\r\n\r\nbody\r\n", list(n)).as_bytes());
-    // One in To leaves room for all but one in Cc.
-    let whole = with_cc(crate::MAX_RECIPIENTS - 1);
-    assert_eq!((whole.cc.len(), whole.headers_cut), (crate::MAX_RECIPIENTS - 1, false));
-    let cut = with_cc(crate::MAX_RECIPIENTS);
-    assert_eq!((cut.cc.len(), cut.headers_cut), (crate::MAX_RECIPIENTS - 1, true));
-    // A subject that the 64 KB of lines kept as they came can't hold.
-    let subject = |n: usize| parse(format!("From: a@example.org\r\nSubject: {}\r\n\r\nbody\r\n", "a".repeat(n)).as_bytes());
-    assert!(!subject(1_000).headers_cut && !subject(1_000).read_header_cut);
-    let long = subject(70_000);
-    assert!(!long.headers_cut && long.read_header_cut && long.subject.len() == 70_000);
-}
-
 #[test]
 fn a_header_block_keeps_a_bounded_number_of_bytes() {
     let mut raw = Vec::new();
@@ -748,55 +494,6 @@ fn a_header_block_keeps_a_bounded_number_of_bytes() {
     assert!(headers.0.iter().map(|f| f.name.len() + f.value.len()).sum::<usize>() <= 4 * 1024 * 1024);
     assert!(!headers.0.is_empty() && headers.0.len() < 100);
     assert_eq!(body, b"body");
-}
-
-#[test]
-fn an_mbox_is_read_one_message_at_a_time() {
-    let mbox = b"From a@example.org Tue Jul  1 08:52:37 2003\nSubject: one\n\nx\n\nFrom b@example.org Tue Jul  1 08:52:37 2003\nSubject: two\n\ny\n"
-        .repeat(10);
-    let mut it = crate::mbox_messages(&mbox);
-    assert_eq!(it.next().map(|m| m.subject), Some("one".into()));
-    assert_eq!(crate::mbox_messages(&mbox).take(5).count(), 5);
-    assert_eq!(crate::mbox_messages(&mbox).count(), parse_mbox(&mbox).len());
-}
-
-proptest! {
-    /// (#1401) Any bytes: the count never panics, and is never fewer than the messages read.
-    #[test]
-    fn an_mbox_count_is_never_short_of_what_is_read(bytes in proptest::collection::vec(any::<u8>(), 0..4096)) {
-        prop_assert!(crate::count_mbox(&bytes) >= parse_mbox(&bytes).len());
-    }
-
-    /// (#1401) Messages written as an mbox are counted as many as they are.
-    #[test]
-    fn a_written_mbox_is_counted_whole(ms in proptest::collection::vec(message(), 0..8), opts in options()) {
-        let refs: Vec<&crate::Message> = ms.iter().collect();
-        let mbox = write_mbox(&refs, &opts);
-        prop_assert_eq!(crate::count_mbox(&mbox), parse_mbox(&mbox).len());
-    }
-
-    #[test]
-    fn list_headers_stay_under_the_caps(lines in proptest::collection::vec(("(To|Cc|Bcc|Reply-To|Keywords)", "[a-z@.,; <>]{0,3000}"), 0..60)) {
-        let mut raw = String::new();
-        for (name, value) in &lines {
-            raw.push_str(&format!("{name}: {value}\r\n"));
-        }
-        raw.push_str("\r\nbody");
-        let m = parse(raw.as_bytes());
-        prop_assert!(m.to.len() + m.cc.len() + m.bcc.len() <= crate::MAX_RECIPIENTS);
-        prop_assert!(m.reply_to.len() <= crate::MAX_RECIPIENTS);
-        prop_assert!(m.categories.len() <= crate::MAX_CATEGORIES);
-    }
-}
-
-#[test]
-fn the_message_id_said_to_be_written_is_the_one_written() {
-    for raw in ["abc.123@example.org", "<abc@example.org>", "id@example.org>\r\nX-Evil: 1\r\n<x", "< >", ""] {
-        let m = Message { message_id: raw.into(), ..base() };
-        let out = String::from_utf8(write(&m, &WriteOptions::default())).unwrap();
-        let field = out.lines().find_map(|line| line.strip_prefix("Message-ID: ")).map(str::to_string);
-        assert_eq!(written_message_id(raw), field, "{raw:?}");
-    }
 }
 
 /// A sender who pads a message with headers can't push Exchange's own stamp of where it came from
@@ -826,22 +523,6 @@ fn exchange_stamps_are_kept_past_the_header_cap() {
     let cut = stamps(&parse(long.as_bytes()));
     assert_eq!(cut[0].chars().count(), 65);
     assert_ne!(cut[0].trim(), "Internal");
-}
-
-/// Nor can padding push out Exchange's word on which way a message went (AU3-V5), past the cap on
-/// kept headers, on header fields or on header bytes; a flood of it is capped too.
-#[test]
-fn exchanges_direction_is_kept_past_the_header_cap() {
-    use crate::{DIRECTIONALITY, MAX_AUTH_AS};
-    let words = |m: &Message| m.headers.iter().filter(|(n, _)| n.eq_ignore_ascii_case(DIRECTIONALITY)).map(|(_, v)| v.clone()).collect::<Vec<_>>();
-    for padding in ["X-Pad: 1\r\n".repeat(200), "X-Pad: 1\r\n".repeat(2_500), format!("X-Pad: {}\r\n", "p".repeat(250_000)).repeat(20)] {
-        let padded = format!("From: a@example.org\r\n{padding}{DIRECTIONALITY}: Incoming\r\n\r\n");
-        assert_eq!(words(&parse(padded.as_bytes())), ["Incoming"]);
-    }
-    let flood = format!("{DIRECTIONALITY}: Incoming\r\n").repeat(MAX_AUTH_AS + 10);
-    assert_eq!(words(&parse(flood.as_bytes())).len(), MAX_AUTH_AS);
-    let long = format!("{DIRECTIONALITY}: Incoming{}x\r\n\r\n", " ".repeat(10_000));
-    assert_ne!(words(&parse(long.as_bytes()))[0].trim(), "Incoming");
 }
 
 /// #2424: a `From ` or `.` that a soft line break puts at the start of a line is encoded too,

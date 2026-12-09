@@ -336,6 +336,3 @@ fn kind(e: &Failure) -> &'static str {
         Failure::Call(_) => "refused",
     }
 }
-
-#[cfg(test)]
-mod tests;

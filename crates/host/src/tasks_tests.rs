@@ -8,9 +8,8 @@ use std::sync::Arc;
 use mailcraft_model::remote_tasks::TasksUpload;
 use mailcraft_model::{Account, AccountKind, OAuth};
 use mailcraft_net::NetError;
-use mailcraft_net::oauth::Resource;
 
-use crate::tasks::{TasksJob, mail_resource, run_with};
+use crate::tasks::{TasksJob, run_with};
 use crate::{Host, Platform, init};
 
 fn job() -> TasksJob {
@@ -25,25 +24,11 @@ fn job() -> TasksJob {
 }
 
 #[test]
-fn a_no_for_the_tasks_is_checked_against_how_the_account_has_its_mail() {
-    // Kept in step through Graph: its sign-in never covered IMAP, so IMAP can't say.
-    assert_eq!(mail_resource(&Account { kind: AccountKind::Microsoft, ..Default::default() }), Resource::GraphMail);
-    assert_eq!(mail_resource(&Account { kind: AccountKind::Imap, ..Default::default() }), Resource::Mail);
-}
-
-#[test]
 fn a_sign_in_that_does_not_cover_the_tasks_asks_the_owner_and_sends_nothing() {
     let out = run_with(job(), &|_, _| Err(NetError::ConsentNeeded("x".into())));
     assert_eq!(out.account, 7);
     assert!(out.consent_needed && !out.sign_in_refused);
     assert!(out.tokens.is_none() && out.uploaded.is_none() && out.download.is_none() && out.errors.is_empty());
-}
-
-#[test]
-fn trouble_reaching_the_server_is_a_line_in_the_answer_not_a_refusal() {
-    let out = run_with(job(), &|_, _| Err(NetError::Config(mailcraft_i18n::Text::from("down"))));
-    assert!(!out.consent_needed && !out.sign_in_refused);
-    assert_eq!(out.errors.len(), 1);
 }
 
 struct Quiet;

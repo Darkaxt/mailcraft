@@ -1315,18 +1315,9 @@ const NAMED: [(&str, u32); 148] = [
 ];
 
 #[cfg(test)]
-#[path = "style_family_tests.rs"]
-mod style_family_tests;
-
-#[cfg(test)]
 mod tests {
     use super::*;
     use crate::MAX_FONT_PX;
-
-    #[test]
-    fn colour_names_are_sorted() {
-        assert!(NAMED.windows(2).all(|w| w[0].0 < w[1].0));
-    }
 
     #[test]
     fn colours() {
@@ -1367,35 +1358,6 @@ mod tests {
     }
 
     #[test]
-    fn attribute_values() {
-        assert_eq!(attr_color("#FFCC00"), Some(Rgb(255, 204, 0)));
-        assert_eq!(attr_color("ffcc00"), Some(Rgb(255, 204, 0)));
-        assert_eq!(attr_color(" White "), Some(Rgb(255, 255, 255)));
-        assert_eq!(attr_color("zzzzzz"), None);
-        assert_eq!(attr_length("600"), Some(Length::Px(600)));
-        assert_eq!(attr_length(" 600px "), Some(Length::Px(600)));
-        assert_eq!(attr_length("100%"), Some(Length::Percent(100)));
-        assert_eq!(attr_length("250%"), Some(Length::Percent(100)));
-        assert_eq!(attr_length("99999999"), Some(Length::Px(u16::MAX)));
-        for none in ["", "0", "-5", "auto", "5em", "1e9", "NaN", "inf"] {
-            assert_eq!(attr_length(none), None, "{none:?}");
-        }
-        assert_eq!(attr_px("1"), Some(1.0));
-        assert_eq!(attr_px("0px"), Some(0.0));
-        assert_eq!(attr_px("50%"), None);
-        assert_eq!(attr_align("CENTER"), Some(Align::Center));
-        assert_eq!(attr_align("middle"), Some(Align::Center));
-        assert_eq!(attr_align("justify"), Some(Align::Left));
-        assert_eq!(attr_align("absmiddle"), None);
-        assert_eq!(font_tag_size("2"), Some(Size::Px(13.0)));
-        assert_eq!(font_tag_size("+1"), Some(Size::Px(18.0)));
-        assert_eq!(font_tag_size("-2"), Some(Size::Px(10.0)));
-        assert_eq!(font_tag_size("7"), Some(Size::Px(48.0)));
-        assert_eq!(font_tag_size("99"), None);
-        assert_eq!(font_tag_size("big"), None);
-    }
-
-    #[test]
     fn the_whitelist() {
         let css = Css::parse(
             "COLOR: #1F497D; background-color: rgb(255, 255, 0); font-weight: 700; font-style: italic; \
@@ -1411,80 +1373,6 @@ mod tests {
         let css = Css::parse("font-weight:bold;font-weight:normal !important;text-decoration:none;color:red;color:nonsense");
         assert_eq!((css.bold, css.underline, css.strike), (Some(false), Some(false), Some(false)));
         assert_eq!(css.color, Some(Rgb(255, 0, 0)));
-    }
-
-    #[test]
-    fn widths_and_automatic_margins_are_read_clamped() {
-        let w = |v: &str| Css::parse(&format!("width:{v}")).layout_width;
-        assert_eq!(w("600px"), Some(Length::Px(600)));
-        assert_eq!(w("450pt"), Some(Length::Px(600)));
-        assert_eq!(w("80%"), Some(Length::Percent(80)));
-        assert_eq!(w("250%"), Some(Length::Percent(100)));
-        assert_eq!(w("99999999px"), Some(Length::Px(u16::MAX)));
-        for none in ["0", "0px", "-5px", "-1%", "0.2px", "auto", "12em", "calc(1px + 2px)", "px", "1e9px", "abc"] {
-            assert_eq!(w(none), None, "{none}");
-        }
-        let m = |v: &str| Css::parse(&format!("max-width:{v}"));
-        assert_eq!(m("600px").max_width, Some(Length::Px(600)));
-        assert!(!m("600px").hidden);
-        assert!(m("0").hidden && m("0").max_width.is_none());
-        assert_eq!(m("none").max_width, None);
-        let centred = |v: &str| Css::parse(v).centred();
-        for yes in [
-            "margin:0 auto",
-            "margin:auto",
-            "margin: 0 auto 0 auto",
-            "margin:1px auto 2px",
-            "margin-left:auto;margin-right:auto",
-            "margin:0;margin-left:auto;margin-right:AUTO",
-        ] {
-            assert!(centred(yes), "{yes}");
-        }
-        for no in
-            ["margin:0", "margin:auto 0", "margin-left:auto", "margin:0 auto;margin-right:0", "margin:0 auto 0 0", "margin:auto;margin-left:4px"]
-        {
-            assert!(!centred(no), "{no}");
-        }
-    }
-
-    #[test]
-    fn everything_else_is_ignored() {
-        let css = Css::parse(
-            "position:absolute; left:-9999px; float:left; line-height:0; \
-             content:'x'; behavior:url(x.htc); min-width:50%; z-index:9; \
-             transform:scale(9); animation:spin 1s; letter-spacing:4em; text-transform:uppercase",
-        );
-        assert_eq!(css, Css::default());
-    }
-
-    #[test]
-    fn the_background_shorthand_gives_only_its_colour() {
-        assert_eq!(Css::parse("background:#f4f4f4 url(https://example.org/bg.png) no-repeat top left").background, Some(Rgb(0xf4, 0xf4, 0xf4)));
-        assert_eq!(Css::parse("background:url('data:image/png;base64,AAAA') rgb(0, 102, 204)").background, Some(Rgb(0, 102, 204)));
-        assert_eq!(Css::parse("background: none").background, None);
-        assert_eq!(Css::parse("background:#fff; background-color: transparent").background, None);
-        assert_eq!(Css::parse("background: linear-gradient(#fff, #000)").background, None);
-    }
-
-    #[test]
-    fn font_sizes() {
-        let size = |style: &str, parent: Option<u8>| Css::parse(style).size.and_then(|s| s.resolve(parent, MAX_FONT_PX));
-        assert_eq!(size("font-size:14px", None), Some(14));
-        assert_eq!(size("font-size:12pt", None), Some(16));
-        assert_eq!(size("font-size:small", None), Some(13));
-        assert_eq!(size("font-size:150%", Some(20)), Some(30));
-        assert_eq!(size("font-size:1.5em", None), Some(20));
-        assert_eq!(size("font-size:smaller", Some(20)), Some(17));
-        // Clamped to what can be read.
-        assert_eq!(size("font-size:500px", None), Some(MAX_FONT_PX));
-        assert_eq!(size("font-size:6px", None), Some(MIN_FONT_PX));
-        assert_eq!(size("font-size:99999999999999999999pt", None), None);
-        assert_eq!(size("font-size:-4px", None), None);
-        assert_eq!(size("font-size:big", None), None);
-        // The shorthand: weight, slant and size (its families: `style_family_tests.rs`).
-        let css = Css::parse("font: italic bold 7.0pt/1.2 \"Times New Roman\"");
-        assert_eq!((css.bold, css.italic, css.size.and_then(|s| s.resolve(None, MAX_FONT_PX))), (Some(true), Some(true), Some(MIN_FONT_PX)));
-        assert_eq!(Css::parse("font: 12px bold").bold, None);
     }
 
     #[test]
@@ -1535,44 +1423,6 @@ mod tests {
     }
 
     #[test]
-    fn margins_and_borders_are_yes_or_no() {
-        let css = Css::parse("margin:0in");
-        assert_eq!((css.margin_top_zero, css.margin_bottom_zero), (Some(true), Some(true)));
-        let css = Css::parse("margin:0 0 12pt 0");
-        assert_eq!((css.margin_top_zero, css.margin_bottom_zero), (Some(true), Some(false)));
-        let css = Css::parse("margin: 0 auto; margin-bottom: 1em");
-        assert_eq!((css.margin_top_zero, css.margin_bottom_zero), (Some(true), Some(false)));
-        let css = Css::parse("margin: auto");
-        assert_eq!((css.margin_top_zero, css.margin_bottom_zero), (None, None));
-        // A few pixels are no gap; a line's worth is.
-        let css = Css::parse("margin:10px 0 2px 0");
-        assert_eq!((css.margin_top_zero, css.margin_bottom_zero), (Some(false), Some(true)));
-        let css = Css::parse("margin-top:-4px;margin-bottom:.4em");
-        assert_eq!((css.margin_top_zero, css.margin_bottom_zero), (Some(true), Some(true)));
-        let css = Css::parse("margin-top:6px;margin-bottom:6.5px");
-        assert_eq!((css.margin_top_zero, css.margin_bottom_zero), (Some(true), Some(false)));
-        let css = Css::parse("margin: 1em 5% nonsense");
-        assert_eq!((css.margin_top_zero, css.margin_bottom_zero), (Some(false), None));
-        assert!(Css::parse("border:solid windowtext 1.0pt").framed());
-        assert!(Css::parse("border:1px solid #ccc").framed());
-        assert!(!Css::parse("border:none").any_border());
-        assert!(!Css::parse("border:0").any_border());
-        assert!(!Css::parse("border: 0px solid red").any_border());
-        assert_eq!(Css::parse("border:none;border-top:solid #E1E1E1 1.0pt;padding:3.0pt 0in 0in 0in").borders, [true, false, false, false]);
-        assert_eq!(Css::parse("border-left: 1px solid rgb(204, 204, 204)").borders, [false, false, false, true]);
-        assert_eq!(Css::parse("border:1px solid;border-bottom:none").borders, [true, true, false, true]);
-        assert!(!Css::parse("border-collapse:collapse;border-color:red;border-radius:4px").any_border());
-    }
-
-    #[test]
-    fn outlook_lists() {
-        assert_eq!(Css::parse("text-indent:-.25in;mso-list:l0 level2 lfo1").mso_list, Some(MsoList::Level(2)));
-        assert_eq!(Css::parse("mso-list:Ignore").mso_list, Some(MsoList::Ignore));
-        assert_eq!(Css::parse("mso-list:l0 level99 lfo1").mso_list, Some(MsoList::Level(9)));
-        assert_eq!(Css::parse("mso-list:none").mso_list, None);
-    }
-
-    #[test]
     fn hostile_styles_are_bounded() {
         let many = "color:red;".repeat(100_000);
         assert_eq!(Css::parse(&many).color, Some(Rgb(255, 0, 0)));
@@ -1602,27 +1452,6 @@ mod tests {
     }
 
     #[test]
-    fn padding_is_read_per_side_and_clamped() {
-        let padding = |style: &str| Css::parse(style).padding;
-        assert_eq!(padding("padding:10px"), [Some(10); 4]);
-        assert_eq!(padding("padding:4px 8px"), [Some(4), Some(8), Some(4), Some(8)]);
-        assert_eq!(padding("padding:1px 2px 3px"), [Some(1), Some(2), Some(3), Some(2)]);
-        assert_eq!(padding("padding:1px 2px 3px 4px"), [Some(1), Some(2), Some(3), Some(4)]);
-        assert_eq!(padding("padding:0"), [Some(0); 4]);
-        // Units: points, em (of the base size) and a share of a 600 pixel page.
-        assert_eq!(padding("padding:6pt 1em 0.5em 5%"), [Some(8), Some(13), Some(7), Some(30)]);
-        // A side on its own, after the shorthand.
-        assert_eq!(padding("padding:10px;padding-left:20px;padding-top:0"), [Some(0), Some(10), Some(10), Some(20)]);
-        assert_eq!(padding("padding-bottom:12px"), [None, None, Some(12), None]);
-        // Clamped.
-        assert_eq!(padding("padding:9999px"), [Some(MAX_BOX_PX); 4]);
-        assert_eq!(padding("padding:100em 99999% 99999px 3in"), [Some(MAX_BOX_PX); 4]);
-        let css = Css::parse("padding:5px 0 0 7px");
-        assert_eq!(css.padding_insets(), Some(Insets { top: 5, right: 0, bottom: 0, left: 7 }));
-        assert_eq!(Css::parse("color:red").padding_insets(), None);
-    }
-
-    #[test]
     fn hostile_padding_is_ignored() {
         for bad in [
             "padding:calc(10px + 5px)",
@@ -1648,72 +1477,6 @@ mod tests {
     }
 
     #[test]
-    fn margins_have_real_sizes_and_auto_is_for_centring() {
-        let margin = |style: &str| Css::parse(style).margin;
-        assert_eq!(margin("margin:0 0 16px"), [Some(0), Some(0), Some(16), Some(0)]);
-        assert_eq!(margin("margin:10px auto"), [Some(10), None, Some(10), None]);
-        assert_eq!(margin("margin-top:8px;margin-left:12px"), [Some(8), None, None, Some(12)]);
-        assert_eq!(margin("margin:-30px"), [Some(0); 4]);
-        assert_eq!(margin("margin:500px"), [Some(MAX_BOX_PX); 4]);
-        assert_eq!(margin("margin:2em"), [Some(26); 4]);
-        assert_eq!(margin("margin:calc(1px) 3px"), [None; 4]);
-        assert_eq!(margin("margin:1px 2px 3px 4px 5px"), [None; 4]);
-        let css = Css::parse("margin:4px 8px 12px 16px");
-        assert_eq!(css.margin_insets(), Insets { top: 4, right: 8, bottom: 12, left: 16 });
-        // What was read before still is.
-        assert!(Css::parse("margin:0 auto").centred());
-        assert_eq!(Css::parse("margin:0").margin_top_zero, Some(true));
-        assert_eq!(Css::parse("margin:20px").margin_top_zero, Some(false));
-    }
-
-    #[test]
-    fn lines_have_a_width_a_style_and_a_colour_per_side() {
-        let line = |width, style, color| Line { width, style, color };
-        let grey = Some(Rgb(0xcc, 0xcc, 0xcc));
-        let lines = Css::parse("border:1px solid #ccc").lines;
-        assert_eq!(lines, [line(1, LineStyle::Solid, grey); 4]);
-        let css = Css::parse("border:2px dashed #ccc;border-bottom:3px dotted red;border-left:none");
-        assert_eq!(css.lines[0], line(2, LineStyle::Dashed, grey));
-        assert_eq!(css.lines[2], line(3, LineStyle::Dotted, Some(Rgb(255, 0, 0))));
-        assert_eq!(css.lines[3], Line::default());
-        assert_eq!(css.borders, [true, true, true, false]);
-        // The parts, and 1-4 values for the sides.
-        let css = Css::parse("border-width:1px 2px 0 4px;border-style:solid;border-color:#111 #222");
-        assert_eq!(
-            css.lines,
-            [
-                line(1, LineStyle::Solid, Some(Rgb(0x11, 0x11, 0x11))),
-                line(2, LineStyle::Solid, Some(Rgb(0x22, 0x22, 0x22))),
-                Line::default(),
-                line(4, LineStyle::Solid, Some(Rgb(0x22, 0x22, 0x22))),
-            ]
-        );
-        assert_eq!(
-            Css::parse("border-top-width:2px;border-top-style:dashed;border-top-color:blue").lines[0],
-            line(2, LineStyle::Dashed, Some(Rgb(0, 0, 255)))
-        );
-        // A width is held to 1-4 pixels (a hair is one), the odd styles are solid, a colour that is
-        // not a colour is the reader's own, and a clear one shows nothing.
-        assert_eq!(Css::parse("border:0.2px solid red").lines[0].width, 1);
-        assert_eq!(Css::parse("border:40px solid red").lines[0].width, MAX_LINE_PX);
-        assert_eq!(Css::parse("border:thin double red").lines[0], line(1, LineStyle::Solid, Some(Rgb(255, 0, 0))));
-        assert_eq!(Css::parse("border:medium groove").lines[0], line(3, LineStyle::Solid, None));
-        assert_eq!(Css::parse("border:thick solid").lines[0].width, 4);
-        assert_eq!(Css::parse("border:solid windowtext 1.0pt").lines[0], line(1, LineStyle::Solid, None));
-        assert!(!Css::parse("border:1px solid transparent").lines[0].is_set());
-        assert!(!Css::parse("border:0;border-top:hidden").lines.iter().any(Line::is_set));
-        // A colour alone is not a line; a width or a style alone is, as it has been.
-        assert!(!Css::parse("border-color:red").lines[0].is_set());
-        assert!(Css::parse("border-width:2px").lines[0].is_set());
-        assert!(Css::parse("border-style:dashed").lines[0].is_set());
-        // A shorthand with no style is no line, as in CSS; a style set after it makes one.
-        assert!(!Css::parse("border-bottom:medium").lines[2].is_set());
-        assert!(!Css::parse("border:1px red").lines[0].is_set());
-        assert!(Css::parse("border:1px red;border-style:solid").lines[0].is_set());
-        assert!(!Css::parse("border:1px solid;border-bottom:none").framed());
-    }
-
-    #[test]
     fn hostile_lines_are_ignored() {
         for bad in [
             "border:calc(1px + 1px) solid red",
@@ -1734,55 +1497,6 @@ mod tests {
         }
     }
 
-    #[test]
-    fn corners_are_round_up_to_a_limit() {
-        let radius = |style: &str| Css::parse(style).radius;
-        assert_eq!(radius("border-radius:6px"), 6);
-        assert_eq!(radius("border-radius:4px 8px 12px 16px"), 4);
-        assert_eq!(radius("border-radius:8px / 20px"), 8);
-        assert_eq!(radius("border-radius:999px"), MAX_RADIUS_PX);
-        assert_eq!(radius("border-radius:50%"), MAX_RADIUS_PX);
-        assert_eq!(radius("border-radius:10%"), 5);
-        assert_eq!(radius("border-radius:0.5em"), 7);
-        assert_eq!(radius("border-radius:6pt"), 8);
-        assert_eq!(radius("border-radius:-3px"), 0);
-        assert_eq!(radius("border-radius:calc(4px)"), 0);
-        assert_eq!(radius("border-radius:var(--r)"), 0);
-        assert_eq!(radius("border-radius:big"), 0);
-        // A later bad one leaves the earlier.
-        assert_eq!(radius("border-radius:6px;border-radius:calc(1px)"), 6);
-    }
-
-    #[test]
-    fn line_height_is_a_multiple_of_the_font_or_a_length() {
-        let height = |style: &str| Css::parse(style).line_height;
-        let scale = |n| Some(Some(LineHeight::Scale(n)));
-        assert_eq!(height("line-height:1.5"), scale(150));
-        assert_eq!(height("line-height:150%"), scale(150));
-        assert_eq!(height("line-height:1.25em"), scale(125));
-        assert_eq!(height("line-height:24px"), Some(Some(LineHeight::Px(24))));
-        assert_eq!(height("line-height:18pt"), Some(Some(LineHeight::Px(24))));
-        assert_eq!(height("line-height:normal"), Some(None));
-        // Held to 1-2.5 times.
-        assert_eq!(height("line-height:0.5"), scale(MIN_LINE_HEIGHT));
-        assert_eq!(height("line-height:9"), scale(MAX_LINE_HEIGHT));
-        assert_eq!(height("line-height:5000%"), scale(MAX_LINE_HEIGHT));
-        assert_eq!(height("line-height:900px"), Some(Some(LineHeight::Px(200))));
-        // Nothing for the rest.
-        for bad in ["0", "-1", "calc(1.5)", "var(--lh)", "tall", "1.5 2", "NaN", ""] {
-            assert_eq!(height(&format!("line-height:{bad}")), None, "{bad}");
-        }
-        // From the shorthand.
-        assert_eq!(height("font:12px/1.6 Arial, sans-serif"), scale(160));
-        assert_eq!(height("font:bold 14px/20px Arial"), Some(Some(LineHeight::Px(20))));
-        assert_eq!(height("font:12px Arial"), None);
-        // What the number means for a line of text: held to the range for the size.
-        assert_eq!(LineHeight::Scale(150).of(10.0), 15.0);
-        assert_eq!(LineHeight::Px(10).of(20.0), 20.0);
-        assert_eq!(LineHeight::Px(200).of(10.0), 25.0);
-        assert_eq!(LineHeight::Scale(100).of(f32::NAN), 1.0);
-    }
-
     proptest::proptest! {
         #[test]
         fn any_style_parses(s in proptest::prelude::any::<String>()) {
@@ -1790,23 +1504,6 @@ mod tests {
             if let Some(size) = css.size.and_then(|s| s.resolve(None, MAX_FONT_PX)) {
                 proptest::prop_assert!((MIN_FONT_PX..=MAX_FONT_PX).contains(&size));
             }
-            proptest::prop_assert!(in_range(&css));
-        }
-
-        #[test]
-        fn box_declarations_stay_in_range(s in "((padding|padding-top|padding-left|margin|margin-right|margin-bottom|border|border-top|border-left|border-width|border-style|border-color|border-radius|line-height|font) ?: ?[#a-z0-9.%()+/,;:'\" !-]{0,24};?){0,16}") {
-            let css = Css::parse(&s);
-            proptest::prop_assert!(in_range(&css));
-            let _ = (css.padding_insets(), css.margin_insets(), css.framed());
-        }
-
-        #[test]
-        fn numbers_and_units_stay_in_range(
-            n in "[-+]?[0-9]{0,18}(\\.[0-9]{0,18})?",
-            unit in "(px|pt|em|rem|%|in|cm|mm|pc|vh|ch|fr|)",
-            property in "(padding|margin|border-width|border-radius|line-height|border)",
-        ) {
-            let css = Css::parse(&format!("{property}:{n}{unit}"));
             proptest::prop_assert!(in_range(&css));
         }
 

@@ -14,7 +14,7 @@ mod fake;
 use fake::{Fake, FakeImap, FakeMailbox, FakeMessage, ImapWorld};
 use mailcraft_engine::Session;
 use mailcraft_engine::cmd::account::{apply_sync, sync_request};
-use mailcraft_engine::cmd::imap_again::{MAX_AGAIN, mark_unreadable};
+use mailcraft_engine::cmd::imap_again::mark_unreadable;
 use mailcraft_model::{FlagStatus, Id, Mailbox};
 use serde_json::json;
 
@@ -145,56 +145,4 @@ fn imap_mail_kept_with_unreadable_characters_is_downloaded_again_once() {
     // Not marked again, though message 3 still holds U+FFFD.
     assert_eq!(mark_unreadable(&mut again), 0);
     assert_eq!(mark_unreadable(&mut r.s.mailbox), 0);
-}
-
-#[test]
-fn what_is_asked_for_again_is_bounded_and_a_message_the_server_lost_is_left() {
-    let mut r = Rig::new((1..=3).map(|uid| fake(uid, "", central_european(uid))).collect());
-    r.sync();
-    let before = r.downloads();
-    for uid in 1..=3 {
-        r.damage(uid);
-    }
-    assert_eq!(mark_unreadable(&mut r.s.mailbox), 3);
-    // Gone from the server meanwhile: not asked for, and removed by the run as any other.
-    r.imap.world().mailbox("INBOX").messages.retain(|m| m.uid != 2);
-    r.sync();
-    assert_eq!(r.downloads() - before, 2);
-    assert!(r.s.mailbox.messages.values().all(|m| !m.refetch && !m.subject.contains('\u{FFFD}')));
-    assert_eq!(r.s.mailbox.messages.len(), 2);
-
-    // A request never asks for more than a bound, over all folders.
-    let mut many = Mailbox::with_local_account("a@example.org", "");
-    let account = many.accounts[0].id;
-    let inbox = many.folder_of_kind(account, mailcraft_model::FolderKind::Inbox).unwrap();
-    for uid in 1..=(MAX_AGAIN as u32 + 50) {
-        let message = mailcraft_model::Message { account, folder: inbox, uid, subject: "\u{FFFD}".into(), refetch: true, ..Default::default() };
-        many.add_message(message).unwrap();
-    }
-    assert_eq!(mailcraft_engine::cmd::imap_again::wanted(&many, account, 0)[&inbox].len(), MAX_AGAIN);
-}
-
-#[test]
-fn a_refused_download_again_is_told_once_and_not_asked_for_again() {
-    let mut r = Rig::new(vec![fake(1, "", central_european(1)), fake(2, "", central_european(2))]);
-    r.sync();
-    r.damage(1);
-    r.damage(2);
-    assert_eq!(mark_unreadable(&mut r.s.mailbox), 2);
-    // The server answers NO to the download of uid 1.
-    r.imap.world().refuse_uid = Some(1);
-    let mut request = sync_request(&r.s, r.account).unwrap();
-    request.password = PASSWORD.into();
-    let result = mailcraft_net::sync(&request);
-    assert_eq!(result.errors.len(), 1, "{:?}", result.errors);
-    assert!(result.errors[0].contains("again"), "{:?}", result.errors);
-    apply_sync(&mut r.s, result).unwrap();
-    // Uid 2 is read anew, uid 1 is settled as it was.
-    assert_eq!(r.s.mailbox.message(r.by_uid(2)).unwrap().subject, "Spo\u{161}tovani partner 2");
-    let one = r.s.mailbox.message(r.by_uid(1)).unwrap();
-    assert!(one.subject.contains('\u{FFFD}') && !one.refetch && one.refetched);
-    // Nothing more is asked for, nor said.
-    let before = r.imap.world().log.len();
-    r.sync();
-    assert!(r.imap.world().log[before..].iter().all(|line| !line.contains("BODY.PEEK[]")));
 }

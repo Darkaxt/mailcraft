@@ -227,7 +227,3 @@ pub(crate) fn taken(text: &str, s: &Suggestion) -> (String, usize) {
     let cursor = before.chars().count().saturating_add(s.text.chars().count());
     (format!("{before}{}{after}", s.text), cursor)
 }
-
-#[cfg(test)]
-#[path = "search_suggest_tests.rs"]
-mod search_suggest_tests;

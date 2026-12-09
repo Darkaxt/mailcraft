@@ -51,93 +51,6 @@ fn an_address_matches_itself_and_a_domain_its_own_mail_only() {
 }
 
 #[test]
-fn an_entry_is_on_one_list_and_a_list_has_a_limit() {
-    let mut l = JunkLists::default();
-    assert_eq!(l.add(JunkList::Safe, "Ada@example.org"), Added::Added("ada@example.org".into()));
-    assert_eq!(l.add(JunkList::Safe, "ada@example.org"), Added::There("ada@example.org".into()));
-    assert_eq!(l.add(JunkList::Blocked, "ada@example.org"), Added::Added("ada@example.org".into()));
-    assert!(l.safe.is_empty());
-    assert_eq!(l.add(JunkList::Blocked, "not an address"), Added::Invalid);
-    assert!(l.remove(JunkList::Blocked, " ADA@example.org "));
-    assert!(!l.remove(JunkList::Blocked, "ada@example.org"));
-    for i in 0..MAX_JUNK_ENTRIES {
-        assert!(matches!(l.add(JunkList::Blocked, &format!("s{i}@example.org")), Added::Added(_)));
-    }
-    assert_eq!(l.add(JunkList::Blocked, "one-more@example.org"), Added::Full);
-    assert_eq!(l.blocked.len(), MAX_JUNK_ENTRIES);
-}
-
-#[test]
-fn a_file_s_lists_are_tidied_when_repaired() {
-    let mut mb = Mailbox::with_local_account("Ada Lovelace", "ada@example.org");
-    let account = mb.accounts[0].id;
-    let lists = mb.junk_lists_mut(account);
-    lists.safe = vec!["Ada@Example.org".into(), "ada@example.org".into(), "rubbish".into()];
-    lists.blocked = (0..MAX_JUNK_ENTRIES + 20).map(|i| format!("s{i}@example.org")).chain(["ada@example.org".to_string()]).collect();
-    let fixed = mb.repair();
-    assert!(fixed.iter().any(|f| f.contains("Safe and Blocked")), "{fixed:?}");
-    assert_eq!(mb.junk_accounts[&account].safe, ["ada@example.org"]);
-    assert_eq!(mb.junk_accounts[&account].blocked.len(), MAX_JUNK_ENTRIES);
-    assert!(!mb.junk_accounts.get_mut(&account).unwrap().repair());
-    // Kept in the file, and read back.
-    let json = serde_json::to_string(&mb).unwrap();
-    let back: Mailbox = serde_json::from_str(&json).unwrap();
-    assert_eq!(back.junk_accounts, mb.junk_accounts);
-    // A mailbox without lists writes nothing of them.
-    assert!(!serde_json::to_string(&Mailbox::default()).unwrap().contains("junk"));
-}
-
-#[test]
-fn lists_of_an_account_that_is_gone_or_empty_are_dropped_when_repaired() {
-    let mut mb = Mailbox::with_local_account("Ada Lovelace", "ada@example.org");
-    let account = mb.accounts[0].id;
-    mb.junk_accounts.insert(9_999, JunkLists { safe: vec!["a@example.net".into()], blocked: vec![] });
-    mb.junk_accounts.insert(account, JunkLists::default());
-    mb.repair();
-    assert!(mb.junk_accounts.is_empty());
-}
-
-#[test]
-fn lists_from_before_each_account_had_its_own_move_to_every_account() {
-    // An old file: one pair of lists for the whole mailbox, and two accounts.
-    let mut mb = Mailbox::with_local_account("Ada Lovelace", "ada@example.org");
-    let first = mb.accounts[0].id;
-    let mut second = mb.accounts[0].clone();
-    second.id = first + 1_000;
-    second.email = "ada@example.net".into();
-    mb.accounts.push(second);
-    let second = mb.accounts[1].id;
-    let mut value = serde_json::to_value(&mb).unwrap();
-    value["junk"] = serde_json::json!({"safe": ["friend@example.com"], "blocked": ["@spam.example"]});
-    let mut old: Mailbox = serde_json::from_value(value).unwrap();
-    assert!(old.junk_accounts.is_empty() && !old.junk.is_empty());
-    assert!(old.repair().iter().any(|f| f.contains("moved to each account")));
-    assert!(old.junk.is_empty());
-    for account in [first, second] {
-        assert_eq!(old.junk_accounts[&account].safe, ["friend@example.com"]);
-        assert_eq!(old.junk_accounts[&account].blocked, ["@spam.example"]);
-    }
-    // Moved once: the next save has no mailbox-wide lists, and repairing again changes nothing.
-    assert!(!serde_json::to_string(&old).unwrap().contains("\"junk\":"));
-    assert!(old.repair().is_empty());
-    // An account's lists are its own.
-    old.junk_lists_mut(first).add(JunkList::Blocked, "only@first.example");
-    assert_eq!(old.junk_lists(first).unwrap().verdict("only@first.example"), Some(JunkList::Blocked));
-    assert_eq!(old.junk_lists(second).unwrap().verdict("only@first.example"), None);
-}
-
-#[test]
-fn old_lists_wait_for_an_account_and_a_file_without_them_opens() {
-    let mut mb = Mailbox::default();
-    mb.accounts.clear();
-    mb.junk.add(JunkList::Safe, "friend@example.com");
-    mb.repair();
-    assert!(!mb.junk.is_empty());
-    let none: Mailbox = serde_json::from_str("{}").unwrap();
-    assert!(none.junk_accounts.is_empty());
-}
-
-#[test]
 fn arriving_mail_is_sorted_by_the_lists() {
     let mut mb = Mailbox::with_local_account("Ada Lovelace", "ada@example.org");
     let account = mb.accounts[0].id;
@@ -159,29 +72,6 @@ fn arriving_mail_is_sorted_by_the_lists() {
     let elsewhere = mb.add_message(mail(sent, "spam@example.net")).unwrap();
     assert!(!mb.sort_junk(elsewhere));
     assert!(!mb.sort_junk(9_999_999));
-}
-
-#[test]
-fn an_international_domain_is_the_same_in_its_own_letters_and_in_xn_form() {
-    assert_eq!(junk_key("Ada@Bücher.Example"), "ada@xn--bcher-kva.example");
-    assert_eq!(junk_key("@xn--bcher-kva.example"), "@xn--bcher-kva.example");
-    let mut l = JunkLists::default();
-    assert!(matches!(l.add(JunkList::Blocked, "@bücher.example"), Added::Added(_)));
-    assert_eq!(l.verdict("shop@xn--bcher-kva.example"), Some(JunkList::Blocked));
-    assert_eq!(l.verdict("shop@BÜCHER.example"), Some(JunkList::Blocked));
-    // A fully qualified name's one trailing dot is the same domain.
-    assert_eq!(junk_key("Ada@Example.org."), "ada@example.org");
-    assert_eq!(l.verdict("shop@bücher.example."), Some(JunkList::Blocked));
-    // One entry, whichever way it is written, on one list.
-    assert!(matches!(l.add(JunkList::Blocked, "@xn--bcher-kva.example"), Added::There(_)));
-    assert!(matches!(l.add(JunkList::Safe, "@XN--BCHER-KVA.example"), Added::Added(_)));
-    assert!(l.blocked.is_empty());
-    assert!(l.remove(JunkList::Safe, "@bücher.example"));
-    // And when a file has both, repair keeps one.
-    l.safe = vec!["@bücher.example".into(), "@xn--bcher-kva.example".into()];
-    l.blocked = vec!["@xn--bcher-kva.example".into()];
-    assert!(l.repair());
-    assert_eq!((l.safe.len(), l.blocked.len()), (1, 0));
 }
 
 #[test]

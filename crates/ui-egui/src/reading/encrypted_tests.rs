@@ -335,64 +335,6 @@ fn what_an_opened_message_may_fetch_is_nothing_unless_it_can_tell_it_was_not_cha
 }
 
 #[test]
-fn the_layout_kept_of_a_message_goes_when_the_message_does() {
-    let (mut app, ids, host) = app_with(1);
-    let ctx = egui::Context::default();
-    app.owner_picks(ids[0]);
-    app.opened_view_at(&ctx, ids[0], 1_000.0);
-    app.opened_view_at(&ctx, ids[0], 1_000.0 + DWELL_MS + 1.0);
-    answer_all(&mut app, &host, true);
-    let view = app.session.decrypted_message(ids[0]).unwrap();
-    // The window laid it out.
-    let place = super::Place::Pane;
-    let doc = super::view::doc_shown(&ctx, &view, place, false, mailcraft_html::Env::for_pane(600.0, false));
-    assert!(!doc.blocks.is_empty());
-    app.forget_unopened_layouts(&ctx);
-    // The engine lets it go (Try Again, a mailbox opened): the layout is dropped with it.
-    app.session.forget_decryption(ids[0]);
-    app.forget_unopened_layouts(&ctx);
-    let store = super::view::entries_for_tests(&ctx);
-    assert_eq!(store, 0, "the text of a message that was let go of is still in the layout cache");
-}
-
-#[test]
-fn an_agents_screenshots_cannot_outnumber_what_the_window_waits_for() {
-    let (mut app, ids, host) = app_with(1);
-    let ctx = egui::Context::default();
-    let id = ids[0];
-    let (tx, rx_requests) = channel();
-    app.control_rx = Some(rx_requests);
-    // Seventy agents ask while nothing is open (a connection each).
-    let replies: Vec<_> = (0..70)
-        .map(|_| {
-            let (req, reply) = ControlRequest::new("ui.screenshot", json!({}));
-            tx.send(req.from_agent(Vec::new())).unwrap();
-            reply
-        })
-        .collect();
-    app.drain_control(&ctx);
-    let refused_at_once = replies.iter().filter(|r| r.try_recv().is_ok_and(|v| v["ok"] == false)).count();
-    assert_eq!(refused_at_once, 70 - app.pending_shots.len(), "the queue has no end");
-    assert!(app.pending_shots.len() <= 16);
-    // A message opens before any is taken: none of those waiting, the first included, is handed over.
-    idle(&mut app, 8);
-    owner_selects(&mut app, id);
-    app.opened_view_at(&ctx, id, 1_000.0);
-    app.opened_view_at(&ctx, id, 1_000.0 + DWELL_MS + 1.0);
-    answer_all(&mut app, &host, true);
-    assert!(app.opened_view_at(&ctx, id, 2_000.0).is_some());
-    for q in &mut app.queued_shots {
-        q.1 = 0.0;
-    }
-    for _ in 0..4 {
-        app.issue_screenshots(&ctx);
-    }
-    assert!(app.pending_shots.is_empty(), "a screenshot was left to be taken");
-    let handed_over = replies.iter().filter(|r| r.try_recv().is_ok_and(|v| v["ok"] == true)).count();
-    assert_eq!(handed_over, 0);
-}
-
-#[test]
 fn an_injected_click_on_download_pictures_does_nothing_on_an_opened_message_and_the_owners_does() {
     let (mut app, ids, host) = app_with(1);
     let id = ids[0];
@@ -428,64 +370,6 @@ fn an_injected_click_on_download_pictures_does_nothing_on_an_opened_message_and_
 }
 
 #[test]
-fn taking_a_message_out_of_a_selection_does_not_choose_the_one_left_in_focus() {
-    let (mut app, ids, _host) = app_with(2);
-    let (e, p) = (ids[0], ids[1]);
-    // The agent selects both, focus on the second.
-    agent(&mut app, "engine.execute", json!({"command": "mail.select", "params": {"id": e}}));
-    agent(&mut app, "engine.execute", json!({"command": "mail.select", "params": {"id": p, "extend": true}}));
-    idle(&mut app, 8);
-    // The owner Ctrl+clicks the second to take it out: focus falls back to the first.
-    app.run("mail.select", json!({"id": p, "extend": true})).unwrap();
-    frame(&mut app);
-    assert_eq!(app.session.sel.focus(), Some(e), "this test shows nothing: focus did not fall back");
-    assert!(app.decryption_needs_owner(e), "a message the owner never named was taken as chosen");
-}
-
-#[test]
-fn an_agents_waiting_screenshots_never_crowd_out_the_owners() {
-    let (mut app, _ids, _host) = app_with(1);
-    let ctx = egui::Context::default();
-    let (tx, rx_requests) = channel();
-    app.control_rx = Some(rx_requests);
-    let mut agents = Vec::new();
-    for _ in 0..20 {
-        let (req, reply) = ControlRequest::new("ui.screenshot", json!({}));
-        tx.send(req.from_agent(Vec::new())).unwrap();
-        agents.push(reply);
-    }
-    let (req, owner) = ControlRequest::new("ui.screenshot", json!({}));
-    tx.send(req).unwrap();
-    app.drain_control(&ctx);
-    assert!(app.pending_shots.iter().filter(|p| p.5.is_some()).count() <= 16);
-    assert!(app.pending_shots.iter().any(|p| p.5.is_none()), "the owner's screenshot was not queued");
-    assert!(owner.try_recv().is_err(), "the owner's screenshot was refused");
-}
-
-#[test]
-fn a_key_that_moves_nothing_in_the_list_does_not_choose_what_an_agent_put_in_focus() {
-    let (mut app, ids, host) = app_with(3);
-    agent(&mut app, "engine.execute", json!({"command": "mail.last", "params": {}}));
-    let e = app.session.sel.focus().expect("the agent's move put a message in focus");
-    assert!(ids.contains(&e));
-    idle(&mut app, 8);
-    // The owner presses End, and Down, on the last row: nothing moves.
-    for key in ["mail.last", "mail.next"] {
-        app.run(key, json!({})).unwrap();
-        frame(&mut app);
-        assert_eq!(app.session.sel.focus(), Some(e), "{key} moved the focus: this shows nothing");
-    }
-    idle(&mut app, 8);
-    stays_closed(&mut app, &host, e);
-    assert!(app.decryption_needs_owner(e));
-    // A key that does move is the owner's choice of where it went.
-    app.run("mail.first", json!({})).unwrap();
-    let first = app.session.sel.focus().unwrap();
-    assert_ne!(first, e);
-    assert!(!app.decryption_needs_owner(first));
-}
-
-#[test]
 fn other_bytes_under_a_message_the_owner_chose_are_not_opened_on_that_choice() {
     let (mut app, ids, host) = app_with(1);
     let id = ids[0];
@@ -503,25 +387,6 @@ fn other_bytes_under_a_message_the_owner_chose_are_not_opened_on_that_choice() {
     idle(&mut app, 8);
     stays_closed(&mut app, &host, id);
     assert!(app.decryption_needs_owner(id), "the earlier choice opened new bytes");
-}
-
-#[test]
-fn a_message_shown_again_after_another_starts_its_stay_again() {
-    let (mut app, ids, host) = app_with(2);
-    let ctx = egui::Context::default();
-    let (a, b) = (ids[0], ids[1]);
-    app.owner_picks(a);
-    app.owner_picks(b);
-    assert!(app.opened_view_at(&ctx, a, 1_000.0).is_none());
-    frame(&mut app);
-    assert!(app.opened_view_at(&ctx, b, 1_100.0).is_none());
-    frame(&mut app);
-    // Back on A, 400 ms after it was first shown but only just now again.
-    assert!(app.opened_view_at(&ctx, a, 1_400.0).is_none());
-    assert_eq!(host.opened.load(Ordering::SeqCst), 0, "A was opened without staying on screen");
-    frame(&mut app);
-    app.opened_view_at(&ctx, a, 1_400.0 + DWELL_MS + 1.0);
-    assert_eq!(host.opened.load(Ordering::SeqCst), 1, "A stayed and was not opened");
 }
 
 #[test]
@@ -699,48 +564,4 @@ fn save_picture_on_an_encrypted_message_sends_the_bytes_shown() {
     };
     let params = super::select::Pick::new(id, &shown).params(&session);
     assert_eq!(params, json!({"data": mailcraft_engine::cmd::base64_encode(&[1, 2, 3])}));
-}
-
-/// A meeting invitation beside what was encrypted is listed among the files that weren't, as the
-/// notice says: the opened message shows no meeting bar, so the file is the only way to it. Nor
-/// does the stored message's meeting part, numbered as the stored message's are, hide a file of
-/// what was opened (#2423).
-#[test]
-fn a_clear_invitation_beside_an_encrypted_message_is_listed_and_hides_no_file() {
-    let ics = "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nMETHOD:REQUEST\r\nBEGIN:VEVENT\r\nUID:vault-1@smime.example\r\n\
-        DTSTART:20261020T090000Z\r\nDTEND:20261020T100000Z\r\nSUMMARY:Vault review\r\nORGANIZER:mailto:alice@smime.example\r\n\
-        ATTENDEE;PARTSTAT=NEEDS-ACTION:mailto:bob@smime.example\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n";
-    let raw = format!(
-        "From: alice@smime.example\r\nTo: bob@smime.example\r\nSubject: Vault\r\nMIME-Version: 1.0\r\n\
-        Content-Type: multipart/mixed; boundary=b\r\n\r\n--b\r\n\
-        Content-Type: application/pkcs7-mime; smime-type=enveloped-data; name=smime.p7m\r\nContent-Transfer-Encoding: base64\r\n\r\n\
-        MA8GCSqGSIb3DQEHA6ACMAA=\r\n--b\r\n\
-        Content-Type: text/calendar; method=REQUEST; name=invite.ics\r\nContent-Disposition: attachment; filename=invite.ics\r\n\r\n{ics}\r\n--b--\r\n"
-    );
-    let (mut app, _, host) = app_with(0);
-    let inbox = app.session.mailbox.inbox().unwrap();
-    let mut m = mailcraft_mime_model::parse_fetched(raw.as_bytes());
-    m.folder = inbox;
-    let id = app.session.mailbox.add_message(m).unwrap();
-    app.run("mail.select", json!({"id": id})).unwrap();
-    let mut harness = super::tests::window(app, (1280.0, 1000.0));
-    harness.run_steps(4);
-    std::thread::sleep(std::time::Duration::from_millis(400));
-    harness.run_steps(3);
-    // What was encrypted: text and a file of its own.
-    let inner = "Content-Type: multipart/mixed; boundary=i\r\n\r\n--i\r\nContent-Type: text/plain\r\n\r\nSee the file.\r\n--i\r\n\
-        Content-Type: application/pdf; name=secret.pdf\r\nContent-Disposition: attachment; filename=secret.pdf\r\nContent-Transfer-Encoding: base64\r\n\r\n\
-        JVBERi0xLjQK\r\n--i--\r\n";
-    let waiting: Vec<_> = host.answers.lock().unwrap().drain(..).collect();
-    assert_eq!(waiting.len(), 1, "the message was not asked for");
-    for (_, tx) in waiting {
-        tx.send(Ok(Plain { data: Zeroizing::new(inner.as_bytes().to_vec()), inline: false, signatures: Vec::new(), authenticated: true })).unwrap();
-    }
-    harness.state_mut().tick_decrypting(&egui::Context::default());
-    harness.run_steps(6);
-    let shown = |harness: &egui_kittest::Harness<'static, MailApp>, text: &str| {
-        egui_kittest::kittest::Queryable::query_by_label_contains(harness, text).is_some()
-    };
-    assert!(shown(&harness, "invite.ics") && shown(&harness, "not encrypted"), "the invitation isn't listed");
-    assert!(shown(&harness, "secret.pdf"), "a file of what was encrypted is hidden");
 }

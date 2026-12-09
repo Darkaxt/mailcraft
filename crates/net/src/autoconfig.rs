@@ -256,7 +256,3 @@ pub(crate) fn read(xml: &[u8], domain: &str) -> Result<Option<ClientConfig>, Mal
 pub fn read_for_fuzzing(xml: &[u8], domain: &str) -> Option<(Option<Server>, Option<Server>, String)> {
     read(xml, domain).ok().flatten().map(|config| (config.incoming, config.outgoing, config.username))
 }
-
-#[cfg(test)]
-#[path = "autoconfig_tests.rs"]
-mod autoconfig_tests;

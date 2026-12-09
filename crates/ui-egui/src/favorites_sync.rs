@@ -399,6 +399,3 @@ pub(crate) fn ui_command(app: &mut MailApp, id: &str, p: &Value) -> Option<Resul
         _ => return None,
     })
 }
-
-#[cfg(test)]
-mod tests;

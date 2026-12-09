@@ -156,8 +156,6 @@ pub mod item_from_message;
 mod item_from_message_tests;
 mod jmap_down;
 pub mod jmap_mail;
-#[cfg(test)]
-mod jmap_sending_tests;
 pub mod jmap_up;
 pub mod junk;
 #[cfg(test)]

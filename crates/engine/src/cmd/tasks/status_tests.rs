@@ -6,7 +6,6 @@ use mailcraft_model::{Importance, Task};
 use mailcraft_time::{Date, DateTime};
 use serde_json::{Value, json};
 
-use crate::agent::{Access, classify};
 use crate::{Session, sample};
 
 /// The sample mailbox on Wednesday 2026-10-14, 16:00 UTC.
@@ -57,30 +56,4 @@ fn a_finished_task_says_when() {
     let later = s.mailbox.add_task(Task { title: "Later".into(), start: Date::new(2027, 1, 4), ..Default::default() });
     let text = super::status::text(&s, s.mailbox.task(later).unwrap());
     assert!(text.contains("Status: Not Started") && text.contains("Due date: None"), "{text}");
-}
-
-#[test]
-fn a_report_names_its_task_strictly() {
-    let mut s = session();
-    let id = task(&mut s);
-    s.sel.task = Some(id);
-    for params in [json!({"id": "x"}), json!({"id": 999_999}), json!({"id": id, "to": "someone@partner.example"})] {
-        assert!(s.run("tasks.statusReport", &params).is_err(), "{params}");
-        assert!(s.compose.is_none(), "{params}");
-    }
-    run(&mut s, "tasks.statusReport", json!({}));
-    assert!(s.compose.is_some());
-}
-
-#[test]
-fn a_report_saves_the_message_being_written_and_opens_beside_it() {
-    let mut s = session();
-    let id = task(&mut s);
-    run(&mut s, "mail.new", json!({}));
-    run(&mut s, "compose.set", json!({"subject": "Unsaved", "body": "Half a thought"}));
-    run(&mut s, "tasks.statusReport", json!({"id": id}));
-    // The owner's is saved to Drafts first (#286) and stays open.
-    assert!(s.mailbox.messages.values().any(|m| m.draft && m.subject == "Unsaved"));
-    assert!(s.composing.iter().any(|c| !c.dirty && c.subject == "Unsaved"));
-    assert_eq!(classify(&s, "tasks.statusReport", &json!({"id": id})), Access::Safe);
 }

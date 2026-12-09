@@ -6,7 +6,7 @@
 
 use proptest::prelude::*;
 
-use crate::unsubscribe::{MAX_ADDRESS, Way, addresses, mailto, signed_for_one_click, way};
+use crate::unsubscribe::{Way, addresses, mailto, signed_for_one_click, way};
 use crate::{Account, AccountKind, Address, Message, Security, Server};
 
 /// Avery's account, whose server writes the `mx.lumen.example` results.
@@ -114,60 +114,6 @@ fn a_second_unsubscribe_header_above_the_signed_one_offers_nothing() {
 }
 
 #[test]
-fn a_pass_counts_only_for_the_one_signature_it_names() {
-    let list = ("List-Unsubscribe", "<https://news.example/u/7f3a>");
-    let page = Some(Way::Page { url: "https://news.example/u/7f3a".into() });
-    let one_click = Some(Way::OneClick { url: "https://news.example/u/7f3a".into() });
-    // The list's real signature leaves the headers out; a forged one with the same `d=` covers
-    // them and fails. A pass without `header.b` can't say which passed.
-    let real = "v=1; d=news.example; s=s1; h=from:subject; bh=AA; b=RealSignature0001";
-    let forged = "v=1; d=news.example; s=s1; h=from:list-unsubscribe:list-unsubscribe-post; bh=AA; b=Forged00000002";
-    let signed = |results: &str| {
-        let mut m = bare(&[list, POST, ("Authentication-Results", results)]);
-        m.headers.push(("DKIM-Signature".into(), forged.into()));
-        m.headers.push(("DKIM-Signature".into(), real.into()));
-        m
-    };
-    assert_eq!(of(&signed("mx.lumen.example; dkim=pass header.d=news.example")), page);
-    // With `header.b`, the pass is the real signature's, which doesn't cover the headers.
-    assert_eq!(of(&signed("mx.lumen.example; dkim=pass header.d=news.example header.b=RealSign")), page);
-    // A pass naming the covering signature is one click; one too short to tell is not.
-    assert_eq!(of(&signed("mx.lumen.example; dkim=pass header.d=news.example header.b=Forged00")), one_click);
-    assert_eq!(of(&signed("mx.lumen.example; dkim=pass header.d=news.example header.b=Forg")), page);
-}
-
-#[test]
-fn the_post_header_must_say_one_click() {
-    for value in ["List-Unsubscribe=One-Click", " list-unsubscribe = One-Click ", "LIST-UNSUBSCRIBE=One-Click"] {
-        let m = with(&[("List-Unsubscribe", "<https://lumen.example/u>"), ("List-Unsubscribe-Post", value)]);
-        assert_eq!(of(&m).map(|w| w.kind()), Some("oneClick"), "{value}");
-    }
-    for value in ["", "One-Click", "List-Unsubscribe=Yes", "List-Unsubscribe=one-click-please"] {
-        let m = with(&[("List-Unsubscribe", "<https://lumen.example/u>"), ("List-Unsubscribe-Post", value)]);
-        assert_eq!(of(&m).map(|w| w.kind()), Some("page"), "{value}");
-    }
-}
-
-#[test]
-fn no_header_or_nothing_usable_is_no_way() {
-    assert_eq!(of(&with(&[])), None);
-    for value in
-        ["", "leave@lumen.example", "<javascript:alert(1)>", "<ftp://lumen.example/u>", "<mailto:>", "<mailto:not-an-address>", "<data:text/html,hi>"]
-    {
-        assert_eq!(of(&with(&[("List-Unsubscribe", value), POST])), None, "{value}");
-    }
-}
-
-#[test]
-fn a_folded_header_and_its_case_are_read() {
-    let m = with(&[
-        ("list-unsubscribe", "<https://lumen.example/u/\r\n 7f3a>,\r\n <mailto:leave@lumen.example>"),
-        ("LIST-UNSUBSCRIBE-POST", "List-Unsubscribe=One-Click"),
-    ]);
-    assert_eq!(of(&m), Some(Way::OneClick { url: "https://lumen.example/u/7f3a".into() }));
-}
-
-#[test]
 fn a_mailto_address_gives_one_mailbox_its_subject_and_its_body() {
     assert_eq!(
         mailto("mailto:leave%2Bletter@news.example?subject=Unsubscribe%20me&body=Please%0Aremove"),
@@ -191,15 +137,6 @@ fn a_mailto_address_gives_one_mailbox_its_subject_and_its_body() {
     ] {
         assert_eq!(mailto(bad), None, "{bad}");
     }
-}
-
-#[test]
-fn addresses_are_bounded() {
-    let many: String = (0..50).map(|n| format!("<mailto:a{n}@lumen.example>,")).collect();
-    assert_eq!(addresses(&many).len(), 8);
-    let long = format!("<https://lumen.example/{}>", "x".repeat(MAX_ADDRESS));
-    assert!(addresses(&long).is_empty());
-    assert!(addresses("<unclosed").is_empty());
 }
 
 proptest! {

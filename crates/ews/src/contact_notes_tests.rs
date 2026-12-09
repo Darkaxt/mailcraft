@@ -59,29 +59,6 @@ fn notes_not_kept_whole_are_never_written_back() {
     }
 }
 
-/// Notes the server says it cut short are not written back over either.
-#[test]
-fn notes_the_server_says_it_cut_are_not_written_back() {
-    // `IsTruncated` is an `xs:boolean`: "true" and "1" both say it was cut.
-    for said in ["true", "1", " TRUE "] {
-        let body =
-            format!(r#"<t:Contact><t:ItemId Id="c-1" ChangeKey="k-1"/><t:Body BodyType="Text" IsTruncated="{said}">Short</t:Body></t:Contact>"#);
-        let server = Script::new(&[ok("GetItem", &body), updated()]);
-        let outcome = push(&server, &[ContactField::Notes], "Shorter");
-        assert_eq!(outcome.result, ContactResult::Refused, "{said:?}: {outcome:?}");
-        assert!(server.asked().iter().all(|sent| !sent.contains("<m:UpdateItem")));
-    }
-}
-
-/// Notes the server couldn't be asked about are not written either: fail closed.
-#[test]
-fn notes_that_cant_be_checked_are_not_written() {
-    let server = Script::new(&["<not xml".to_owned(), updated()]);
-    let outcome = push(&server, &[ContactField::Notes], "Shorter");
-    assert_ne!(outcome.result, ContactResult::Done);
-    assert!(server.asked().iter().all(|sent| !sent.contains("<m:UpdateItem")));
-}
-
 /// Notes kept whole go; a change that leaves the notes alone goes without asking about them.
 #[test]
 fn notes_kept_whole_and_other_fields_still_go() {

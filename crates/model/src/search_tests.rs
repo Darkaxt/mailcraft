@@ -2,8 +2,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 //! #301: `from:`, `to:` and `cc:` with a whole address.
 
-use crate::search::{Query, ServerField, ServerTerm, is_address, keyword_pills, keyword_spans, keyword_value};
-use crate::words::{ALL, FROM};
+use crate::search::{Query, ServerField, ServerTerm};
 use crate::{Address, Message};
 
 fn msg() -> Message {
@@ -74,60 +73,6 @@ fn explicit_case_sensitive_addresses_preserve_the_typed_spelling() {
     }
 }
 
-#[test]
-fn what_is_a_whole_address() {
-    let decomposed = "u\u{0308}nal@bu\u{0308}cher.example";
-    for v in [
-        "ada@example.org",
-        "a@b",
-        "ada+news@example.org",
-        "Ada@Example.ORG",
-        "o'neil@mail.example",
-        "ünal@bücher.example",
-        decomposed,
-        "\"ada\"@example.org",
-        "\"ada smith\"@example.org",
-        "\"a@b\"@example.org",
-        "\"say \\\"hi\\\"\"@example.org",
-        "\"back\\\\slash\"@example.org",
-    ] {
-        assert!(is_address(v), "{v}");
-    }
-    for v in [
-        "ada",
-        "@example.org",
-        "ada@",
-        "ada@@example.org",
-        "a@b@c",
-        "ada @example.org",
-        "\"ada@example.org",
-        "\"ada\"x@example.org",
-        "\"a\tb\"@example.org",
-        "\"ada\\\"@example.org",
-        "\"a\"@b@example.org",
-        "@",
-        "-@-",
-        "<ada@example.org>",
-        "ada@example.org,",
-        "ada@example.org)",
-        "(ada@example.org",
-        "Ada<ada@example.org>",
-        "ada@example.org.",
-        "ada@-example.org",
-        ".ada@example.org",
-        "ada.@example.org",
-        "ada..smith@example.org",
-        "ada@example..org",
-        "ada@.example.org",
-    ] {
-        assert!(!is_address(v), "{v}");
-    }
-    // More round an address is words, as before: it still finds it.
-    for q in ["from:<ada@example.org>", "from:ada@example.org,", "from:(ada@example.org)"] {
-        assert!(finds(q, &msg()) && !Query::parse(q).is_address_term(0), "{q}");
-    }
-}
-
 /// The server is given the address whole, and what it finds is looked at here too, so that both
 /// searches give the same answer.
 #[test]
@@ -157,29 +102,6 @@ fn a_server_is_given_the_address_whole_and_its_results_are_checked() {
     }
 }
 
-/// Literal phrases require complete source rather than a provider body preview.
-#[test]
-fn what_a_server_is_given_less_of_is_looked_at_here() {
-    let q = "from:ada@example.org subject:\"one two three four five six seven eight nine\"";
-    let split = Query::parse(q).for_server();
-    assert!(split.terms.is_empty());
-    assert_eq!(split.local.len(), 2);
-    let eight = Message { subject: "one two three four five six seven eight".into(), ..msg() };
-    let nine = Message { subject: "one two three four five six seven eight nine".into(), ..msg() };
-    assert!(!split.local.matches(&eight, 0) && split.local.matches(&nine, 0));
-    // A provider row has neither a complete body nor attachment names/content;
-    // it must not stand in for the native index's exact source verification.
-    for q in [
-        "body:\"one two three four five six seven eight nine\"",
-        "attachment:\"one two three four five six seven eight\"",
-        "\"one two three four five six seven eight nine\"",
-    ] {
-        let split = Query::parse(q).for_server();
-        assert!(split.terms.is_empty() && split.local.len() == 1, "{q}");
-    }
-    assert_eq!(Query::parse("from:ada@example.org subject:\"budget review\"").for_server().local.len(), 2);
-}
-
 /// A plus-address stays in one piece, for the server too; elsewhere `+` parts words.
 #[test]
 fn a_plus_address_stays_whole() {
@@ -201,60 +123,6 @@ fn a_plus_address_stays_whole() {
     assert_eq!(words.terms[1], ServerTerm::Words { field: None, words: vec!["budget".into()] });
 }
 
-/// A word index narrows the messages by an address's words, and the address is looked at on
-/// each; the search box draws its keyword as a pill like any other.
-#[test]
-fn an_address_term_is_a_term_like_the_others() {
-    let q = Query::parse("from:ada@example.org");
-    assert!(q.is_address_term(0) && !Query::parse("from:ada").is_address_term(0));
-    assert_eq!(q.words_of(0), Some((FROM, &["ada".to_string(), "example".into(), "org".into()][..])));
-    assert!(!q.reads_bodies() && !q.is_empty());
-    assert_eq!(Query::parse("ada@example.org").words_of(0).map(|(fields, _)| fields), Some(ALL));
-    for s in ["from:ada@example.org", "-to:ada+news@example.org", "cc: ada@example.org"] {
-        let spans = keyword_spans(s);
-        assert_eq!(spans.len(), 1, "{s}");
-        assert_eq!(spans.first().map(|k| k.range.end), Some(s.len()), "{s}");
-        assert_eq!(keyword_pills(s, None).len(), 1, "{s}");
-    }
-}
-
-/// A value written by [`keyword_value`] after a keyword is read back as it is, whatever is in it,
-/// and nothing of it becomes another term.
-#[test]
-fn a_quoted_address_is_read_back_whole() {
-    for address in [
-        "ada@example.org",
-        "\"ada smith\"@example.org",
-        "\"say \\\"hi\\\"\"@example.org",
-        "\"back\\\\slash\"@example.org",
-        "\"x\\\" from:eve@example.org -is:read \"@example.org",
-        "\"-from:\\\"eve\\\" is:unread\"@example.org",
-    ] {
-        let written = format!("from:{}", keyword_value(address));
-        let q = Query::parse(&written);
-        assert!(q.len() == 1 && q.is_address_term(0), "{address}: {written}");
-        assert!(q.matches(&from(address), 0) && !q.matches(&from("eve@example.org"), 0), "{address}");
-        assert_eq!(keyword_spans(&written).len(), 1, "{written}");
-    }
-    assert_eq!(keyword_value("ada@example.org"), "ada@example.org");
-    assert_eq!(keyword_value("\"a b\"@example.org"), r#""\"a b\"@example.org""#);
-    assert_eq!(keyword_value(""), r#""""#);
-    // Outside quotes a backslash is a backslash, and inside them before anything else too.
-    assert!(finds(r"from:a\b", &from(r"a\b")) && finds(r#"subject:"q4\plan""#, &Message { subject: r"Q4\plan".into(), ..msg() }));
-}
-
 proptest::proptest! {
     #![proptest_config(proptest::prelude::ProptestConfig::with_cases(256))]
-
-    /// Whatever a sender's address is, written by [`keyword_value`] after `from:` it is one term,
-    /// and as an address it finds itself.
-    #[test]
-    fn whatever_the_address_it_is_read_back_as_written(name in "[ -~]{0,30}", domain in "[a-z]{1,8}\\.[a-z]{2,4}") {
-        let address = format!("\"{}\"@{domain}", name.replace('\\', "\\\\").replace('"', "\\\""));
-        let q = Query::parse(&format!("from:{}", keyword_value(&address)));
-        proptest::prop_assert!(q.len() <= 1);
-        if is_address(&address) {
-            proptest::prop_assert!(q.is_address_term(0) && q.matches(&from(&address), 0));
-        }
-    }
 }

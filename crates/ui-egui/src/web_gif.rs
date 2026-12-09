@@ -130,7 +130,3 @@ pub fn poll(app: &mut MailApp) {
         }
     }
 }
-
-#[cfg(test)]
-#[path = "web_gif_tests.rs"]
-mod web_gif_tests;

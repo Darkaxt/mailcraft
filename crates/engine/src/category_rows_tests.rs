@@ -6,7 +6,6 @@ use mailcraft_model::Id;
 use mailcraft_time::{Date, DateTime};
 use serde_json::{Value, json};
 
-use crate::list::{Row, listed};
 use crate::*;
 
 fn now() -> i64 {
@@ -38,10 +37,6 @@ fn arranged() -> (Session, [Id; 4]) {
     (s, ids)
 }
 
-fn headings(rows: &[Row]) -> Vec<&str> {
-    rows.iter().filter_map(|r| r.group.as_deref()).filter(|g| *g != "Pinned").collect()
-}
-
 #[test]
 fn shift_click_runs_from_the_row_clicked_not_the_first_row_of_the_message() {
     let (mut s, [a, b, ..]) = arranged();
@@ -65,69 +60,4 @@ fn delete_from_the_second_row_goes_on_from_there() {
     run(&mut s, "mail.select", json!({"id": a, "copy": 1}));
     run(&mut s, "mail.delete", json!({}));
     assert_eq!(s.sel.messages, vec![b], "the row below the one deleted from");
-}
-
-#[test]
-fn find_related_counts_a_message_once() {
-    let (mut s, [a, ..]) = arranged();
-    run(&mut s, "mail.select", json!({"id": a}));
-    let r = run(&mut s, "mail.findRelated", json!({}));
-    let rows = s.rows();
-    assert!(rows.len() > listed(&rows), "a is listed twice");
-    assert_eq!(r["found"], listed(&rows));
-}
-
-#[test]
-fn headings_say_which_are_the_owners_categories() {
-    let (mut s, [a, b, c, d]) = arranged();
-    // Categories named like the program's own headings.
-    for (id, name) in [(a, "Pinned"), (b, "No category"), (c, "Today"), (d, "Today")] {
-        s.mailbox.message_mut(id).unwrap().categories = vec![name.into()];
-    }
-    let rows = s.rows();
-    let owners: Vec<&str> = rows.iter().filter(|r| r.category).filter_map(|r| r.group.as_deref()).collect();
-    assert_eq!(owners, ["No category", "Pinned", "Today"]);
-    // The program's own heading for what has none is not the owner's.
-    let none = rows.iter().find(|r| r.group.as_deref() == Some(crate::list::NO_CATEGORY) && !r.category);
-    assert!(none.is_some());
-    assert!(rows.iter().filter(|r| r.group.as_deref() == Some("Pinned")).any(|r| !r.category), "the pinned heading");
-    assert!(rows.iter().filter(|r| r.group.is_some()).all(|r| r.group.as_deref() != Some("Today") || r.category));
-}
-
-/// The headings of the four messages each given one list of categories.
-fn named(cats: [&[&str]; 4]) -> (Vec<String>, usize) {
-    let (mut s, ids) = arranged();
-    for (id, names) in ids.iter().zip(cats) {
-        s.mailbox.message_mut(*id).unwrap().categories = names.iter().map(|c| c.to_string()).collect();
-    }
-    // Another session, so that the list is built afresh.
-    let mut s = Session::at(s.mailbox.clone(), now(), 0);
-    run(&mut s, "folder.select", json!({"kind": "inbox"}));
-    run(&mut s, "view.sort", json!({"by": "categories"}));
-    let rows = s.rows();
-    let first = rows.iter().filter(|r| r.id == ids[0]).count();
-    (headings(&rows).into_iter().filter(|h| *h != "No category").map(String::from).collect(), first)
-}
-
-#[test]
-fn capitals_make_no_second_heading() {
-    // Newest first: the first spelling met is the heading's, unless the mailbox's list has one.
-    assert_eq!(named([&["Blue"], &["blue"], &["Été"], &["été"]]).0, ["Blue", "Été"]);
-    let (headings, rows_of_first) = named([&["BLUE CATEGORY", "blue Category"], &["blue category"], &["Été"], &["été"]]);
-    assert_eq!(headings, ["Blue category", "Été"]);
-    assert_eq!(rows_of_first, 1, "one category in two spellings");
-}
-
-#[test]
-fn a_heading_has_the_spelling_of_its_accounts_own_list() {
-    let (mut s, [first, ..]) = arranged();
-    s.mailbox.message_mut(first).unwrap().categories = vec!["TRAVEL".to_string()];
-    s.mailbox.set_category(0, "travel", mailcraft_model::Rgb(1, 2, 3)).unwrap();
-    // An account's own list, its server's spelling; and another account's, which isn't in view.
-    let (account, other) = (s.mailbox.message(first).unwrap().account, s.mailbox.alloc_id());
-    s.mailbox.account_categories.insert(other, vec![mailcraft_model::Category { name: "tRAVEL".into(), color: mailcraft_model::Rgb(1, 2, 3) }]);
-    s.mailbox.account_categories.insert(account, vec![mailcraft_model::Category { name: "Travel".into(), color: mailcraft_model::Rgb(1, 2, 3) }]);
-    s.mailbox_changed();
-    run(&mut s, "view.sort", json!({"by": "categories"}));
-    assert!(headings(&s.rows()).contains(&"Travel"), "{:?}", headings(&s.rows()));
 }

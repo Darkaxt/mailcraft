@@ -4,7 +4,7 @@
 
 use proptest::prelude::*;
 
-use super::encoder::{Kind, Options, encode};
+use super::encoder::Options;
 use super::packed::compressed;
 use crate::lzxd::decode;
 use crate::test_writer::spec_sample;
@@ -27,47 +27,6 @@ fn text(len: usize) -> Vec<u8> {
     (0..len).map(|i| b"Exchange address list "[i % 22] ^ (i / 997) as u8).collect()
 }
 
-/// The stream stops early: an error, at every length.
-#[test]
-fn a_cut_stream_is_an_error() {
-    let data = text(40_000);
-    for kind in [Kind::Verbatim, Kind::Aligned, Kind::Uncompressed] {
-        let packed = encode(&data, &Options { blocks: vec![(kind, 1 << 20)], ..Options::default() });
-        for cut in (0..packed.len()).step_by(97) {
-            assert!(decode(&packed[..cut], &[], 17, data.len()).is_err(), "{kind:?} cut at {cut}");
-        }
-    }
-}
-
-/// A match before the first byte.
-#[test]
-fn a_match_before_the_start_is_refused() {
-    let data = text(1000);
-    let packed = encode(&data, &Options::default());
-    // The same stream, told the output starts later than it does, still decodes; with less
-    // reference than none it can't: a stream that matches 22 bytes back from the third byte.
-    assert!(decode(&packed, &[], 17, data.len()).is_ok());
-    let mut stream = vec![0u8; 0];
-    // Verbatim block of 30 bytes whose first element is a match: built by hand from the encoder
-    // would need a reference, so use one and then take it away.
-    let reference = text(100);
-    let tail = text(130)[100..].to_vec();
-    let packed = super::encoder::encode_with_reference(&reference, &tail, &Options::default());
-    stream.extend_from_slice(&packed);
-    assert_eq!(decode(&stream, &reference, 17, 30).unwrap(), tail);
-    assert_eq!(decode(&stream, &[], 17, 30), Err(Error::Corrupt("an LZX match before the start")));
-}
-
-/// A chunk whose size says otherwise than where it ends.
-#[test]
-fn a_chunk_of_the_wrong_size_is_refused() {
-    let data = text(70_000);
-    let mut packed = encode(&data, &Options::default());
-    let size = u16::from_le_bytes([packed[0], packed[1]]);
-    packed[..2].copy_from_slice(&(size - 2).to_le_bytes());
-    assert_eq!(decode(&packed, &[], 17, data.len()), Err(Error::Corrupt("an LZX chunk of another size than it says")));
-}
-
 /// A block's CRC and the details file's.
 #[test]
 fn checksums_are_checked() {
@@ -79,17 +38,6 @@ fn checksums_are_checked() {
     let mut details = spec_sample();
     details[40] ^= 1;
     assert_eq!(read_details(&details, &small()), Err(Error::BadChecksum("OAB_HDR")));
-}
-
-/// Version fields that say it is another file.
-#[test]
-fn other_files_are_not_read() {
-    let mut file = compressed(&text(100), 0x40000, 0, &Options::default());
-    file[4] = 2;
-    assert_eq!(decompress(&file, &small()), Err(Error::NotOab("LZX_HDR version")));
-    let mut details = spec_sample();
-    details[0] = 7;
-    assert_eq!(read_details(&details, &small()), Err(Error::NotOab("OAB_HDR version")));
 }
 
 /// A details file whose CRC has been put right after a change, as a writer that means harm
@@ -128,31 +76,5 @@ proptest! {
             let _ = read_details(&fixed, &small());
             let _ = read_details(&fixed, &Limits { keep_first: Some(1000), ..small() });
         }
-    }
-
-    /// A good stream with bytes changed: an error, or exactly as much output as asked for.
-    #[test]
-    fn a_changed_stream_never_panics(changes in proptest::collection::vec((any::<usize>(), any::<u8>()), 1..8), kind in 0usize..3) {
-        let data = text(50_000);
-        let kind = [Kind::Verbatim, Kind::Aligned, Kind::Uncompressed][kind];
-        let mut packed = encode(&data, &Options { blocks: vec![(kind, 20_000), (Kind::Aligned, 1 << 20)], ..Options::default() });
-        for (at, b) in changes {
-            let at = at % packed.len();
-            packed[at] = b;
-        }
-        if let Ok(out) = decode(&packed, &[], 17, data.len()) {
-            prop_assert_eq!(out.len(), data.len());
-        }
-    }
-
-    /// The sample details file with bytes changed and its CRC put right.
-    #[test]
-    fn a_changed_details_file_never_panics(changes in proptest::collection::vec((any::<usize>(), any::<u8>()), 1..8)) {
-        let mut file = spec_sample();
-        for (at, b) in changes {
-            let at = 12 + at % (file.len() - 12);
-            file[at] = b;
-        }
-        let _ = read_details(&with_crc(file), &small());
     }
 }

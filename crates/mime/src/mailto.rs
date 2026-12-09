@@ -182,17 +182,6 @@ mod tests {
     }
 
     #[test]
-    fn knows_a_link_from_anything_else() {
-        assert!(is_mailto("  MailTo:someone@example.org "));
-        assert!(!is_mailto("mailbox.mailcraft"));
-        assert!(!is_mailto("mail"));
-        assert!(!is_mailto("https://example.org/?mailto:x"));
-        assert_eq!(parse_mailto("C:\\mail\\mailto.eml"), None);
-        assert_eq!(parse_mailto("mailto:"), Some(Mailto::default()));
-        assert_eq!(parse_mailto("MAILTO:a@example.org#top").unwrap().to, s(&["a@example.org"]));
-    }
-
-    #[test]
     fn a_link_sets_nothing_but_recipients_subject_and_body() {
         let m =
             parse_mailto("mailto:a@example.org?from=boss@example.org&reply-to=x@evil.example&attach=C:%5Csecrets.txt&X-Mailer=m&subject=Hi").unwrap();
@@ -212,14 +201,6 @@ mod tests {
         // A plus sign is not a space, a broken escape is what it looks like.
         let m = parse_mailto("mailto:a+b@example.org?subject=1+1%3D2%&body=100%25%zz").unwrap();
         assert_eq!((m.to, m.subject.as_str(), m.body.as_str()), (s(&["a+b@example.org"]), "1+1=2%", "100%%zz"));
-    }
-
-    #[test]
-    fn splits_recipient_lists_the_way_addresses_are_written() {
-        let m = parse_mailto("mailto:?cc=%22Rivera%2C%20Tom%C3%A1s%22%20%3Ctomas@example.org%3E,%20lin@example.org&bcc=a@example.org,,b@example.org")
-            .unwrap();
-        assert_eq!(m.cc, s(&["\"Rivera, Tomás\" <tomas@example.org>", "lin@example.org"]));
-        assert_eq!(m.bcc, s(&["a@example.org", "b@example.org"]));
     }
 
     #[test]

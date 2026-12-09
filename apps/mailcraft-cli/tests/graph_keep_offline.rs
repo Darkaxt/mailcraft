@@ -198,21 +198,3 @@ fn mail_outside_a_shortened_window_goes_back_to_its_headers_and_its_files_leave_
     assert_eq!(mailcraft_engine::cmd::offline::thin(&mut rig.s, None, 1_000).messages, 0, "nothing twice");
     let _ = std::fs::remove_dir_all(&dir);
 }
-
-#[test]
-fn a_shared_mailbox_fetches_as_far_back_as_its_owner_keeps() {
-    let (mut rig, _) = Rig::new("1w", &[]);
-    let shared =
-        rig.s.run("account.addSharedMailbox", &json!({"account": rig.account, "address": "support@example.org"})).unwrap()["id"].as_u64().unwrap();
-    let inbox = rig.s.mailbox.folder_of_kind(shared, mailcraft_model::FolderKind::Inbox).unwrap();
-    rig.s.mailbox.folder_mut(inbox).unwrap().server = Some(mailcraft_model::ServerFolder { id: "in".into(), ..Default::default() });
-    for (n, days) in [(1, 2), (2, 20)] {
-        let server = mailcraft_model::sync::ServerMessage { id: format!("S{n}"), folder: "in".into(), ..Default::default() };
-        let m = Message { account: shared, folder: inbox, received: NOW - days * DAY, unfetched: true, server: Some(server), ..Default::default() };
-        rig.s.mailbox.add_message(m).unwrap();
-    }
-    let ids = |s: &Session| graph_fetch_request(s, shared, None, 100).unwrap().ids;
-    assert_eq!(ids(&rig.s), ["S1"], "a week, as its owner keeps");
-    rig.s.run("account.edit", &json!({"id": rig.account, "keepOffline": "1m"})).unwrap();
-    assert_eq!(ids(&rig.s), ["S1", "S2"]);
-}

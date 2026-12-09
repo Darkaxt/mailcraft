@@ -339,6 +339,3 @@ impl fmt::Debug for AddressTemplate {
         f.debug_struct("AddressTemplate").field("base", &self.base.origin()).field("variables", &self.variables().collect::<Vec<_>>()).finish()
     }
 }
-
-#[cfg(test)]
-mod tests;

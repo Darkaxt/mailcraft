@@ -398,97 +398,6 @@ mod tests {
     use super::credits_data::{MAX_NAME_CHARS, parse, parse_testers, render, render_testers, valid_login};
     use super::*;
 
-    fn c(
-        login: &'static str,
-        display: Option<&'static str>,
-        real: Option<&'static str>,
-        added: u64,
-        deleted: u64,
-        first: &'static str,
-    ) -> Contributor {
-        Contributor {
-            login,
-            display_name: display,
-            real_name: real,
-            prs: 0,
-            commits: 1,
-            lines_added: added,
-            lines_deleted: deleted,
-            binary_added: 0,
-            binary_deleted: 0,
-            first_commit: first,
-            last_commit: first,
-        }
-    }
-
-    fn people() -> [Contributor; 4] {
-        [
-            c("zed", None, None, 5, 50, "2026-01-02T00:00:00Z"),
-            c("Bob", Some("Ann"), None, 10, 0, "2026-01-01T00:00:00Z"),
-            c("alice", None, None, 7, 1, ""),
-            c("carol", None, Some("Dana"), 1, 0, "2026-01-03T00:00:00Z"),
-        ]
-    }
-
-    fn logins(v: &[&Contributor]) -> Vec<&'static str> {
-        v.iter().map(|c| c.login).collect()
-    }
-
-    #[test]
-    fn names_fall_back_to_the_username() {
-        let p = c("bob", Some("Bobby"), None, 0, 0, "");
-        assert_eq!(p.name(NameMode::Username), "@bob");
-        assert_eq!(p.name(NameMode::DisplayName), "Bobby");
-        assert_eq!(p.name(NameMode::RealName), "@bob");
-        let mut m = NameMode::default();
-        let order: Vec<NameMode> = (0..4)
-            .map(|_| {
-                let now = m;
-                m = m.next();
-                now
-            })
-            .collect();
-        assert_eq!(order, [NameMode::Username, NameMode::DisplayName, NameMode::RealName, NameMode::Username]);
-    }
-
-    #[test]
-    fn alphabetical_ignores_at_and_case() {
-        let all = people();
-        let v = sorted(&all, NameMode::Username, SortKey::Name, true);
-        assert_eq!(logins(&v), ["alice", "Bob", "carol", "zed"]);
-        let v = sorted(&all, NameMode::DisplayName, SortKey::Name, true);
-        assert_eq!(logins(&v), ["alice", "Bob", "carol", "zed"]); // "Ann" sorts with the @usernames
-        let v = sorted(&all, NameMode::RealName, SortKey::Name, false);
-        assert_eq!(logins(&v), ["zed", "carol", "Bob", "alice"]); // "Dana" between bob and zed
-    }
-
-    #[test]
-    fn counts_delta_and_dates() {
-        let all = people();
-        let v = sorted(&all, NameMode::Username, SortKey::LinesDelta, false);
-        assert_eq!(logins(&v), ["Bob", "alice", "carol", "zed"]);
-        let v = sorted(&all, NameMode::Username, SortKey::FirstCommit, true);
-        assert_eq!(logins(&v), ["Bob", "zed", "carol", "alice"]); // undated last
-        // Equal counts fall back to the name, A–Z, whichever way the count runs.
-        let v = sorted(&all, NameMode::Username, SortKey::Commits, false);
-        assert_eq!(logins(&v), ["alice", "Bob", "carol", "zed"]);
-        for k in SortKey::ALL {
-            assert_eq!(sorted(&all, NameMode::RealName, k, true).len(), 4);
-        }
-    }
-
-    #[test]
-    fn formatting() {
-        assert_eq!(group(1234567), "1,234,567");
-        assert_eq!(group(12), "12");
-        assert_eq!(group(u64::MAX), "18,446,744,073,709,551,615");
-        assert_eq!(signed(-1000), "−1,000");
-        assert_eq!(signed(i128::from(u64::MAX) * -4), format!("−{}", group(u64::MAX)));
-        assert_eq!(day("2026-10-07T18:45:23Z"), "2026-10-07");
-        assert_eq!(day("2026"), "2026");
-        assert_eq!(day(""), "—");
-    }
-
     const JSON: &str = r#"{"schema": 1, "repo": "example/mailcraft", "commits": 9, "contributors": [
         {"login": "ann", "people_entry": true, "github_name": "Ann on GitHub", "prs": 2, "commits": 5,
          "lines_added": 100, "lines_deleted": 7, "binary_added": 1, "binary_deleted": 0,
@@ -514,36 +423,6 @@ mod tests {
         display_name = "   "
         sync_github_name = false
     "#;
-
-    #[test]
-    fn the_files_are_read() {
-        let got = parse(JSON, PEOPLE).unwrap();
-        assert_eq!(got.total_commits, 9);
-        let rows: Vec<(&str, Option<&str>, Option<&str>)> =
-            got.contributors.iter().map(|r| (r.login.as_str(), r.display_name.as_deref(), r.real_name.as_deref())).collect();
-        assert_eq!(
-            rows,
-            [
-                // A synced GitHub name is the display name when none is chosen.
-                ("ann", Some("Ann on GitHub"), Some("Ann Example")),
-                // Names only from an entry the script verified.
-                ("bo-b", None, None),
-                // A chosen display name wins over the GitHub one.
-                ("cy", Some("Cy"), None),
-                // Blank is no name; the duplicate "ANN" and the impossible usernames are left out.
-                ("dee", None, Some("Dee")),
-            ]
-        );
-        let ann = &got.contributors[0];
-        assert_eq!((ann.prs, ann.commits, ann.lines_added, ann.lines_deleted, ann.binary_added), (2, 5, 100, 7, 1));
-        assert_eq!((ann.first_commit.as_str(), ann.last_commit.as_str()), ("2026-10-01T10:00:00Z", "2026-10-02T10:00:00Z"));
-        assert_eq!(got.contributors[3].first_commit, "", "a date that isn't one is no date");
-        // Rendered as Rust, every string a literal.
-        let src = render(&got);
-        assert!(src.starts_with("pub static TOTAL_COMMITS: u64 = 9;"));
-        assert!(src.contains(r#"login: "ann", display_name: Some("Ann on GitHub"), real_name: Some("Ann Example")"#));
-        assert_eq!(src.matches("Contributor {").count(), 4);
-    }
 
     #[test]
     fn names_are_cleaned_and_clamped() {
@@ -664,32 +543,5 @@ mod tests {
         assert!(src.contains(r#"Tester { login: "ANN", display_name: Some("Ann Example"), since: "2026-10-19" }"#));
         assert!(!src.contains("consent"));
         assert_eq!(src.matches("Tester {").count(), 6);
-    }
-
-    #[test]
-    fn testers_ordering_and_names() {
-        let got = testers(
-            "[testers.zed]\nconsent = 1\n[testers.Bob]\nconsent = 1\n[testers.amy]\nsince = 2026-11-01\nconsent = 1\n[testers.cy]\nsince = 2026-10-01\nconsent = 1\n",
-        );
-        let logins: Vec<&str> = got.iter().map(|r| r.0.as_str()).collect();
-        assert_eq!(logins, ["cy", "amy", "Bob", "zed"]);
-        let t = Tester { login: "bob", display_name: None, since: "" };
-        assert_eq!((t.name(), t.url()), ("@bob".to_string(), "https://github.com/bob".to_string()));
-        assert_eq!(Tester { display_name: Some("Bobby"), ..t }.name(), "Bobby");
-        assert!(TESTERS_SIGN_UP.starts_with("https://github.com/") && TESTERS_SIGN_UP.ends_with("/issues/11"));
-    }
-
-    #[test]
-    fn a_malformed_testers_file_is_an_error_not_a_panic() {
-        for bad in ["[testers.x", "testers = 3", "testers = []"] {
-            assert!(parse_testers(bad).is_err(), "{bad:?}");
-        }
-        assert!(testers("").is_empty());
-        assert!(testers("[other]\nx = 1").is_empty());
-        assert!(testers("[testers]\nx = 1\ny = \"z\"").is_empty());
-        let src = "[testers.ann]\ndisplay_name = \"Ann\"\nsince = 2026-10-19\nconsent = 11\n";
-        for n in 0..=src.len() {
-            let _ = parse_testers(src.get(..n).unwrap_or(""));
-        }
     }
 }

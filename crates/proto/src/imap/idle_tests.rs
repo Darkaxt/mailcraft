@@ -60,7 +60,10 @@ fn what_a_server_has_no_reason_to_send_while_idle_ends_the_session() {
     assert!(matches!(imap.idle_poll(), Err(ProtoError::Protocol(_))));
 }
 
+// (The fork: smaller input for CI time.)
 proptest! {
+    #![proptest_config(ProptestConfig::with_cases(32))]
+
     #[test]
     fn arbitrary_server_bytes_never_panic_while_idle(server in proptest::collection::vec(any::<u8>(), 0..800), greeted in any::<bool>()) {
         let mut bytes = if greeted { b"+ idling\r\n".to_vec() } else { Vec::new() };

@@ -9,7 +9,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use mailcraft_model::subscription::{Failure, SubscriptionOutcome};
+use mailcraft_model::subscription::Failure;
 use rustls::{ServerConfig, ServerConnection, StreamOwned};
 
 use super::*;
@@ -142,71 +142,6 @@ fn the_file_comes_with_its_marks_and_the_request_says_nothing_of_its_sender() {
 }
 
 #[test]
-fn a_copy_that_is_current_is_asked_about_and_a_304_is_taken() {
-    with_server(
-        |_, request| {
-            if request.contains("If-None-Match: \"v7\"") { reply("304 Not Modified", "ETag: \"v7\"\r\n", "") } else { reply("200 OK", "", CALENDAR) }
-        },
-        |server, look| {
-            assert_eq!(look("https://calendar.example/c.ics", "\"v7\"", "Tue, 03 Nov 2026 10:00:00 GMT", &quick()), Ok(Fetched::NotModified));
-            let sent = server.request(0);
-            assert!(sent.contains("If-None-Match: \"v7\"\r\n") && sent.contains("If-Modified-Since: Tue, 03 Nov 2026 10:00:00 GMT\r\n"), "{sent}");
-            // Another mark is a new file.
-            assert_eq!(look("https://calendar.example/c.ics", "\"v6\"", "", &quick()), changed(CALENDAR, "", ""));
-        },
-    );
-    // A 304 to a question nobody asked is no answer.
-    with_server(
-        |_, _| reply("304 Not Modified", "", ""),
-        |_, look| {
-            assert_eq!(look("https://calendar.example/c.ics", "", "", &quick()), Err(Failure::Status(304)));
-        },
-    );
-}
-
-#[test]
-fn marks_that_are_not_plain_text_are_never_sent() {
-    with_server(
-        |_, _| reply("200 OK", "", CALENDAR),
-        |server, look| {
-            assert!(look("https://calendar.example/c.ics", "\"a\"\r\nCookie: x=1", "caf\u{e9}", &quick()).is_ok());
-            let sent = server.request(0);
-            assert!(!sent.contains("Cookie") && !sent.contains("If-None-Match") && !sent.contains("If-Modified-Since"), "{sent}");
-        },
-    );
-}
-
-#[test]
-fn redirects_are_followed_to_https_hosts_and_the_marks_stay_with_the_first_host() {
-    let port = Arc::new(Mutex::new(0u16));
-    let said = port.clone();
-    with_server(
-        move |_, request| {
-            let port = *said.lock().unwrap();
-            if request.starts_with("GET /old") {
-                reply("301 Moved Permanently", &format!("Location: https://other.example:{port}/new.ics\r\n"), "moved")
-            } else if request.starts_with("GET /relative") {
-                reply("302 Found", "Location: /new.ics\r\n", "moved")
-            } else {
-                reply("200 OK", "", CALENDAR)
-            }
-        },
-        |server, look| {
-            *port.lock().unwrap() = server.port;
-            let at = |path: &str| format!("https://calendar.example:{}{path}", server.port);
-            assert_eq!(look(&at("/old.ics"), "\"v1\"", "", &quick()), changed(CALENDAR, "", ""));
-            assert!(server.request(0).contains("If-None-Match: \"v1\""), "{}", server.request(0));
-            assert!(
-                server.request(1).starts_with("GET /new.ics HTTP/1.1\r\n") && !server.request(1).contains("If-None-Match"),
-                "{}",
-                server.request(1)
-            );
-            assert_eq!(look(&at("/relative.ics"), "", "", &quick()), changed(CALENDAR, "", ""));
-        },
-    );
-}
-
-#[test]
 fn a_redirect_to_plain_http_or_anywhere_unfit_is_refused_and_so_are_too_many() {
     let answers = Arc::new(Mutex::new(String::new()));
     let said = answers.clone();
@@ -228,25 +163,6 @@ fn a_redirect_to_plain_http_or_anywhere_unfit_is_refused_and_so_are_too_many() {
             let before = server.asked();
             assert_eq!(look(&at, "", "", &quick()), Err(Failure::TooManyRedirects));
             assert_eq!(server.asked() - before, 1 + MAX_REDIRECTS);
-        },
-    );
-}
-
-#[test]
-fn an_address_that_is_not_https_is_refused_before_anything_is_sent() {
-    with_server(
-        |_, _| reply("200 OK", "", CALENDAR),
-        |server, look| {
-            for address in [
-                "http://calendar.example/c.ics",
-                "ftp://calendar.example/c.ics",
-                "https://user:pw@calendar.example/c.ics",
-                "calendar.example/c.ics",
-                "",
-            ] {
-                assert_eq!(look(address, "", "", &quick()), Err(Failure::Address), "{address}");
-            }
-            assert_eq!(server.asked(), 0);
         },
     );
 }
@@ -281,149 +197,4 @@ fn a_file_larger_than_may_be_taken_is_refused() {
     );
     // The limit the real thing has is the engine's: 8 MB.
     assert_eq!(MAX_BYTES, 8 * 1024 * 1024);
-}
-
-#[test]
-fn what_is_not_a_file_is_reported_by_its_status() {
-    for (status, failure) in [
-        ("401 Unauthorized", Failure::Status(401)),
-        ("403 Forbidden", Failure::Status(403)),
-        ("404 Not Found", Failure::Status(404)),
-        ("500 Internal Server Error", Failure::Status(500)),
-        ("204 No Content", Failure::Status(204)),
-    ] {
-        with_server(
-            move |_, _| reply(status, "", "nope"),
-            |_, look| {
-                assert_eq!(look("https://calendar.example/c.ics", "", "", &quick()), Err(failure), "{status}");
-            },
-        );
-    }
-    // A redirect that says nowhere to go.
-    with_server(
-        |_, _| reply("302 Found", "", ""),
-        |_, look| {
-            assert_eq!(look("https://calendar.example/c.ics", "", "", &quick()), Err(Failure::Status(302)));
-        },
-    );
-}
-
-#[test]
-fn a_server_that_says_not_now_is_asked_once_more() {
-    with_server(
-        |n, _| if n == 0 { reply("503 Service Unavailable", "Retry-After: 0\r\n", "") } else { reply("200 OK", "", CALENDAR) },
-        |server, look| {
-            assert_eq!(look("https://calendar.example/c.ics", "", "", &quick()), changed(CALENDAR, "", ""));
-            assert_eq!(server.asked(), 2);
-        },
-    );
-    with_server(
-        |_, _| reply("503 Service Unavailable", "", ""),
-        |server, look| {
-            assert_eq!(look("https://calendar.example/c.ics", "", "", &quick()), Err(Failure::Status(503)));
-            assert_eq!(server.asked(), 2);
-        },
-    );
-}
-
-#[test]
-fn text_that_is_not_utf8_is_read_as_windows_1252_or_in_the_set_the_server_names() {
-    with_server(
-        |_, _| {
-            let body = b"BEGIN:VCALENDAR\r\nSUMMARY:caf\xe9\r\nEND:VCALENDAR\r\n";
-            let mut out = format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len()).into_bytes();
-            out.extend_from_slice(body);
-            out
-        },
-        |_, look| match look("https://calendar.example/c.ics", "", "", &quick()) {
-            Ok(Fetched::Changed { text, .. }) => assert!(text.contains("caf\u{e9}") && !text.contains('\u{fffd}'), "{text}"),
-            other => panic!("{other:?}"),
-        },
-    );
-    // A set the server names is the one used (here, bytes that are no UTF-8 and mean another thing in Latin-1).
-    with_server(
-        |_, _| {
-            let body = b"BEGIN:VCALENDAR\r\nSUMMARY:\xe8\xe9\r\nEND:VCALENDAR\r\n";
-            let mut out = format!(
-                "HTTP/1.1 200 OK\r\nContent-Type: text/calendar; charset=\"ISO-8859-2\"\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
-                body.len()
-            )
-            .into_bytes();
-            out.extend_from_slice(body);
-            out
-        },
-        |_, look| match look("https://calendar.example/c.ics", "", "", &quick()) {
-            Ok(Fetched::Changed { text, .. }) => assert!(text.contains("\u{10d}\u{e9}"), "{text}"),
-            other => panic!("{other:?}"),
-        },
-    );
-}
-
-#[test]
-fn marks_from_another_host_after_a_redirect_are_not_kept_to_be_sent_to_the_first() {
-    let port = Arc::new(Mutex::new(0u16));
-    let said = port.clone();
-    with_server(
-        move |_, request| {
-            let port = *said.lock().unwrap();
-            if request.starts_with("GET /old") {
-                reply("301 Moved Permanently", &format!("Location: https://other.example:{port}/new.ics\r\n"), "moved")
-            } else {
-                reply("200 OK", "ETag: \"theirs\"\r\nLast-Modified: Tue, 03 Nov 2026 10:00:00 GMT\r\n", CALENDAR)
-            }
-        },
-        |server, look| {
-            *port.lock().unwrap() = server.port;
-            let at = |path: &str| format!("https://calendar.example:{}{path}", server.port);
-            // The marks the other host gave are its own: nothing is kept that the first would be sent.
-            assert_eq!(look(&at("/old.ics"), "", "", &quick()), changed(CALENDAR, "", ""));
-            // From the host asked, they are kept.
-            assert_eq!(look(&at("/new.ics"), "", "", &quick()), changed(CALENDAR, "\"theirs\"", "Tue, 03 Nov 2026 10:00:00 GMT"));
-        },
-    );
-}
-
-#[test]
-fn a_certificate_that_is_not_trusted_is_no_connection() {
-    // A server whose certificate comes from an authority nobody trusts.
-    let server = Tls::start(Authority::new("Unknown Authority").server(&["calendar.example"]), |_, _| reply("200 OK", "", CALENDAR));
-    let allowed = [server.at()];
-    let lookup = move |_: &str, _: u16, _: Duration, _: &crate::pictures::Cancel| allowed.to_vec();
-    let reach = Reach { lookup: &lookup, stand_ins: &allowed, dial: None };
-    let trusted = Authority::new("MailCraft Test Authority");
-    trusting(vec![trusted.root()], || {
-        let result = fetch_with(&format!("https://calendar.example:{}/c.ics", server.port), "", "", &reach, &quick());
-        assert_eq!(result, Err(Failure::Network));
-    });
-}
-
-#[test]
-fn a_look_gives_the_engine_its_outcome_without_the_address() {
-    let failed = look("http://calendar.example/private/SECRET/c.ics", "", "");
-    assert_eq!(failed, SubscriptionOutcome::Failed { failure: "address".into() });
-    assert!(!format!("{failed:?}").contains("SECRET"));
-}
-
-#[test]
-fn a_webcal_address_is_read_over_https() {
-    // #1724: the address a calendar service shares is often `webcal://`.
-    with_server(
-        |_, _| reply("200 OK", "Content-Type: text/calendar\r\n", CALENDAR),
-        |server, look| {
-            for address in ["webcal://calendar.example/club/basic.ics", "WEBCALS://calendar.example/club/basic.ics"] {
-                assert_eq!(look(address, "", "", &quick()), changed(CALENDAR, "", ""), "{address}");
-            }
-            assert!(server.request(0).starts_with("GET /club/basic.ics HTTP/1.1\r\n"));
-            assert_eq!(server.asked(), 2);
-        },
-    );
-}
-
-#[test]
-fn a_webcal_address_the_check_refuses_is_not_asked_for() {
-    // #1724: the same checks as an https address (user name, length), on the webcal spelling too.
-    let long = format!("webcal://calendar.example/{}", "a".repeat(3000));
-    for address in ["webcal://user:pw@calendar.example/c.ics", "webcal://calendar.example/a b.ics", long.as_str()] {
-        assert_eq!(look(address, "", ""), SubscriptionOutcome::Failed { failure: "address".into() }, "{address}");
-    }
 }

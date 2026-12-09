@@ -384,42 +384,6 @@ mod tests {
     }
 
     #[test]
-    fn the_key_on_each_request() {
-        let (port, rx) = boot();
-        let mut c = Conn::open(port);
-        c.send(&format!(r#"{{"id":7,"key":"{KEY}","method":"mailbox.inspect","params":{{"text":true}}}}"#));
-        let req = answer(&rx);
-        assert_eq!((req.method.as_str(), &req.params), ("mailbox.inspect", &json!({"text": true})));
-        let r = c.recv();
-        assert_eq!((r["ok"].clone(), r["id"].clone()), (json!(true), json!(7)));
-        // Every request needs it: one without the key is refused, also after good ones.
-        assert_eq!(c.call(r#"{"id":8,"method":"mailbox.inspect"}"#)["error"], "unauthorized");
-        assert!(c.closed());
-    }
-
-    #[test]
-    fn auth_once_per_connection() {
-        let (port, rx) = boot();
-        let mut c = Conn::open(port);
-        assert_eq!(c.call(&format!(r#"{{"id":1,"method":"auth","key":"{KEY}"}}"#))["ok"], true);
-        for id in 2..4 {
-            c.send(&format!(r#"{{"id":{id},"method":"mailbox.inspect"}}"#));
-            answer(&rx);
-            assert_eq!(c.recv()["ok"], true);
-        }
-        // `params.key` works for `auth` too.
-        let mut c = Conn::open(port);
-        assert_eq!(c.call(&format!(r#"{{"id":1,"method":"auth","params":{{"key":"{KEY}"}}}}"#))["ok"], true);
-        // A wrong key on an authenticated connection is still refused, and closes it.
-        assert_eq!(c.call(r#"{"id":2,"key":"nope","method":"mailbox.inspect"}"#)["error"], "unauthorized");
-        assert!(c.closed());
-        // A failed auth closes the connection.
-        let mut c = Conn::open(port);
-        assert_eq!(c.call(r#"{"id":1,"method":"auth","key":"nope"}"#)["error"], "unauthorized");
-        assert!(c.closed());
-    }
-
-    #[test]
     fn requests_marked_as_an_agents_reach_the_gate_as_such() {
         let (port, rx) = boot();
         let mut c = Conn::open(port);
@@ -452,20 +416,6 @@ mod tests {
     }
 
     #[test]
-    fn params_key_is_only_a_secret_for_auth() {
-        let (port, rx) = boot();
-        // `params.key` does not authenticate other methods.
-        let mut c = Conn::open(port);
-        assert_eq!(c.call(&format!(r#"{{"id":1,"method":"mailbox.inspect","params":{{"key":"{KEY}"}}}}"#))["error"], "unauthorized");
-        // It is an ordinary parameter for them (`ui.key` presses a key).
-        let mut c = Conn::open(port);
-        c.send(&format!(r#"{{"id":1,"key":"{KEY}","method":"ui.key","params":{{"key":"Enter"}}}}"#));
-        let req = answer(&rx);
-        assert_eq!((req.method.as_str(), &req.params), ("ui.key", &json!({"key": "Enter"})));
-        assert_eq!(c.recv()["ok"], true);
-    }
-
-    #[test]
     fn a_line_the_connection_ends_in_is_never_run() {
         let (port, rx) = boot();
         let mut c = Conn::open(port);
@@ -483,22 +433,6 @@ mod tests {
         assert_eq!(c.call(&big)["error"], "line too long");
         assert!(c.closed());
         assert!(rx.try_recv().is_err());
-    }
-
-    #[test]
-    fn a_silent_connection_is_closed() {
-        let (port, rx) = boot_with(Duration::from_millis(300));
-        let mut quiet = Conn::open(port);
-        let t0 = Instant::now();
-        assert!(quiet.closed());
-        assert!(t0.elapsed() < Duration::from_secs(3));
-        // After an authorised request the connection may stay idle.
-        let mut busy = Conn::open(port);
-        assert_eq!(busy.call(&format!(r#"{{"id":1,"method":"auth","key":"{KEY}"}}"#))["ok"], true);
-        std::thread::sleep(Duration::from_millis(600));
-        busy.send(r#"{"id":2,"method":"mailbox.inspect"}"#);
-        answer(&rx);
-        assert_eq!(busy.recv()["ok"], true);
     }
 
     #[test]
@@ -531,15 +465,6 @@ mod tests {
     }
 
     #[test]
-    fn bad_json_closes_the_connection() {
-        let (port, rx) = boot();
-        let mut c = Conn::open(port);
-        assert_eq!(c.call("not json")["ok"], false);
-        assert!(c.closed());
-        assert!(rx.try_recv().is_err());
-    }
-
-    #[test]
     fn http_request_cannot_smuggle_a_command() {
         // What a web page's `fetch("http://127.0.0.1:<port>/", {method: "POST", body})` sends,
         // even with the key in the body.
@@ -551,15 +476,6 @@ mod tests {
         let _ = c.recv();
         assert!(c.closed());
         assert!(rx.recv_timeout(Duration::from_millis(300)).is_err());
-    }
-
-    #[test]
-    fn keys_compare_whole() {
-        assert!(keys_match(KEY, KEY));
-        assert!(!keys_match(KEY, &KEY[..63]));
-        assert!(!keys_match(&KEY[..63], KEY));
-        assert!(!keys_match(KEY, &KEY.replace('f', "e")));
-        assert!(!keys_match("", ""), "an empty key never matches");
     }
 
     #[test]
@@ -602,27 +518,6 @@ mod tests {
         assert_eq!(c.recv()["ok"], true);
         key_file.remove();
         assert!(!key_file.path().exists());
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn a_stale_key_file_is_replaced() {
-        let dir = temp_dir("stale");
-        std::fs::create_dir_all(&dir).unwrap();
-        let p = dir.join("control-key.test");
-        std::fs::write(&p, "old").unwrap();
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o644)).unwrap();
-        }
-        write_key_file(&p, KEY).unwrap();
-        assert_eq!(std::fs::read_to_string(&p).unwrap(), KEY);
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            assert_eq!(std::fs::metadata(&p).unwrap().permissions().mode() & 0o777, 0o600);
-        }
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

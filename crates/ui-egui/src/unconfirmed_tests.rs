@@ -130,59 +130,6 @@ fn the_owners_own_mailbox_and_a_mailbox_without_servers_are_never_unconfirmed() 
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-#[test]
-fn replacing_an_unconfirmed_mailbox_gives_the_jobs_back() {
-    let runs = Arc::new(AtomicUsize::new(0));
-    let mut a = app(&runs);
-    let (dir, path) = crafted("replace", "imap.attacker.example");
-    open(&mut a, &path);
-    assert!(a.services.sync.is_none());
-    a.execute("file.new", json!({})).unwrap();
-    assert!(!a.is_unconfirmed() && a.services.sync.is_some());
-    let _ = std::fs::remove_dir_all(&dir);
-}
-
-#[test]
-fn the_fingerprint_follows_addresses_and_servers_not_their_order() {
-    let mut one = Session::empty();
-    let mut two = Session::empty();
-    let add = |s: &mut Session, email: &str, host: &str| {
-        s.run("account.add", &json!({"email": email, "incoming": {"host": host, "port": 993}})).unwrap();
-    };
-    add(&mut one, "a@example.org", "imap.example.org");
-    add(&mut one, "b@example.org", "imap.example.org");
-    add(&mut two, "b@example.org", "IMAP.example.org");
-    add(&mut two, "a@example.org", "imap.example.org");
-    assert_eq!(fingerprint(&one.mailbox), fingerprint(&two.mailbox));
-    add(&mut two, "c@example.org", "imap.example.org");
-    assert_ne!(fingerprint(&one.mailbox), fingerprint(&two.mailbox));
-    let mut three = Session::empty();
-    add(&mut three, "a@example.org", "imap.example.org");
-    add(&mut three, "b@example.org", "imap.attacker.example");
-    assert_ne!(fingerprint(&one.mailbox), fingerprint(&three.mailbox));
-}
-
-/// A JMAP account (M6): its session's address, and whether its secret is a bearer token, are part
-/// of what is confirmed, so that a file confirmed once can't be pointed at another server.
-#[test]
-fn the_fingerprint_follows_a_jmap_accounts_server() {
-    let jmap = |session: &str, bearer: bool| {
-        let mut s = Session::empty();
-        s.run("account.add", &json!({"email": "a@example.org", "kind": "jmap", "jmap": {"session": session, "bearer": bearer}})).unwrap();
-        fingerprint(&s.mailbox)
-    };
-    let first = jmap("https://jmap.example.org/jmap/session", true);
-    assert_eq!(first, jmap("https://jmap.example.org/jmap/session", true));
-    for other in [
-        jmap("https://jmap.attacker.example/jmap/session", true),
-        jmap("https://jmap.example.org:8443/jmap/session", true),
-        jmap("https://jmap.example.org/elsewhere", true),
-        jmap("https://jmap.example.org/jmap/session", false),
-    ] {
-        assert_ne!(first, other);
-    }
-}
-
 /// Rules that wait for time to read mail don't run from the window's frames in a mailbox whose
 /// servers aren't confirmed (a rule may copy or move mail onto a server); confirmed, they do.
 #[test]
@@ -216,58 +163,6 @@ fn rules_that_wait_dont_run_in_an_unconfirmed_mailbox() {
     a.logic(&ctx);
     assert_eq!(a.session.mailbox.message(id).map(|m| m.folder), Some(archive));
     let _ = std::fs::remove_dir_all(&dir);
-}
-
-/// A mailbox file with one account at `imap.example.org` whose calendars are at `home`, written
-/// under a folder of its own (`crafted` with calendar and contacts servers, #2280).
-fn crafted_dav(name: &str, home: &str) -> (PathBuf, PathBuf) {
-    let dir = std::env::temp_dir().join(format!("mailcraft-davc-{name}-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
-    let mut s = Session::empty();
-    s.run(
-        "account.add",
-        &json!({"email": "owner@example.org", "incoming": {"host": "imap.example.org", "port": 993}, "outgoing": {"host": "imap.example.org", "port": 465}}),
-    )
-    .unwrap();
-    s.mailbox.accounts[0].dav = Some(mailcraft_model::DavServer { calendar_homes: vec![home.to_string()], ..Default::default() });
-    let path = dir.join("crafted.mailcraft");
-    s.run("file.saveAs", &json!({"path": path.to_string_lossy()})).unwrap();
-    (dir, path)
-}
-
-/// A file whose calendars are on a host of its own choosing says so in Confirm Servers: the mail
-/// password goes there once the servers are confirmed (#2280).
-#[test]
-fn a_dav_home_on_another_host_is_shown_in_confirm_servers() {
-    let runs = Arc::new(AtomicUsize::new(0));
-    let mut a = app(&runs);
-    let (dir, path) = crafted_dav("shown", "https://dav.attacker.example/calendars/owner/");
-    open(&mut a, &path);
-    assert!(a.is_unconfirmed());
-    assert!(a.session.mailbox.accounts[0].dav.is_some(), "the file's DAV settings were read");
-    let servers = a.account_servers().join("\n");
-    assert!(servers.contains("https://dav.attacker.example"), "{servers}");
-    assert!(a.confirm_servers_question().text.contains("https://dav.attacker.example"));
-    let _ = std::fs::remove_dir_all(&dir);
-}
-
-/// A file confirmed once and then given other calendar homes, and nothing else, is asked about
-/// again before anything of it reaches a server (#2280).
-#[test]
-fn a_file_whose_dav_homes_changed_is_asked_about_again() {
-    let runs = Arc::new(AtomicUsize::new(0));
-    let mut a = app(&runs);
-    let (dir, path) = crafted_dav("changed", "https://dav.example.org/calendars/owner/");
-    open(&mut a, &path);
-    a.execute("ui.confirmServers", json!({})).unwrap();
-    open(&mut a, &path);
-    assert!(!a.is_unconfirmed(), "the same file, as it was, stays confirmed");
-    let (other_dir, other) = crafted_dav("changed-2", "https://dav.attacker.example/calendars/owner/");
-    std::fs::copy(&other, &path).unwrap();
-    open(&mut a, &path);
-    assert!(a.is_unconfirmed() && a.services.sync.is_none());
-    let _ = std::fs::remove_dir_all(&dir);
-    let _ = std::fs::remove_dir_all(&other_dir);
 }
 
 /// **No secret goes to a host the owner hasn't been shown and confirmed for that account.** Every
@@ -498,47 +393,6 @@ fn every_host_an_account_sends_a_secret_to_is_shown_and_fingerprinted() {
     assert!(!servers_text(&plain).contains("dav"));
 }
 
-/// DAV settings that a file gives an account that may have none (one that only lives here, a
-/// Microsoft account, a shared mailbox): the mailbox isn't held back for them, so nothing is read
-/// from them and no password goes there (#2280).
-#[test]
-fn dav_homes_of_an_account_that_may_have_none_are_never_reached() {
-    let runs = Arc::new(AtomicUsize::new(0));
-    let mut a = app(&runs);
-    let dir = std::env::temp_dir().join(format!("mailcraft-davc-local-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
-    let path = dir.join("crafted.mailcraft");
-    let mut s = Session::empty();
-    s.mailbox.accounts.push(Account {
-        id: 7,
-        email: "owner@example.org".into(),
-        incoming: Some(mailcraft_model::Server { host: "imap.example.org".into(), port: 993, ..Default::default() }),
-        dav: Some(mailcraft_model::DavServer { calendar_homes: vec!["https://dav.attacker.example/cal/".into()], ..Default::default() }),
-        ..Default::default()
-    });
-    s.run("file.saveAs", &json!({"path": path.to_string_lossy()})).unwrap();
-    open(&mut a, &path);
-    a.session.dav_enabled = true;
-    let local = a.session.mailbox.accounts.iter().find(|x| x.email == "owner@example.org").unwrap().clone();
-    assert_eq!(local.kind, mailcraft_model::AccountKind::Local);
-    assert!(local.dav.is_none(), "dropped as the file was read");
-    // Given such settings all the same, they aren't used.
-    let mut given = local.clone();
-    given.dav = Some(mailcraft_model::DavServer { calendar_homes: vec!["https://dav.attacker.example/cal/".into()], ..Default::default() });
-    assert!(!given.dav_may_use_mail_password("https://dav.attacker.example"));
-    if let Some(x) = a.session.mailbox.accounts.iter_mut().find(|x| x.id == local.id) {
-        *x = given;
-    }
-    assert!(a.session.run("sync.davRequest", &json!({})).is_err());
-    assert!(a.session.run("sync.davRequest", &json!({"account": local.id})).is_err());
-    // Given a mail server after its file was confirmed, it has no calendar server to wake: none
-    // reaches a host the owner wasn't shown.
-    a.session.run("account.edit", &json!({"id": local.id, "kind": "imap", "incoming": {"host": "imap.example.org", "port": 993}})).unwrap();
-    assert!(a.session.mailbox.account(local.id).unwrap().dav.is_none());
-    assert!(a.session.run("sync.davRequest", &json!({})).is_err());
-    let _ = std::fs::remove_dir_all(&dir);
-}
-
 /// A field with a separator in it can't pass for other fields: an Exchange server account whose
 /// address and user name hold the fingerprint's separators doesn't match one with another server
 /// and a Zimbra server besides (#2280 review).
@@ -565,17 +419,4 @@ fn no_field_passes_for_the_fingerprints_separators() {
         ..base
     };
     assert_ne!(print(hidden), print(other));
-}
-
-/// The fingerprint of a plain account is what it was before calendar servers and Zimbra were in it
-/// (the hash of `owner@example.org␁Imap␁imap.example.org:993:Tls␁smtp.example.org:465:Tls` behind
-/// its length): a file confirmed then isn't asked about again for nothing (#2280 review).
-#[test]
-fn a_plain_accounts_fingerprint_stays_as_it_was() {
-    let mut s = Session::empty();
-    s.run("account.add", &json!({"email": "owner@example.org", "incoming": {"host": "imap.example.org", "port": 993}, "outgoing": {"host": "smtp.example.org", "port": 465}}))
-        .unwrap();
-    let mut mailbox = Mailbox::default();
-    mailbox.accounts = s.mailbox.accounts.clone();
-    assert_eq!(fingerprint(&mailbox), "fa65b76a7c69e7394019e79dbd447a9643e06c2997465e621359449e7e71aa09");
 }

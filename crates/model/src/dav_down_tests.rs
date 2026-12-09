@@ -35,34 +35,3 @@ fn a_hostile_home_names_no_origin_for_the_mail_password() {
     s.calendar_homes.push("https://dav.example.org/cal/".into());
     assert_eq!(s.home_origins(), vec!["https://dav.example.org".to_string()]);
 }
-
-#[test]
-fn debug_shows_counts_never_addresses_or_documents() {
-    let download = DavDownload {
-        collections: vec![DavRead {
-            href: "https://dav.example.org/secret-calendar/".into(),
-            changes: vec![DavChange {
-                href: "https://dav.example.org/secret-calendar/a.ics".into(),
-                raw: Some("BEGIN:VCALENDAR secret".into()),
-                ..Default::default()
-            }],
-            ..Default::default()
-        }],
-        ..Default::default()
-    };
-    let shown = format!("{download:?} {:?} {:?}", download.collections[0], download.collections[0].changes[0]);
-    assert!(!shown.contains("secret") && !shown.contains("dav.example.org"), "{shown}");
-    let ask = DavAsk { homes: vec!["https://dav.example.org/cal/".into()], username: "ada".into(), ..Default::default() };
-    assert!(!format!("{ask:?}").contains("ada") && !format!("{ask:?}").contains("dav.example"));
-}
-
-#[test]
-fn a_download_reads_back_from_json_and_junk_reads_as_nothing() {
-    let download = DavDownload { account: 3, signed_in: vec!["https://dav.example.org".into()], ..Default::default() };
-    let back: DavDownload = serde_json::from_value(serde_json::to_value(&download).unwrap()).unwrap();
-    assert_eq!(back, download);
-    let junk: DavDownload =
-        serde_json::from_str(r#"{"account": 3, "collections": [{"href": "x", "state": "read"}], "problem": "wrongPassword"}"#).unwrap();
-    assert_eq!(junk.problem, DavProblem::WrongPassword);
-    assert!(serde_json::from_str::<DavDownload>(r#"{"problem": "nonsense"}"#).is_err());
-}

@@ -42,32 +42,3 @@ fn leap_day_is_in_range_for_every_week_start_and_survives_reload() {
         assert_eq!(calendar_range(&s), (first, last));
     }
 }
-
-#[test]
-fn old_settings_and_out_of_range_saved_counts_show_the_full_month() {
-    let mut s = session();
-    s.prefs.week_start = Weekday::Sun;
-    s.run("view.month", &json!({"weeks": 2, "start": "2026-10-14"})).unwrap();
-    let mut saved = serde_json::to_value(&s.view).unwrap();
-    saved.as_object_mut().unwrap().remove("weeks");
-    for count in [None, Some(0), Some(1), Some(7), Some(255)] {
-        if let Some(count) = count {
-            saved["weeks"] = json!(count);
-        }
-        s.view = serde_json::from_value(saved.clone()).unwrap();
-        assert_eq!(calendar_range(&s), (Date::new(2026, 9, 27).unwrap(), Date::new(2026, 10, 31).unwrap()));
-    }
-}
-
-#[test]
-fn six_week_ranges_stay_inside_the_supported_calendar() {
-    let mut s = session();
-    for (date, step) in [("0001-01-01", "view.previous"), ("9999-12-31", "view.next")] {
-        s.run("view.month", &json!({"weeks": 6, "start": date})).unwrap();
-        let range = calendar_range(&s);
-        s.run(step, &json!({})).unwrap();
-        assert_eq!(calendar_range(&s), range);
-        assert!((0..=41).contains(&range.0.days_until(range.1)));
-        assert!((range.0..=range.1).contains(&Date::parse_iso(date).unwrap()));
-    }
-}

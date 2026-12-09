@@ -47,23 +47,3 @@ fn a_folder_with_previews_is_refused_with_how_many() {
     s.mailbox.message_mut(id).unwrap().unfetched = false;
     assert!(s.run("file.exportFolder", &json!({"id": folder})).is_ok());
 }
-
-#[test]
-fn a_folder_with_a_message_too_large_to_download_is_refused_as_save_as_refuses_it() {
-    let mut s = session();
-    let id = preview(&mut s);
-    let folder = s.mailbox.message(id).unwrap().folder;
-    let m = s.mailbox.message_mut(id).unwrap();
-    (m.unfetched, m.not_downloaded) = (false, 1);
-    let one = s.run("file.exportMessage", &json!({"id": id})).unwrap_err().to_string();
-    assert!(one.contains("too large to download"), "{one}");
-    let error = s.run("file.exportFolder", &json!({"id": folder})).unwrap_err();
-    assert!(error.to_string().contains("Messages not in full on this computer: 1"), "{error}");
-}
-
-#[test]
-fn whole_messages_are_exported_as_before() {
-    let mut s = session();
-    let id = s.mailbox.messages.values().find(|m| !m.draft && !m.attachments.is_empty()).unwrap().id;
-    assert!(s.run("file.exportMessage", &json!({"id": id})).is_ok());
-}

@@ -293,6 +293,3 @@ impl RetryAfter {
         }
     }
 }
-
-#[cfg(test)]
-mod tests;

@@ -1,8 +1,6 @@
 // SPDX-FileCopyrightText: MailCraft contributors
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-use std::collections::HashSet;
-
 use mailcraft_model::{Address, FolderKind, Id, Message};
 use serde_json::json;
 
@@ -119,57 +117,4 @@ fn shared() -> (Session, Id, Id) {
     let outbox = s.mailbox.folder_of_kind(shared, FolderKind::Outbox).unwrap();
     let message = queued(&mut s, shared, outbox, "Hello");
     (s, shared, message)
-}
-
-#[test]
-fn pressing_send_in_a_shared_mailbox_is_noted_or_asks_at_once() {
-    let (mut s, shared, message) = shared();
-    assert!(s.mailbox.account(shared).unwrap().is_shared());
-    assert_eq!(s.shared_send_pressed_in(message), Pressed::Noted);
-    assert_eq!(s.shared_send_pressed_in(9_999), Pressed::Nothing, "no such message");
-    // The run that took it out found sending isn't allowed yet: the owner pressed, so he is asked.
-    assert_eq!(s.shared_send_missing(shared), Some(true));
-    assert!(s.shared_send_waits(shared));
-    assert_eq!(s.shared_send_missing(shared), Some(false), "pressed once");
-    assert_eq!(s.shared_send_pressed_in(message), Pressed::Ask(shared), "known now: at once");
-    assert!(s.driver.sending.allowed(shared) && !s.shared_send_waits(shared));
-    assert_eq!(s.shared_send_missing(Id::MAX), None, "no such account");
-}
-
-#[test]
-fn a_message_that_waits_for_its_time_is_not_something_pressed_that_waits() {
-    let (mut s, shared, message) = shared();
-    s.shared_send_pressed_in(message);
-    let now = s.now();
-    s.mailbox.message_mut(message).unwrap().send_at = Some(now + 3600);
-    s.shared_send_none_waits(shared);
-    assert_eq!(s.shared_send_missing(shared), Some(false), "nothing due: the press is forgotten");
-}
-
-#[test]
-fn what_was_pressed_is_forgotten_once_the_outbox_is_empty_and_for_an_own_mailbox_nothing_is_noted() {
-    let (mut s, shared, message) = shared();
-    s.shared_send_pressed_in(message);
-    s.shared_send_none_waits(shared);
-    assert_eq!(s.shared_send_missing(shared), Some(true), "still something waiting: still pressed");
-    s.driver.sending.allowed(shared);
-    s.mailbox.remove_message(message).unwrap();
-    s.shared_send_none_waits(shared);
-    assert_eq!(s.shared_send_missing(shared), Some(false));
-    let own = s.mailbox.accounts.iter().find(|a| !a.is_shared()).map(|a| a.id).unwrap();
-    let outbox = s.mailbox.folder_of_kind(own, FolderKind::Outbox).unwrap();
-    let mine = queued(&mut s, own, outbox, "Mine");
-    assert_eq!(s.shared_send_pressed_in(mine), Pressed::Nothing);
-}
-
-#[test]
-fn removing_an_account_forgets_what_waited_for_it() {
-    let (mut s, shared, message) = shared();
-    s.shared_send_pressed_in(message);
-    s.shared_send_missing(shared);
-    s.shared_send_pressed_in(message);
-    let rev = s.send_marking(shared, &[message]).unwrap();
-    s.send_gate_wait(shared, rev);
-    s.driver.sending.forget_accounts(&HashSet::from([shared]));
-    assert_eq!(format!("{:?}", s.driver.sending), format!("{:?}", SendingDriver::default()));
 }

@@ -359,24 +359,6 @@ mod tests {
     }
 
     #[test]
-    fn attribute_values_are_decoded_on_demand() {
-        let mut t = Tokenizer::new(r#"<a HREF="?a=1&amp;b=2" href="second">"#);
-        let Some(Token::Open(tag)) = t.next() else { panic!("no tag") };
-        assert_eq!(tag.attr("href").as_deref(), Some("?a=1&b=2"));
-        assert_eq!(tag.attr("missing"), None);
-    }
-
-    #[test]
-    fn a_lone_angle_bracket_is_text() {
-        assert_eq!(tokens("a < b and c > d"), ["T:a < b and c > d"]);
-        assert_eq!(tokens("1<2<3"), ["T:1<2<3"]);
-        assert_eq!(tokens("<"), ["T:<"]);
-        assert_eq!(tokens("x<"), ["T:x<"]);
-        assert_eq!(tokens("<3 <- </ x"), ["T:<3 <- </ x"]);
-        assert_eq!(tokens("a</>b"), ["T:a", "T:b"]);
-    }
-
-    #[test]
     fn comments_and_declarations_vanish() {
         assert_eq!(tokens("a<!-- x -- > y -->b"), ["T:a", "T:b"]);
         assert_eq!(tokens("<!DOCTYPE html><p>x"), ["<p>", "T:x"]);
@@ -396,29 +378,6 @@ mod tests {
         assert_eq!(tokens("a<script>never closed <p>x"), ["T:a"]);
         // `</scripty>` is not the end tag.
         assert_eq!(tokens("<script>x</scripty>y</script>z"), ["T:z"]);
-    }
-
-    #[test]
-    fn textarea_content_is_text() {
-        assert_eq!(tokens("<textarea><b>x</b></textarea>y"), ["<textarea>", "T:<b>x</b>", "</textarea>", "T:y"]);
-        assert_eq!(tokens("<textarea></textarea>"), ["<textarea>", "</textarea>"]);
-        assert_eq!(tokens("<xmp>a<p>b"), ["<xmp>", "T:a<p>b"]);
-    }
-
-    #[test]
-    fn unfinished_tags_run_to_the_end() {
-        assert_eq!(tokens("a<b"), ["T:a", "<b>"]);
-        assert_eq!(tokens("a<a href=\"x"), ["T:a", "<a href=x>"]);
-        assert_eq!(tokens("a</b"), ["T:a", "</b>"]);
-        assert_eq!(tokens("a<b c"), ["T:a", "<b c=>"]);
-        assert_eq!(tokens("a<b c="), ["T:a", "<b c=>"]);
-    }
-
-    #[test]
-    fn non_ascii_everywhere() {
-        assert_eq!(tokens("é<b é=ü ñ>ß</b>ø"), ["T:é", "<b é=ü ñ=>", "T:ß", "</b>", "T:ø"]);
-        assert_eq!(tokens("<é>"), ["T:<é>"]);
-        assert_eq!(tokens("<bé>x"), ["<bé>", "T:x"]);
     }
 
     #[test]

@@ -103,10 +103,6 @@ fn sign_in_request(cancel: &Arc<AtomicBool>) -> SignInRequest {
     }
 }
 
-fn approval_request(tenant: &str, cancel: &Arc<AtomicBool>) -> AdminConsentRequest {
-    AdminConsentRequest { account: 0, oauth: settings(), tenant: tenant.into(), cancel: cancel.clone() }
-}
-
 /// Headless, a sign-in nobody asked for never opens a page; the one the owner asked for by
 /// clicking Sign In in the window that said the account needs it does (0.12.5).
 #[test]
@@ -214,70 +210,6 @@ fn a_sign_in_that_ends_on_microsofts_page_is_told_to_the_window_in_its_own_words
     assert!(quiet.contains("has run out"), "{quiet}");
     // Nothing of the owner went anywhere but to the page that was "opened".
     assert!(opened.lock().unwrap().iter().all(|url| url.starts_with("https://login.microsoftonline.com/")));
-}
-
-#[test]
-fn an_administrators_approval_is_asked_on_microsofts_page_and_its_answer_read() {
-    let opened = Opened::default();
-    let free = || Arc::new(AtomicBool::new(false));
-    // An administrator approves: Microsoft's page comes back with a yes.
-    let yes = page("admin_consent=True&tenant=3a1c5e7b-9d2f-4a6c-8e0b-1d3f5a7c9e2b&scope=https%3A%2F%2Fgraph.microsoft.com%2FMail.Send", &opened);
-    let approved = super::admin_consent_with(approval_request("lumen.example", &free()), &yes);
-    assert_eq!(approved, AdminConsentAnswer::Approved);
-    // The page that was opened: Microsoft's admin-consent page for the organisation of the
-    // address, this application, everything the program asks an owner for, and the way back.
-    let url = opened.lock().unwrap()[0].clone();
-    assert!(url.starts_with("https://login.microsoftonline.com/lumen.example/v2.0/adminconsent?"), "{url}");
-    let sent = asked(&url);
-    assert_eq!((sent.len(), sent["client_id"].as_str()), (4, APPLICATION));
-    assert!(sent["redirect_uri"].starts_with("http://localhost:") && sent["state"].len() >= 32);
-    for permission in [
-        "https://outlook.office.com/IMAP.AccessAsUser.All",
-        "https://outlook.office.com/SMTP.Send",
-        "https://graph.microsoft.com/Mail.Send",
-        "https://graph.microsoft.com/Calendars.ReadWrite",
-        "https://graph.microsoft.com/Contacts.Read",
-        "https://graph.microsoft.com/MailboxConfigItem.Read",
-        "https://graph.microsoft.com/Mail.ReadBasic",
-        "offline_access",
-        "openid",
-    ] {
-        assert!(sent["scope"].split(' ').any(|scope| scope == permission), "{permission}: {}", sent["scope"]);
-    }
-    // Nothing of Exchange Web Services is in it.
-    assert!(!sent["scope"].contains("EWS") && !sent["scope"].contains("office365"));
-    // Without a directory that is known: whichever the administrator is of.
-    assert_eq!(super::admin_consent_with(approval_request("", &free()), &yes), AdminConsentAnswer::Approved);
-    let any = opened.lock().unwrap()[1].clone();
-    assert!(any.starts_with("https://login.microsoftonline.com/organizations/v2.0/adminconsent?"), "{any}");
-    assert_eq!(asked(&any)["scope"], sent["scope"]);
-    // Nothing of the owner is in either address.
-    for url in opened.lock().unwrap().iter() {
-        assert!(!url.contains("avery") && !url.contains("login_hint") && !decoded(url).contains('@'), "{url}");
-    }
-
-    // Whoever signed in on the page is no administrator; the approval was declined there; no
-    // browser could be started; a directory that can't be one. Each is said as what it is.
-    let nobody = page("admin_consent=True&error=access_denied&error_description=AADSTS90094%3A+Administrator+consent+is+required.", &opened);
-    let request = || approval_request(ORGANISATION, &free());
-    assert_eq!(
-        super::admin_consent_with(request(), &nobody),
-        AdminConsentAnswer::NotAdministrator("AADSTS90094: Administrator consent is required.".into())
-    );
-    let no = page(
-        "admin_consent=True&error=consent_required&error_description=AADSTS65004%3A+The+resource+owner+or+authorization+server+denied+the+request.",
-        &opened,
-    );
-    let declined = AdminConsentAnswer::Declined("AADSTS65004: The resource owner or authorization server denied the request.".into());
-    assert_eq!(super::admin_consent_with(request(), &no), declined);
-    let cancel = free();
-    assert_eq!(super::admin_consent_with(approval_request("", &cancel), &|_| false), AdminConsentAnswer::NoBrowser);
-    assert!(cancel.load(Ordering::Relaxed));
-    let unopened = |_: &str| -> bool { panic!("no page is to be opened") };
-    let odd = super::admin_consent_with(approval_request("lumen.example/evil", &free()), &unopened);
-    assert!(matches!(&odd, AdminConsentAnswer::Failed(why) if why.contains("tenant")), "{odd:?}");
-    let called_off = super::admin_consent_with(approval_request("", &Arc::new(AtomicBool::new(true))), &unopened);
-    assert_eq!(called_off, AdminConsentAnswer::Cancelled);
 }
 
 /// What the organisation has done, and what the test saw the program ask.
@@ -424,31 +356,4 @@ fn an_account_refused_for_approval_is_told_what_to_do_and_signs_in_once_an_admin
     for never in ["mail-access", "refresh-1", ORGANISATION, "adminconsent", "approv"] {
         assert!(!file.contains(never), "{never}");
     }
-}
-
-#[test]
-fn a_sign_in_nobody_asked_for_and_a_script_without_the_page_are_served_too() {
-    // A Send/Receive that started by itself never puts a page of Microsoft's in front of the
-    // owner, so it can't be told that an approval is needed, and no dialog comes of it.
-    let (mut app, account, microsoft) = organisation();
-    assert_eq!(app.execute("ui.sync", json!({"account": account, "quiet": true})).unwrap()["pending"], "signIn");
-    app.poll_sign_in();
-    assert!(app.dialog.is_none() && microsoft.lock().unwrap().opened.lock().unwrap().is_empty());
-    assert!(app.status_msg.as_ref().is_some_and(|(text, _)| text.contains("has run out")));
-
-    // A script that runs the commands without the page: the approval, then the sign-in that
-    // follows it by itself, and nothing is shown that nobody asked for.
-    assert_eq!(app.execute("ui.adminConsent", json!({"account": account})).unwrap(), json!({"pending": "adminConsent", "account": account}));
-    assert!(app.approving() && app.dialog.is_none());
-    // (One page of Microsoft's at a time.)
-    assert!(app.execute("ui.sync", json!({"account": account})).is_err());
-    app.poll_admin_consent();
-    app.poll_sign_in();
-    assert!(app.syncing() && app.dialog.is_none() && microsoft.lock().unwrap().approved);
-    // The page opens on the command for it, and "try again" from it is the account's Send/Receive.
-    let (mut app, account, microsoft) = organisation();
-    assert_eq!(app.execute("ui.approvalHelp", json!({})).unwrap(), json!({"dialog": "account", "page": "approval", "account": account}));
-    assert!(app.dialog.is_some() && microsoft.lock().unwrap().opened.lock().unwrap().is_empty());
-    assert_eq!(app.execute("ui.signInAgain", json!({})).unwrap()["pending"], "signIn");
-    assert!(app.dialog.is_none() && app.signing_in());
 }

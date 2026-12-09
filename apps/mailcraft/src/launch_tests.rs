@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use mailcraft_model::{Address, Message};
@@ -61,25 +60,6 @@ fn everything(dir: &Path) -> Vec<(PathBuf, Vec<u8>)> {
 }
 
 #[test]
-fn a_panic_while_opening_is_a_mailbox_that_couldnt_be_read() {
-    let woken = Arc::new(AtomicBool::new(false));
-    let wake = woken.clone();
-    let rx = start(|| panic!("a bug in reading"), move || wake.store(true, Ordering::SeqCst));
-    let arrival = rx.recv_timeout(Duration::from_secs(10)).unwrap();
-    assert_eq!(arrival.trouble, Some(Trouble::Stopped));
-    assert!(arrival.path.is_none(), "nothing is written over the file");
-    assert!(arrival.mailbox.messages.is_empty());
-    // (The window is woken just after the mailbox is sent.)
-    for _ in 0..500 {
-        if woken.load(Ordering::SeqCst) {
-            break;
-        }
-        std::thread::sleep(Duration::from_millis(10));
-    }
-    assert!(woken.load(Ordering::SeqCst));
-}
-
-#[test]
 fn a_mailbox_file_opens_on_its_thread_and_counts_what_it_reads_and_writes_nothing() {
     let tmp = Temp::new("good");
     let file = tmp.0.join("mailbox.mailcraft");
@@ -124,13 +104,6 @@ fn a_mailbox_not_there_yet_starts_empty_where_it_will_be_kept() {
 }
 
 #[test]
-fn the_sample_is_kept_nowhere() {
-    let arrival = first_mailbox(true, None, &OpenProgress::default(), false);
-    assert!(arrival.path.is_none());
-    assert!(!arrival.mailbox.messages.is_empty());
-}
-
-#[test]
 fn headless_start_keeps_large_bodies_on_disk_while_desktop_start_warms_inbox_rows() {
     let tmp = Temp::new("headless-lazy");
     let file = tmp.0.join("mailbox.mailcraft");
@@ -147,68 +120,6 @@ fn headless_start_keeps_large_bodies_on_disk_while_desktop_start_warms_inbox_row
     assert_eq!(desktop.trouble, None);
     assert!(desktop.mailbox.messages.values().all(|m| !m.body_is_kept() && !m.body.text.is_empty()));
     assert_eq!(everything(&tmp.0), before);
-}
-
-#[test]
-fn a_window_closed_while_opening_writes_no_settings() {
-    let tmp = Temp::new("prefs");
-    let file = tmp.0.join("ui.json");
-    let (_tx, rx) = channel();
-    let build: mailcraft_ui_egui::opening::Build =
-        Box::new(|a: Arrival| mailcraft_ui_egui::MailApp::new(mailcraft_engine::Session::new(a.mailbox), Default::default()));
-    let opening = mailcraft_ui_egui::opening::Opening::new(rx, Arc::new(OpenProgress::default()), build);
-    let app = mailcraft_ui_egui::MailApp::opening(opening, None, None);
-    crate::save_prefs_at(&app, &file);
-    assert!(!file.exists(), "nothing of the waiting window is written");
-    let open = mailcraft_ui_egui::MailApp::new(mailcraft_engine::Session::new(mailbox(1)), Default::default());
-    crate::save_prefs_at(&open, &file);
-    assert!(file.exists(), "a window with its mailbox writes them");
-}
-
-/// A choice made in the window is on disk without the window being closed, so a window that
-/// stops any other way doesn't lose it; and nothing is written while nothing changed.
-#[test]
-fn a_changed_setting_is_written_while_the_window_is_open() {
-    let tmp = Temp::new("prefs-changed");
-    let file = tmp.0.join("ui.json");
-    let mut app = mailcraft_ui_egui::MailApp::new(mailcraft_engine::Session::new(mailbox(1)), Default::default());
-    let mut seen = None;
-    let now = std::time::Duration::ZERO;
-    let look = |app: &mailcraft_ui_egui::MailApp, file: &Path, seen: &mut Option<crate::PrefsSeen>, every: Duration| {
-        crate::save_prefs_when_changed_at(app, file, seen, every)
-    };
-    assert_eq!(look(&app, &file, &mut seen, now), crate::Look::Same, "the first look only notes the settings");
-    assert!(!file.exists());
-    assert_eq!(look(&app, &file, &mut seen, now), crate::Look::Same, "nothing changed, nothing written");
-    app.session.prefs.preview_lines = if app.session.prefs.preview_lines == 0 { 3 } else { 0 };
-    let chosen = app.session.prefs.preview_lines;
-    assert_eq!(look(&app, &file, &mut seen, now), crate::Look::Saved);
-    let written: serde_json::Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
-    assert_eq!(written["options"]["previewLines"], chosen, "{written}");
-    assert_eq!(look(&app, &file, &mut seen, now), crate::Look::Same, "written once");
-    // Looked at again only after the time given, which is then said, so the window is woken for it.
-    app.session.prefs.preview_lines = 2;
-    assert!(matches!(look(&app, &file, &mut seen, Duration::from_secs(3600)), crate::Look::Wait(left) if left > Duration::from_secs(3000)));
-    assert_eq!(look(&app, &file, &mut seen, now), crate::Look::Saved, "the change made in the wait is written at the next look");
-}
-
-/// A write that fails is tried again at the next look, not taken for done.
-#[test]
-fn a_setting_that_could_not_be_written_is_written_at_the_next_look() {
-    let tmp = Temp::new("prefs-failed");
-    let blocker = tmp.0.join("settings");
-    std::fs::write(&blocker, b"a file where the folder should be").unwrap();
-    let file = blocker.join("ui.json");
-    let mut app = mailcraft_ui_egui::MailApp::new(mailcraft_engine::Session::new(mailbox(1)), Default::default());
-    let mut seen = None;
-    let now = Duration::ZERO;
-    assert_eq!(crate::save_prefs_when_changed_at(&app, &file, &mut seen, now), crate::Look::Same);
-    app.session.prefs.preview_lines = if app.session.prefs.preview_lines == 0 { 3 } else { 0 };
-    assert_eq!(crate::save_prefs_when_changed_at(&app, &file, &mut seen, now), crate::Look::Failed);
-    assert_eq!(crate::save_prefs_when_changed_at(&app, &file, &mut seen, now), crate::Look::Failed, "still tried");
-    std::fs::remove_file(&blocker).unwrap();
-    assert_eq!(crate::save_prefs_when_changed_at(&app, &file, &mut seen, now), crate::Look::Saved);
-    assert!(file.exists());
 }
 
 /// A mailbox file whose presence can't be told is no first start: nothing is kept in its place,

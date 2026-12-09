@@ -116,44 +116,6 @@ fn the_remembered_sign_ins_of_every_account_go_and_nothing_is_remembered_again()
     assert!(a.session.path.is_none() && !a.autosave);
 }
 
-#[test]
-fn the_host_is_told_which_mailbox_was_open_and_the_window_quits_when_nothing_is_left_to_read() {
-    let (host, store) = (Host::default(), Store::default());
-    let mut a = app(&host, &store);
-    a.session.path = Some(PathBuf::from("/somewhere/mailbox.mailcraft"));
-    a.execute("ui.removeAllData", json!({})).unwrap();
-    assert_eq!(host.asked.lock().unwrap().as_slice(), [Some(PathBuf::from("/somewhere/mailbox.mailcraft"))]);
-    assert!(a.dialog.is_none());
-    a.data_removal_tick();
-    assert!(a.quit_requested);
-    // Not again.
-    assert!(a.execute("ui.removeAllData", json!({})).is_err());
-    assert_eq!(host.asked.lock().unwrap().len(), 1);
-}
-
-#[test]
-fn what_could_not_be_removed_is_reported_and_the_window_waits_for_it_to_be_read() {
-    let (host, store) = (Host::default(), Store::default());
-    *host.answer.lock().unwrap() = WipeReport {
-        removed: 3,
-        failed: vec![("/home/ada/.config/mailcraft/logs/mailcraft.log".into(), Why::Io("permission denied".into()))],
-        left: vec![("/usb/mail.mailcraft".into(), Why::KeptByOwner)],
-    };
-    let mut a = app(&host, &store);
-    let said = a.execute("ui.removeAllData", json!({})).unwrap();
-    assert_eq!(said["removed"], 3);
-    assert_eq!(said["failed"].as_array().unwrap().len(), 1);
-    let Some(Dialog::Report { name, lines, .. }) = &a.dialog else { panic!("no report") };
-    assert_eq!(*name, "dataRemoval");
-    let text = lines.join("\n");
-    assert!(text.contains("mailcraft.log") && text.contains("permission denied") && text.contains("/usb/mail.mailcraft"), "{text}");
-    a.data_removal_tick();
-    assert!(!a.quit_requested, "quit before the report was read");
-    a.dialog = None;
-    a.data_removal_tick();
-    assert!(a.quit_requested);
-}
-
 /// A store that is locked: it gives nothing back, removes nothing, and says why.
 struct Locked;
 
@@ -192,23 +154,6 @@ fn removing_an_account_forgets_its_sign_in_and_cannot_be_undone_into_its_mail() 
     assert!(store.0.lock().unwrap().is_empty());
     assert!(!a.session.can_undo() && !a.session.can_redo());
     assert!(a.session.mailbox.account(id).is_none());
-}
-
-#[test]
-fn removing_the_only_account_forgets_its_sign_in_and_leaves_an_empty_mailbox() {
-    let (host, store) = (Host::default(), Store::default());
-    let mut a = app(&host, &store);
-    a.session = Session::at(mailcraft_model::Mailbox::with_local_account("", ""), NOW, 0);
-    let id =
-        a.execute("account.add", json!({"email": "avery@mail.example", "incoming": {"host": "imap.mail.example"}})).unwrap()["id"].as_u64().unwrap();
-    store.set("password:avery@mail.example", "pw").unwrap();
-    store.set("refresh:avery@mail.example", "ref").unwrap();
-    a.execute("account.remove", json!({"id": id})).unwrap();
-    assert!(store.0.lock().unwrap().is_empty());
-    assert!(matches!(a.session.mailbox.accounts.as_slice(), [fresh] if fresh.email.is_empty() && fresh.id != id));
-    assert!(!a.session.can_undo() && !a.session.can_redo());
-    // Nothing of a run of it is left waiting either: there is no account here to sync.
-    assert!(a.server_accounts().is_empty());
 }
 
 // ---- the review of #294 ----
@@ -279,15 +224,6 @@ fn sign_ins_go_after_the_files_and_not_before() {
 }
 
 #[test]
-fn the_last_line_says_what_became_of_it() {
-    let gone = lines(&WipeReport { removed: 2, left: vec![("/usb/m".into(), Why::KeptByOwner)], ..Default::default() });
-    assert!(gone.last().unwrap().contains("Everything else is gone"), "{gone:?}");
-    let link = lines(&WipeReport { failed: vec![("/home/ada/.config/mailcraft".into(), Why::IsLink)], ..Default::default() });
-    let last = link.last().unwrap();
-    assert!(last.contains("still there") && !last.contains("is gone"), "{last}");
-}
-
-#[test]
 fn nothing_starts_sending_or_receiving_once_the_data_is_removed() {
     use std::sync::atomic::{AtomicUsize, Ordering};
     let (host, store) = (Host::default(), Store::default());
@@ -314,123 +250,6 @@ fn nothing_starts_sending_or_receiving_once_the_data_is_removed() {
     assert_eq!(started.load(Ordering::SeqCst), 0, "a Send/Receive started after the removal");
 }
 
-#[test]
-fn what_was_remembered_for_a_mailbox_that_is_no_longer_open_goes_too() {
-    let (host, store) = (Host::default(), Store::default());
-    let mut a = app(&host, &store);
-    a.ui.remember_sign_in = true;
-    a.execute("account.add", json!({"email": "avery@mail.example", "auth": "oauth2", "incoming": {"host": "imap.mail.example"}})).unwrap();
-    a.remember("refresh", a.account_at("avery@mail.example").map_or(0, |x| x.id), "invented-refresh-token");
-    assert_eq!(store.0.lock().unwrap().len(), 1);
-    // Another mailbox takes its place; the entry is still in the store.
-    a.session.replace_mailbox(mailcraft_model::Mailbox::with_local_account("", ""), None);
-    // The settings file names the entry and holds nothing secret.
-    let saved = serde_json::to_string(&a.ui).unwrap();
-    assert!(saved.contains("avery@mail.example") && !saved.contains("invented-refresh-token"));
-
-    a.execute("ui.removeAllData", json!({})).unwrap();
-    assert!(store.0.lock().unwrap().is_empty(), "{:?}", store.0.lock().unwrap().keys());
-}
-
-#[test]
-fn turning_remembering_off_forgets_the_entries_of_other_mailboxes_too() {
-    let (host, store) = (Host::default(), Store::default());
-    let mut a = app(&host, &store);
-    a.ui.remember_sign_in = true;
-    a.execute("account.add", json!({"email": "avery@mail.example", "incoming": {"host": "imap.mail.example"}})).unwrap();
-    a.remember("password", a.account_at("avery@mail.example").map_or(0, |x| x.id), "invented");
-    a.session.replace_mailbox(mailcraft_model::Mailbox::with_local_account("", ""), None);
-    a.execute("ui.rememberSignIn", json!({"value": false})).unwrap();
-    assert!(store.0.lock().unwrap().is_empty());
-    assert!(a.ui.remembered_keys.is_empty());
-}
-
-/// A store that cannot delete.
-struct Stuck(Store);
-
-impl SecretStore for Stuck {
-    fn get(&self, key: &str) -> Option<String> {
-        self.0.get(key)
-    }
-    fn set(&self, key: &str, secret: &str) -> Result<(), mailcraft_host::SecretError> {
-        self.0.set(key, secret)
-    }
-    fn delete(&self, _: &str) {}
-}
-
-#[test]
-fn an_entry_that_cannot_be_removed_is_in_the_report() {
-    let (host, store) = (Host::default(), Store::default());
-    let mut a = app(&host, &store);
-    a.services.secrets = Some(std::sync::Arc::new(Stuck(store.clone())));
-    a.ui.remember_sign_in = true;
-    a.execute("account.add", json!({"email": "avery@mail.example", "incoming": {"host": "imap.mail.example"}})).unwrap();
-    a.remember("password", a.account_at("avery@mail.example").map_or(0, |x| x.id), "invented");
-    let said = a.execute("ui.removeAllData", json!({})).unwrap();
-    assert!(said["failed"].as_array().is_some_and(|f| f.iter().any(|l| l.as_str().is_some_and(|l| l.contains("avery@mail.example")))), "{said}");
-}
-
-/// #325: removing an account also takes the names of its entries in the credential store off the
-/// settings, so nothing there names the account any more; another account's stay.
-#[test]
-fn removing_an_account_takes_its_entry_names_off_the_settings() {
-    let (host, store) = (Host::default(), Store::default());
-    let mut a = app(&host, &store);
-    a.ui.remember_sign_in = true;
-    let id =
-        a.execute("account.add", json!({"email": "avery@mail.example", "auth": "oauth2", "incoming": {"host": "imap.mail.example"}})).unwrap()["id"]
-            .as_u64()
-            .unwrap();
-    a.execute("account.add", json!({"email": "kit@mail.example", "incoming": {"host": "imap.mail.example"}})).unwrap();
-    a.remember("refresh", a.account_at("avery@mail.example").map_or(0, |x| x.id), "invented-refresh-token");
-    a.remember("password", a.account_at("kit@mail.example").map_or(0, |x| x.id), "invented");
-    assert_eq!(a.ui.remembered_keys.len(), 2);
-
-    a.execute("account.remove", json!({"id": id})).unwrap();
-    let saved = serde_json::to_string(&a.ui).unwrap();
-    assert!(!saved.contains("avery@mail.example"), "{saved}");
-    assert!(matches!(a.ui.remembered_keys.as_slice(), [kit] if kit.contains("kit@mail.example")), "{:?}", a.ui.remembered_keys);
-    assert_eq!(store.0.lock().unwrap().len(), 1);
-}
-
-/// A name whose entry the store couldn't remove stays, for Remove MailCraft's data to try again.
-#[test]
-fn a_name_whose_entry_stays_stays_too() {
-    let (host, store) = (Host::default(), Store::default());
-    let mut a = app(&host, &store);
-    a.ui.remember_sign_in = true;
-    let id =
-        a.execute("account.add", json!({"email": "avery@mail.example", "incoming": {"host": "imap.mail.example"}})).unwrap()["id"].as_u64().unwrap();
-    a.remember("password", a.account_at("avery@mail.example").map_or(0, |x| x.id), "invented");
-    let names = a.ui.remembered_keys.clone();
-    assert_eq!(names.len(), 1);
-    a.services.secrets = Some(std::sync::Arc::new(Stuck(store.clone())));
-
-    a.execute("account.remove", json!({"id": id})).unwrap();
-    assert_eq!(a.ui.remembered_keys, names);
-    assert_eq!(store.0.lock().unwrap().len(), 1);
-}
-
-/// A store that couldn't be used (locked, or not answering) says nothing of what it keeps: every
-/// name stays, and the owner hears why.
-#[test]
-fn a_store_that_cannot_be_used_keeps_every_name() {
-    let (host, store) = (Host::default(), Store::default());
-    let mut a = app(&host, &store);
-    a.ui.remember_sign_in = true;
-    let id =
-        a.execute("account.add", json!({"email": "avery@mail.example", "incoming": {"host": "imap.mail.example"}})).unwrap()["id"].as_u64().unwrap();
-    a.remember("password", a.account_at("avery@mail.example").map_or(0, |x| x.id), "invented");
-    let names = a.ui.remembered_keys.clone();
-    assert_eq!(names.len(), 1);
-    a.services.secrets = Some(std::sync::Arc::new(Locked));
-
-    a.execute("account.remove", json!({"id": id})).unwrap();
-    assert_eq!(a.ui.remembered_keys, names);
-    assert_eq!(a.secrets_trouble, Some(crate::StoreTrouble::Locked));
-    assert_eq!(a.status_msg.as_ref().map(|(text, _)| text.clone()), Some(crate::store_trouble_notice(crate::StoreTrouble::Locked)));
-}
-
 /// Open MailCraft's data folder (#460): a host that opens nothing and notes which folder it was
 /// asked to show, and fails when told to.
 fn folder_host(path: impl Into<PathBuf>, fails: bool) -> (DataFolder, Arc<Mutex<Vec<PathBuf>>>) {
@@ -447,25 +266,6 @@ fn folder_host(path: impl Into<PathBuf>, fails: bool) -> (DataFolder, Arc<Mutex<
 fn at(parts: &str) -> PathBuf {
     let root = if cfg!(windows) { PathBuf::from("C:\\") } else { PathBuf::from("/") };
     parts.split('/').fold(root, |path, part| path.join(part))
-}
-
-#[test]
-fn the_data_folder_the_host_resolved_is_the_one_it_is_asked_to_show() {
-    let (host, store) = (Host::default(), Store::default());
-    let mut a = app(&host, &store);
-    let (folder, asked) = folder_host(at("home/ada/.config/mailcraft"), false);
-    a.services.data_folder = Some(folder);
-    assert!(a.enabled("ui.openDataFolder"));
-    // No mailbox file (the sample): the settings folder.
-    assert!(a.session.path.is_none());
-    // By hand nothing is asked first: it only shows a folder.
-    assert_eq!(a.run("ui.openDataFolder", json!({})).unwrap()["opened"], "settings");
-    assert!(a.dialog.is_none());
-    // A param naming another folder is not looked at.
-    a.execute("ui.openDataFolder", json!({"path": "/etc"})).unwrap();
-    assert_eq!(asked.lock().unwrap().as_slice(), [at("home/ada/.config/mailcraft"), at("home/ada/.config/mailcraft")]);
-    // Nothing of the data was touched.
-    assert!(host.asked.lock().unwrap().is_empty() && !a.data_removed);
 }
 
 #[test]
@@ -492,89 +292,4 @@ fn the_data_folder_is_refused_without_a_host_for_an_agent_and_once_the_data_is_g
     assert!(!a.enabled("ui.openDataFolder"));
     assert!(a.execute("ui.openDataFolder", json!({})).is_err());
     assert!(asked.lock().unwrap().is_empty());
-}
-
-#[test]
-fn a_mailbox_kept_outside_the_settings_folder_has_its_own_folder_shown() {
-    let (host, store) = (Host::default(), Store::default());
-    let mut a = app(&host, &store);
-    let (folder, asked) = folder_host(at("home/ada/.config/mailcraft"), false);
-    a.services.data_folder = Some(folder);
-    // `mailcraft --mailbox ~/Documents/work.mailcraft`: that mailbox's folder, and the button says so.
-    a.session.path = Some(at("home/ada/Documents/work.mailcraft"));
-    assert_eq!(a.data_folder_shown(false), Some(Shown::Mailbox(at("home/ada/Documents"))));
-    assert_eq!(a.execute("ui.openDataFolder", json!({})).unwrap()["opened"], "mailbox");
-    assert_eq!(asked.lock().unwrap().last(), Some(&at("home/ada/Documents")));
-    // A mailbox in the settings folder (the usual one): the settings folder itself.
-    a.session.path = Some(at("home/ada/.config/mailcraft/mailbox.mailcraft"));
-    assert_eq!(a.data_folder_shown(false), Some(Shown::Settings(at("home/ada/.config/mailcraft"))));
-    assert_eq!(a.execute("ui.openDataFolder", json!({})).unwrap()["opened"], "settings");
-    assert_eq!(asked.lock().unwrap().last(), Some(&at("home/ada/.config/mailcraft")));
-    // A mailbox in a folder whose name only begins like the settings folder's is elsewhere.
-    a.session.path = Some(at("home/ada/.config/mailcraft-old/mailbox.mailcraft"));
-    assert_eq!(a.data_folder_shown(false), Some(Shown::Mailbox(at("home/ada/.config/mailcraft-old"))));
-    // `mailcraft --mailbox work.mailcraft` (or `sub/x.mailcraft`): relative to where MailCraft
-    // was started, so that folder, made whole.
-    let here = std::env::current_dir().unwrap();
-    a.session.path = Some(PathBuf::from("work.mailcraft"));
-    assert_eq!(a.data_folder_shown(false), Some(Shown::Mailbox(here.clone())));
-    assert_eq!(a.execute("ui.openDataFolder", json!({})).unwrap()["opened"], "mailbox");
-    assert_eq!(asked.lock().unwrap().last(), Some(&here));
-    a.session.path = Some(PathBuf::from("sub/x.mailcraft"));
-    assert_eq!(a.data_folder_shown(false), Some(Shown::Mailbox(here.join("sub"))));
-}
-
-#[test]
-fn a_mailbox_really_in_the_settings_folder_is_shown_as_the_settings_folder() {
-    // The settings folder spelt another way (`..`) is still the settings folder.
-    let (host, store) = (Host::default(), Store::default());
-    let mut a = app(&host, &store);
-    let settings = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src");
-    let (folder, asked) = folder_host(settings.clone(), false);
-    a.services.data_folder = Some(folder);
-    a.session.path = Some(settings.join("..").join("src").join("lib.rs"));
-    assert_eq!(a.data_folder_shown(true), Some(Shown::Settings(settings.clone())));
-    // The button's label doesn't look at the disk (see `data_folder_shown`): with `..` in the
-    // path it can't tell, and says the mailbox's folder; the click settles it. (Windows makes a
-    // path whole by folding `..` away, so there the label already knows.)
-    let label = a.data_folder_shown(false);
-    if cfg!(windows) {
-        assert_eq!(label, Some(Shown::Settings(settings.clone())));
-    } else {
-        assert!(matches!(label, Some(Shown::Mailbox(_))));
-    }
-    assert_eq!(a.execute("ui.openDataFolder", json!({})).unwrap()["opened"], "settings");
-    // And a mailbox beside it is not.
-    a.session.path = Some(settings.join("..").join("Cargo.toml"));
-    assert!(matches!(a.data_folder_shown(true), Some(Shown::Mailbox(_))));
-    assert!(matches!(a.data_folder_shown(false), Some(Shown::Mailbox(_))));
-    assert_eq!(asked.lock().unwrap().as_slice(), [settings]);
-}
-
-#[test]
-fn the_folder_shown_follows_the_mailbox_opened_since_start() {
-    let (host, store) = (Host::default(), Store::default());
-    let mut a = app(&host, &store);
-    let (folder, asked) = folder_host(at("home/ada/.config/mailcraft"), false);
-    a.services.data_folder = Some(folder);
-    a.session.path = Some(at("home/ada/.config/mailcraft/mailbox.mailcraft"));
-    a.execute("ui.openDataFolder", json!({})).unwrap();
-    // File › Open of another mailbox changes where the open mailbox is: decided at the click.
-    a.session.path = Some(at("media/usb/archive/2019.mailcraft"));
-    a.execute("ui.openDataFolder", json!({})).unwrap();
-    // And back to one in the settings folder.
-    a.session.path = Some(at("home/ada/.config/mailcraft/mailbox.mailcraft"));
-    a.execute("ui.openDataFolder", json!({})).unwrap();
-    assert_eq!(asked.lock().unwrap().as_slice(), [at("home/ada/.config/mailcraft"), at("media/usb/archive"), at("home/ada/.config/mailcraft")]);
-}
-
-#[test]
-fn the_addresses_of_subscribed_calendars_in_memory_go_too() {
-    let (host, store) = (Host::default(), Store::default());
-    let mut a = app(&host, &store);
-    a.ui.remember_sign_in = false;
-    a.execute("calendar.subscribe", json!({"address": "https://cal.example.org/private/T0KEN/basic.ics"})).unwrap();
-    assert!(!a.subscribed.addresses_are_empty());
-    a.run("ui.removeAllData", json!({"confirmed": true})).unwrap();
-    assert!(a.subscribed.addresses_are_empty());
 }

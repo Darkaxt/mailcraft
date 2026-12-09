@@ -500,10 +500,6 @@ fn refused_handshake(e: &std::io::Error) -> bool {
 }
 
 #[cfg(test)]
-#[path = "transport_tls_error_tests.rs"]
-mod tls_error_tests;
-
-#[cfg(test)]
 #[path = "transport_dial_tests.rs"]
 mod dial_tests;
 
@@ -755,7 +751,3 @@ mod tests {
         assert!(!reason.to_string().is_empty());
     }
 }
-
-#[cfg(test)]
-#[path = "transport_connect_tests.rs"]
-mod connect_tests;

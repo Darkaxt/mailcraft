@@ -33,10 +33,8 @@ crates/i18n/src/plural.rs
 crates/i18n/src/po.rs
 crates/i18n/src/test_support.rs
 crates/i18n/src/text.rs
-crates/ical/src/lines.rs
 crates/ical/src/read.rs
 crates/ical/src/rrule.rs
-crates/ical/src/values.rs
 crates/ical/src/write.rs
 crates/ical/src/zones.rs
 crates/mcp/src/files.rs
@@ -116,9 +114,7 @@ crates/ui-egui/src/updates.rs
 crates/ui-egui/src/widgets.rs
 crates/ui-egui/src/windows.rs
 crates/ui-egui/src/zones.rs
-crates/vcard/src/lines.rs
 crates/vcard/src/read.rs
-crates/vcard/src/text.rs
 crates/vcard/src/write.rs
 xtask/src/i18n.rs
 xtask/src/ico.rs

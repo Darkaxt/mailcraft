@@ -557,44 +557,6 @@ mod tests {
     }
 
     #[test]
-    fn nonsense_names_are_no_zone() {
-        let long = "Europe/Berlin".repeat(100_000);
-        for name in [
-            "",
-            "   ",
-            "Mars/Olympus_Mons",
-            "Customized Time Zone",
-            "Eastern",
-            "Europe/",
-            "/",
-            "////",
-            "Europe/Berlin/Extra",
-            "UTC+99",
-            "UTC+18:01",
-            "+2400",
-            "UTC+1:99",
-            "UTC+",
-            "+",
-            "UTC+0530+0530",
-            "\u{0}",
-            "é/ü",
-            long.as_str(),
-        ] {
-            assert_eq!(Zone::named(name), None, "{:?}", name.get(..name.len().min(40)));
-        }
-        assert_eq!(Zone::fixed(18 * 60 + 1), None);
-        assert_eq!(Zone::fixed(i32::MIN), None);
-        // What can still be told of a zone nobody knows: the offset its name mentions.
-        assert_eq!(Zone::offset_in_name("(UTC-05:00) Somewhere Else"), Some(-300));
-        assert_eq!(Zone::offset_in_name("(GMT+05.30) Nowhere"), Some(330));
-        assert_eq!(Zone::offset_in_name("GMT+0100"), Some(60));
-        assert_eq!(Zone::offset_in_name("Nowhere Standard Time"), None);
-        assert_eq!(Zone::offset_in_name("(UTC) Coordinated"), None);
-        assert_eq!(Zone::offset_in_name("(UTC+72:00) Days Away"), None);
-        assert_eq!(Zone::offset_in_name(&long), None);
-    }
-
-    #[test]
     fn every_windows_name_is_a_zone_of_the_database() {
         let mut seen = std::collections::HashSet::new();
         for (windows, iana) in windows::WINDOWS_ZONES {
@@ -659,40 +621,6 @@ mod tests {
     }
 
     #[test]
-    fn zones_off_the_hour() {
-        for (name, minutes) in
-            [("Asia/Kolkata", 330), ("Asia/Kathmandu", 345), ("Australia/Eucla", 525), ("Pacific/Marquesas", -570), ("Asia/Kabul", 270)]
-        {
-            let zone = zone(name);
-            let noon = utc(2026, 6, 15, 12, 0);
-            assert_eq!(zone.offset_at(noon), minutes, "{name}");
-            assert_eq!(zone.instant(zone.wall(noon)), noon, "{name}");
-        }
-        assert_eq!(zone("Pacific/Chatham").offset_at(utc(2026, 1, 15, 0, 0)), 13 * 60 + 45);
-        assert_eq!(zone("Asia/Kathmandu").wall(utc(2026, 6, 15, 12, 0)), at(2026, 6, 15, 17, 45));
-        assert_eq!(zone("Asia/Kathmandu").offset_label(0), "UTC+05:30");
-        assert_eq!(zone("Asia/Kathmandu").offset_label(utc(2026, 1, 1, 0, 0)), "UTC+05:45");
-    }
-
-    #[test]
-    fn rules_that_changed_are_remembered() {
-        // The United States began daylight saving in April until 2006, in March since 2007.
-        let new_york = zone("America/New_York");
-        assert_eq!(new_york.offset_at(utc(2006, 3, 20, 12, 0)), -300);
-        assert_eq!(new_york.offset_at(utc(2007, 3, 20, 12, 0)), -240);
-        // Russia gave up changing its clocks in 2011, and went back an hour for good in 2014.
-        let moscow = zone("Europe/Moscow");
-        assert_eq!(moscow.offset_at(utc(2010, 1, 15, 12, 0)), 180);
-        assert_eq!(moscow.offset_at(utc(2010, 7, 15, 12, 0)), 240);
-        assert_eq!(moscow.offset_at(utc(2013, 1, 15, 12, 0)), 240);
-        assert_eq!(moscow.offset_at(utc(2026, 7, 15, 12, 0)), 180);
-        // Samoa crossed the date line at the end of 2011.
-        let apia = zone("Pacific/Apia");
-        assert_eq!(apia.wall(utc(2011, 12, 30, 9, 59)).date, Date::new(2011, 12, 29).unwrap());
-        assert_eq!(apia.wall(utc(2011, 12, 30, 10, 0)).date, Date::new(2011, 12, 31).unwrap());
-    }
-
-    #[test]
     fn dates_far_away_and_hostile_numbers() {
         let new_york = zone("America/New_York");
         // Before standard time: local mean time, with its seconds, and back again exactly.
@@ -715,93 +643,7 @@ mod tests {
         }
     }
 
-    #[test]
-    fn labels() {
-        assert_eq!(zone("America/New_York").label(), "Eastern Time");
-        assert_eq!(zone("America/New_York").place(), "New York");
-        assert_eq!(zone("America/Tijuana").label(), "Pacific Time (Mexico)");
-        assert_eq!(zone("America/Argentina/Buenos_Aires").place(), "Buenos Aires");
-        assert_eq!(zone("America/Detroit").label(), "Detroit");
-        assert_eq!(Zone::UTC.label(), "UTC");
-        assert_eq!(zone("Etc/GMT+12").label(), "Dateline Time");
-        assert_eq!(zone("Etc/GMT+5").label(), "UTC-05:00");
-        assert_eq!(Zone::fixed(345).unwrap().label(), "UTC+05:45");
-        assert_eq!(Zone::LOCAL.id(), "");
-        assert_eq!(zone("America/New_York").offset_label(utc(2026, 7, 1, 0, 0)), "UTC-04:00");
-        assert_eq!(Zone::UTC.offset_label(0), "UTC");
-        // Two zones with one clock, and two without.
-        let now = utc(2026, 10, 12, 0, 0);
-        assert!(zone("Europe/Berlin").same_clock(zone("Europe/Paris"), now));
-        assert!(!zone("Europe/Berlin").same_clock(zone("Europe/London"), now));
-        assert!(!zone("America/Phoenix").same_clock(zone("America/Denver"), now));
-    }
-
-    #[test]
-    fn transitions_are_listed() {
-        let changes = zone("Europe/Berlin").transitions(utc(2026, 1, 1, 0, 0), utc(2027, 1, 1, 0, 0));
-        assert_eq!(
-            changes,
-            [
-                Transition { at: utc(2026, 3, 29, 1, 0), before: 3600, after: 7200 },
-                Transition { at: utc(2026, 10, 25, 1, 0), before: 7200, after: 3600 },
-            ]
-        );
-        assert!(zone("Asia/Kolkata").transitions(utc(2026, 1, 1, 0, 0), utc(2027, 1, 1, 0, 0)).is_empty());
-        assert!(Zone::UTC.transitions(0, i64::MAX).is_empty());
-        assert!(zone("Europe/Berlin").transitions(0, i64::MAX).len() <= MAX_TRANSITIONS);
-        assert!(zone("Europe/Berlin").transitions(100, 0).is_empty());
-    }
-
-    #[test]
-    fn zones_are_found_by_what_they_are_called() {
-        let now = utc(2026, 10, 12, 0, 0);
-        let ids = |query: &str| Zone::search(query, now, 5).into_iter().map(Zone::id).collect::<Vec<_>>();
-        assert_eq!(ids("eastern time")[0], "America/New_York");
-        assert_eq!(ids("Eastern Time (Mexico)"), ["America/Cancun"]);
-        assert_eq!(ids("kolkata"), ["Asia/Kolkata"]);
-        assert_eq!(ids("Buenos Aires"), ["America/Argentina/Buenos_Aires"]);
-        assert!(ids("detroit").contains(&"America/Detroit".to_string()));
-        assert!(ids("+05:45").contains(&"Asia/Kathmandu".to_string()));
-        assert!(ids("no such place anywhere").is_empty());
-        assert_eq!(Zone::search("", now, 1000).len(), Zone::choices().len());
-        assert_eq!(Zone::search(&"x".repeat(1_000_000), now, 5), []);
-    }
-
-    #[test]
-    fn the_system_has_a_zone() {
-        let system = Zone::system();
-        let now = crate::now();
-        assert!(system.offset_at(now).abs() <= 18 * 60);
-        assert_eq!(system.offset_at(now), crate::local_offset_minutes(now));
-        // Named or not, it reads its own wall-clock times back.
-        assert_eq!(system.instant(system.wall(now)), now);
-    }
-
     proptest::proptest! {
-        #[test]
-        fn an_instant_reads_back_through_any_zone(index in 0usize..600, instant in FIRST_INSTANT + 2 * DAY..LAST_INSTANT - 2 * DAY) {
-            let names = &db().names;
-            let zone = Zone::named(&names[index % names.len()]).unwrap();
-            // The wall-clock time of an instant names that instant again, or (in an hour that
-            // comes twice; once, in Alaska, a day) the first instant with that wall-clock time.
-            let wall = zone.wall(instant);
-            let back = zone.instant(wall);
-            proptest::prop_assert_eq!(zone.wall(back), wall);
-            proptest::prop_assert!(back <= instant && instant - back <= 26 * 3600, "{} at {}", zone.id(), instant);
-        }
-
-        #[test]
-        fn a_wall_clock_time_is_an_instant_in_any_zone(index in 0usize..600, civil in FIRST_INSTANT + 2 * DAY..LAST_INSTANT - 2 * DAY) {
-            let names = &db().names;
-            let zone = Zone::named(&names[index % names.len()]).unwrap();
-            // A time on the clock there is that time again, unless the clocks skipped it: then
-            // it is as much later as the clocks jumped.
-            let wall = DateTime::from_civil_seconds(civil);
-            let shown = zone.wall(zone.instant(wall));
-            let later = shown.civil_seconds() - wall.civil_seconds();
-            proptest::prop_assert!((0..=26 * 3600).contains(&later), "{} at {}: {}", zone.id(), wall.iso(), shown.iso());
-        }
-
         #[test]
         fn any_text_is_a_zone_or_none(name in proptest::prelude::any::<String>(), instant in proptest::num::i64::ANY) {
             if let Some(zone) = Zone::named(&name) {

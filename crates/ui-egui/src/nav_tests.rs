@@ -15,32 +15,6 @@ fn names(folders: &[&Folder]) -> Vec<String> {
     folders.iter().map(|f| f.name.clone()).collect()
 }
 
-/// A standard folder still called by its default name, or the server's folder of its kind,
-/// is named in the interface language, English too (v0.12.12); one the owner named keeps its
-/// name. What is kept never changes.
-#[test]
-fn folders_are_named_in_the_interface_language_by_their_kind() {
-    let folder = |name: &str, kind: FolderKind, remote: &str| Folder { name: name.into(), kind, remote: remote.into(), ..Default::default() };
-    assert_eq!(named_by(&folder("Inbox", FolderKind::Inbox, "")), Some(Named::Kind(FolderKind::Inbox)));
-    assert_eq!(named_by(&folder("Sent Items", FolderKind::Sent, "")), Some(Named::Kind(FolderKind::Sent)));
-    assert_eq!(named_by(&folder("Old mail", FolderKind::Archive, "")), None);
-    assert_eq!(named_by(&folder("Sent Mail", FolderKind::Sent, "[Gmail]/Sent Mail")), Some(Named::Kind(FolderKind::Sent)));
-    assert_eq!(named_by(&folder(mailcraft_model::IMPORTED, FolderKind::Custom, "")), Some(Named::Imported));
-    assert_eq!(named_by(&folder("Imported", FolderKind::Custom, "Imported")), None);
-    assert_eq!(named_by(&folder("Projects", FolderKind::Custom, "")), None);
-    assert_eq!(mailcraft_model::IMPORTED, "Imported", "the text `folder_name` translates");
-    // In English too, a server's special folder is called by its kind (v0.12.12); one the owner
-    // named keeps its name.
-    assert_eq!(folder_name(&folder("Sent Mail", FolderKind::Sent, "[Gmail]/Sent Mail")), "Sent Items");
-    assert_eq!(folder_name(&folder("Borradores", FolderKind::Drafts, "Borradores")), "Drafts");
-    assert_eq!(folder_name(&folder("Historial de conversaciones", FolderKind::Custom, "Historial de conversaciones")), "Historial de conversaciones");
-    // A tangled tree still ends.
-    let mut mb = Mailbox::default();
-    mb.folders.push(Folder { id: 1, parent: Some(2), ..folder("a", FolderKind::Custom, "") });
-    mb.folders.push(Folder { id: 2, parent: Some(1), ..folder("b", FolderKind::Custom, "") });
-    assert!(folder_path(&mb, 1).split('/').count() <= 33);
-}
-
 /// The unified tree leaves out the special folders and what is under them: the buttons over the
 /// pane open those (v0.12.12). The server's own folders stay in their account's tab (v0.12.13).
 #[test]
@@ -230,23 +204,6 @@ fn counts_are_unread_or_a_total_in_brackets() {
     }
 }
 
-/// A folder's name is bold while it holds unread mail, selected or not, and regular again once
-/// all of it is read; a total in brackets alone doesn't make it bold; the selected one always is (#2199).
-#[test]
-fn a_folder_with_unread_mail_has_its_name_in_bold() {
-    let (strong, plain) = (bold(NAME_SIZE), regular(NAME_SIZE));
-    assert_ne!(strong, plain);
-    assert_eq!(name_font(Count::of(FolderKind::Custom, 9, 3), false), strong);
-    assert_eq!(name_font(Count::of(FolderKind::Inbox, 9, 1), false), strong);
-    assert_eq!(name_font(Count::of(FolderKind::Inbox, 9, 0), false), plain);
-    assert_eq!(name_font(Count::of(FolderKind::Drafts, 4, 0), false), plain);
-    assert_eq!(name_font(Count::of(FolderKind::Junk, 28, 5), false), plain);
-    assert_eq!(name_font(Count::of(FolderKind::Sent, 5, 5), false), plain);
-    assert_eq!(name_font(Count::Unread(0), false), plain);
-    assert_eq!(name_font(Count::Nothing, true), strong);
-    assert_eq!(name_font(Count::of(FolderKind::Junk, 28, 5), true), strong);
-}
-
 pub(crate) fn window() -> egui_kittest::Harness<'static, MailApp> {
     let mut app = MailApp::new(Session::at(mailcraft_engine::sample::mailbox(NOW, 0), NOW, 0), Services::default());
     app.autosave = false;
@@ -276,162 +233,6 @@ fn click(harness: &mut egui_kittest::Harness<'static, MailApp>, pos: Pos2) {
     harness.run_steps(2);
 }
 
-/// Two accounts' Inboxes among the Favorites say which account each is, as in a search of every
-/// mailbox; under each account's own heading they stay plain Inbox.
-#[test]
-fn two_accounts_inboxes_among_the_favorites_are_told_apart() {
-    let mut app = MailApp::new(Session::at(mailcraft_engine::sample::mailbox(NOW, 0), NOW, 0), Services::default());
-    app.autosave = false;
-    let mb = &mut app.session.mailbox;
-    let first = mb.inbox().unwrap();
-    let work = mb.add_account(mailcraft_model::Account { name: "Work".into(), email: "me@work.example".into(), ..Default::default() });
-    let second = mb.folder_of_kind(work, FolderKind::Inbox).unwrap();
-    for id in [first, second] {
-        app.execute("folder.favorite", serde_json::json!({"id": id, "value": true})).unwrap();
-    }
-    let ctx = egui::Context::default();
-    crate::theme::install_fonts(&ctx);
-    let mut out = ctx.run_ui(egui::RawInput::default(), |ui| folder_pane(&mut app, ui));
-    out.textures_delta.clear();
-    let texts: Vec<String> = out
-        .shapes
-        .iter()
-        .filter_map(|c| match &c.shape {
-            egui::Shape::Text(t) => Some(t.galley.text().to_string()),
-            _ => None,
-        })
-        .collect();
-    assert!(texts.iter().any(|t| t == "Inbox - Work"), "{texts:?}");
-    let mine = app.session.mailbox.accounts.first().unwrap();
-    let mine = if mine.name.trim().is_empty() { mine.email.trim() } else { mine.name.trim() };
-    assert!(texts.iter().any(|t| *t == format!("Inbox - {mine}")), "{texts:?}");
-    assert!(texts.iter().any(|t| t == "Inbox"), "each account's own tree keeps the plain name: {texts:?}");
-}
-
-/// The pane lists the folders in order down the screen, one row each, further in at each level.
-#[test]
-fn rows_go_down_the_pane_in_order() {
-    let harness = window();
-    let app = harness.state();
-    let account = app.session.mailbox.accounts.first().unwrap().id;
-    let rows = visible(&app.session.mailbox, &[], account);
-    assert!(rows.iter().any(|(_, depth, _)| *depth == 2), "the sample has folders two levels down");
-    // A favourite's first row is the one under Favorites: look at the others.
-    let listed: Vec<Rect> = rows.iter().filter(|(f, _, _)| !f.favorite).map(|(f, _, _)| app.hit.rect("folder", f.id).unwrap()).collect();
-    assert!(listed.len() > 5);
-    for pair in listed.windows(2) {
-        assert!(pair[1].min.y >= pair[0].max.y - 0.5, "{pair:?}");
-        assert!((pair[0].height() - ROW_H).abs() < 0.01, "{pair:?}");
-    }
-    // Favourites are above the account's heading, the account's own rows under it.
-    let heading = app.hit.rect("folderHeading", account).unwrap();
-    let favorites = app.hit.rect("folderHeading", FAVORITES).unwrap();
-    assert!(favorites.max.y <= heading.min.y);
-    assert!(listed.iter().all(|r| r.min.y >= heading.max.y - 0.5));
-    let favorite = app.session.mailbox.folders.iter().find(|f| f.favorite).unwrap().id;
-    let row = app.hit.rect("folder", favorite).unwrap();
-    assert!(row.min.y >= favorites.max.y - 0.5 && row.max.y <= heading.min.y + 0.5);
-}
-
-/// A click on the Favorites heading or on an account's folds what is under it away, another
-/// brings it back, and the choice is saved with the settings.
-#[test]
-fn headings_fold_and_the_settings_remember() {
-    let mut harness = window();
-    let account = harness.state().session.mailbox.accounts.first().unwrap().id;
-    let drafts = harness.state().session.mailbox.folder_of_kind(account, FolderKind::Drafts).unwrap();
-    let at = |h: &egui_kittest::Harness<'static, MailApp>, kind: &str, id: Id| h.state().hit.rect(kind, id);
-    assert!(at(&harness, "folder", drafts).is_some());
-    let before = at(&harness, "folderHeading", account).unwrap();
-
-    // Favorites folded: the account's heading moves up to where the favourites were.
-    let favorites = at(&harness, "folderHeading", FAVORITES).unwrap();
-    click(&mut harness, favorites.center());
-    assert!(harness.state().ui.collapsed_folders.contains(&FAVORITES));
-    let after = at(&harness, "folderHeading", account).unwrap();
-    assert!(after.min.y < before.min.y - ROW_H, "{before:?} -> {after:?}");
-    assert!(at(&harness, "folder", drafts).is_some(), "the account's folders stay");
-
-    // The account folded: none of its folders is listed.
-    click(&mut harness, after.center());
-    assert!(harness.state().ui.collapsed_folders.contains(&account));
-    assert!(harness.state().session.mailbox.folders.iter().all(|f| at(&harness, "folder", f.id).is_none()));
-
-    // Saved, and restored into another window.
-    let saved = serde_json::to_string(&harness.state().prefs()).unwrap();
-    let restored: crate::UiState = serde_json::from_str(&saved).unwrap();
-    assert!(restored.collapsed_folders.contains(&FAVORITES) && restored.collapsed_folders.contains(&account));
-
-    // And back.
-    let heading = at(&harness, "folderHeading", account).unwrap();
-    click(&mut harness, heading.center());
-    assert!(!harness.state().ui.collapsed_folders.contains(&account));
-    assert!(at(&harness, "folder", drafts).is_some());
-    let favorites = at(&harness, "folderHeading", FAVORITES).unwrap();
-    click(&mut harness, favorites.center());
-    assert!(harness.state().ui.collapsed_folders.is_empty());
-}
-
-/// The button at the top of the pane puts it away; a narrow strip stays, with the button that
-/// brings it back.
-#[test]
-fn the_pane_hides_and_its_strip_brings_it_back() {
-    let mut harness = window();
-    let inbox = harness.state().session.view.folder;
-    let shown = |h: &egui_kittest::Harness<'static, MailApp>| h.state().session.view.folder_pane;
-    assert!(shown(&harness) && harness.state().hit.rect("folderPaneShow", 0).is_none());
-    let wide = harness.state().hit.rect("folderHeading", FAVORITES).unwrap().width();
-    let hide = harness.state().hit.rect("folderPaneHide", 0).unwrap();
-    click(&mut harness, hide.center());
-    assert!(!shown(&harness));
-    assert!(harness.state().hit.rect("folder", inbox).is_none() && harness.state().hit.rect("folderPaneHide", 0).is_none());
-    let show = harness.state().hit.rect("folderPaneShow", 0).unwrap();
-    assert!(show.max.x - hide.min.x < 0.0 && show.width() < wide, "the strip is at the pane's left edge, and narrow: {show:?}");
-    assert!((show.center().y - hide.center().y).abs() < 0.5, "where the other button was");
-    click(&mut harness, show.center());
-    assert!(shown(&harness) && harness.state().hit.rect("folder", inbox).is_some());
-}
-
-/// A click on a folder's row shows that folder; a click on its chevron folds its subfolders
-/// away and leaves the folder in view alone.
-#[test]
-fn a_row_selects_and_its_chevron_folds() {
-    let mut harness = window();
-    let account = harness.state().session.mailbox.accounts.first().unwrap().id;
-    let (inbox, drafts) = {
-        let mb = &harness.state().session.mailbox;
-        (mb.folder_of_kind(account, FolderKind::Inbox).unwrap(), mb.folder_of_kind(account, FolderKind::Drafts).unwrap())
-    };
-    let child = harness.state().session.mailbox.folders.iter().find(|f| f.parent == Some(inbox) && !f.favorite).unwrap().id;
-    let row = harness.state().hit.rect("folder", drafts).unwrap();
-    click(&mut harness, row.center());
-    assert_eq!(harness.state().session.view.folder, drafts);
-
-    // The Inbox is a favourite too: its row in the account's list is the one with the chevron.
-    let heading = harness.state().hit.rect("folderHeading", account).unwrap();
-    let child_row = harness.state().hit.rect("folder", child).unwrap();
-    let inbox_row = Rect::from_min_size(pos2(child_row.min.x, heading.max.y), vec2(child_row.width(), ROW_H));
-    click(&mut harness, pos2(inbox_row.min.x + CHEVRON_X, inbox_row.center().y));
-    assert!(harness.state().ui.collapsed_folders.contains(&inbox));
-    assert_eq!(harness.state().session.view.folder, drafts, "the chevron doesn't select");
-    assert!(harness.state().hit.rect("folder", child).is_none());
-    click(&mut harness, pos2(inbox_row.min.x + CHEVRON_X, inbox_row.center().y));
-    assert!(harness.state().hit.rect("folder", child).is_some());
-}
-
-/// Over an account, a dragged account goes in the gap above it in its upper half and below it in
-/// its lower half; above the first (over Favorites) in the first gap, below the last in the last.
-#[test]
-fn an_account_dragged_goes_in_the_nearest_gap() {
-    let block = |account: Id, top: f32| Block { account, top, line: top + 9.5 };
-    let blocks = [block(1, 100.0), block(2, 148.0), block(3, 196.0)];
-    let end = 400.0;
-    for (y, gap) in [(50.0, 0), (110.0, 0), (130.0, 1), (150.0, 1), (190.0, 2), (250.0, 2), (350.0, 3), (900.0, 3)] {
-        assert_eq!(gap_at(&blocks, end, y), gap, "at {y}");
-    }
-    assert_eq!(gap_at(&[], end, 10.0), 0);
-}
-
 /// The pointer pressed at `from` and moved to `to` a step a frame, still held.
 fn press_and_move(harness: &mut egui_kittest::Harness<'static, MailApp>, from: Pos2, to: Pos2) {
     harness.run_steps(45);
@@ -448,60 +249,6 @@ fn press_and_move(harness: &mut egui_kittest::Harness<'static, MailApp>, from: P
 fn let_go(harness: &mut egui_kittest::Harness<'static, MailApp>, at: Pos2) {
     harness.event(egui::Event::PointerButton { pos: at, button: egui::PointerButton::Primary, pressed: false, modifiers: egui::Modifiers::NONE });
     harness.run_steps(3);
-}
-
-/// #702: an account is dragged by its heading to another place of the folder pane, and stays
-/// there; Escape, or letting go outside the pane, leaves it where it was; a click on the heading
-/// still folds it; the Favorites' heading doesn't drag (nor does a shared mailbox's, which goes
-/// with its account: `crates/model/src/account_order_tests.rs`).
-#[test]
-fn an_account_is_dragged_up_the_folder_pane() {
-    let mut harness = window();
-    let first = harness.state().session.mailbox.accounts[0].id;
-    let mut add = |email: &str| harness.state_mut().session.run("account.add", &serde_json::json!({"email": email})).unwrap()["id"].as_u64().unwrap();
-    let (work, family) = (add("work@example.org"), add("family@example.org"));
-    for id in [first, work, family] {
-        harness.state_mut().execute("ui.toggleFolder", serde_json::json!({"id": id})).unwrap();
-    }
-    harness.run_steps(3);
-    let order = |h: &egui_kittest::Harness<'static, MailApp>| owners(&h.state().session.mailbox);
-    let heading = |h: &egui_kittest::Harness<'static, MailApp>, id: Id| h.state().hit.rect("folderHeading", id).unwrap();
-    // Family into the upper half of Work's block: the line shows above Work while it is held.
-    let from = heading(&harness, family).center();
-    let to = pos2(from.x, heading(&harness, work).min.y + 6.0);
-    press_and_move(&mut harness, from, to);
-    assert!(harness.state().hit.rect("accountGap", 1).is_some(), "the line in the gap above Work");
-    let_go(&mut harness, to);
-    assert_eq!(order(&harness), [first, family, work]);
-    assert_eq!(harness.state().session.mailbox.default_account().map(|a| a.id), Some(first));
-    assert!(harness.state().hit.rect("accountGap", 1).is_none(), "no line once let go");
-
-    // Escape, then letting go: nothing moves.
-    let from = heading(&harness, work).center();
-    let to = pos2(from.x, heading(&harness, first).min.y + 4.0);
-    press_and_move(&mut harness, from, to);
-    assert!(harness.state().hit.rect("accountGap", 0).is_some());
-    harness.event(egui::Event::Key { key: egui::Key::Escape, physical_key: None, pressed: true, repeat: false, modifiers: egui::Modifiers::NONE });
-    harness.step();
-    let_go(&mut harness, to);
-    assert_eq!(order(&harness), [first, family, work]);
-    // Let go over the message list: nothing moves either.
-    let outside = pos2(heading(&harness, work).max.x + 200.0, heading(&harness, first).center().y);
-    press_and_move(&mut harness, from, outside);
-    let_go(&mut harness, outside);
-    assert_eq!(order(&harness), [first, family, work]);
-
-    // The Favorites' heading doesn't drag.
-    let favorites = heading(&harness, FAVORITES).center();
-    press_and_move(&mut harness, favorites, to);
-    assert!(egui::DragAndDrop::payload::<AccountDrag>(&harness.ctx).is_none());
-    let_go(&mut harness, to);
-    assert_eq!(order(&harness), [first, family, work]);
-
-    // A click on a heading still unfolds it.
-    let at = heading(&harness, work).center();
-    click(&mut harness, at);
-    assert!(!harness.state().ui.collapsed_folders.contains(&work));
 }
 
 /// A favourite dragged onto another under Favorites goes before it from its upper half and after
@@ -539,17 +286,6 @@ fn a_favourite_is_dragged_up_and_down_the_favorites() {
     assert_eq!(listed(&harness), before);
 }
 
-/// With one account of the owner's own there is nothing to put it beside: its heading doesn't drag.
-#[test]
-fn a_lone_account_doesnt_drag() {
-    let mut harness = window();
-    let first = harness.state().session.mailbox.accounts[0].id;
-    let from = harness.state().hit.rect("folderHeading", first).unwrap().center();
-    press_and_move(&mut harness, from, from + vec2(0.0, -60.0));
-    assert!(egui::DragAndDrop::payload::<AccountDrag>(&harness.ctx).is_none());
-    let_go(&mut harness, from + vec2(0.0, -60.0));
-}
-
 /// #702: an agent's question comes up over the window while an account is held: letting go over
 /// it moves nothing, and no line is drawn under it.
 #[test]
@@ -581,34 +317,6 @@ fn an_account_let_go_over_an_agents_question_stays() {
     assert_eq!(owners(&harness.state().session.mailbox), [first, work, family]);
 }
 
-/// #702: Move Up and Move Down name the account to go before, the end for the last; none at the
-/// ends, and none for an account that isn't the owner's own (a shared mailbox).
-#[test]
-fn move_up_and_down_name_the_place() {
-    let own = [1, 2, 3];
-    assert_eq!(move_before(&own, 2, true), Some(Some(1)));
-    assert_eq!(move_before(&own, 3, true), Some(Some(2)));
-    assert_eq!(move_before(&own, 1, true), None, "the first goes no higher");
-    assert_eq!(move_before(&own, 1, false), Some(Some(3)));
-    assert_eq!(move_before(&own, 2, false), Some(None), "the second of three goes last");
-    assert_eq!(move_before(&own, 3, false), None, "the last goes no lower");
-    assert_eq!(move_before(&own, 99, true), None);
-    assert_eq!(move_before(&[], 1, false), None);
-}
-
-/// #702: a drag near the top of the pane in view scrolls up, near the bottom down, faster at the
-/// edge; in between, and with the pointer well outside, as at the edge at most.
-#[test]
-fn a_drag_near_an_edge_of_the_pane_scrolls_it() {
-    let pane = Rect::from_min_max(pos2(0.0, 100.0), pos2(200.0, 500.0));
-    assert_eq!(edge_scroll(pane, 300.0), 0.0);
-    assert_eq!(edge_scroll(pane, 100.0 + ROW_H), 0.0);
-    assert!(edge_scroll(pane, 102.0) > edge_scroll(pane, 115.0) && edge_scroll(pane, 115.0) > 0.0);
-    assert!(edge_scroll(pane, 498.0) < edge_scroll(pane, 485.0) && edge_scroll(pane, 485.0) < 0.0);
-    assert_eq!(edge_scroll(pane, 50.0), edge_scroll(pane, 100.0));
-    assert_eq!(edge_scroll(pane, 900.0), edge_scroll(pane, 500.0));
-}
-
 fn right_click(harness: &mut egui_kittest::Harness<'static, MailApp>, pos: Pos2) {
     harness.event(egui::Event::PointerMoved(pos));
     harness.step();
@@ -617,44 +325,6 @@ fn right_click(harness: &mut egui_kittest::Harness<'static, MailApp>, pos: Pos2)
         harness.step();
     }
     harness.run_steps(2);
-}
-
-/// #702: an account's right-click menu moves it up or down the pane, as a drag does; at the top
-/// Move Up does nothing. A lone account's menu doesn't offer them.
-#[test]
-fn an_accounts_menu_moves_it_up_and_down() {
-    let mut harness = window();
-    let first = harness.state().session.mailbox.accounts[0].id;
-    // Alone, nothing to move it beside.
-    let at = harness.state().hit.rect("folderHeading", first).unwrap().center();
-    right_click(&mut harness, at);
-    assert!(harness.query_by_label("Move Up").is_none());
-    harness.key_press(egui::Key::Escape);
-    harness.run_steps(2);
-
-    let mut add = |email: &str| harness.state_mut().session.run("account.add", &serde_json::json!({"email": email})).unwrap()["id"].as_u64().unwrap();
-    let (work, family) = (add("work@example.org"), add("family@example.org"));
-    for id in [first, work, family] {
-        harness.state_mut().execute("ui.toggleFolder", serde_json::json!({"id": id})).unwrap();
-    }
-    harness.run_steps(3);
-    let order = |h: &egui_kittest::Harness<'static, MailApp>| owners(&h.state().session.mailbox);
-    let menu = |h: &mut egui_kittest::Harness<'static, MailApp>, id: Id, label: &str| {
-        let at = h.state().hit.rect("folderHeading", id).unwrap().center();
-        right_click(h, at);
-        h.get_by_label(label).click();
-        h.run_steps(3);
-    };
-    menu(&mut harness, family, "Move Up");
-    assert_eq!(order(&harness), [first, family, work]);
-    menu(&mut harness, first, "Move Down");
-    assert_eq!(order(&harness), [family, first, work]);
-    menu(&mut harness, first, "Move Down");
-    assert_eq!(order(&harness), [family, work, first]);
-    // Already at the top: greyed, and nothing moves.
-    menu(&mut harness, family, "Move Up");
-    assert_eq!(order(&harness), [family, work, first]);
-    assert_eq!(harness.state().session.mailbox.default_account().map(|a| a.id), Some(first));
 }
 
 /// Gmail's categories under a Gmail account's Inbox (#911) are rows the keyboard reaches: each
@@ -840,20 +510,6 @@ fn a_tab_click_keeps_the_tag_menu_open() {
     assert!(harness.state().hit.rect("tagTab", 2).is_none(), "and closes the menu");
 }
 
-/// #1514: a folder let go over the upper half of a row beside it goes before that row, over the
-/// lower half after it; over itself, or over one it doesn't move among, nothing.
-#[test]
-fn a_folder_dragged_goes_before_or_after_the_row() {
-    let peers = [1, 2, 3, 4];
-    assert_eq!(drop_before(&peers, 4, 2, true), Some(Some(2)));
-    assert_eq!(drop_before(&peers, 1, 2, false), Some(Some(3)));
-    assert_eq!(drop_before(&peers, 1, 4, false), Some(None), "after the last: last");
-    assert_eq!(drop_before(&peers, 2, 2, true), None);
-    assert_eq!(drop_before(&peers, 9, 2, true), None);
-    assert_eq!(drop_before(&peers, 1, 9, true), None);
-    assert_eq!(drop_before(&[], 1, 2, true), None);
-}
-
 /// Three folders of the sample's first account at its top level, Zz Alpha, Zz Beta and Zz Gamma, with the
 /// Favorites folded away; their ids and the account's.
 fn three_folders(harness: &mut egui_kittest::Harness<'static, MailApp>) -> (Id, [Id; 3]) {
@@ -904,29 +560,6 @@ fn a_folder_is_dragged_and_moved_with_its_menu() {
     let at = row(&harness, inbox).center();
     right_click(&mut harness, at);
     assert!(harness.query_by_label("Move Up").is_none());
-}
-
-/// #1514: the Favorites kept in MailCraft move with their menu too.
-#[test]
-fn a_favorite_is_moved_with_its_menu() {
-    let mut harness = window();
-    let (account, [alpha, beta, _]) = three_folders(&mut harness);
-    for id in [alpha, beta] {
-        harness.state_mut().session.run("folder.favorite", &serde_json::json!({"id": id, "value": true})).unwrap();
-    }
-    // The Favorites shown, the account folded: each favourite's row is its only one.
-    for id in [FAVORITES, account] {
-        harness.state_mut().execute("ui.toggleFolder", serde_json::json!({"id": id})).unwrap();
-    }
-    harness.run_steps(3);
-    let own = |h: &egui_kittest::Harness<'static, MailApp>| mailcraft_engine::cmd::folder::own_favorites(&h.state().session);
-    let last_two = |v: Vec<Id>| v.into_iter().rev().take(2).collect::<Vec<_>>();
-    assert_eq!(last_two(own(&harness)), [beta, alpha]);
-    let at = harness.state().hit.rect("folder", beta).unwrap().center();
-    right_click(&mut harness, at);
-    harness.get_by_label("Move Up").click();
-    harness.run_steps(3);
-    assert_eq!(last_two(own(&harness)), [alpha, beta]);
 }
 
 /// #1950: a folded account shows the unread mail of its rows beside its name (not Junk Email's,

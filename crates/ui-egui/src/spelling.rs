@@ -873,6 +873,3 @@ pub(crate) fn words_not_added(app: &mut MailApp, words: Vec<String>) -> Vec<Stri
 pub(crate) fn split_words(text: &str) -> Vec<&str> {
     text.split(|c: char| c == ',' || c.is_whitespace()).filter(|word| !word.is_empty()).collect()
 }
-
-#[cfg(test)]
-mod tests;

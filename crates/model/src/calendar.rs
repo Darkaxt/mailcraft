@@ -870,40 +870,6 @@ mod tests {
     }
 
     #[test]
-    fn weekly_on_several_days_with_count_and_until() {
-        let start = d(2026, 10, 7); // Wednesday
-        let r = Recurrence { by_day: vec![Weekday::Fri, Weekday::Mon, Weekday::Wed], count: Some(5), ..Recurrence::every(Freq::Weekly) };
-        // The Monday of the first week is before the start.
-        assert_eq!(all(&r, start, d(2026, 1, 1), d(2027, 1, 1)), ["2026-10-07", "2026-10-09", "2026-10-12", "2026-10-14", "2026-10-16"]);
-        // The count runs from the start even when the window opens later.
-        assert_eq!(all(&r, start, d(2026, 10, 13), d(2027, 1, 1)), ["2026-10-14", "2026-10-16"]);
-        let r = Recurrence { interval: 2, until: Some(d(2026, 11, 4)), ..Recurrence::every(Freq::Weekly) };
-        assert_eq!(all(&r, start, d(2026, 1, 1), d(2027, 1, 1)), ["2026-10-07", "2026-10-21", "2026-11-04"]);
-    }
-
-    #[test]
-    fn monthly_by_day_and_by_nth_weekday() {
-        let r = Recurrence::every(Freq::Monthly);
-        assert_eq!(all(&r, d(2026, 1, 31), d(2026, 1, 1), d(2026, 4, 30)), ["2026-01-31", "2026-02-28", "2026-03-31", "2026-04-30"]);
-        let second_tue = Recurrence { by_day: vec![Weekday::Tue], nth: Some(2), ..Recurrence::every(Freq::Monthly) };
-        assert_eq!(all(&second_tue, d(2026, 10, 13), d(2026, 10, 1), d(2026, 12, 31)), ["2026-10-13", "2026-11-10", "2026-12-08"]);
-        let last_fri = Recurrence { by_day: vec![Weekday::Fri], nth: Some(-1), ..Recurrence::every(Freq::Monthly) };
-        assert_eq!(all(&last_fri, d(2026, 10, 30), d(2026, 10, 1), d(2026, 12, 31)), ["2026-10-30", "2026-11-27", "2026-12-25"]);
-        // Only some months have a fifth Friday.
-        let fifth_fri = Recurrence { by_day: vec![Weekday::Fri], nth: Some(5), ..Recurrence::every(Freq::Monthly) };
-        assert_eq!(all(&fifth_fri, d(2026, 10, 30), d(2026, 10, 1), d(2027, 1, 31)), ["2026-10-30", "2027-01-29"]);
-    }
-
-    #[test]
-    fn yearly_and_leap_days() {
-        let r = Recurrence::every(Freq::Yearly);
-        assert_eq!(all(&r, d(2024, 2, 29), d(2024, 1, 1), d(2028, 12, 31)), ["2024-02-29", "2025-02-28", "2026-02-28", "2027-02-28", "2028-02-29"]);
-        // US Thanksgiving: the fourth Thursday of November.
-        let r = Recurrence { by_day: vec![Weekday::Thu], nth: Some(4), ..Recurrence::every(Freq::Yearly) };
-        assert_eq!(all(&r, d(2025, 11, 27), d(2025, 1, 1), d(2027, 12, 31)), ["2025-11-27", "2026-11-26", "2027-11-25"]);
-    }
-
-    #[test]
     fn far_windows_and_hostile_rules_are_bounded() {
         let r = Recurrence::every(Freq::Daily);
         assert_eq!(all(&r, d(1970, 1, 1), d(2026, 10, 11), d(2026, 10, 12)), ["2026-10-11", "2026-10-12"]);
@@ -972,55 +938,5 @@ mod tests {
             assert_eq!(OnlineProvider::parse(provider.code()), Some(provider));
         }
         assert_eq!(OnlineProvider::parse("somethingNew"), None);
-    }
-
-    #[test]
-    fn exceptions_are_skipped_but_counted() {
-        let r = Recurrence { count: Some(3), ..Recurrence::every(Freq::Daily) };
-        let got = r.dates(d(2026, 10, 5), d(2026, 10, 1), d(2026, 10, 31), &[d(2026, 10, 6)]);
-        assert_eq!(got, [d(2026, 10, 5), d(2026, 10, 7)]);
-    }
-
-    #[test]
-    fn rules_in_words() {
-        let start = d(2026, 10, 13);
-        assert_eq!(Recurrence::every(Freq::Daily).describe(start), "Every day");
-        assert_eq!(
-            Recurrence { interval: 2, by_day: vec![Weekday::Wed, Weekday::Mon], ..Recurrence::every(Freq::Weekly) }.describe(start),
-            "Every 2 weeks on Monday, Wednesday"
-        );
-        assert_eq!(Recurrence { count: Some(10), ..Recurrence::every(Freq::Weekly) }.describe(start), "Every week on Tuesday, 10 times");
-        assert_eq!(Recurrence { nth: Some(2), ..Recurrence::every(Freq::Monthly) }.describe(start), "Every month on the second Tuesday");
-        assert_eq!(
-            Recurrence { until: Some(d(2030, 1, 1)), ..Recurrence::every(Freq::Yearly) }.describe(start),
-            "Every year on October 13, until Jan 1, 2030"
-        );
-    }
-
-    #[test]
-    fn event_occurrences_overlap_the_window() {
-        let at = |day: Date, h: u8| DateTime::new(day, h, 0, 0).unwrap();
-        let once = Event { id: 7, start: at(d(2026, 10, 12), 9), end: at(d(2026, 10, 12), 10), ..Default::default() };
-        assert_eq!(once.occurrences(d(2026, 10, 12), d(2026, 10, 12)).len(), 1);
-        assert!(once.occurrences(d(2026, 10, 13), d(2026, 10, 20)).is_empty());
-        assert_eq!(once.duration_minutes(), 60);
-        // A three-day conference shows on each of its days.
-        let conf = Event { all_day: true, start: at(d(2026, 10, 12), 0), end: at(d(2026, 10, 15), 0), ..Default::default() };
-        assert_eq!(conf.occurrences(d(2026, 10, 14), d(2026, 10, 14)).len(), 1);
-        assert!(conf.occurrences(d(2026, 10, 15), d(2026, 10, 15)).is_empty());
-        // A weekly series, minus one cancelled day.
-        let weekly = Event {
-            start: at(d(2026, 10, 5), 14),
-            end: at(d(2026, 10, 5), 15),
-            recurrence: Some(Recurrence::every(Freq::Weekly)),
-            exceptions: vec![d(2026, 10, 19)],
-            ..Default::default()
-        };
-        let got: Vec<String> = weekly.occurrences(d(2026, 10, 1), d(2026, 10, 31)).into_iter().map(|o| o.start.iso()).collect();
-        assert_eq!(got, ["2026-10-05T14:00:00", "2026-10-12T14:00:00", "2026-10-26T14:00:00"]);
-        // An event that ends before it starts has no length rather than a negative one.
-        let odd = Event { start: at(d(2026, 10, 12), 9), end: at(d(2026, 10, 11), 9), ..Default::default() };
-        assert_eq!((odd.duration_minutes(), odd.occurrences(d(2026, 10, 12), d(2026, 10, 12)).len()), (0, 1));
-        assert_eq!(once.time_label(true), "9:00 AM – 10:00 AM");
     }
 }

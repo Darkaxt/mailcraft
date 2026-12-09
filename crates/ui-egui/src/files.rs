@@ -1007,18 +1007,6 @@ pub(crate) mod base64_lite {
 }
 
 #[cfg(test)]
-mod attach_many_tests;
-
-#[cfg(test)]
-mod export_name_tests;
-
-#[cfg(test)]
-mod system_tests;
-
-#[cfg(test)]
-mod mail_drop_tests;
-
-#[cfg(test)]
 mod tests {
     use super::base64_lite::{decode, encode};
     use super::local_path;

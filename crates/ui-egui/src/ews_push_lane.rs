@@ -123,11 +123,6 @@ impl ExtraRun {
     pub(crate) fn is_cancelled(&self) -> bool {
         self.cancel.load(Ordering::Relaxed)
     }
-
-    #[cfg(test)]
-    pub(crate) fn set_baseline(&mut self, waiting: usize) {
-        self.baseline = waiting;
-    }
 }
 
 impl MailApp {

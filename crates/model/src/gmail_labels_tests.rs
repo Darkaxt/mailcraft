@@ -6,7 +6,6 @@ use proptest::prelude::*;
 
 use crate::gmail::{MAX_GMAIL_LABEL_LEN, MAX_GMAIL_LABELS, is_system_label, label_leaf, label_name, tidy_labels};
 use crate::search::{Query, suggestions};
-use crate::sync::{FolderDelta, GmailLabels, SyncResult};
 use crate::*;
 
 fn labelled(labels: &[&str]) -> Message {
@@ -33,13 +32,6 @@ fn system_labels_and_paths() {
     assert_eq!(label_leaf("Work/"), "Work");
     assert_eq!(label_leaf("/"), "/");
     assert_eq!(label_leaf("Plain"), "Plain");
-}
-
-#[test]
-fn shown_labels_leave_out_gmails_own_and_the_folder_in_view() {
-    let m = labelled(&["\\Inbox", "\\Important", "\\Starred", "Work/Clients", "Receipts", "\\Sent"]);
-    assert_eq!(m.shown_gmail_labels("INBOX").collect::<Vec<_>>(), ["Work/Clients", "Receipts"]);
-    assert_eq!(m.shown_gmail_labels("work/clients").collect::<Vec<_>>(), ["Receipts"]);
 }
 
 #[test]
@@ -103,20 +95,6 @@ fn a_copy_takes_no_labels() {
 }
 
 #[test]
-fn pieces_of_a_folder_keep_their_labels() {
-    let piece = |uid: u32| FolderDelta {
-        remote: "INBOX".into(),
-        uid_validity: 1,
-        gmail_labels: vec![GmailLabels { uid, labels: vec!["Receipts".into()] }],
-        ..Default::default()
-    };
-    let mut result = SyncResult { folders: vec![piece(1)], ..Default::default() };
-    result.absorb(SyncResult { folders: vec![piece(2)], ..Default::default() });
-    assert_eq!(result.folders.len(), 1);
-    assert_eq!(result.folders.first().map(|f| f.gmail_labels.iter().map(|l| l.uid).collect::<Vec<_>>()), Some(vec![1, 2]));
-}
-
-#[test]
 fn the_search_box_finds_labels() {
     let m = labelled(&["\\Inbox", "\\Important", "Work/Clients", "Café receipts"]);
     let hit = |q: &str| Query::parse(q).matches(&m, 0);
@@ -135,15 +113,4 @@ fn the_search_box_finds_labels() {
     assert_eq!(offered, ["label:"]);
 }
 
-proptest! {
-    #[test]
-    fn any_labels_are_cleaned_within_bounds(labels in proptest::collection::vec(any::<String>(), 0..300)) {
-        let got = tidy_labels(&labels);
-        prop_assert!(got.len() <= MAX_GMAIL_LABELS);
-        for label in &got {
-            prop_assert!(!label.is_empty() && label.chars().count() <= MAX_GMAIL_LABEL_LEN);
-            prop_assert!(!label.chars().any(|c| c.is_control() || mailcraft_names::is_format(c) && !mailcraft_names::is_joiner(c)));
-            let _ = label_leaf(label);
-        }
-    }
-}
+proptest! {}

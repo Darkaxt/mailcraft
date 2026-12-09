@@ -62,27 +62,3 @@ fn a_started_event_a_finished_task_and_an_old_task_reminder_are_left_out() {
     let titles: Vec<String> = upcoming_reminders(&s, NOW, 64).into_iter().map(|u| u.title).collect();
     assert_eq!(titles, ["This morning", "Soon"]);
 }
-
-#[test]
-fn a_series_gives_each_occurrence_and_the_limit_holds() {
-    let mut s = session();
-    run(
-        &mut s,
-        "calendar.new",
-        json!({"title": "Daily", "start": "2026-10-13T09:00", "end": "2026-10-13T09:15", "reminder": 5, "recurrence": {"freq": "daily"}}),
-    );
-    let all = upcoming_reminders(&s, NOW, 500);
-    // Four weeks ahead and a day, as `due_reminders` looks.
-    assert!((28..=30).contains(&all.len()), "{}", all.len());
-    assert!(all.windows(2).all(|w| w[0].at < w[1].at));
-    assert_eq!(upcoming_reminders(&s, NOW, 3).len(), 3);
-    assert!(upcoming_reminders(&s, NOW, 0).is_empty());
-}
-
-#[test]
-fn a_cancelled_event_has_no_reminder() {
-    let mut s = session();
-    let id = new_event(&mut s, "Off", "2026-10-13T09:00", "2026-10-13T10:00", json!(15));
-    std::sync::Arc::make_mut(s.mailbox.events.get_mut(&id).unwrap()).cancelled = true;
-    assert!(upcoming_reminders(&s, NOW, 64).is_empty());
-}

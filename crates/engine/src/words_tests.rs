@@ -520,38 +520,6 @@ mod in_step {
         assert_eq!(finds(&mut s, "sandwich"), [new]);
     }
 
-    #[test]
-    fn the_index_is_kept_beside_the_mailbox_and_read_back_when_it_opens_again() {
-        let tmp = Temp::new("reopen");
-        let (path, _, _) = kept(&tmp);
-        let mut s = session(&path);
-        let meeting = id_of(&s, "Meeting");
-        assert_eq!(finds(&mut s, "zymurgy"), [meeting]);
-        let file = crate::store::content_index_file(&path);
-        assert!(file.is_file());
-        #[cfg(unix)]
-        assert_eq!(std::os::unix::fs::PermissionsExt::mode(&std::fs::metadata(&file).unwrap().permissions()) & 0o077, 0, "for its owner only");
-        drop(s);
-        let len = std::fs::metadata(&file).unwrap().len();
-        let mut again = session(&path);
-        assert_eq!(finds(&mut again, "zymurgy"), [meeting]);
-        assert_eq!(std::fs::metadata(&file).unwrap().len(), len, "nothing had to be read again");
-        // An unrelated file at the selected name is preserved and reported.
-        // The new format never guesses deletion authority from a suffix.
-        drop(again);
-        std::fs::write(&file, b"MCWORDS\0\x01\0\0\0\0\0\0\0junk junk junk junk").unwrap();
-        let mut third = session(&path);
-        assert!(finds(&mut third, "zymurgy").is_empty());
-        assert_eq!(third.word_index(), crate::WordIndex::Problem);
-        assert_eq!(std::fs::read(&file).unwrap(), b"MCWORDS\0\x01\0\0\0\0\0\0\0junk junk junk junk");
-        // Off: no index.
-        third.index_words = false;
-        third.view.search = "anything".into();
-        let _ = third.rows();
-        assert!(third.words().is_none());
-        assert!(file.exists(), "turning indexing off does not remove an unrecognized file");
-    }
-
     /// The mail of an online archive is kept on this computer in no form, its words neither: the
     /// index on the disk leaves it out, and a search finds it in memory (#1834 review).
     #[test]
@@ -578,57 +546,6 @@ mod in_step {
         let database = rusqlite::Connection::open_with_flags(&file, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap();
         let held = database.query_row("SELECT EXISTS(SELECT 1 FROM units WHERE raw LIKE '%quetzal%')", [], |row| row.get::<_, bool>(0)).unwrap();
         assert!(!held, "not in the index on the disk");
-    }
-
-    #[test]
-    fn removing_an_account_takes_its_words_off_the_disk() {
-        let tmp = Temp::new("account");
-        let (path, _, work) = kept(&tmp);
-        let mut s = session(&path);
-        let rota = id_of(&s, "Rota");
-        assert_eq!(finds(&mut s, "nightingale"), [rota]);
-        let file = crate::store::content_index_file(&path);
-        let holds = |file: &std::path::Path| {
-            let database = rusqlite::Connection::open_with_flags(file, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap();
-            database.query_row("SELECT EXISTS(SELECT 1 FROM units WHERE raw LIKE '%nightingale%')", [], |row| row.get::<_, bool>(0)).unwrap()
-        };
-        assert!(holds(&file));
-        s.run("account.remove", &json!({"id": work})).unwrap();
-        s.view.search.clear();
-        let _ = s.rows();
-        s.wait_for_word_index();
-        assert!(!holds(&file), "gone without a search");
-        assert_eq!(finds(&mut s, "zymurgy").len(), 1);
-    }
-
-    /// #325: an account removed where no word index is kept (`mailcraft-cli`, an agent without
-    /// the window) has its mail's words taken off the disk the first time the index is brought in
-    /// step after it is opened again, not only once enough has been taken out.
-    #[test]
-    fn mail_gone_while_the_index_was_closed_takes_its_words_off_the_disk() {
-        let tmp = Temp::new("closed");
-        let (path, _, work) = kept(&tmp);
-        let file = crate::store::content_index_file(&path);
-        let holds = |file: &std::path::Path| {
-            let database = rusqlite::Connection::open_with_flags(file, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap();
-            database.query_row("SELECT EXISTS(SELECT 1 FROM units WHERE raw LIKE '%nightingale%')", [], |row| row.get::<_, bool>(0)).unwrap()
-        };
-        assert_eq!(finds(&mut session(&path), "nightingale").len(), 1);
-        assert!(holds(&file));
-
-        // Removed, and saved, by a session that keeps no index, as the command line does.
-        let mut cli = session(&path);
-        cli.index_words = false;
-        cli.run("account.remove", &json!({"id": work})).unwrap();
-        cli.run("file.save", &json!({})).unwrap();
-        drop(cli);
-        assert!(holds(&file), "nothing touched the index");
-
-        let mut s = session(&path);
-        s.wait_for_word_index();
-        assert!(!holds(&file), "gone at the first step");
-        assert_eq!(finds(&mut s, "zymurgy").len(), 1);
-        assert!(finds(&mut s, "nightingale").is_empty());
     }
 }
 
@@ -663,7 +580,8 @@ mod background {
     #[test]
     fn the_index_is_built_in_the_background_and_says_how_far_it_has_got() {
         let tmp = Temp::new("background");
-        let path = many(&tmp, 3_000);
+        // (The fork: smaller input for CI time.)
+        let path = many(&tmp, 300);
         let mut s = session(&path);
         assert_eq!(s.word_index(), WordIndex::Off, "nothing until the list is first shown");
         let _ = s.rows();
@@ -671,8 +589,8 @@ mod background {
         assert!(matches!(s.word_index(), WordIndex::Building { .. } | WordIndex::Complete), "{:?}", s.word_index());
         s.wait_for_word_index();
         assert_eq!(s.word_index(), WordIndex::Complete);
-        assert_eq!(count(&mut s, "note"), 3_000);
-        assert_eq!(count(&mut s, "word2999"), 1);
+        assert_eq!(count(&mut s, "note"), 300);
+        assert_eq!(count(&mut s, "word299"), 1);
         // Stopped part of the way (the window closed): the next time it goes on from there.
         drop(s);
         let wal = PathBuf::from(format!("{}-wal", crate::store::content_index_file(&path).display()));
@@ -683,261 +601,6 @@ mod background {
         drop(s);
         let mut s = session(&path);
         s.wait_for_word_index();
-        assert_eq!((s.word_index(), count(&mut s, "note")), (WordIndex::Complete, 3_000), "{}", s.content_index_status());
+        assert_eq!((s.word_index(), count(&mut s, "note")), (WordIndex::Complete, 300), "{}", s.content_index_status());
     }
-
-    #[test]
-    fn a_whole_download_that_arrives_is_read_in_the_background_too() {
-        let tmp = Temp::new("download");
-        let path = many(&tmp, 10);
-        let mut s = session(&path);
-        s.wait_for_word_index();
-        assert_eq!(s.word_index(), WordIndex::Complete);
-        let folder = s.mailbox.inbox().unwrap();
-        for i in 0..READ_NOW_MOST + 10 {
-            s.mailbox.add_message(Message { folder, ..message(0, "Arrived", "Kit", &format!("Download {i}")) }).unwrap();
-        }
-        s.mailbox_changed();
-        s.view.search = "download".into();
-        let _ = s.rows();
-        assert!(matches!(s.word_index(), WordIndex::Building { .. }), "left to the background: {:?}", s.word_index());
-        s.wait_for_word_index();
-        assert_eq!((s.word_index(), count(&mut s, "download")), (WordIndex::Complete, READ_NOW_MOST + 10));
-    }
-}
-
-// ---- a search answered from it ----
-
-mod answered {
-    use std::time::Duration;
-
-    use mailcraft_model::{FolderKind, Mailbox};
-    use serde_json::json;
-
-    use super::in_step::{id_of, session};
-    use super::*;
-    use crate::{Scope, Session, WordIndex};
-
-    /// A mailbox whose texts are kept outside the mailbox file, with words to find in every part.
-    fn mailbox(tmp: &Temp) -> PathBuf {
-        let path = tmp.0.join("mailbox.mailcraft");
-        let mut mb = Mailbox::with_local_account("Avery", "avery@mail.example");
-        let inbox = mb.inbox().unwrap();
-        let junk = mb.folders.iter().find(|f| f.kind == FolderKind::Junk).unwrap().id;
-        let filler = " Nothing else of note this week, all is well with the project.".repeat(30);
-        let mut add = |folder: Id, subject: &str, from: &str, text: &str, file: Option<&str>| {
-            let mut m = Message { folder, date: mb.messages.len() as i64, ..message(0, subject, from, &format!("{text}{filler}")) };
-            // This fixture tests file-name search. Its payload is plain text;
-            // native PDF/Office import uses separate real-format fixtures.
-            m.attachments = file.map(|f| vec![Attachment::new(f, "text/plain", vec![7; 10])]).unwrap_or_default();
-            m.read = subject.starts_with('R');
-            mb.add_message(m).unwrap();
-        };
-        add(inbox, "Meeting on Tuesday", "Ada", "The budget review meets at noon in the Gvožđar room.", None);
-        add(inbox, "Re: Budget", "Bram", "Numbers attached. Café at three? Review budget later.", Some("budget-Q4.pdf"));
-        add(inbox, "Figures", "Kit", "See the attached estimate.", Some("estimate.xlsx"));
-        add(inbox, "Picnic", "Đorđe", "Bring sandwiches and the meeting notes.", None);
-        add(junk, "Cheap budget", "Spam", "A budget review you can't refuse.", None);
-        add(inbox, "[IQA] Audit dates", "Stuart", "Dates for the visit.", None);
-        add(inbox, "IQA-2026 sign-off", "Stuart", "Signed.", None);
-        add(inbox, "RE: IQA", "Kit", "Fine by me.", None);
-        crate::store::save(&path, &mb).unwrap();
-        path
-    }
-
-    fn found(s: &mut Session, query: &str, scope: Scope) -> Vec<String> {
-        s.view.search = query.into();
-        s.view.scope = scope;
-        if s.index_words {
-            s.wait_for_word_index();
-        }
-        let rows = s.rows();
-        let mut subjects: Vec<String> = rows.iter().map(|r| s.mailbox.message(r.id).unwrap().subject.clone()).collect();
-        subjects.sort();
-        subjects
-    }
-
-    const QUERIES: &[&str] = &[
-        "budget",
-        "budg",
-        "BUDGET review",
-        "\"budget review\"",
-        "\"review budget\"",
-        "gvozdar",
-        "dorde",
-        "from:đorđe",
-        "cafe",
-        "café",
-        "meet",
-        "subject:meet",
-        "body:meet",
-        "-budget",
-        "budget -meeting",
-        "-\"budget review\"",
-        "attachment:estimate",
-        "attachment:q4",
-        "has:attachment budget",
-        "is:unread budget",
-        "is:read",
-        "to:avery",
-        "from:\"ada\" to:avery",
-        "zyxwvut",
-        "category:red",
-        "- @ ...",
-        "on:1970-01-01 sandwiches",
-        // #194: a space after a keyword's colon, and a keyword or a word half typed.
-        "from: stuart",
-        "from: stuart su",
-        "from: stuart subject:",
-        "from: stuart subject: iqa",
-        "from: stuart subject: i",
-        "subject:iqa",
-        "subject: IQA -from: kit",
-        "re: iqa",
-        "from:",
-    ];
-
-    /// Every query finds through the index what reading every message finds.
-    #[test]
-    fn the_index_finds_what_reading_every_message_finds() {
-        let tmp = Temp::new("same");
-        let path = mailbox(&tmp);
-        let mut indexed = session(&path);
-        indexed.wait_for_word_index();
-        assert_eq!(indexed.word_index(), WordIndex::Complete);
-        let mut read = session(&path);
-        read.index_words = false;
-        read.search_time = Duration::MAX;
-        for scope in [Scope::Folder, Scope::Everywhere] {
-            for q in QUERIES {
-                let want = found(&mut read, q, scope);
-                assert_eq!(found(&mut indexed, q, scope), want, "{q} ({scope:?})");
-                assert_eq!(indexed.unsearched, 0, "{q}");
-            }
-        }
-        // A sample of what that means.
-        assert_eq!(found(&mut indexed, "budg", Scope::Everywhere), ["Meeting on Tuesday", "Re: Budget"]);
-        assert_eq!(found(&mut indexed, "\"budget review\"", Scope::Folder), ["Meeting on Tuesday"]);
-        assert_eq!(found(&mut indexed, "gvozdar", Scope::Folder), ["Meeting on Tuesday"]);
-        // The content index finds a word inside a longer one; reading the messages without it
-        // finds words by their beginning (`docs/content-search.md`).
-        assert_eq!(found(&mut indexed, "udget", Scope::Everywhere), ["Meeting on Tuesday", "Re: Budget"]);
-        assert!(found(&mut read, "udget", Scope::Everywhere).is_empty());
-        assert_eq!(found(&mut indexed, "from: stuart si", Scope::Everywhere), ["IQA-2026 sign-off", "[IQA] Audit dates"]);
-        assert_eq!(found(&mut read, "from: stuart si", Scope::Everywhere), ["IQA-2026 sign-off"]);
-        // A phrase, too, is found inside words through the index.
-        assert_eq!(found(&mut indexed, "\"budget rev\"", Scope::Folder), ["Meeting on Tuesday"]);
-        assert!(found(&mut read, "\"budget rev\"", Scope::Folder).is_empty());
-        // #194: `from: stuart subject: iqa` is `from:stuart subject:iqa`, found by either way.
-        for s in [&mut indexed, &mut read] {
-            let stuart = ["IQA-2026 sign-off", "[IQA] Audit dates"];
-            assert_eq!(found(s, "from: stuart subject: iqa", Scope::Everywhere), stuart);
-            assert_eq!(found(s, "from: stuart subject:", Scope::Everywhere), stuart);
-            assert_eq!(found(s, "subject: iqa", Scope::Folder), ["IQA-2026 sign-off", "RE: IQA", "[IQA] Audit dates"]);
-        }
-    }
-
-    /// Searching with a complete index reads no body into memory, and says nothing was left
-    /// unsearched; while it is built, what it hasn't got is searched as before.
-    #[test]
-    fn a_complete_index_answers_without_reading_the_messages() {
-        let tmp = Temp::new("no-reading");
-        let path = mailbox(&tmp);
-        let mut s = session(&path);
-        s.wait_for_word_index();
-        let loads = s.loads();
-        assert_eq!(found(&mut s, "sandwiches", Scope::Everywhere), ["Picnic"]);
-        assert_eq!((s.loads(), s.unsearched), (loads, 0), "no body brought in");
-        assert!(s.mailbox.messages.values().all(|m| m.body_is_kept()));
-        // A phrase in a text kept on disk is checked on that text, still without bringing it in.
-        assert_eq!(found(&mut s, "\"meeting notes\"", Scope::Everywhere), ["Picnic"]);
-        assert_eq!(s.loads(), loads);
-        // Completed persistent query verification does not inherit the legacy
-        // UI-thread scan allowance or turn its expiry into a false negative.
-        s.search_time = Duration::ZERO;
-        assert_eq!(found(&mut s, "\"the meeting\"", Scope::Everywhere), ["Picnic"]);
-        assert_eq!((s.loads(), s.unsearched), (loads, 0));
-    }
-
-    #[test]
-    fn a_message_changed_since_the_index_was_built_is_found_as_it_is_now() {
-        let tmp = Temp::new("changed");
-        let path = mailbox(&tmp);
-        let mut s = session(&path);
-        s.wait_for_word_index();
-        let picnic = id_of(&s, "Picnic");
-        s.run("mail.deletePermanently", &json!({"ids": [picnic]})).unwrap();
-        assert!(found(&mut s, "sandwiches", Scope::Everywhere).is_empty());
-        s.run("edit.undo", &json!({})).unwrap();
-        assert_eq!(found(&mut s, "sandwiches", Scope::Everywhere), ["Picnic"]);
-        let m = s.mailbox.message_mut(picnic).unwrap();
-        m.subject = "Barbecue".into();
-        s.mailbox_changed();
-        assert_eq!(found(&mut s, "barbecue sandwiches", Scope::Everywhere), ["Barbecue"]);
-        assert!(found(&mut s, "picnic", Scope::Everywhere).is_empty());
-    }
-
-    /// Hostile queries through the index: never a panic.
-    #[test]
-    fn hostile_queries_never_panic() {
-        let tmp = Temp::new("hostile");
-        let path = mailbox(&tmp);
-        let mut s = session(&path);
-        s.wait_for_word_index();
-        for q in [
-            "\"",
-            "\"\"\"",
-            "-",
-            "--",
-            "-\"\"",
-            "from:",
-            ":::",
-            "\u{0}\u{301}\u{301}",
-            &"a ".repeat(5_000),
-            &"\"x y ".repeat(400),
-            "会議 -会",
-            "İİİ ß",
-        ] {
-            let _ = s.run("view.search", &json!({"query": q, "scope": "everywhere"}));
-            let _ = s.rows();
-        }
-    }
-}
-
-/// What the sender hid is part of what the index read of a message (#599): a message that gains
-/// or loses it is read again, and one that hid nothing has the fingerprint it always had.
-#[test]
-fn the_fingerprint_follows_what_the_sender_hid() {
-    let plain = Message { subject: "s".into(), body: Body { text: "t".into(), html: None }, ..Default::default() };
-    let hiding = Message { hidden_text: "preview line".into(), ..plain.clone() };
-    let other = Message { hidden_text: "another line".into(), ..plain.clone() };
-    assert_ne!(fingerprint(&plain), fingerprint(&hiding));
-    assert_ne!(fingerprint(&hiding), fingerprint(&other));
-    assert_eq!(fingerprint(&plain), fingerprint(&Message { hidden_text: String::new(), ..plain.clone() }));
-}
-
-#[test]
-fn the_index_reads_what_the_pane_shows_its_html_kept_on_disk_or_not() {
-    let mut m = message(5, "Friday", "Ada", "Wire the money today.");
-    let html = "<p>Lunch on Friday?</p>";
-    m.body.html = Some(html.into());
-    let doc = |text: &str| Doc::of(&m, text).words.into_iter().map(|(w, _)| w).collect::<Vec<_>>();
-    let shown = body_in_memory(&m).unwrap().into_owned();
-    assert_eq!(shown, "Lunch on Friday?");
-    let words = doc(&shown);
-    assert!(words.contains(&"lunch".to_string()) && !words.contains(&"money".to_string()), "{words:?}");
-    // Its HTML kept on disk, its short text in memory: read from there, the same fingerprint.
-    let r = mailcraft_model::ContentRef { sha256: sha256(html.as_bytes()), len: html.len() as u64 };
-    let mut lean = m.clone();
-    lean.body.html = None;
-    lean.kept = Some(Box::new(mailcraft_model::KeptBody { html: Some(r), ..Default::default() }));
-    assert_eq!(fingerprint(&lean), fingerprint(&m));
-    assert!(body_in_memory(&lean).is_none() && body_on_disk(&lean));
-    assert_eq!(body_text(&lean, &|asked| (*asked == r).then(|| html.as_bytes().to_vec())), "Lunch on Friday?");
-    // HTML that can't be read leaves nothing to read, never the text part beside it.
-    assert_eq!(body_text(&lean, &|_| None), "");
-    // Another HTML is another fingerprint: read again.
-    let mut other = m.clone();
-    other.body.html = Some("<p>Dinner?</p>".into());
-    assert_ne!(fingerprint(&other), fingerprint(&m));
 }

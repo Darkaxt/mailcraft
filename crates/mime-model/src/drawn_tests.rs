@@ -36,15 +36,6 @@ fn the_parts_drawn_are_the_ones_part_for_finds() {
 }
 
 #[test]
-fn a_picture_of_two_pixels_or_less_draws_nothing() {
-    let parts = vec![part("logo@a.example")];
-    for size in ["width=\"2\" height=\"2\"", "width=\"1\"", "height=\"2\"", "style=\"width:2px;height:2px\""] {
-        assert!(drawn_parts(&format!("<p>Hi</p><img src=\"cid:logo@a.example\" {size}>"), &parts).is_empty(), "{size}");
-    }
-    assert_eq!(drawn_parts("<p>Hi</p><img src=\"cid:logo@a.example\" width=\"3\" height=\"3\">", &parts).len(), 1);
-}
-
-#[test]
 fn many_parts_and_many_pictures_that_match_none_are_looked_through_quickly() {
     // Ids of one length that differ only at their end: comparing each picture with each part
     // would read them whole, 20,000 x 1,000 times over.

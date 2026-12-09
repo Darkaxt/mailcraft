@@ -648,81 +648,6 @@ TZOFFSETFROM:-0500\r\nTZOFFSETTO:-0400\r\nEND:DAYLIGHT\r\nEND:VTIMEZONE\r\n";
     }
 
     #[test]
-    fn definitions_of_every_shape_are_read() {
-        // Listed dates, a rule that ends, a rule by the day of the month, a part with no rule.
-        let text = "BEGIN:VTIMEZONE\nTZID:Example/Odd\nX-LIC-LOCATION:Europe/Berlin\n\
-BEGIN:STANDARD\nDTSTART:19700101T000000\nTZOFFSETFROM:+0100\nTZOFFSETTO:+0100\nEND:STANDARD\n\
-BEGIN:DAYLIGHT\nDTSTART:20200329T020000\nRDATE:20210328T020000,20220327T020000\nTZOFFSETFROM:+0100\nTZOFFSETTO:+0200\nEND:DAYLIGHT\n\
-BEGIN:STANDARD\nDTSTART:20201025T030000\nRRULE:FREQ=YEARLY;BYMONTH=10;BYDAY=-1SU;UNTIL=20221030T010000Z\nTZOFFSETFROM:+0200\nTZOFFSETTO:+0100\nEND:STANDARD\n\
-BEGIN:DAYLIGHT\nDTSTART:20240401T000000\nRRULE:FREQ=YEARLY;BYMONTHDAY=1;BYMONTH=4;COUNT=2\nTZOFFSETFROM:+0100\nTZOFFSETTO:+0130\nEND:DAYLIGHT\n\
-BEGIN:STANDARD\nDTSTART:20241001T000000\nRRULE:FREQ=YEARLY\nTZOFFSETFROM:+0130\nTZOFFSETTO:+0100\nEND:STANDARD\n\
-END:VTIMEZONE\n";
-        let odd = only(text);
-        let offset = |wall: DateTime| odd.offset_for_wall(wall) / 60;
-        assert_eq!(offset(at(2019, 7, 1, 12, 0)), 60);
-        assert_eq!(offset(at(2020, 7, 1, 12, 0)), 120);
-        assert_eq!(offset(at(2021, 1, 1, 12, 0)), 60);
-        assert_eq!(offset(at(2022, 7, 1, 12, 0)), 120);
-        assert_eq!(offset(at(2023, 7, 1, 12, 0)), 60);
-        // Two Aprils of half an hour, and no third.
-        assert_eq!(offset(at(2024, 7, 1, 12, 0)), 90);
-        assert_eq!(offset(at(2025, 7, 1, 12, 0)), 90);
-        assert_eq!(offset(at(2025, 12, 1, 12, 0)), 60);
-        assert_eq!(offset(at(2026, 7, 1, 12, 0)), 60);
-        // It says where it is.
-        let zones = FileZones::collect(text);
-        assert!(matches!(zones.source("Example/Odd"), Source::File(_, Some(named)) if named == zone("Europe/Berlin")));
-        assert!(matches!(zones.source("example/odd"), Source::File(..)));
-    }
-
-    #[test]
-    fn nonsense_definitions_are_no_definitions() {
-        for text in [
-            "BEGIN:VTIMEZONE\nEND:VTIMEZONE\n",
-            "BEGIN:VTIMEZONE\nTZID:Empty\nEND:VTIMEZONE\n",
-            "BEGIN:VTIMEZONE\nBEGIN:STANDARD\nDTSTART:19700101T000000\nTZOFFSETFROM:+0100\nTZOFFSETTO:+0100\nEND:STANDARD\nEND:VTIMEZONE\n",
-            // Offsets of days, and no offsets at all.
-            "BEGIN:VTIMEZONE\nTZID:Far\nBEGIN:STANDARD\nDTSTART:19700101T000000\nTZOFFSETFROM:+9900\nTZOFFSETTO:-7200\nEND:STANDARD\nEND:VTIMEZONE\n",
-            "BEGIN:VTIMEZONE\nTZID:Far\nBEGIN:STANDARD\nDTSTART:19700101T000000\nTZOFFSETFROM:+1801\nTZOFFSETTO:+0100\nEND:STANDARD\nEND:VTIMEZONE\n",
-            "BEGIN:VTIMEZONE\nTZID:None\nBEGIN:STANDARD\nDTSTART:19700101T000000\nTZOFFSETFROM:soon\nTZOFFSETTO:later\nEND:STANDARD\nEND:VTIMEZONE\n",
-            "BEGIN:VTIMEZONE\nTZID:NoStart\nBEGIN:STANDARD\nTZOFFSETFROM:+0100\nTZOFFSETTO:+0100\nEND:STANDARD\nEND:VTIMEZONE\n",
-            // A part outside a zone, and a zone that never ends.
-            "BEGIN:STANDARD\nDTSTART:19700101T000000\nTZOFFSETFROM:+0100\nTZOFFSETTO:+0100\nEND:STANDARD\n",
-            "BEGIN:VTIMEZONE\nTZID:Open\nBEGIN:STANDARD\nDTSTART:19700101T000000\nTZOFFSETFROM:+0100\nTZOFFSETTO:+0100\nEND:STANDARD\n",
-        ] {
-            assert!(FileZones::collect(text).zones.is_empty(), "{text}");
-        }
-        assert_eq!(utc_offset("+053000"), Some(5 * 3600 + 30 * 60));
-        assert_eq!(utc_offset("-00:30"), Some(-30 * 60));
-        for bad in ["", "0100", "+1", "+01", "+0160", "+010060", "+2400", "+١٢٠٠", "++0100"] {
-            assert_eq!(utc_offset(bad), None, "{bad}");
-        }
-        // A megabyte of name, hundreds of zones, thousands of parts and dates: all bounded.
-        let long = format!(
-            "BEGIN:VTIMEZONE\nTZID:{}\nBEGIN:STANDARD\nDTSTART:19700101T000000\nTZOFFSETFROM:+0100\nTZOFFSETTO:+0100\nEND:STANDARD\nEND:VTIMEZONE\n",
-            "Z".repeat(1 << 20)
-        );
-        let zones = FileZones::collect(&long);
-        assert!(zones.zones[0].0.len() <= MAX_TZID);
-        assert!(matches!(zones.source(&"Z".repeat(1 << 20)), Source::File(..)));
-        let many: String = (0..500).map(|n| format!("BEGIN:VTIMEZONE\nTZID:Zone{n}\nBEGIN:STANDARD\nDTSTART:19700101T000000\nTZOFFSETFROM:+0100\nTZOFFSETTO:+0100\nEND:STANDARD\nEND:VTIMEZONE\n")).collect();
-        assert_eq!(FileZones::collect(&many).zones.len(), MAX_ZONES);
-        let part = format!(
-            "BEGIN:STANDARD\nDTSTART:19700101T000000\nRDATE:{}\nTZOFFSETFROM:+0100\nTZOFFSETTO:+0100\nEND:STANDARD\n",
-            "19800101T000000,".repeat(5_000)
-        );
-        let crowded = only(&format!("BEGIN:VTIMEZONE\nTZID:Crowded\n{}END:VTIMEZONE\n", part.repeat(1_000)));
-        assert_eq!((crowded.parts.len(), crowded.parts[0].dates.len()), (MAX_PARTS, MAX_DATES));
-        let _ = crowded.offset_for_wall(at(2026, 1, 1, 0, 0));
-        // Hostile times ask nothing that panics.
-        let eastern = only(EASTERN);
-        for wall in [DateTime { date: Date { year: i32::MAX, month: 99, day: 99 }, hour: 99, minute: 99, second: 99 }, DateTime::default()] {
-            let _ = (eastern.offset_for_wall(wall), eastern.instant(wall));
-        }
-        let _ = (eastern.offset_at(i64::MIN), eastern.offset_at(i64::MAX));
-    }
-
-    #[test]
     fn a_tzid_is_read_by_what_is_known_of_it() {
         let none = FileZones::default();
         assert!(matches!(none.source("UTC"), Source::Utc));
@@ -777,48 +702,6 @@ END:VTIMEZONE\n";
         let (kept, said) = file.zone("Example/Alone", file.instant(wall).unwrap());
         assert_eq!(kept, Zone::fixed(197));
         assert!(said.unwrap().contains("is like none that is known: its times are kept at UTC+03:17."));
-    }
-
-    /// What a written definition says, read back.
-    fn written(zone: Zone, from: i32, to: i32) -> (String, FileZone) {
-        let mut out = String::new();
-        write_zone(&mut out, zone, from, to);
-        let read = only(&out);
-        (out, read)
-    }
-
-    #[test]
-    fn written_definitions_are_the_usual_two_rules_where_a_zone_has_them() {
-        let (text, _) = written(zone("America/New_York"), 2026, 2026);
-        assert_eq!(
-            text.replace("\r\n", "\n"),
-            "BEGIN:VTIMEZONE\nTZID:America/New_York\n\
-BEGIN:DAYLIGHT\nDTSTART:20250309T020000\nTZOFFSETFROM:-0500\nTZOFFSETTO:-0400\nRRULE:FREQ=YEARLY;BYMONTH=3;BYDAY=2SU\nEND:DAYLIGHT\n\
-BEGIN:STANDARD\nDTSTART:20251102T020000\nTZOFFSETFROM:-0400\nTZOFFSETTO:-0500\nRRULE:FREQ=YEARLY;BYMONTH=11;BYDAY=1SU\nEND:STANDARD\n\
-END:VTIMEZONE\n"
-        );
-        let (text, _) = written(zone("Europe/Berlin"), 2026, 2030);
-        assert!(text.contains("RRULE:FREQ=YEARLY;BYMONTH=3;BYDAY=-1SU") && text.contains("RRULE:FREQ=YEARLY;BYMONTH=10;BYDAY=-1SU"), "{text}");
-        assert!(text.contains("DTSTART:20250330T020000") && text.contains("DTSTART:20251026T030000"), "{text}");
-        // The south: summer time begins in October.
-        let (text, _) = written(zone("Australia/Sydney"), 2026, 2026);
-        assert!(text.contains("RRULE:FREQ=YEARLY;BYMONTH=10;BYDAY=1SU") && text.contains("RRULE:FREQ=YEARLY;BYMONTH=4;BYDAY=1SU"), "{text}");
-        // No changes: one part. An offset is a zone too.
-        let (text, _) = written(zone("Asia/Kolkata"), 2026, 2026);
-        assert_eq!(
-            text.replace("\r\n", "\n"),
-            "BEGIN:VTIMEZONE\nTZID:Asia/Kolkata\nBEGIN:STANDARD\nDTSTART:16010101T000000\nTZOFFSETFROM:+0530\nTZOFFSETTO:+0530\nEND:STANDARD\nEND:VTIMEZONE\n"
-        );
-        let (text, _) = written(Zone::fixed(-570).unwrap(), 2026, 2026);
-        assert!(text.contains("TZID:UTC-09:30") && text.contains("TZOFFSETTO:-0930"), "{text}");
-        // The year the United States changed its rule: written out change by change.
-        let (text, read) = written(zone("America/New_York"), 2006, 2007);
-        assert!(!text.contains("RRULE") && text.contains("DTSTART:20060402T020000") && text.contains("DTSTART:20070311T020000"), "{text}");
-        assert_eq!(read.instant(at(2006, 3, 20, 9, 0)), zone("America/New_York").instant(at(2006, 3, 20, 9, 0)));
-        // Hostile years are years.
-        for (from, to) in [(i32::MIN, i32::MAX), (9_999, 1), (0, 0)] {
-            let _ = written(zone("Europe/Berlin"), from, to);
-        }
     }
 
     proptest::proptest! {

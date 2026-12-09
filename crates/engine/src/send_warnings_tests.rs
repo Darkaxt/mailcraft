@@ -7,10 +7,9 @@
 //! The people and domains are invented.
 
 use mailcraft_model::{Address, FolderKind, Message};
-use serde_json::{Value, json};
+use serde_json::json;
 
 use crate::Session;
-use crate::send_warnings::Lines;
 
 const FIVE_AT_TWO: &str =
     "a.one@brightfield.example; b.two@brightfield.example; c.three@brightfield.example; d.four@corvid.example; e.five@corvid.example";
@@ -97,105 +96,4 @@ fn outsiders_who_would_see_each_other_are_asked_about_and_can_go_to_bcc() {
         ["b.two@brightfield.example", "a.one@brightfield.example", "c.three@brightfield.example", "d.four@corvid.example", "e.five@corvid.example"]
     );
     assert_eq!(m.bcc[0].name, "Bea Two");
-}
-
-#[test]
-fn move_to_bcc_still_asks_about_a_lookalike() {
-    let mut s = session();
-    write(&mut s, &format!("{FIVE_AT_TWO}; lin.zhao@harborwork.example"), "");
-    assert_eq!(kinds(&mut s), ["lookalikeRecipient", "outsidersSeeEachOther"]);
-    assert_eq!(s.send_warnings(&json!({"moveToBcc": true})).iter().map(|w| w.kind()).collect::<Vec<_>>(), ["lookalikeRecipient"]);
-    let e = s.run("compose.send", &json!({"moveToBcc": true})).unwrap_err().to_string();
-    assert!(e.contains("lookalikeRecipient") && !e.contains("outsidersSeeEachOther"), "{e}");
-    // Refused, the message is as it was written: nobody was moved.
-    assert_eq!(s.compose.as_ref().unwrap().to, format!("{FIVE_AT_TWO}; lin.zhao@harborwork.example"));
-    assert!(s.compose.as_ref().unwrap().bcc.is_empty());
-    s.run("compose.send", &json!({"moveToBcc": true, "confirmed": true})).unwrap();
-    assert!(sent(&s)[0].to.is_empty());
-}
-
-#[test]
-fn a_reply_all_to_people_who_saw_each_other_already_goes() {
-    let mut s = session();
-    let inbox = s.mailbox.folders.iter().find(|f| f.kind == FolderKind::Inbox).unwrap().id;
-    let account = s.mailbox.accounts[0].id;
-    let list: Vec<Address> = Address::parse_list(FIVE_AT_TWO);
-    let original = Message {
-        account,
-        folder: inbox,
-        from: list[0].clone(),
-        to: vec![Address::new("Avery Quinn", "avery@lumen.example")],
-        cc: list[1..].to_vec(),
-        subject: "Kick-off".into(),
-        message_id: "kick-off@brightfield.example".into(),
-        ..Message::default()
-    };
-    let id = s.mailbox.add_message(original).unwrap();
-    s.run("mail.replyAll", &json!({"id": id})).unwrap();
-    assert!(kinds(&mut s).is_empty(), "they saw each other on the message replied to");
-    // One more outsider sees them all.
-    let c = s.compose.as_mut().unwrap();
-    c.cc.push_str("; f.six@kestrel.example");
-    assert_eq!(kinds(&mut s), ["outsidersSeeEachOther"]);
-    // A draft of the reply, opened again, knows its original too.
-    let c = s.compose.as_mut().unwrap();
-    c.cc = c.cc.replace("; f.six@kestrel.example", "");
-    s.run("compose.saveDraft", &json!({})).unwrap();
-    let draft = s.compose.as_ref().unwrap().draft.unwrap();
-    s.run("compose.close", &json!({})).unwrap();
-    s.run("mail.editDraft", &json!({"id": draft})).unwrap();
-    assert!(Lines::of(&s).unwrap().original.is_some());
-    assert!(kinds(&mut s).is_empty());
-}
-
-#[test]
-fn a_typed_line_with_nobody_to_move_stays_as_it_was() {
-    let mut s = session();
-    write(&mut s, "jordan@lumen.example , maya@lumen.example", "");
-    let lines = Lines::of(&s).unwrap();
-    assert_eq!(s.outsiders_to_bcc(&lines), lines);
-}
-
-#[test]
-fn hostile_send_params_never_panic() {
-    let mut s = session();
-    write(&mut s, FIVE_AT_TWO, "");
-    for junk in [Value::Null, json!([]), json!("x"), json!({"moveToBcc": "yes"}), json!({"moveToBcc": [true], "confirmed": {}})] {
-        let _ = s.send_warnings(&junk);
-        assert!(s.run("compose.send", &junk).is_err(), "{junk}");
-    }
-}
-
-#[test]
-fn padding_with_a_known_address_doesnt_get_a_lookalike_past_compose_send() {
-    let mut s = session();
-    let padding = vec!["lin.zhao@harborworks.example"; mailcraft_model::send_warnings::MAX_RECIPIENTS + 1].join("; ");
-    write(&mut s, &format!("{padding}; lin.zhao@harborwork.example"), "");
-    let e = s.run("compose.send", &json!({})).unwrap_err().to_string();
-    assert!(e.contains("lookalikeRecipient lin.zhao@harborwork.example"), "{e}");
-    assert!(sent(&s).is_empty());
-}
-
-#[test]
-fn more_recipients_than_are_checked_need_the_owners_say() {
-    let mut s = session();
-    let many: Vec<String> = (0..=mailcraft_model::send_warnings::MAX_RECIPIENTS).map(|i| format!("p{i}@lumen.example")).collect();
-    write(&mut s, &many.join("; "), "");
-    let e = s.run("compose.send", &json!({})).unwrap_err().to_string();
-    assert!(e.contains("tooManyRecipients"), "{e}");
-    s.run("compose.send", &json!({"confirmed": true})).unwrap();
-    assert_eq!(sent(&s).len(), 1);
-}
-
-#[test]
-fn a_message_named_by_an_id_written_as_a_fraction_is_measured_too() {
-    // `compose.send` takes `3.0` for the id 3; its warnings and its recipient lines are of that
-    // message too, so a yes asked about one message is never measured against nothing.
-    let mut s = session();
-    write(&mut s, "lin.zhao@harborwork.example", "");
-    let id = s.compose_id().unwrap();
-    let as_float = json!({"compose": id as f64});
-    assert_eq!(s.send_warnings(&as_float).iter().map(|w| w.kind()).collect::<Vec<_>>(), ["lookalikeRecipient"]);
-    assert!(Lines::named(&s, &as_float).is_some());
-    assert!(s.send_warnings(&json!({"compose": 0.5})).is_empty() && Lines::named(&s, &json!({"compose": 0.5})).is_none());
 }

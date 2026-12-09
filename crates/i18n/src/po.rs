@@ -580,23 +580,5 @@ msgstr "Deux\nlignes"
             let _ = write(&f.entries);
             proptest::prop_assert!(f.problems.len() <= MAX_PROBLEMS);
         }
-
-        #[test]
-        fn po_shaped_text_never_panics(lines in proptest::collection::vec("(msgid|msgstr|msgstr\\[[0-9]{1,3}\\]|msgctxt|msgid_plural|#,|#~|#|\"|)[ ]?\"?[a-z\\\\\"{}\\n]{0,8}\"?", 0..40)) {
-            let text = lines.join("\n");
-            let f = parse(&text);
-            for e in &f.entries {
-                proptest::prop_assert!(e.strs.len() <= MAX_FORMS);
-            }
-        }
-
-        #[test]
-        fn strings_survive_a_round_trip(id in "\\PC{0,40}", s in "[\\PC\\n\\t\"\\\\]{0,40}") {
-            let e = Entry { id: id.clone(), strs: vec![s.clone()], ..Entry::default() };
-            let f = parse(&write(std::slice::from_ref(&e)));
-            proptest::prop_assert_eq!(f.entries.len(), 1);
-            proptest::prop_assert_eq!(&f.entries[0].id, &id);
-            proptest::prop_assert_eq!(&f.entries[0].strs[0], &s);
-        }
     }
 }

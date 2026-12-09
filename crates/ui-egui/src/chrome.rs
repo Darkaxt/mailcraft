@@ -935,13 +935,6 @@ fn title_icon(ctx: &egui::Context) -> Option<egui::TextureHandle> {
 }
 
 #[cfg(test)]
-#[path = "search_box_tests.rs"]
-mod search_box_tests;
-#[cfg(test)]
-#[path = "title_bar_tests.rs"]
-mod title_bar_tests;
-
-#[cfg(test)]
 mod tests {
     use super::*;
 

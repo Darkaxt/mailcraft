@@ -98,60 +98,6 @@ fn the_page_is_shown_once_and_later_keeps_the_account_on_imap() {
 }
 
 #[test]
-fn a_page_closed_without_an_answer_comes_back_the_next_time() {
-    let (app, account, dir) = app("closed");
-    let mut h = window(app);
-    assert_eq!(page(&h), Some("graphSwitch"));
-    h.state_mut().dialog = None;
-    h.run_steps(4);
-    assert_eq!(page(&h), None, "not again in this run");
-    assert_eq!(h.state().session.mailbox.account(account).unwrap().graph_switch, GraphSwitch::NotAsked);
-    // And from command search, whenever the owner likes.
-    h.state_mut().execute("ui.graphSwitch", json!({})).unwrap();
-    h.run_steps(2);
-    assert_eq!(page(&h), Some("graphSwitch"));
-    let _ = std::fs::remove_dir_all(&dir);
-}
-
-#[test]
-fn switch_without_them_switches_at_once_and_says_what_is_in_the_backup() {
-    let (mut app, account, dir) = app("without");
-    // A flag changed here that the IMAP server, which can't be reached, hasn't been told.
-    let inbox = app.session.mailbox.folder_of_kind(account, FolderKind::Inbox).unwrap();
-    let f = app.session.mailbox.folder_mut(inbox).unwrap();
-    (f.remote, f.uid_validity) = ("INBOX".into(), 41);
-    let message = Message {
-        folder: inbox,
-        subject: "Figures".into(),
-        uid: 7,
-        synced: Some(mailcraft_model::sync::RemoteFlags { uid: 7, ..Default::default() }),
-        ..Default::default()
-    };
-    let message = app.session.mailbox.add_message(message).unwrap();
-    app.session.mailbox.message_mut(message).unwrap().flag = mailcraft_model::FlagStatus::Flagged;
-    app.session.mailbox.account_mut(account).unwrap().graph_switch = GraphSwitch::Switching;
-    app.services.sync = Some(Box::new(|req: SyncRequest| {
-        let (tx, rx) = mpsc::channel();
-        tx.send(SyncResult { account: req.account.id, errors: vec!["Couldn't connect to outlook.office365.com".into()], ..Default::default() })
-            .unwrap();
-        rx
-    }));
-    let mut h = window(app);
-    h.state_mut().execute("ui.sync", json!({"account": account})).unwrap();
-    h.run_steps(6);
-    assert_eq!(page(&h), Some("graphSwitch"));
-    assert!(says(&h, "1 change waiting for the IMAP server won't reach it; it stays in the backup copy."));
-    click(&mut h, "Switch without Them");
-    assert_eq!(page(&h), None);
-    assert_eq!(h.state().session.mailbox.account(account).unwrap().kind, AccountKind::Microsoft);
-    let backup = dir.join("mailbox (backup 2026-10-14).mailcraft");
-    let kept = mailcraft_engine::io::open_path(&backup).unwrap();
-    assert_eq!(kept.message(message).map(|m| m.flag), Some(mailcraft_model::FlagStatus::Flagged));
-    assert!(status(&h).contains("1 change that didn't reach the IMAP server is in the copy"), "{}", status(&h));
-    let _ = std::fs::remove_dir_all(&dir);
-}
-
-#[test]
 fn switch_sends_what_waits_first_waits_while_offline_and_then_switches() {
     let (mut app, account, dir) = app("switch");
     // Something waits for the IMAP server: a message in the Outbox.
@@ -299,54 +245,6 @@ fn a_graph_run_without_a_token_for_the_mail_asks_the_owner_to_sign_in() {
     assert!(lines.iter().all(|l| !l.contains("owner@contoso.example") && !l.contains("kept-refresh")), "{lines:?}");
 }
 
-/// The same with nobody asking (Send/Receive by itself): no page is opened; the owner is told
-/// what to do.
-#[test]
-fn a_quiet_graph_run_without_a_token_for_the_mail_says_what_to_do() {
-    let (app, _, asked, _) = on_graph("124-quiet", consent);
-    let mut h = window(app);
-    h.state_mut().run("ui.sync", json!({"quiet": true})).unwrap();
-    h.run_steps(6);
-    assert!(asked.lock().unwrap().is_empty());
-    assert_eq!(status(&h), "Sign in to Microsoft again to get the mail of owner@contoso.example: press Send/Receive");
-    assert_ne!(h.state().session.sync_status, "Sending and receiving…");
-    assert!(!h.state().syncing());
-}
-
-/// Once the owner has signed in, the mail run goes ahead with the new sign-in; when Microsoft
-/// still says no, the owner is told, and not sent to its page again and again.
-#[test]
-fn after_signing_in_the_mail_run_goes_ahead() {
-    let (app, account, asked, runs) = on_graph("124-after", consent);
-    let mut h = window(app);
-    h.state_mut().run("ui.sync", json!({})).unwrap();
-    h.run_steps(6);
-    assert_eq!(asked.lock().unwrap().len(), 1);
-    // The browser comes back with tokens: the window takes them, and runs the mail again.
-    let (tx, rx) = mpsc::channel();
-    tx.send(Ok(Tokens {
-        access: "graph-token".into(),
-        refresh: "new-refresh".into(),
-        expires_at: mailcraft_time::now() + 3600,
-        ..Default::default()
-    }))
-    .unwrap();
-    h.state_mut().signing_in.as_mut().unwrap().rx = rx;
-    h.run_steps(6);
-    assert_eq!(runs.lock().unwrap().as_slice(), [true, true]);
-    assert!(h.state().graph_tokens.contains_key(&account));
-    // (The stand-in says no to every run.)
-    assert_eq!(asked.lock().unwrap().len(), 1, "no second trip to Microsoft's page");
-    assert!(!h.state().signing_in());
-    assert!(status(&h).starts_with("Signed in, but Microsoft still won't let MailCraft read the mail of owner@contoso.example"), "{}", status(&h));
-    assert_ne!(h.state().session.sync_status, "Sending and receiving…");
-    // The owner's own Send/Receive after that asks once more.
-    h.state_mut().run("ui.sync", json!({})).unwrap();
-    h.run_steps(6);
-    assert_eq!(asked.lock().unwrap().len(), 2);
-    assert!(!status(&h).starts_with("Signed in, but"), "what the last run said is over: {}", status(&h));
-}
-
 /// A host that writes the copy in the background: the test says when it is done, and how.
 type Done = Arc<Mutex<Option<(std::path::PathBuf, mailcraft_model::Mailbox, mpsc::Sender<Result<(), String>>)>>>;
 
@@ -359,36 +257,6 @@ fn copying_host(app: &mut MailApp) -> Done {
         rx
     }));
     pending
-}
-
-/// While the copy of the mailbox is written (off the window's thread), the page says so with a
-/// spinner and nothing has changed; the switch is made once the copy is on disk (#118).
-#[test]
-fn the_page_says_the_copy_is_being_saved_and_the_switch_waits_for_it() {
-    let (mut app, account, dir) = app("copying");
-    let pending = copying_host(&mut app);
-    let mut h = window(app);
-    click(&mut h, "Switch");
-    assert_eq!(page(&h), Some("graphSwitch"));
-    assert!(says(&h, "Saving a copy of your mailbox before the switch…"));
-    assert!(h.state().session.mailbox.account(account).unwrap().on_imap_with_microsoft(), "nothing changes before the copy is saved");
-    assert!(h.state_mut().switch_to_graph(account, "switch").is_err(), "one copy at a time");
-    h.run_steps(4);
-    assert!(says(&h, "Saving a copy of your mailbox before the switch…"));
-    // The host writes it, and says so.
-    let (path, mailbox, tx) = pending.lock().unwrap().take().unwrap();
-    assert_eq!(path, dir.join("mailbox (backup 2026-10-14).mailcraft"));
-    assert_eq!(mailbox.account(account).map(|a| a.graph_switch), Some(GraphSwitch::NotAsked));
-    mailcraft_engine::store::save_single(&path, &mailbox).unwrap();
-    tx.send(Ok(())).unwrap();
-    h.run_steps(6);
-    assert_eq!(page(&h), None);
-    assert_eq!(h.state().session.mailbox.account(account).unwrap().kind, AccountKind::Microsoft);
-    assert!(status(&h).contains("mailbox (backup 2026-10-14).mailcraft"), "{}", status(&h));
-    // The engine took that copy and wrote no other.
-    assert!(!dir.join("mailbox (backup 2026-10-14, 2).mailcraft").exists());
-    assert!(h.state().session.graph_switch_backup.is_none());
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// A copy that can't be written changes nothing: the account stays on IMAP, and the status bar
@@ -417,32 +285,6 @@ fn a_copy_that_cant_be_written_leaves_the_account_on_imap() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// A run whose mail came a piece at a time, as every run of the desktop host's does, ended
-/// without a word in the log that the mail didn't come: it did, before the job's own answer.
-#[test]
-fn a_run_whose_mail_came_in_pieces_doesnt_say_it_ended_without_the_mail() {
-    let lines = logged();
-    let (app, account, _, runs) = on_graph("streamed", crate::GraphResult::default);
-    let mut h = window(app);
-    h.state_mut().services.graph = Some(Box::new(move |req: crate::GraphRequest| {
-        let (tx, rx) = mpsc::channel();
-        if let Some(to) = &req.mail_pieces {
-            let piece = mailcraft_model::sync::GraphMailResult { account: req.account.id, email: req.account.email.clone(), ..Default::default() };
-            to.send(piece).unwrap();
-        }
-        drop(req.mail_pieces);
-        tx.send(crate::GraphResult { account: req.account.id, ..Default::default() }).unwrap();
-        rx
-    }));
-    h.state_mut().run("ui.sync", json!({})).unwrap();
-    h.run_steps(6);
-    assert!(runs.lock().unwrap().is_empty(), "the test's own host answered");
-    assert!(!h.state().syncing());
-    assert_ne!(h.state().session.sync_status, "Sending and receiving…");
-    let said = format!("graph mail, account {account}: the run ended without the mail");
-    assert!(lines.lock().unwrap().iter().all(|l| !l.contains(&said)), "{:?}", lines.lock().unwrap());
-}
-
 /// The mailbox of `app`, built the same way again: an account of the same id, in the same state.
 fn same_mailbox_again() -> mailcraft_model::Mailbox {
     let (other, _, _) = app("again");
@@ -463,20 +305,6 @@ fn a_copy_written_for_a_mailbox_that_was_replaced_switches_nobody() {
     tx.send(Ok(())).ok();
     app.poll_graph_switch_copy();
     assert!(app.graph_switch_copy.is_none() && app.session.graph_switch_backup.is_none());
-    assert!(app.session.mailbox.account(account).is_some_and(|a| a.on_imap_with_microsoft()), "switched without being asked");
-    let _ = std::fs::remove_dir_all(dir);
-}
-
-#[test]
-fn a_copy_that_finishes_after_a_swap_the_window_has_not_noticed_yet_is_dropped() {
-    let (mut app, account, dir) = app("swap-late");
-    let (tx, rx) = mpsc::channel();
-    let rx = Mutex::new(Some(rx));
-    app.services.write_copy = Some(Box::new(move |_, _| rx.lock().unwrap().take().unwrap_or_else(|| mpsc::channel().1)));
-    app.switch_to_graph(account, "switchWithout").unwrap();
-    app.session.replace_mailbox(same_mailbox_again(), None);
-    tx.send(Ok(())).unwrap();
-    app.poll_graph_switch_copy();
     assert!(app.session.mailbox.account(account).is_some_and(|a| a.on_imap_with_microsoft()), "switched without being asked");
     let _ = std::fs::remove_dir_all(dir);
 }

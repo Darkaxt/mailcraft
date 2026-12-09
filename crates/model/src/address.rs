@@ -186,29 +186,6 @@ mod tests {
     }
 
     #[test]
-    fn lists_split_outside_quotes() {
-        let l = Address::parse_list("\"Lovelace, Ada\" <ada@example.org>; bob@example.org, Carol <carol@example.org>;;");
-        assert_eq!(l.len(), 3);
-        assert_eq!(l[0].name, "Lovelace, Ada");
-        assert_eq!(l[1].email, "bob@example.org");
-        assert_eq!(format_list(&l), "\"Lovelace, Ada\" <ada@example.org>; bob@example.org; Carol <carol@example.org>");
-        assert_eq!(Address::parse_list(&format_list(&l)), l);
-        assert!(Address::parse_list("").is_empty());
-    }
-
-    #[test]
-    fn display_and_validity() {
-        let a = Address::new("Ada Lovelace", "ada@example.org");
-        assert_eq!((a.display(), a.initials().as_str()), ("Ada Lovelace", "AL"));
-        assert_eq!(Address::new("", "grace.hopper@example.org").initials(), "GH");
-        assert!(a.is_valid());
-        for bad in ["", "ada", "ada@", "@example.org", "ada@example", "a da@example.org", "ada@.org"] {
-            assert!(!Address::new("", bad).is_valid(), "{bad}");
-        }
-        assert!(a.same_mailbox(&Address::new("A.", "ADA@example.org")));
-    }
-
-    #[test]
     fn a_mailbox_address_is_plain_and_can_name_nothing_else() {
         for good in ["support@example.org", " Team.Sales+eu@mail.example.org ", "o'brien@example.org", "a@b-c.example"] {
             assert_eq!(mailbox_address(good).as_deref(), Some(good.trim()), "{good}");

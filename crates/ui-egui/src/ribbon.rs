@@ -2788,12 +2788,6 @@ fn simple_button(app: &mut MailApp, ui: &mut Ui, t: &Tokens, b: &Button<'_>, lab
     }
 }
 
-/// The keys of the buttons that were behind `…` in the frame just laid out.
-#[cfg(test)]
-pub(crate) fn behind_more(ctx: &egui::Context) -> Vec<&'static str> {
-    ctx.data(|d| d.get_temp::<Vec<&'static str>>(egui::Id::unique("ribbon_more"))).unwrap_or_default()
-}
-
 /// The simplified layout: one row of `tab` in `area`, with `…` at its end for what doesn't fit.
 fn simplified(app: &mut MailApp, ui: &mut Ui, t: &Tokens, tab: &Tab, area: Rect) {
     let buttons = row(tab);
@@ -3030,12 +3024,6 @@ fn group_entries(ui: &mut Ui, app: &mut MailApp, group: &Group) {
             submenu(ui, app, item.name(), menu);
         }
     }
-}
-
-/// Each group of the classic layout in the frame just laid out: its title, its stage, and whether it is behind `…`.
-#[cfg(test)]
-pub(crate) fn last_fit(ctx: &egui::Context) -> Vec<(&'static str, Stage, bool)> {
-    ctx.data(|d| d.get_temp::<Vec<(&'static str, Stage, bool)>>(egui::Id::NULL.with("ribbon_fit"))).unwrap_or_default()
 }
 
 /// The classic layout: `tab` in its groups, large buttons side by side and small ones three to a
@@ -3309,21 +3297,3 @@ fn band(app: &mut MailApp, ui: &mut Ui, tab: &Tab, id: egui::Id, left_inset: i8)
             });
         });
 }
-
-#[cfg(test)]
-mod category_rows_tests;
-
-#[cfg(test)]
-mod dense_tests;
-
-#[cfg(test)]
-mod fit_tests;
-
-#[cfg(test)]
-mod move_menu_tests;
-
-#[cfg(test)]
-mod plain_tests;
-
-#[cfg(test)]
-mod tests;

@@ -455,6 +455,3 @@ pub fn run(app: &mut MailApp, action: &Action, clipboard_text: impl FnOnce() -> 
         }
     }
 }
-
-#[cfg(test)]
-mod tests;

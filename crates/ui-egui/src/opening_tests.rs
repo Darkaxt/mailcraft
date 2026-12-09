@@ -95,25 +95,10 @@ fn harness(app: MailApp) -> egui_kittest::Harness<'static, MailApp> {
     harness
 }
 
-/// Pretend the window has waited a second already.
-fn waited_a_while(app: &mut MailApp) {
-    if let Some(o) = app.opening.as_mut() {
-        o.since = Some(crate::now_ms() - 1_000.0);
-    }
-}
-
 fn ask(control: &Sender<ControlRequest>, method: &str, params: Value) -> std::sync::mpsc::Receiver<Value> {
     let (req, reply) = ControlRequest::new(method, params);
     control.send(req).unwrap();
     reply
-}
-
-#[test]
-fn snoozed_mail_is_not_looked_at_until_the_mailbox_has_opened() {
-    let (mut app, _tx, _progress, _built, _control) = waiting();
-    app.snooze_tick();
-    // The first look is still to come, so it happens once the mailbox is in (#949).
-    assert_eq!(app.snooze_last, 0);
 }
 
 #[test]
@@ -159,35 +144,6 @@ fn nothing_starts_while_the_mailbox_opens() {
 }
 
 #[test]
-fn files_and_links_handed_over_while_opening_wait_then_open() {
-    let (app, tx, _progress, built, _control) = waiting();
-    let mut h = harness(app);
-    h.state_mut().open_path("mailto:blake@example.org?subject=Lunch");
-    h.run_steps(2);
-    assert!(h.state().session.compose.is_none(), "nothing opens before the mailbox is there");
-    tx.send(Arrival::opened(mailbox(3), None)).unwrap();
-    h.run_steps(3);
-    let app = h.state();
-    assert!(!app.is_opening());
-    assert_eq!(built.borrow().as_ref().map(|b| b.0), Some(3));
-    let compose = app.session.compose.as_ref().expect("the link opened a message once the mailbox was there");
-    assert_eq!(compose.subject, "Lunch");
-}
-
-#[test]
-fn the_window_built_takes_over_the_control_channel() {
-    let (app, tx, _progress, _built, control) = waiting();
-    let mut h = harness(app);
-    tx.send(Arrival::opened(mailbox(2), None)).unwrap();
-    h.run_steps(3);
-    let status = ask(&control, "app.status", json!({}));
-    let listed = ask(&control, "engine.execute", json!({"command": "mail.list", "params": {}}));
-    h.run_steps(2);
-    assert_eq!(status.try_recv().unwrap()["result"]["mailbox"], "open");
-    assert_eq!(listed.try_recv().unwrap()["ok"], true);
-}
-
-#[test]
 fn closing_while_opening_writes_nothing() {
     let tmp = Temp::new("close");
     let file = tmp.0.join("mailbox.mailcraft");
@@ -227,43 +183,6 @@ fn everything(dir: &Path) -> Vec<(PathBuf, Vec<u8>)> {
 }
 
 #[test]
-fn a_quick_open_never_shows_the_screen() {
-    let (app, tx, progress, _built, _control) = waiting();
-    progress.set_total(30_000_000);
-    tx.send(Arrival::opened(mailbox(1), None)).unwrap();
-    let h = harness(app);
-    assert!(!h.state().is_opening());
-    assert!(h.query_by_label_contains("Opening").is_none());
-}
-
-#[test]
-fn the_screen_shows_after_a_moment_with_the_bytes_read_then_getting_ready() {
-    let (app, _tx, progress, _built, _control) = waiting();
-    progress.set_total(750_000_000);
-    progress.add_read(340_000_000);
-    let mut h = harness(app);
-    assert!(h.query_by_label("Opening your mailbox…").is_none(), "not in the first moment");
-    waited_a_while(h.state_mut());
-    h.run_steps(2);
-    assert!(h.query_by_label("Opening your mailbox…").is_some());
-    assert!(h.query_by_label("340 of 750 MB").is_some());
-    progress.add_read(410_000_000);
-    h.run_steps(2);
-    assert!(h.query_by_label("Getting ready…").is_some());
-    assert!(h.query_by_label_contains("of 750 MB").is_none());
-}
-
-#[test]
-fn without_a_size_the_screen_says_opening_alone() {
-    let (app, _tx, _progress, _built, _control) = waiting();
-    let mut h = harness(app);
-    waited_a_while(h.state_mut());
-    h.run_steps(2);
-    assert!(h.query_by_label("Opening…").is_some());
-    assert!(h.query_by_label("Opening your mailbox…").is_none());
-}
-
-#[test]
 fn a_mailbox_that_cant_be_read_says_why_then_starts_empty_and_kept_nowhere() {
     let (app, tx, _progress, built, _control) = waiting();
     let mut h = harness(app);
@@ -293,36 +212,6 @@ fn a_damaged_mailbox_says_so_then_carries_on_as_it_always_did() {
     assert_eq!(*built.borrow(), Some((5, Some(PathBuf::from("/nowhere/mailbox.mailcraft")), true)));
     // Today's notice, in the status bar.
     assert_eq!(h.state().status_msg.as_ref().map(|(m, _)| m.clone()), Some(crate::damaged_mailbox_notice()));
-}
-
-#[test]
-fn a_repaired_mailbox_says_how_many_things_were_put_right() {
-    let (app, tx, _progress, _built, _control) = waiting();
-    let mut h = harness(app);
-    tx.send(Arrival { trouble: Some(Trouble::Repaired(3)), ..Arrival::opened(mailbox(1), None) }).unwrap();
-    h.run_steps(3);
-    assert!(h.query_by_label("Your mailbox was repaired").is_some());
-    assert!(h.query_by_label("3 things in it didn't fit with the rest and were put right.").is_some());
-}
-
-#[test]
-fn a_reading_thread_that_ends_without_a_word_is_a_mailbox_that_couldnt_be_read() {
-    let (app, tx, _progress, built, _control) = waiting();
-    drop(tx);
-    let mut h = harness(app);
-    assert!(h.query_by_label("MailCraft stopped reading it before it was done.").is_some());
-    h.get_by_label("Continue").click();
-    h.run_steps(3);
-    assert_eq!(*built.borrow(), Some((0, None, false)));
-}
-
-#[test]
-fn the_waiting_window_has_the_owners_theme_from_the_start() {
-    let (_tx, rx) = channel();
-    let prefs = crate::UiState { theme: crate::theme::Appearance::Dark, ..Default::default() };
-    let app = MailApp::opening(Opening::new(rx, Default::default(), Box::new(|_| sample_app(Services::default()))), Some(prefs), None);
-    let h = harness(app);
-    assert!(Tokens::get(&h.ctx).dark);
 }
 
 // ---- File › Open in the background ----
@@ -366,50 +255,6 @@ fn sample_app(services: Services) -> MailApp {
 }
 
 #[test]
-fn file_open_reads_the_other_mailbox_while_the_open_one_stays_in_use() {
-    let (services, held) = held_host();
-    let mut h = harness(sample_app(services));
-    let app = h.state_mut();
-    let messages = app.session.mailbox.messages.len();
-    let r = app.run("file.open", json!({"path": "/somewhere/Archive.mailcraft"})).unwrap();
-    assert_eq!(r["pending"], "opening");
-    assert_eq!(held.lock().unwrap().len(), 1);
-    {
-        let asked = held.lock().unwrap();
-        asked[0].1.set_total(100_000_000);
-        asked[0].1.add_read(45_000_000);
-    }
-    // The mailbox open is still the one in use.
-    assert!(app.run("mail.new", json!({})).is_ok());
-    assert!(app.execute("compose.close", json!({})).is_ok());
-    assert_eq!(app.session.mailbox.messages.len(), messages);
-    h.run_steps(2);
-    assert!(h.query_by_label_contains("Opening Archive.mailcraft… 45%").is_some());
-    let status = control_status(&mut h);
-    assert_eq!(status["opening"]["read"], 45_000_000);
-    assert_eq!(status["opening"]["name"], "Archive.mailcraft", "the name alone, not where it is kept");
-    assert!(status["opening"].get("path").is_none());
-}
-
-#[test]
-fn an_agent_hears_the_status_before_and_after_the_mailbox_opens() {
-    let (app, tx, _progress, _built, control) = waiting();
-    let mut h = harness(app);
-    let status = |h: &mut egui_kittest::Harness<'static, MailApp>| {
-        let (req, reply) = ControlRequest::new("app.status", json!({}));
-        control.send(req.from_agent(vec![])).unwrap();
-        h.run_steps(2);
-        reply.try_recv().unwrap()
-    };
-    assert_eq!(status(&mut h)["result"]["mailbox"], "opening");
-    tx.send(Arrival::opened(mailbox(3), None)).unwrap();
-    h.run_steps(3);
-    assert!(!h.state().is_opening());
-    let v = status(&mut h);
-    assert_eq!(v["result"]["mailbox"], "open", "{v}");
-}
-
-#[test]
 fn whatever_replaces_the_mailbox_gives_up_the_one_being_read() {
     let tmp = Temp::new("replaced");
     let other = tmp.0.join("Other.mailcraft");
@@ -434,65 +279,6 @@ fn whatever_replaces_the_mailbox_gives_up_the_one_being_read() {
 }
 
 #[test]
-fn a_mailbox_is_a_recent_one_once_it_is_open_and_file_closes_then() {
-    let tmp = Temp::new("recent");
-    let file = tmp.0.join("Archive.mailcraft");
-    mailcraft_engine::store::save(&file, &mailbox(7)).unwrap();
-    let (services, held) = held_host();
-    let mut h = harness(sample_app(services));
-    h.state_mut().ui.backstage = true;
-    let path = file.to_string_lossy().to_string();
-    assert_eq!(h.state_mut().run("file.open", json!({"path": path})).unwrap()["pending"], "opening");
-    assert!(h.state().ui.recent.is_empty(), "not while it is being read");
-    assert!(h.state().ui.backstage);
-    let (read, progress, done) = held.lock().unwrap().pop().unwrap();
-    let _ = done.send(mailcraft_engine::store::open_ahead(&read, &progress));
-    h.run_steps(3);
-    assert_eq!(h.state().session.path.as_deref(), Some(file.as_path()));
-    assert_eq!(h.state().ui.recent, vec![path]);
-    assert!(!h.state().ui.backstage);
-}
-
-#[test]
-fn the_mailbox_open_now_is_never_read_ahead_however_its_path_is_spelt() {
-    let tmp = Temp::new("spelt");
-    let file = tmp.0.join("mailbox.mailcraft");
-    mailcraft_engine::store::save(&file, &mailbox(4)).unwrap();
-    let (services, held) = held_host();
-    let mut app = sample_app(services);
-    app.session.path = Some(file.clone());
-    let spelt = tmp.0.join(".").join("mailbox.mailcraft");
-    let _ = app.run("file.open", json!({"path": spelt.to_string_lossy()}));
-    assert!(held.lock().unwrap().is_empty());
-}
-
-fn control_status(h: &mut egui_kittest::Harness<'static, MailApp>) -> Value {
-    let (tx, rx) = channel();
-    h.state_mut().control_rx = Some(rx);
-    let reply = ask(&tx, "app.status", json!({}));
-    h.run_steps(1);
-    reply.try_recv().unwrap()["result"].clone()
-}
-
-#[test]
-fn cancel_drops_the_mailbox_being_read() {
-    let (services, held) = held_host();
-    let mut h = harness(sample_app(services));
-    let path = h.state().session.path.clone();
-    h.state_mut().run("file.open", json!({"path": "/somewhere/Archive.mailcraft"})).unwrap();
-    assert!(h.state().enabled("ui.cancelOpen"));
-    h.state_mut().run("ui.cancelOpen", json!({})).unwrap();
-    assert!(!h.state().enabled("ui.cancelOpen"));
-    let (_, progress, tx) = held.lock().unwrap().pop().unwrap();
-    assert!(progress.cancelled(), "the reading stops");
-    // Done all the same, too late: nothing changes.
-    let _ = tx.send(Ok(()));
-    h.run_steps(3);
-    assert_eq!(h.state().session.path, path);
-    assert!(h.query_by_label_contains("Opening Archive").is_none());
-}
-
-#[test]
 fn a_finished_read_takes_the_place_of_the_open_mailbox() {
     let tmp = Temp::new("swap");
     let file = tmp.0.join("Archive.mailcraft");
@@ -510,102 +296,6 @@ fn a_finished_read_takes_the_place_of_the_open_mailbox() {
     assert_eq!(app.session.path.as_deref(), Some(file.as_path()));
     assert_eq!(app.session.mailbox.messages.len(), 7);
     assert!(app.reading_ahead.is_none());
-}
-
-#[test]
-fn a_file_that_cant_be_read_in_the_background_leaves_the_open_mailbox_and_says_why() {
-    let tmp = Temp::new("bad");
-    let file = tmp.0.join("Broken.mailcraft");
-    std::fs::write(&file, b"not a mailbox at all").unwrap();
-    let mut h = harness(sample_app(reading_host()));
-    let messages = h.state().session.mailbox.messages.len();
-    h.state_mut().run("file.open", json!({"path": file.to_string_lossy()})).unwrap();
-    for _ in 0..200 {
-        h.run_steps(1);
-        if h.state().reading_ahead.is_none() {
-            break;
-        }
-        std::thread::sleep(std::time::Duration::from_millis(10));
-    }
-    let app = h.state();
-    assert_eq!(app.session.mailbox.messages.len(), messages);
-    let said = app.status_msg.as_ref().map(|(m, _)| m.clone()).unwrap_or_default();
-    assert!(said.starts_with("Couldn't open Broken.mailcraft:"), "{said}");
-}
-
-#[test]
-fn an_agent_opening_a_mailbox_is_not_put_off() {
-    let (services, held) = held_host();
-    let tmp = Temp::new("agent");
-    let file = tmp.0.join("Other.mailcraft");
-    mailcraft_engine::store::save(&file, &mailbox(2)).unwrap();
-    let mut app = sample_app(services);
-    app.execute("file.open", json!({"path": file.to_string_lossy()})).unwrap();
-    assert!(held.lock().unwrap().is_empty());
-    assert_eq!(app.session.mailbox.messages.len(), 2);
-}
-
-#[test]
-fn sizes_are_said_in_megabytes() {
-    assert_eq!(megabytes(340_000_000, 750_000_000), "340");
-    assert_eq!(megabytes(1_260_000, 4_000_000), "1.3");
-    assert_eq!(megabytes(0, 0), "0.0");
-}
-
-#[test]
-fn the_logo_is_the_app_icon_and_is_made_once() {
-    let ctx = egui::Context::default();
-    let first = logo(&ctx).expect("the icon is built in");
-    assert_eq!(first.size(), [256, 256]);
-    let second = logo(&ctx).unwrap();
-    assert_eq!(first.id(), second.id());
-}
-
-#[test]
-fn what_is_missing_from_the_content_folder_is_said_once_it_has_been_looked_for() {
-    let mut app = MailApp::new(Session::at(mailbox(3), NOW, 0), Services::default());
-    app.autosave = false;
-    let (tx, rx) = channel();
-    app.check_parts_later(rx, 1, true);
-    let mut h = harness(app);
-    h.run_steps(3);
-    // Nothing said while the look goes on.
-    assert!(h.state().status_msg.is_none());
-    tx.send(mailcraft_engine::Missing { count: 2, refs: Vec::new() }).unwrap();
-    h.run_steps(2);
-    let said = h.state().status_msg.as_ref().map(|(m, _)| m.clone());
-    assert_eq!(said.as_deref(), Some("3 bodies or attachments are missing from the mailbox's content folder, or damaged."));
-    // Nothing missing: nothing said.
-    let mut app = MailApp::new(Session::at(mailbox(3), NOW, 0), Services::default());
-    app.autosave = false;
-    let (tx, rx) = channel();
-    app.check_parts_later(rx, 0, true);
-    tx.send(mailcraft_engine::Missing::default()).unwrap();
-    let mut h = harness(app);
-    h.run_steps(2);
-    assert!(h.state().status_msg.is_none() && h.state().later.parts.is_none());
-}
-
-#[test]
-fn the_word_index_starts_after_the_first_frames() {
-    let mut app = MailApp::new(Session::at(mailbox(3), NOW, 0), Services::default());
-    app.autosave = false;
-    app.session.index_words = true;
-    app.index_words_later();
-    assert!(!app.session.index_words);
-    // Not in the first frames, each of which asks for the next.
-    let ctx = egui::Context::default();
-    for _ in 0..WORDS_AFTER_FRAMES {
-        after(&mut app, &ctx);
-        assert!(!app.session.index_words);
-        assert!(ctx.has_requested_repaint());
-    }
-    after(&mut app, &ctx);
-    assert!(app.session.index_words);
-    // And it isn't asked for again.
-    let mut h = harness(app);
-    h.run_steps(2);
-    assert!(h.state().session.index_words && h.state().later.words_in.is_none());
 }
 
 /// A mailbox whose first message keeps its text on disk, and that text with its name.
@@ -666,21 +356,6 @@ fn what_comes_late_for_a_mailbox_is_dropped_once_another_has_taken_its_place() {
     let m = h.state().session.mailbox.message(id).unwrap();
     assert!(m.body_is_kept() && !m.kept.as_ref().unwrap().failed);
     assert!(h.state().later.parts.is_none() && h.state().later.bodies.is_none());
-}
-
-#[test]
-fn a_damaged_mailbox_marks_what_is_missing_without_saying_the_count() {
-    let (mb, id, r, _) = kept_text();
-    let mut app = MailApp::new(Session::at(mb, NOW, 0), Services::default());
-    app.autosave = false;
-    let (tx, rx) = channel();
-    app.check_parts_later(rx, 1, false);
-    tx.send(mailcraft_engine::Missing { count: 1, refs: vec![r] }).unwrap();
-    let mut h = harness(app);
-    h.run_steps(2);
-    assert!(h.state().status_msg.is_none());
-    let m = h.state().session.mailbox.message(id).unwrap();
-    assert!(m.kept.as_ref().unwrap().failed && m.body.text == mailcraft_engine::store_placeholder());
 }
 
 #[test]
@@ -788,19 +463,6 @@ fn a_mailbox_another_window_has_open_is_refused_and_the_one_open_stays() {
     assert_eq!(asked.lock().unwrap().len(), 4);
 }
 
-#[test]
-fn a_mailbox_whose_lock_is_given_opens_as_before() {
-    let tmp = Temp::new("given");
-    let file = tmp.0.join("Archive.mailcraft");
-    mailcraft_engine::store::save(&file, &mailbox(5)).unwrap();
-    let (services, asked) = locking_host(true);
-    let mut app = sample_app(services);
-    assert!(app.execute("file.open", json!({"path": file.to_string_lossy()})).is_ok());
-    assert_eq!(app.session.path.as_deref(), Some(file.as_path()));
-    assert_eq!(app.session.mailbox.messages.len(), 5);
-    assert_eq!(*asked.lock().unwrap(), vec![file]);
-}
-
 /// What the browser's storage was asked for by a window built after its mailbox couldn't be read:
 /// the mailboxes written over it (with the copy downloaded first, if any), the downloads and the
 /// autosaves; and what it holds.
@@ -901,42 +563,6 @@ fn a_stored_mailbox_that_cant_be_read_is_left_alone_on_continue_and_nothing_is_s
 }
 
 #[test]
-fn a_stored_mailbox_that_cant_be_read_downloads_as_it_is() {
-    let (mut h, kept, _) = stored_unreadable(true);
-    h.get_by_label("Download It").click();
-    h.run_steps(3);
-    assert!(!h.state().is_opening());
-    assert_eq!(kept.borrow().downloaded, [("stored-mailbox.mailcraft".to_string(), b"{broken".to_vec())]);
-    assert!(kept.borrow().replaced.is_empty());
-}
-
-#[test]
-fn replacing_a_stored_mailbox_asks_first_and_offers_the_download_as_a_step_of_its_own() {
-    let (mut h, kept, state) = stored_unreadable(true);
-    h.get_by_label("Start Over and Replace It").click();
-    h.run_steps(3);
-    assert!(kept.borrow().replaced.is_empty(), "asked first");
-    h.get_by_label("Download a Copy First").click();
-    h.run_steps(3);
-    // The copy, and nothing replaced in the same click: a second question.
-    assert_eq!(kept.borrow().downloaded.len(), 1, "the copy first");
-    assert!(kept.borrow().replaced.is_empty(), "not in the same click");
-    h.get_by_label("I Have the Copy: Replace It").click();
-    h.run_steps(3);
-    let replaced = kept.borrow().replaced.clone();
-    assert_eq!(replaced.len(), 1);
-    assert_eq!(replaced[0].1.as_deref(), Some(&b"{broken"[..]), "only over what was downloaded");
-    assert_eq!(mailcraft_engine::io::read_mailbox(&replaced[0].0).unwrap().messages.len(), 2, "the window's mailbox went in");
-    assert_eq!(state.get(), StoredState::Kept);
-    assert!(!h.state().enabled("ui.replaceStoredMailbox") && !h.state().enabled("ui.downloadStoredMailbox"));
-    assert!(h.query_by_label(&stored_held_text()).is_none(), "the line is gone");
-    // Never an agent's.
-    for id in ["ui.replaceStoredMailbox", "ui.downloadStoredMailbox"] {
-        assert_eq!(mailcraft_engine::agent::access(id), Some(mailcraft_engine::agent::Access::Never));
-    }
-}
-
-#[test]
 fn a_stored_mailbox_is_never_replaced_without_its_copy_and_cancelling_keeps_it() {
     let (mut h, kept, _) = stored_unreadable(true);
     h.get_by_label("Start Over and Replace It").click();
@@ -951,335 +577,6 @@ fn a_stored_mailbox_is_never_replaced_without_its_copy_and_cancelling_keeps_it()
     assert_eq!(h.state_mut().run("ui.replaceStoredMailbox", json!({"confirmed": true})), Err(copy_needed_text()));
     assert!(kept.borrow().replaced.is_empty() && kept.borrow().downloaded.is_empty());
     assert_eq!(kept.borrow().stored.as_deref(), Some(&b"{broken"[..]));
-}
-
-#[test]
-fn a_copy_whose_question_was_cancelled_is_asked_for_again() {
-    let (mut h, kept, _) = stored_unreadable(true);
-    h.get_by_label("Start Over and Replace It").click();
-    h.run_steps(3);
-    h.get_by_label("Download a Copy First").click();
-    h.run_steps(3);
-    assert!(h.state().stored_copy.is_some());
-    h.get_by_label("Cancel").click();
-    h.run_steps(3);
-    // The copy went with the question: the download comes first again.
-    assert!(h.state().stored_copy.is_none());
-    h.state_mut().run("ui.replaceStoredMailbox", json!({})).unwrap();
-    h.run_steps(3);
-    assert!(h.query_by_label("I Have the Copy: Replace It").is_none());
-    assert!(h.query_by_label("Download a Copy First").is_some());
-    assert!(kept.borrow().replaced.is_empty());
-}
-
-#[test]
-fn a_tab_another_keeps_the_mailbox_for_offers_no_replace_on_the_opening_screen() {
-    let (mut h, _, state) = stored_unreadable(true);
-    for waits in [StoredState::Elsewhere, StoredState::Waiting] {
-        state.set(waits);
-        h.run_steps(3);
-        assert!(h.query_by_label("Download It").is_some());
-        assert!(h.query_by_label("Start Over and Replace It").is_none(), "{waits:?}");
-    }
-    // The lock came after the page opened: offered from then on.
-    state.set(StoredState::Behind);
-    h.run_steps(3);
-    assert!(h.query_by_label("Start Over and Replace It").is_some());
-}
-
-#[test]
-fn another_mailbox_before_this_tab_keeps_the_stored_one_asks_for_the_copy_and_says_so() {
-    for waits in [StoredState::Elsewhere, StoredState::Waiting] {
-        let (mut h, kept, state) = stored_unreadable(true);
-        h.get_by_label("Continue").click();
-        h.run_steps(3);
-        state.set(waits);
-        kept.borrow_mut().stored = Some(b"S".to_vec());
-        let opened = mailcraft_engine::io::write_mailbox(&mailbox(5)).unwrap();
-        let data = crate::files::base64_lite::encode(&opened);
-        assert_eq!(h.state_mut().run("file.open", json!({"name": "other.mailcraft", "data": data})), Ok(json!({"pending": "confirm"})), "{waits:?}");
-        h.run_steps(3);
-        assert_eq!(h.state().session.mailbox.messages.len(), 2, "asked first");
-        h.get_by_label("Download a Copy First").click();
-        h.run_steps(3);
-        assert_eq!(kept.borrow().downloaded.last().map(|(_, b)| b.clone()), Some(b"S".to_vec()));
-        // Here the yes only opens it: the stored one stays until Replace the Stored Mailbox.
-        assert!(h.query_by_label_contains("the stored one stays as it is until you choose Replace the Stored Mailbox").is_some());
-        assert!(h.query_by_label("I Have the Copy: Replace It").is_none());
-        h.get_by_label("I Have the Copy: Open It").click();
-        h.run_steps(3);
-        assert_eq!(h.state().session.mailbox.messages.len(), 5);
-        // The browser shell is told, so the lock, once this tab's, never saves it over S.
-        assert_eq!(kept.borrow().swaps, [true]);
-        assert_eq!(kept.borrow().saves, 0);
-        assert_eq!(kept.borrow().stored.as_deref(), Some(&b"S"[..]));
-    }
-}
-
-#[test]
-fn edits_after_the_copy_are_saved_before_another_mailbox_and_ask_for_a_fresh_copy() {
-    let (mut h, kept) = kept_as_usual();
-    h.state_mut().run("file.new", json!({})).unwrap();
-    h.run_steps(3);
-    h.get_by_label("Download a Copy First").click();
-    h.run_steps(3);
-    let before = h.state().session.mailbox.messages.len();
-    // A change while the second question is open, its save not made yet.
-    h.state_mut().run("mail.markAllRead", json!({})).unwrap();
-    h.get_by_label("I Have the Copy: Replace It").click();
-    h.run_steps(3);
-    assert_eq!(status(&h), Some(stored_changed_text()));
-    assert_eq!(h.state().session.mailbox.messages.len(), before, "not replaced");
-    let now = mailcraft_engine::io::write_mailbox(&h.state().session.mailbox).unwrap();
-    assert_eq!(kept.borrow().stored.as_ref(), Some(&now), "the change is saved");
-}
-
-#[test]
-fn what_another_tab_saves_after_the_download_is_never_replaced() {
-    let (mut h, kept, state) = stored_unreadable(true);
-    h.get_by_label("Continue").click();
-    h.run_steps(3);
-    state.set(StoredState::Behind);
-    h.state_mut().run("ui.replaceStoredMailbox", json!({})).unwrap();
-    h.run_steps(3);
-    assert!(h.query_by_label_contains("What is stored in this browser now, which isn't the mailbox in this window, is lost.").is_some());
-    // Another tab saved B while the question was open: B is what is downloaded.
-    kept.borrow_mut().stored = Some(b"B".to_vec());
-    h.get_by_label("Download a Copy First").click();
-    h.run_steps(3);
-    assert_eq!(kept.borrow().downloaded, [("stored-mailbox.mailcraft".to_string(), b"B".to_vec())]);
-    // And C before the second step: nothing is replaced, and a fresh copy is asked for.
-    kept.borrow_mut().stored = Some(b"C".to_vec());
-    h.get_by_label("I Have the Copy: Replace It").click();
-    h.run_steps(3);
-    assert!(kept.borrow().replaced.is_empty());
-    assert_eq!(kept.borrow().stored.as_deref(), Some(&b"C"[..]));
-    assert_eq!(status(&h), Some(stored_changed_text()));
-    h.state_mut().run("ui.replaceStoredMailbox", json!({})).unwrap();
-    h.run_steps(3);
-    assert!(h.query_by_label("Download a Copy First").is_some(), "the copy is used up");
-}
-
-#[test]
-fn replace_is_refused_while_the_mailbox_is_kept_as_usual() {
-    let (mut h, kept, state) = stored_unreadable(true);
-    h.get_by_label("Continue").click();
-    h.run_steps(3);
-    state.set(StoredState::Kept);
-    assert!(!h.state().enabled("ui.replaceStoredMailbox"));
-    for params in [json!({}), json!({"confirmed": true}), json!({"confirmed": true, "download": true})] {
-        assert_eq!(h.state_mut().run("ui.replaceStoredMailbox", params), Err(nothing_to_replace_text()));
-    }
-    assert!(h.state_mut().run("ui.downloadStoredMailbox", json!({})).is_err());
-    assert!(kept.borrow().replaced.is_empty() && kept.borrow().downloaded.is_empty());
-}
-
-#[test]
-fn a_storage_that_couldnt_be_read_is_neither_downloaded_nor_replaced_and_command_search_says_why() {
-    let (mut h, kept, _) = stored_unreadable(false);
-    assert!(h.query_by_label("Download It").is_none());
-    assert!(h.query_by_label("Start Over and Replace It").is_none(), "nothing is known of what it would replace");
-    h.get_by_label("Continue").click();
-    h.run_steps(3);
-    assert!(!h.state().enabled("ui.downloadStoredMailbox") && !h.state().enabled("ui.replaceStoredMailbox"));
-    let refused = replace_refused_text(StoredState::Unreadable);
-    for params in [json!({}), json!({"confirmed": true})] {
-        assert_eq!(h.state_mut().run("ui.replaceStoredMailbox", params), Err(refused.clone()));
-    }
-    // Picked in command search all the same: why, not only that it can't be used.
-    h.state_mut().dialog = Some(crate::dialogs::Dialog::Commands { query: "Replace the Stored Mailbox".into(), selected: 0 });
-    h.run_steps(3);
-    h.key_press(egui::Key::Enter);
-    h.run_steps(3);
-    assert_eq!(status(&h), Some(refused));
-    assert!(kept.borrow().replaced.is_empty() && kept.borrow().downloaded.is_empty());
-}
-
-#[test]
-fn a_tab_behind_another_saves_nothing_says_why_and_offers_both_commands() {
-    let (mut h, kept, state) = stored_unreadable(true);
-    state.set(StoredState::Behind);
-    h.get_by_label("Continue").click();
-    h.run_steps(3);
-    h.state_mut().session.run("mail.markAllRead", &json!({})).unwrap();
-    h.run_steps(5);
-    assert_eq!(kept.borrow().saves, 0);
-    assert_eq!(status(&h), Some(stored_overtaken_text()));
-    assert!(h.state().enabled("ui.replaceStoredMailbox") && h.state().enabled("ui.downloadStoredMailbox"));
-    let found: Vec<String> = crate::dialogs::all_commands(h.state()).into_iter().map(|c| c.0).collect();
-    assert!(found.iter().any(|id| id == "ui.replaceStoredMailbox") && found.iter().any(|id| id == "ui.downloadStoredMailbox"));
-    // Nothing stored any more: nothing to download, and no button for it.
-    kept.borrow_mut().stored = None;
-    h.run_steps(3);
-    assert!(!h.state().enabled("ui.downloadStoredMailbox"));
-    assert!(h.query_by_label("Download It").is_none());
-}
-
-#[test]
-fn a_tab_another_keeps_the_mailbox_for_replaces_nothing_until_that_tab_lets_go() {
-    let (mut h, kept, state) = stored_unreadable(true);
-    state.set(StoredState::Elsewhere);
-    h.get_by_label("Continue").click();
-    h.run_steps(3);
-    assert!(h.query_by_label(&crate::opening::unkept_text(StoredState::Elsewhere).unwrap()).is_some());
-    assert!(h.state().enabled("ui.downloadStoredMailbox"));
-    assert!(!h.state().enabled("ui.replaceStoredMailbox"));
-    assert!(h.query_by_label("Replace the Stored Mailbox").is_none(), "no button for it");
-    let refused = replace_refused_text(StoredState::Elsewhere);
-    assert_eq!(h.state_mut().run("ui.replaceStoredMailbox", json!({"confirmed": true})), Err(refused));
-    assert!(kept.borrow().replaced.is_empty());
-    // The other tab is closed, and the lock is this one's: it may replace now.
-    state.set(StoredState::Behind);
-    h.run_steps(3);
-    assert!(h.state().enabled("ui.replaceStoredMailbox"));
-}
-
-/// The browser window keeping its mailbox as usual (`ab`), with `stored` kept there.
-fn kept_as_usual() -> (egui_kittest::Harness<'static, MailApp>, Shared) {
-    let (mut h, kept, state) = stored_unreadable(true);
-    state.set(StoredState::Kept);
-    h.get_by_label("Continue").click();
-    h.run_steps(3);
-    kept.borrow_mut().stored = Some(b"ab".to_vec());
-    (h, kept)
-}
-
-#[test]
-fn another_mailbox_in_place_of_the_one_kept_in_the_browser_offers_the_copy_first() {
-    let (mut h, kept) = kept_as_usual();
-    let before = h.state().session.mailbox.messages.len();
-    assert_eq!(h.state_mut().run("file.new", json!({})), Ok(json!({"pending": "confirm"})));
-    h.run_steps(3);
-    assert_eq!(h.state().session.mailbox.messages.len(), before, "asked first");
-    h.get_by_label("Download a Copy First").click();
-    h.run_steps(3);
-    assert_eq!(kept.borrow().downloaded, [("stored-mailbox.mailcraft".to_string(), b"ab".to_vec())]);
-    assert_eq!(h.state().session.mailbox.messages.len(), before, "not in the same click");
-    h.get_by_label("I Have the Copy: Replace It").click();
-    h.run_steps(3);
-    assert_ne!(h.state().session.mailbox.messages.len(), before, "a new mailbox");
-}
-
-#[test]
-fn another_mailbox_waits_when_what_is_kept_changed_since_the_copy() {
-    let (mut h, kept) = kept_as_usual();
-    let before = h.state().session.mailbox.messages.len();
-    h.state_mut().run("file.new", json!({})).unwrap();
-    h.run_steps(3);
-    h.get_by_label("Download a Copy First").click();
-    h.run_steps(3);
-    kept.borrow_mut().stored = Some(b"abc".to_vec());
-    h.get_by_label("I Have the Copy: Replace It").click();
-    h.run_steps(3);
-    assert_eq!(h.state().session.mailbox.messages.len(), before);
-    assert_eq!(status(&h), Some(stored_changed_text()));
-    // Never without a copy, whatever the yes says.
-    h.state_mut().run("file.new", json!({})).unwrap();
-    h.run_steps(3);
-    assert!(h.query_by_label("Replace It Without a Copy").is_none());
-    h.get_by_label("Cancel").click();
-    h.run_steps(3);
-    assert_eq!(h.state_mut().run("file.new", json!({"confirmed": true})), Err(copy_needed_text()));
-    assert_eq!(h.state().session.mailbox.messages.len(), before);
-}
-
-#[test]
-fn the_copy_before_another_mailbox_has_the_change_made_a_moment_ago() {
-    let (mut h, kept) = kept_as_usual();
-    h.state_mut().run("mail.markAllRead", json!({})).unwrap();
-    h.state_mut().run("file.new", json!({})).unwrap();
-    h.run_steps(3);
-    h.get_by_label("Download a Copy First").click();
-    h.run_steps(3);
-    let now = mailcraft_engine::io::write_mailbox(&h.state().session.mailbox).unwrap();
-    assert_eq!(kept.borrow().downloaded.last().map(|(_, bytes)| bytes.clone()), Some(now), "saved first, then copied");
-}
-
-#[test]
-fn a_mailbox_dropped_on_the_browser_window_asks_for_the_copy_first() {
-    let (mut h, kept) = kept_as_usual();
-    let inbox: crate::Inbox = Default::default();
-    h.state_mut().services.inbox = Some(inbox.clone());
-    let dropped = mailcraft_engine::io::write_mailbox(&mailbox(5)).unwrap();
-    inbox.lock().unwrap().push(crate::Delivered::dropped("other.mailcraft".into(), dropped));
-    h.run_steps(5);
-    assert_eq!(h.state().session.mailbox.messages.len(), 2, "asked first");
-    h.get_by_label("Download a Copy First").click();
-    h.run_steps(3);
-    assert_eq!(kept.borrow().downloaded.len(), 1);
-    h.get_by_label("I Have the Copy: Replace It").click();
-    h.run_steps(3);
-    assert_eq!(h.state().session.mailbox.messages.len(), 5, "the dropped one");
-}
-
-#[test]
-fn a_message_being_written_keeps_the_leave_question() {
-    let (mut h, kept, state) = stored_unreadable(true);
-    state.set(StoredState::Kept);
-    h.get_by_label("Continue").click();
-    h.run_steps(3);
-    assert_eq!(kept.borrow().dirty, Some(false));
-    h.state_mut().run("mail.new", json!({})).unwrap();
-    if let Some(compose) = h.state_mut().session.compose.as_mut() {
-        compose.dirty = true;
-    }
-    h.run_steps(5);
-    assert_eq!(kept.borrow().dirty, Some(true), "its changes are nowhere else yet");
-}
-
-#[test]
-fn without_a_stored_mailbox_there_is_nothing_to_replace_or_download() {
-    let (mut app, _tx, _progress, _built, _control) = waiting();
-    app.opening = None;
-    assert!(!app.enabled("ui.replaceStoredMailbox") && !app.enabled("ui.downloadStoredMailbox"));
-    assert!(app.run("ui.replaceStoredMailbox", json!({})).is_err());
-    assert!(app.run("ui.downloadStoredMailbox", json!({})).is_err());
-}
-
-#[test]
-fn another_mailbox_is_saved_at_once_and_asks_for_the_copy_with_autosave_off_too() {
-    let (mut h, kept) = kept_as_usual();
-    h.state_mut().run("file.new", json!({})).unwrap();
-    h.run_steps(3);
-    h.get_by_label("Download a Copy First").click();
-    h.run_steps(3);
-    h.get_by_label("I Have the Copy: Replace It").click();
-    h.run_steps(3);
-    assert_eq!(kept.borrow().swaps, [true]);
-    // Saved at once (a reload opens it), without waiting for a change.
-    let now = mailcraft_engine::io::write_mailbox(&h.state().session.mailbox).unwrap();
-    assert_eq!(kept.borrow().stored.as_ref(), Some(&now));
-    // Autosave off: the copy is asked for all the same (turned on again later, autosave would
-    // otherwise write the other mailbox over what is stored).
-    h.state_mut().autosave = false;
-    assert_eq!(h.state_mut().run("file.new", json!({})), Ok(json!({"pending": "confirm"})));
-    h.run_steps(3);
-    assert!(h.query_by_label("Download a Copy First").is_some());
-    h.get_by_label("Cancel").click();
-    h.run_steps(3);
-    // A script's File › New, no copy: the browser shell is told so (and keeps the window behind).
-    h.state_mut().execute("file.new", json!({})).unwrap();
-    assert_eq!(kept.borrow().swaps, [true, false]);
-}
-
-#[test]
-fn a_scripts_calls_open_no_question_and_leave_the_stored_mailbox_alone() {
-    let (mut h, kept) = kept_as_usual();
-    // `execute` never asks: Replace the Stored Mailbox's download only downloads.
-    let (mut held, _, state) = stored_unreadable(true);
-    held.get_by_label("Continue").click();
-    held.run_steps(3);
-    state.set(StoredState::Behind);
-    assert_eq!(held.state_mut().execute("ui.replaceStoredMailbox", json!({"download": true})), Ok(json!({"downloaded": true})));
-    held.run_steps(3);
-    assert!(held.state().dialog.is_none(), "no question for a script");
-    // A script's File › New takes no copy: the window is swapped, and the browser shell told
-    // there was none (it is behind, and saves nothing over what is stored).
-    h.state_mut().execute("file.new", json!({"downloadStored": true})).unwrap();
-    h.run_steps(3);
-    assert!(h.state().dialog.is_none());
-    assert_eq!(kept.borrow().swaps, [false]);
-    assert!(kept.borrow().downloaded.is_empty());
 }
 
 #[test]

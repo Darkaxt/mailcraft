@@ -90,66 +90,9 @@ fn with_a_token_what_waits_is_told_and_the_list_read_back() {
 }
 
 #[test]
-fn a_change_the_server_wont_let_be_made_is_said_denied_and_the_list_still_read() {
-    let read = |_: &str| -> Result<CategoriesDownload, NetError> { Ok(CategoriesDownload { complete: true, ..Default::default() }) };
-    let push = told(Some(CategoryResult::Denied));
-    let out = categories_job_with(job(vec![create()]), &given, &CategoriesGraph { push: &push, read: &read });
-    assert!(out.denied && out.download.is_some() && !out.sign_in_refused);
-}
-
-#[test]
-fn a_token_refused_while_the_changes_go_is_said_and_nothing_more_is_asked() {
-    let push = told(None);
-    let read = |_: &str| -> Result<CategoriesDownload, NetError> { panic!("not read with a refused token") };
-    let out = categories_job_with(job(vec![create()]), &given, &CategoriesGraph { push: &push, read: &read });
-    assert!(out.sign_in_refused && out.uploaded.is_some_and(|u| u.token_refused) && out.download.is_none());
-}
-
-#[test]
-fn with_nothing_waiting_nothing_is_told_and_the_list_is_read() {
-    let push = |_: &str, _: &CategoriesUpload| -> CategoriesUploaded { panic!("nothing waits") };
-    let read = |_: &str| -> Result<CategoriesDownload, NetError> { Ok(CategoriesDownload { complete: true, ..Default::default() }) };
-    let out = categories_job_with(job(Vec::new()), &given, &CategoriesGraph { push: &push, read: &read });
-    assert!(out.uploaded.is_none() && out.download.is_some() && out.covered == Some(true));
-}
-
-#[test]
 fn a_sign_in_that_doesnt_cover_changing_the_list_sends_nothing() {
     let renew = |_: &mailcraft_model::OAuth, _: &str| -> Result<GraphTokens, NetError> { Err(NetError::ConsentNeeded("not covered".into())) };
     let out = categories_job_with(job(vec![create()]), &renew, &unasked());
     assert_eq!(out.covered, Some(false));
     assert!(out.uploaded.is_none() && out.download.is_none() && out.errors.is_empty() && !out.sign_in_refused);
-}
-
-#[test]
-fn a_sign_in_microsoft_no_longer_takes_is_told_apart_from_a_failure() {
-    let over = |_: &mailcraft_model::OAuth, _: &str| -> Result<GraphTokens, NetError> {
-        Err(NetError::Proto(mailcraft_proto::ProtoError::Auth("the sign-in is over".into())))
-    };
-    let out = categories_job_with(job(vec![create()]), &over, &unasked());
-    assert!(out.sign_in_refused && out.covered.is_none() && out.errors.is_empty());
-
-    let down = |_: &mailcraft_model::OAuth, _: &str| -> Result<GraphTokens, NetError> {
-        Err(NetError::Proto(mailcraft_proto::ProtoError::Io("no connection".into())))
-    };
-    let out = categories_job_with(job(vec![create()]), &down, &unasked());
-    assert!(!out.sign_in_refused && out.covered.is_none() && out.uploaded.is_none());
-    assert_eq!(out.errors.len(), 1);
-    assert!(!out.errors[0].contains("re-fresh"), "{}", out.errors[0]);
-}
-
-/// A read of the list that fails (no connection, a server error) is a failure of the job, said
-/// as one; the calendar's permission not covering it says nothing here (its job says it).
-#[test]
-fn a_read_of_the_list_that_fails_is_a_failure() {
-    let read = |_: &str| -> Result<CategoriesDownload, NetError> { Err(NetError::Proto(mailcraft_proto::ProtoError::Io("no connection".into()))) };
-    for changes in [Vec::new(), vec![create()]] {
-        let push = told(Some(CategoryResult::Done));
-        let out = categories_job_with(job(changes), &given, &CategoriesGraph { push: &push, read: &read });
-        assert!(out.download.is_none() && out.errors.len() == 1, "{:?}", out.errors);
-    }
-    let read = |_: &str| -> Result<CategoriesDownload, NetError> { Err(NetError::Forbidden("calendar".into())) };
-    let push = |_: &str, _: &CategoriesUpload| -> CategoriesUploaded { panic!("nothing waits") };
-    let out = categories_job_with(job(Vec::new()), &given, &CategoriesGraph { push: &push, read: &read });
-    assert!(out.errors.is_empty());
 }

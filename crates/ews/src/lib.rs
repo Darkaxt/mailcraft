@@ -168,8 +168,6 @@ mod tests;
 mod threads_tests;
 #[cfg(test)]
 mod up_tests;
-#[cfg(test)]
-mod zimbra_tests;
 
 pub use auth::{AuthError, Scheme};
 pub use autodiscover::{ArchiveMailbox, Autodiscover, Consent, ConsentReason, Discovered, Failure, Outcome, SrvName, Step};

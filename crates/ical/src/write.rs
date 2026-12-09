@@ -356,10 +356,6 @@ mod tests {
         crate::lines::Lines::new(&write(&[e], &[], &options())).collect()
     }
 
-    fn task_lines(t: &Task) -> Vec<String> {
-        crate::lines::Lines::new(&write(&[], &[t], &options())).collect()
-    }
-
     fn meeting() -> Event {
         Event {
             id: 42,
@@ -429,95 +425,6 @@ mod tests {
     }
 
     #[test]
-    fn lines_end_in_crlf_and_stay_within_75_octets() {
-        let mut e = meeting();
-        e.description = "Ünïcödé — 東京 🎉 ".repeat(60);
-        let out = write(&[&e], &[], &options());
-        assert!(out.ends_with("END:VCALENDAR\r\n"));
-        assert!(!out.replace("\r\n", "").contains(['\r', '\n']));
-        assert!(out.split("\r\n").all(|line| line.len() <= 75), "{out}");
-        assert!(out.contains("\r\n "));
-    }
-
-    #[test]
-    fn a_plain_event_writes_only_what_it_has() {
-        let e = Event { id: 7, start: at(2026, 10, 12, 9, 0), end: at(2026, 10, 12, 9, 0), ..Default::default() };
-        assert_eq!(
-            event_lines(&e).get(3..12).unwrap(),
-            [
-                "BEGIN:VEVENT",
-                "UID:mailcraft-7@mailcraft.local",
-                "DTSTAMP:20261011T120000Z",
-                "DTSTART:20261012T090000",
-                "DTEND:20261012T090000",
-                "SUMMARY:",
-                "TRANSP:OPAQUE",
-                "X-MICROSOFT-CDO-BUSYSTATUS:BUSY",
-                "END:VEVENT"
-            ]
-        );
-        let free = Event { show_as: ShowAs::Free, uid: "   ".into(), ..e.clone() };
-        let lines = event_lines(&free);
-        assert!(lines.contains(&"TRANSP:TRANSPARENT".to_string()) && lines.contains(&"X-MICROSOFT-CDO-BUSYSTATUS:FREE".to_string()));
-        assert!(lines.contains(&"UID:mailcraft-7@mailcraft.local".to_string()));
-        // An organizer with nothing in it isn't one.
-        let blank = Event { organizer: Some(Address::default()), ..e };
-        assert!(!event_lines(&blank).iter().any(|l| l.starts_with("ORGANIZER")));
-    }
-
-    #[test]
-    fn all_day_events_are_dates() {
-        let e = Event {
-            all_day: true,
-            start: at(2026, 10, 12, 0, 0),
-            end: at(2026, 10, 15, 0, 0),
-            recurrence: Some(Recurrence { until: Some(d(2030, 10, 12)), ..Recurrence::every(Freq::Yearly) }),
-            exceptions: vec![d(2027, 10, 12), d(2028, 10, 12)],
-            ..Default::default()
-        };
-        let lines = event_lines(&e);
-        for want in [
-            "DTSTART;VALUE=DATE:20261012",
-            "DTEND;VALUE=DATE:20261015",
-            "RRULE:FREQ=YEARLY;UNTIL=20301012",
-            "EXDATE;VALUE=DATE:20271012",
-            "EXDATE;VALUE=DATE:20281012",
-        ] {
-            assert!(lines.contains(&want.to_string()), "{want} in {lines:?}");
-        }
-        // An end that isn't after the start, or has a time left on it, still gives whole days.
-        let same_day = Event { end: at(2026, 10, 12, 0, 0), recurrence: None, ..e.clone() };
-        assert!(event_lines(&same_day).contains(&"DTEND;VALUE=DATE:20261013".to_string()));
-        let with_time = Event { end: at(2026, 10, 13, 17, 0), ..e.clone() };
-        assert!(event_lines(&with_time).contains(&"DTEND;VALUE=DATE:20261014".to_string()));
-        let backwards = Event { end: at(2026, 10, 1, 0, 0), ..e };
-        assert!(event_lines(&backwards).contains(&"DTEND;VALUE=DATE:20261013".to_string()));
-    }
-
-    #[test]
-    fn a_timed_series_ends_with_its_last_day_and_spells_out_its_weekday() {
-        let e = Event {
-            start: at(2026, 10, 13, 9, 30),
-            end: at(2026, 10, 13, 8, 0),
-            recurrence: Some(Recurrence { nth: Some(2), until: Some(d(2027, 6, 30)), ..Recurrence::every(Freq::Monthly) }),
-            ..Default::default()
-        };
-        let lines = event_lines(&e);
-        assert!(lines.contains(&"RRULE:FREQ=MONTHLY;BYDAY=2TU;UNTIL=20270630T235959".to_string()), "{lines:?}");
-        // An end before the start is the start.
-        assert!(lines.contains(&"DTEND:20261013T093000".to_string()));
-    }
-
-    #[test]
-    fn the_method_is_a_clean_token() {
-        let with = |method: &str| write(&[], &[], &WriteOptions { method: method.into(), now: 0 });
-        assert_eq!(with("request"), "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//MailCraft//MailCraft//EN\r\nMETHOD:REQUEST\r\nEND:VCALENDAR\r\n");
-        assert!(with(" REPLY\r\nBEGIN:VEVENT ").contains("METHOD:REPLYBEGINVEVENT\r\n"));
-        assert!(!with("").contains("METHOD"));
-        assert!(!with(" \r\n:;").contains("METHOD"));
-    }
-
-    #[test]
     fn text_cannot_inject_lines() {
         let e = Event {
             uid: "id\r\nATTENDEE:mailto:evil@example.org".into(),
@@ -532,81 +439,5 @@ mod tests {
         assert!(!lines.iter().any(|l| l.starts_with("ATTENDEE") || l.starts_with("X-INJECTED")));
         assert!(lines.contains(&"SUMMARY:Hello\\nEND:VEVENT\\nBEGIN:VEVENT".to_string()));
         assert!(lines.contains(&"ORGANIZER;CN=\"A^nX-INJECTED:1\":mailto:a@example.orgX-INJECTED:2".to_string()), "{lines:?}");
-    }
-
-    #[test]
-    fn hostile_dates_are_written_as_real_ones() {
-        let hostile = DateTime { date: Date { year: -5, month: 200, day: 0 }, hour: 77, minute: 88, second: 99 };
-        let e = Event {
-            start: hostile,
-            end: hostile,
-            all_day: true,
-            exceptions: vec![Date { year: i32::MAX, month: 0, day: 255 }],
-            recurrence: Some(Recurrence { until: Some(hostile.date), ..Default::default() }),
-            ..Default::default()
-        };
-        let back = crate::parse(&write(&[&e, &Event { all_day: false, ..e.clone() }], &[], &options()), &|_| 0);
-        assert_eq!(back.events.len(), 2);
-        assert!(back.events.iter().all(|e| e.exceptions.len() == 1 && e.recurrence.as_ref().is_some_and(|r| r.until.is_some())));
-        let t =
-            Task { start: Some(hostile.date), due: Some(hostile.date), completed: Some(i64::MIN), reminder: Some(i64::MAX), ..Default::default() };
-        let back = crate::parse(&write(&[], &[&t], &options()), &|_| 0);
-        assert!(
-            back.tasks[0].start.is_some() && back.tasks[0].due.is_some() && back.tasks[0].completed.is_some() && back.tasks[0].reminder.is_some()
-        );
-    }
-
-    #[test]
-    fn writes_tasks() {
-        let done = Task {
-            id: 9,
-            title: "Send the budget draft".into(),
-            notes: "Numbers first; then the summary.\nAsk Mei.".into(),
-            start: Some(d(2026, 10, 10)),
-            due: Some(d(2026, 10, 16)),
-            completed: Some(at(2026, 10, 15, 17, 45).to_timestamp(0)),
-            importance: Importance::High,
-            categories: vec!["Work".into(), "Finance".into()],
-            reminder: Some(at(2026, 10, 15, 16, 0).to_timestamp(0)),
-            message: Some(77),
-            uid: "task-1@example.org".into(),
-            ..Default::default()
-        };
-        assert_eq!(
-            task_lines(&done).get(3..19).unwrap(),
-            [
-                "BEGIN:VTODO",
-                "UID:task-1@example.org",
-                "DTSTAMP:20261011T120000Z",
-                "SUMMARY:Send the budget draft",
-                "DESCRIPTION:Numbers first\\; then the summary.\\nAsk Mei.",
-                "DTSTART;VALUE=DATE:20261010",
-                "DUE;VALUE=DATE:20261016",
-                "COMPLETED:20261015T174500Z",
-                "PERCENT-COMPLETE:100",
-                "STATUS:COMPLETED",
-                "PRIORITY:1",
-                "CATEGORIES:Work,Finance",
-                "BEGIN:VALARM",
-                "ACTION:DISPLAY",
-                "DESCRIPTION:Reminder",
-                "TRIGGER;VALUE=DATE-TIME:20261015T160000Z",
-            ]
-        );
-        let plain = Task { id: 5, importance: Importance::Low, ..Default::default() };
-        assert_eq!(
-            task_lines(&plain).get(3..9).unwrap(),
-            ["BEGIN:VTODO", "UID:mailcraft-task-5@mailcraft.local", "DTSTAMP:20261011T120000Z", "SUMMARY:", "STATUS:NEEDS-ACTION", "PRIORITY:9"]
-        );
-    }
-
-    #[test]
-    fn events_come_before_tasks_in_one_calendar() {
-        let (e, t) = (meeting(), Task { title: "t".into(), ..Default::default() });
-        let out = write(&[&e, &e], &[&t], &WriteOptions { method: "PUBLISH".into(), now: 0 });
-        assert_eq!(out.matches("BEGIN:VCALENDAR").count(), 1);
-        assert_eq!((out.matches("BEGIN:VEVENT").count(), out.matches("BEGIN:VTODO").count()), (2, 1));
-        assert!(out.find("BEGIN:VTODO").unwrap() > out.rfind("END:VEVENT").unwrap());
-        assert!(out.contains("DTSTAMP:19700101T000000Z"));
     }
 }

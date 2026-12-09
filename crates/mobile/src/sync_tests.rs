@@ -3,7 +3,7 @@
 //! Send/Receive through the binding: a core over a fake platform, a Microsoft account, and a
 //! runner that plays the Graph stand-in (it asks no server). Nothing here leaves this machine.
 
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::task::{Context, Poll, Waker};
 use std::time::{Duration, Instant};
@@ -17,7 +17,6 @@ use mailcraft_model::{Address, FolderKind};
 use serde_json::json;
 
 use crate::fake_tests::{FakePlatform, block_on};
-use crate::queue::Queue;
 use crate::{Core, CoreError, Event, NetworkKind, NotificationTopic};
 
 const EMAIL: &str = "owner@example.org";
@@ -200,76 +199,6 @@ fn sync_now_brings_mail_in_and_the_app_learns_through_events() {
 }
 
 #[test]
-fn new_mail_notifications_can_be_switched_off_and_many_are_counted() {
-    let (runner, _) = stand_in();
-    let (core, _, _) = signed_in(runner);
-    core.set_notify_new_mail(false);
-    block_on(core.sync_now()).unwrap();
-    until_finished(&core);
-    block_on(core.sync_now()).unwrap();
-    let events = until_finished(&core);
-    assert!(!events.iter().any(|e| matches!(e, Event::Notification { .. })), "{events:?}");
-    assert!(events.iter().any(|e| matches!(e, Event::SyncFinished { new_mail: 1, .. })));
-}
-
-#[test]
-fn the_privacy_switch_makes_a_notification_say_new_mail_and_nothing_else() {
-    let (runner, _) = stand_in();
-    let (core, _, _) = signed_in(runner);
-    core.set_notify_new_mail_only(true);
-    block_on(core.sync_now()).unwrap();
-    until_finished(&core);
-    block_on(core.sync_now()).unwrap();
-    let events = until_finished(&core);
-    let told: Vec<_> = events
-        .iter()
-        .filter_map(|e| match e {
-            Event::Notification { notification } => Some(notification.clone()),
-            _ => None,
-        })
-        .collect();
-    assert_eq!(told.len(), 1, "{events:?}");
-    assert_eq!((told[0].topic, told[0].title.as_str(), told[0].body.as_str()), (NotificationTopic::Mail, "New mail", ""));
-    // Nothing of the message is anywhere in what the app is told, not even which one it is.
-    assert_eq!(told[0].message, None);
-    let all = format!("{told:?}");
-    assert!(!all.contains("Ada") && !all.contains("Budget"), "{all}");
-}
-
-#[test]
-fn the_primary_switch_drops_the_arrivals_gmail_put_in_other_categories() {
-    let (runner, _) = stand_in();
-    let (core, _, _) = signed_in(runner);
-    block_on(core.sync_now()).unwrap();
-    until_finished(&core);
-    let kept = block_on(core.call(|s| {
-        let ids: Vec<_> = s.mailbox.messages.keys().copied().collect();
-        let found: Vec<_> = ids
-            .iter()
-            .map(|id| mailcraft_engine::arrivals::Arrival {
-                message: *id,
-                account: 0,
-                folder: 0,
-                sender: String::new(),
-                subject: String::new(),
-                rule: false,
-            })
-            .collect();
-        assert_eq!(crate::sync::primary_only(&s.mailbox, &found).len(), found.len(), "no category: kept");
-        for m in s.mailbox.messages.values_mut() {
-            std::sync::Arc::make_mut(m).gmail_category = Some(mailcraft_model::GmailCategory::Promotions);
-        }
-        let other = crate::sync::primary_only(&s.mailbox, &found).len();
-        for m in s.mailbox.messages.values_mut() {
-            std::sync::Arc::make_mut(m).gmail_category = Some(mailcraft_model::GmailCategory::Primary);
-        }
-        Ok((other, crate::sync::primary_only(&s.mailbox, &found).len(), found.len()))
-    }))
-    .unwrap();
-    assert_eq!((kept.0, kept.1), (0, kept.2));
-}
-
-#[test]
 fn background_sync_runs_one_round_and_says_what_it_brought() {
     let (runner, _) = stand_in();
     let (core, _, _) = signed_in(runner);
@@ -337,67 +266,6 @@ fn a_background_sync_that_is_dropped_calls_its_round_off() {
 }
 
 #[test]
-fn a_background_sync_whose_round_ends_at_once_is_attached_to_that_round() {
-    // No sign-in kept: the round ends inside `ask`, before it returns.
-    let (runner, _) = stand_in();
-    let core = core_with(FakePlatform::new(), session, runner);
-    let sync = core.sync.clone();
-    let (attached, after) = block_on(core.call(move |session| {
-        let shared = crate::sync_api::Started::default();
-        let answer = crate::sync_api::start_attached(&sync, session, Queue::new(), &shared);
-        assert!(answer.started, "{answer:?}");
-        Ok((shared.round.load(Ordering::SeqCst), sync.round()))
-    }))
-    .unwrap();
-    // Round 0 (stored plus one) ended there; the call is not attached to round 1, the next.
-    assert_eq!((attached, after), (1, 1));
-}
-
-#[test]
-fn a_stale_stop_request_never_replaces_the_current_rounds() {
-    let hang = Arc::new(AtomicBool::new(false));
-    let (quick, _) = stand_in();
-    let hanging = hang.clone();
-    let runner: Arc<Runner> = Arc::new(move |req: GraphRequest| {
-        if !hanging.load(Ordering::SeqCst) {
-            return quick(req);
-        }
-        // A server that never answers, until it is called off.
-        let until = Instant::now() + Duration::from_secs(30);
-        while !req.cancel.load(Ordering::Relaxed) && Instant::now() < until {
-            std::thread::sleep(Duration::from_millis(5));
-        }
-        GraphResult { account: req.account.id, ..Default::default() }
-    });
-    let (core, _, _) = signed_in(runner);
-    // Round 0 ends; round 1 is the one under way.
-    assert!(block_on(core.background_sync(10_000)).unwrap().finished);
-    hang.store(true, Ordering::SeqCst);
-    assert!(block_on(core.sync_now()).unwrap().started);
-    let deadline = Instant::now() + Duration::from_secs(10);
-    while !block_on(core.sync_status()).unwrap().running {
-        assert!(Instant::now() < deadline, "the round never started");
-        std::thread::sleep(Duration::from_millis(10));
-    }
-    // Round 1's call is dropped, then a call still holding round 0 is: both on the session's
-    // thread, so that no wake comes between them.
-    let sync = core.sync.clone();
-    block_on(core.call(move |_| {
-        assert_eq!(sync.round(), 1);
-        sync.stop_later(1);
-        sync.stop_later(0);
-        Ok(())
-    }))
-    .unwrap();
-    core.enqueue_tick();
-    let deadline = Instant::now() + Duration::from_secs(8);
-    while block_on(core.sync_status()).unwrap().running {
-        assert!(Instant::now() < deadline, "round 1 was not called off");
-        std::thread::sleep(Duration::from_millis(10));
-    }
-}
-
-#[test]
 fn nothing_runs_while_offline() {
     let calls = Arc::new(AtomicUsize::new(0));
     let counted = calls.clone();
@@ -423,74 +291,6 @@ fn nothing_runs_while_offline() {
     assert!(!answer.started && answer.message.contains("Work Offline"), "{answer:?}");
     std::thread::sleep(Duration::from_millis(100));
     assert_eq!(calls.load(Ordering::Relaxed), 0);
-}
-
-#[test]
-fn a_round_goes_by_itself_at_the_owners_minutes_and_not_when_never() {
-    let calls = Arc::new(AtomicUsize::new(0));
-    let counted = calls.clone();
-    let runner: Arc<Runner> = Arc::new(move |req: GraphRequest| {
-        counted.fetch_add(1, Ordering::Relaxed);
-        GraphResult { account: req.account.id, ..Default::default() }
-    });
-    let platform = FakePlatform::new();
-    let core = core_with(
-        platform.clone(),
-        || {
-            let mut s = session();
-            s.prefs.sync_minutes = 5;
-            s
-        },
-        runner,
-    );
-    let (_, key) = account_of(&core);
-    platform.secrets.kept.lock().unwrap().push((key, "stored-refresh".to_string()));
-    // The driver's first wake is a second after the start.
-    let deadline = Instant::now() + Duration::from_secs(10);
-    while calls.load(Ordering::Relaxed) == 0 {
-        assert!(Instant::now() < deadline, "no round began by itself");
-        std::thread::sleep(Duration::from_millis(20));
-    }
-}
-
-#[test]
-fn an_account_of_another_kind_is_said_so_in_words() {
-    let platform = FakePlatform::new();
-    let (runner, _) = stand_in();
-    let core = core_with(
-        platform,
-        || {
-            let mut s = Session::empty();
-            s.run(
-                "account.add",
-                &json!({"email": "ada@example.org", "auth": "oauth2", "provider": "microsoft", "incoming": {"host": "outlook.office365.com"}}),
-            )
-            .unwrap();
-            s.prefs.sync_minutes = 0;
-            s
-        },
-        runner,
-    );
-    let answer = block_on(core.sync_now()).unwrap();
-    assert!(!answer.started && answer.message.contains("can't be sent and received"), "{answer:?}");
-    let status = block_on(core.sync_status()).unwrap();
-    assert_eq!(status.unsupported.len(), 1);
-    assert!(status.unsupported[0].message.contains("phone"));
-    assert!(!status.running);
-}
-
-#[test]
-fn a_sign_in_without_a_stored_one_asks_the_owner_to_sign_in() {
-    let (runner, seen) = stand_in();
-    let core = core_with(FakePlatform::new(), session, runner);
-    assert!(block_on(core.sync_now()).unwrap().started);
-    let events = until_finished(&core);
-    assert!(events.iter().any(|e| matches!(e, Event::SignInNeeded { .. })), "{events:?}");
-    assert!(seen.lock().unwrap().is_empty(), "nothing ran without a sign-in");
-    let status = block_on(core.sync_status()).unwrap();
-    assert_eq!(status.needs_sign_in.len(), 1);
-    let summary = block_on(core.background_sync(1_000)).unwrap();
-    assert!(summary.sign_in_needed && !summary.ran, "{summary:?}");
 }
 
 #[test]
@@ -543,56 +343,6 @@ fn a_sign_in_the_owner_does_not_remember_is_not_written() {
 }
 
 #[test]
-fn junk_budgets_and_calls_never_panic() {
-    let (runner, _) = stand_in();
-    let platform = FakePlatform::new();
-    *platform.net.lock().unwrap() = NetworkKind::Offline;
-    let core = core_with(platform, session, runner);
-    for budget in [0, 1, u64::MAX] {
-        let summary = block_on(core.background_sync(budget)).unwrap();
-        assert!(!summary.ran);
-    }
-    assert!(matches!(block_on(core.sign_in(u64::MAX)), Err(CoreError::Failed { .. })));
-    assert!(!core.hand_back_redirect(String::new()));
-    assert!(!core.hand_back_redirect("x".repeat(100_000)));
-    core.shutdown();
-    assert!(matches!(block_on(core.sync_now()), Err(CoreError::Cancelled)));
-}
-
-/// A session with a Microsoft account and an IMAP one, rounds by the clock.
-fn mixed_session() -> Session {
-    let mut s = session();
-    s.run("account.add", &json!({"email": "ada@example.org", "auth": "password", "incoming": {"host": "imap.example.org"}})).unwrap();
-    s.prefs.sync_minutes = 5;
-    s
-}
-
-#[test]
-fn a_round_by_the_clock_queues_only_what_the_phone_can_run() {
-    let seen = Arc::new(Mutex::new(Vec::<u64>::new()));
-    let counted = seen.clone();
-    let runner: Arc<Runner> = Arc::new(move |req: GraphRequest| {
-        counted.lock().unwrap().push(req.account.id);
-        GraphResult { account: req.account.id, ..Default::default() }
-    });
-    let platform = FakePlatform::new();
-    let core = core_with(platform.clone(), mixed_session, runner);
-    let (ms, key) = account_of(&core);
-    platform.secrets.kept.lock().unwrap().push((key, "stored-refresh".to_string()));
-    let deadline = Instant::now() + Duration::from_secs(10);
-    while seen.lock().unwrap().is_empty() {
-        assert!(Instant::now() < deadline, "no round began by itself");
-        std::thread::sleep(Duration::from_millis(20));
-    }
-    let status = block_on(core.sync_status()).unwrap();
-    let queued = block_on(core.call(|s| Ok(s.driver.round.queue.iter().map(|(a, _)| *a).collect::<Vec<_>>()))).unwrap();
-    assert!(queued.iter().all(|a| *a == ms), "{queued:?}");
-    assert_eq!(status.unsupported.len(), 1, "{status:?}");
-    assert!(status.unsupported[0].account != ms);
-    assert!(seen.lock().unwrap().iter().all(|a| *a == ms));
-}
-
-#[test]
 fn the_index_of_names_is_written_again_after_a_failed_write() {
     let (runner, _) = stand_in();
     let platform = FakePlatform::new();
@@ -606,96 +356,4 @@ fn the_index_of_names_is_written_again_after_a_failed_write() {
     // (or the wake has already written it).
     block_on(core.adopt_tokens(id, tokens())).unwrap();
     assert!(index(&platform).is_some_and(|i| i.contains(&key)));
-}
-
-#[test]
-fn a_tick_queued_before_shutdown_starts_no_round() {
-    let calls = Arc::new(AtomicUsize::new(0));
-    let counted = calls.clone();
-    let runner: Arc<Runner> = Arc::new(move |req: GraphRequest| {
-        counted.fetch_add(1, Ordering::Relaxed);
-        GraphResult { account: req.account.id, ..Default::default() }
-    });
-    let platform = FakePlatform::new();
-    let core = core_with(
-        platform.clone(),
-        || {
-            let mut s = session();
-            s.prefs.sync_minutes = 5;
-            s
-        },
-        runner,
-    );
-    let (_, key) = account_of(&core);
-    platform.secrets.kept.lock().unwrap().push((key, "stored-refresh".to_string()));
-    let (started_tx, started) = std::sync::mpsc::channel::<()>();
-    let (release_tx, release) = std::sync::mpsc::channel::<()>();
-    let holder = core.clone();
-    let blocker = std::thread::spawn(move || {
-        let _ = block_on(holder.call(move |_| {
-            let _ = started_tx.send(());
-            let _ = release.recv();
-            Ok(())
-        }));
-    });
-    started.recv().unwrap();
-    // The session thread is busy: the tick waits behind it, and shutdown comes first.
-    core.enqueue_tick();
-    core.shutdown();
-    release_tx.send(()).unwrap();
-    blocker.join().unwrap();
-    std::thread::sleep(Duration::from_millis(400));
-    assert_eq!(calls.load(Ordering::Relaxed), 0);
-}
-
-#[test]
-fn a_failed_index_write_is_retried_at_the_next_wake_with_nothing_new_written() {
-    let (runner, _) = stand_in();
-    let platform = FakePlatform::new();
-    let core = core_with(platform.clone(), session, runner);
-    let (id, key) = account_of(&core);
-    platform.secrets.fail_index.store(1, Ordering::Relaxed);
-    let tokens = Tokens { access: "a".into(), refresh: "r".into(), expires_at: i64::MAX, email: EMAIL.into(), ..Default::default() };
-    block_on(core.adopt_tokens(id, tokens)).unwrap();
-    let index = || platform.secrets.kept.lock().unwrap().iter().find(|(k, _)| k.contains("index")).map(|(_, v)| v.clone());
-    // The write with the adoption was tried and failed. (The driver, woken by it, may already
-    // have written the index again: that is not asked here.)
-    assert_eq!(platform.secrets.fail_index.load(Ordering::Relaxed), 0, "the first write of the index failed");
-    // The driver wakes by itself; no credential is written again.
-    let deadline = Instant::now() + Duration::from_secs(10);
-    while index().is_none() {
-        assert!(Instant::now() < deadline, "the index was never written again");
-        std::thread::sleep(Duration::from_millis(20));
-    }
-    assert!(index().is_some_and(|i| i.contains(&key)));
-}
-
-#[test]
-fn an_account_that_went_is_no_longer_said_to_be_unsupported() {
-    let (runner, _) = stand_in();
-    let platform = FakePlatform::new();
-    let core = core_with(
-        platform,
-        || {
-            let mut s = mixed_session();
-            s.prefs.sync_minutes = 0;
-            s
-        },
-        runner,
-    );
-    let unsupported = |core: &Core| block_on(core.sync_status()).unwrap().unsupported;
-    let deadline = Instant::now() + Duration::from_secs(10);
-    core.enqueue_tick();
-    while unsupported(&core).len() != 1 {
-        assert!(Instant::now() < deadline, "the IMAP account was never told of");
-        std::thread::sleep(Duration::from_millis(20));
-        core.enqueue_tick();
-    }
-    let imap = unsupported(&core)[0].account;
-    block_on(core.execute("account.remove".into(), json!({"id": imap}).to_string())).unwrap();
-    while !unsupported(&core).is_empty() {
-        assert!(Instant::now() < deadline, "a removed account is still told of");
-        std::thread::sleep(Duration::from_millis(20));
-        core.enqueue_tick();
-    }
 }

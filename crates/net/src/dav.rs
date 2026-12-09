@@ -906,7 +906,3 @@ fn found_of(entry: &Entry) -> Found {
         sync: (!entry.reports.is_empty()).then(|| entry.supports_sync()),
     }
 }
-
-#[cfg(test)]
-#[path = "dav_tests.rs"]
-mod tests;

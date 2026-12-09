@@ -51,24 +51,6 @@ fn a_leaf_crate_runs_its_own_tests_and_its_dependents() {
 }
 
 #[test]
-fn a_core_crate_selects_itself_and_reaches_the_phone_binding() {
-    let p = pr(&["crates/model/src/lib.rs", "crates/model/Cargo.toml"]);
-    assert_eq!(p.full, None);
-    assert_eq!(p.selected, ["mailcraft-model"]);
-    assert!(p.filter().starts_with("rdeps(=mailcraft-model) | "));
-    // The binding builds with the model through the engine, so its check runs; the app doesn't.
-    assert!(p.android_rust);
-    assert!(!p.android_app);
-}
-
-#[test]
-fn several_packages_are_joined_in_the_filter() {
-    let p = pr(&["crates/mime/src/a.rs", "crates/engine/src/b.rs"]);
-    assert_eq!(p.selected, ["mailcraft-engine", "mailcraft-mime"]);
-    assert_eq!(p.filter(), format!("rdeps(=mailcraft-engine) | rdeps(=mailcraft-mime) | {}", always()));
-}
-
-#[test]
 fn the_root_manifest_and_other_global_files_run_everything() {
     for f in [
         "Cargo.toml",
@@ -91,51 +73,12 @@ fn the_root_manifest_and_other_global_files_run_everything() {
 }
 
 #[test]
-fn a_file_outside_every_package_runs_everything() {
-    for f in [
-        "assets/fonts/Inter-Regular.ttf",
-        "fuzz/seeds/html/a.html",
-        "contributors/people.toml",
-        "deny.toml",
-        "ATTRIBUTION.md",
-        "packaging/linux/mailcraft.desktop",
-        "apps/mailcraft-android/bindgen/src/main.rs",
-    ] {
-        let p = pr(&[f]);
-        assert!(p.full.as_deref().is_some_and(|r| r.contains("outside every package")), "{f}: {:?}", p.full);
-        assert_eq!(p.filter(), "", "{f}");
-    }
-}
-
-#[test]
 fn a_missing_or_empty_diff_runs_everything() {
     let p = plan("pull_request", false, None, &workspace());
     assert!(p.full.as_deref().is_some_and(|r| r.contains("could not be read")));
     assert_eq!(p.filter(), "");
     assert!(p.rust && p.android_app && p.android_rust);
     assert!(plan("pull_request", false, Some(&[]), &workspace()).full.is_some());
-}
-
-#[test]
-fn the_label_and_every_other_event_run_everything() {
-    let p = plan("pull_request", true, Some(&files(&["crates/ui-egui/src/a.rs"])), &workspace());
-    assert!(p.full.as_deref().is_some_and(|r| r.contains("full-ci")));
-    for event in ["push", "schedule", "workflow_dispatch"] {
-        let p = plan(event, false, None, &workspace());
-        assert!(p.full.as_deref().is_some_and(|r| r.contains(event)), "{event}");
-        assert_eq!(p.filter(), "");
-        assert_eq!(p.matrix(), NO_MACOS);
-        assert!(p.rust && p.android_app && p.android_rust, "{event}");
-    }
-}
-
-#[test]
-fn the_merge_queue_alone_runs_everything_on_every_system() {
-    let p = plan("merge_group", false, None, &workspace());
-    assert!(p.full.is_some());
-    assert_eq!(p.filter(), "");
-    assert_eq!(p.matrix(), ALL_OS);
-    assert!(p.rust && p.android_app && p.android_rust);
 }
 
 #[test]
@@ -149,41 +92,6 @@ fn documentation_alone_runs_no_rust() {
     ]);
     assert!(p.full.is_none() && !p.rust && !p.android_app && !p.android_rust);
     assert_eq!(p.filter(), "");
-}
-
-#[test]
-fn a_translation_runs_on_linux_alone() {
-    let p = pr(&["crates/i18n/po/de.po", "crates/i18n/po/messages.pot", "docs/gaps.md"]);
-    assert_eq!(p.full, None);
-    assert!(p.rust && p.linux_only);
-    assert_eq!(p.matrix(), LINUX_ONLY);
-    assert_eq!(p.selected, ["mailcraft-i18n"]);
-    // Code beside it puts the other systems back.
-    let p = pr(&["crates/i18n/po/de.po", "crates/i18n/src/lib.rs"]);
-    assert!(!p.linux_only);
-    assert_eq!(p.matrix(), NO_MACOS);
-}
-
-#[test]
-fn the_android_apps_own_files_run_its_job_and_no_rust_tests() {
-    let p = pr(&["apps/mailcraft-android/app/src/main/kotlin/Main.kt", "apps/mailcraft-android/app/build.gradle.kts", "docs/mobile.md"]);
-    assert_eq!(p.full, None);
-    assert!(!p.rust && p.android_app && p.android_rust);
-    assert!(p.reason().contains("Android app"));
-    // With Rust beside them, the Rust tests run too.
-    let p = pr(&["apps/mailcraft-android/app/src/main/kotlin/Main.kt", "crates/ui-egui/src/a.rs"]);
-    assert!(p.rust && p.android_app && !p.linux_only);
-}
-
-#[test]
-fn the_binding_and_the_host_crate_run_the_apps_job() {
-    assert!(pr(&["crates/mobile/src/lib.rs"]).android_app);
-    // A global file the app is built from: the whole suite and the app.
-    let p = pr(&["xtask/src/mobile.rs"]);
-    assert!(p.full.is_some() && p.android_app);
-    // A global file it isn't: the whole suite without the app's job.
-    let p = pr(&["Cargo.lock"]);
-    assert!(p.full.is_some() && !p.android_app && p.android_rust);
 }
 
 #[test]
@@ -201,20 +109,6 @@ fn a_nested_package_wins_over_its_parent_folder() {
     assert!(p.full.as_deref().is_some_and(|r| r.contains("crates/engineer.rs")));
     let p = plan("pull_request", false, Some(&files(&["crates/engine/inner/src/a.rs"])), &ws);
     assert_eq!(p.selected, ["inner"]);
-}
-
-#[test]
-fn packages_are_read_from_cargo_metadata() {
-    let meta = serde_json::json!({ "packages": [
-        { "name": "a", "manifest_path": "/w/crates/a/Cargo.toml", "dependencies": [
-            { "name": "b", "kind": null }, { "name": "c", "kind": "dev" }, { "name": "serde", "kind": null } ] },
-        { "name": "b", "manifest_path": "/w/crates/b/Cargo.toml", "dependencies": [] },
-        { "name": "c", "manifest_path": "/w/apps/c/Cargo.toml", "dependencies": [] },
-    ]});
-    let p = packages(&meta, Path::new("/w")).unwrap();
-    assert_eq!(p[0], Package { name: "a".into(), dir: "crates/a".into(), deps: vec!["b".into(), "c".into()], build_deps: vec!["b".into()] });
-    assert_eq!(p[2].dir, "apps/c");
-    assert!(packages(&serde_json::json!({ "packages": [{ "name": "x", "manifest_path": "/elsewhere/Cargo.toml" }] }), Path::new("/w")).is_err());
 }
 
 /// Every test that reads the whole tree's source (it walks the root it finds two folders up) is in

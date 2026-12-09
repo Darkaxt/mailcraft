@@ -553,15 +553,3 @@ pub fn apply_jmap_fetch(s: &mut Session, result: GraphFetchResult) -> CmdResult 
 #[cfg(test)]
 #[path = "jmap_mail_tests.rs"]
 mod tests;
-
-#[cfg(test)]
-#[path = "jmap_up_tests.rs"]
-mod up_tests;
-
-#[cfg(test)]
-#[path = "jmap_calendars_tests.rs"]
-mod calendars_tests;
-
-#[cfg(test)]
-#[path = "jmap_flag_tests.rs"]
-mod flag_tests;

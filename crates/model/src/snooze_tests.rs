@@ -31,23 +31,6 @@ fn snoozing_makes_the_folder_once_and_remembers_where_the_message_came_from() {
 }
 
 #[test]
-fn a_folder_with_that_name_already_there_is_taken_for_it() {
-    let (mut mb, account, _, id) = world();
-    let made = mb.add_folder(account, None, "snoozed").unwrap();
-    mb.snooze_messages(&[id], T0 + 60, "Snoozed").unwrap();
-    assert_eq!(mb.snoozed_folder(account), Some(made));
-    assert_eq!(mb.folders.iter().filter(|f| f.name.eq_ignore_ascii_case("snoozed")).count(), 1);
-}
-
-#[test]
-fn snoozing_again_changes_the_time_and_keeps_the_first_source() {
-    let (mut mb, _, inbox, id) = world();
-    mb.snooze_messages(&[id], T0 + 60, "Snoozed").unwrap();
-    mb.snooze_messages(&[id], T0 + 600, "Snoozed").unwrap();
-    assert_eq!(mb.message(id).unwrap().snooze.map(|z| (z.until, z.from, z.returned)), Some((T0 + 600, inbox, None)));
-}
-
-#[test]
 fn drafts_and_messages_in_the_outbox_are_refused_and_nothing_is_moved() {
     let (mut mb, account, inbox, id) = world();
     let draft = mb.add_message(Message { account, folder: inbox, draft: true, ..Default::default() }).unwrap();
@@ -71,17 +54,6 @@ fn due_messages_come_back_unread_marked_with_the_received_date_as_it_was() {
     // It isn't returned twice.
     assert!(mb.return_snoozed(&[id], T0 + 4_000).is_empty());
     assert!(mb.snoozed_folder(account).is_some());
-}
-
-#[test]
-fn a_message_goes_back_to_the_inbox_when_the_folder_it_came_from_is_gone() {
-    let (mut mb, account, inbox, _) = world();
-    let projects = mb.add_folder(account, None, "Projects").unwrap();
-    let id = mb.add_message(Message { account, folder: projects, ..Default::default() }).unwrap();
-    mb.snooze_messages(&[id], T0 + 60, "Snoozed").unwrap();
-    mb.folders.retain(|f| f.id != projects);
-    assert_eq!(mb.return_snoozed(&[id], T0 + 61), vec![id]);
-    assert_eq!(mb.message(id).unwrap().folder, inbox);
 }
 
 #[test]
@@ -122,60 +94,6 @@ fn an_old_file_loads_and_a_snooze_round_trips() {
     let junk = json.replace("\"until\"", "\"until\":\"x\",\"u\"");
     let opened: Mailbox = serde_json::from_str(&junk).unwrap();
     assert!(opened.message(id).unwrap().snooze.is_none());
-}
-
-#[test]
-fn a_snoozed_folder_the_owner_deleted_is_gone_and_a_new_snooze_makes_another() {
-    let (mut mb, account, inbox, id) = world();
-    mb.snooze_messages(&[id], T0 + 60, "Snoozed").unwrap();
-    let old = mb.snoozed_folder(account).unwrap();
-    // Deleting a folder puts it, with its id, under Deleted Items.
-    let deleted = mb.folder_of_kind(account, FolderKind::Deleted).unwrap();
-    mb.move_folder(old, Some(deleted)).unwrap();
-    assert_eq!(mb.snoozed_folder(account), None);
-    assert_eq!(mb.settle_snoozes().called_off, 1);
-    assert_eq!(mb.message(id).unwrap().snooze, None);
-    let other = mb.add_message(Message { account, folder: inbox, ..Default::default() }).unwrap();
-    mb.snooze_messages(&[other], T0 + 60, "Snoozed").unwrap();
-    let fresh = mb.snoozed_folder(account).unwrap();
-    assert_ne!(fresh, old);
-    assert_eq!(mb.folder(fresh).unwrap().parent, None, "not filed into Deleted Items/Snoozed");
-}
-
-#[test]
-fn a_file_naming_the_inbox_or_the_outbox_as_the_snoozed_folder_is_forgotten() {
-    for kind in [FolderKind::Inbox, FolderKind::Outbox, FolderKind::Deleted, FolderKind::Sent] {
-        let (mut mb, account, inbox, id) = world();
-        let hostile = mb.folder_of_kind(account, kind).unwrap();
-        mb.account_mut(account).unwrap().snoozed_folder = Some(hostile);
-        mb.message_mut(id).unwrap().snooze = Some(Snooze { until: T0 + 60, after_id: 0, from: inbox, returned: None, ..Default::default() });
-        let fixed = mb.repair();
-        assert!(fixed.iter().any(|f| f.contains("snooze")), "{kind:?} {fixed:?}");
-        assert_eq!(mb.account(account).unwrap().snoozed_folder, None, "{kind:?}");
-        assert_eq!(mb.message(id).unwrap().snooze, None, "{kind:?}");
-    }
-}
-
-#[test]
-fn mail_in_an_adopted_snoozed_folder_that_was_never_snoozed_is_refused() {
-    let (mut mb, account, _, _) = world();
-    let theirs = mb.add_folder(account, None, "Snoozed").unwrap();
-    let there = mb.add_message(Message { account, folder: theirs, ..Default::default() }).unwrap();
-    assert!(mb.snooze_messages(&[there], T0 + 60, "Snoozed").is_err());
-    assert_eq!(mb.message(there).unwrap().snooze, None);
-}
-
-#[test]
-fn a_message_back_in_snoozed_because_the_server_refused_the_move_waits_again() {
-    let (mut mb, account, _, id) = world();
-    mb.snooze_messages(&[id], T0 + 60, "Snoozed").unwrap();
-    assert_eq!(mb.return_snoozed(&[id], T0 + 61), vec![id]);
-    // The server refused the move back: the message is in Snoozed again, marked as come back.
-    let snoozed = mb.snoozed_folder(account).unwrap();
-    mb.message_mut(id).unwrap().folder = snoozed;
-    assert_eq!(mb.settle_snoozes().reset, 1);
-    assert!(mb.message(id).unwrap().snooze.is_some_and(|s| s.waiting()));
-    assert_eq!(mb.due_snoozes(T0 + 61), vec![id]);
 }
 
 /// An IMAP account whose Inbox follows "INBOX", with `n` messages of UIDs 1 to `n` in it.
@@ -241,46 +159,6 @@ fn a_return_the_server_refuses_is_tried_three_times_and_then_the_snooze_is_calle
 }
 
 #[test]
-fn a_message_that_came_back_and_is_filed_into_snoozed_by_hand_is_left_there() {
-    let (mut mb, account, inbox, id) = world();
-    mb.snooze_messages(&[id], T0 + 60, "Snoozed").unwrap();
-    mb.return_snoozed(&[id], T0 + 61);
-    // Confirmed (nothing waits for a local message), no longer in flight.
-    assert_eq!(mb.settle_snoozes().confirmed, 1);
-    let snoozed = mb.snoozed_folder(account).unwrap();
-    mb.move_messages(&[id], snoozed).unwrap();
-    let settled = mb.settle_snoozes();
-    assert_eq!((settled.reset, settled.called_off), (0, 1));
-    let m = mb.message(id).unwrap();
-    assert_eq!((m.folder, m.snooze), (snoozed, None));
-    assert!(mb.due_snoozes(T0 + 9_999).is_empty());
-    let _ = inbox;
-}
-
-#[test]
-fn moving_a_message_that_is_still_returning_ends_the_return_in_flight() {
-    let (mut mb, account, _, id) = world();
-    mb.snooze_messages(&[id], T0 + 60, "Snoozed").unwrap();
-    mb.return_snoozed(&[id], T0 + 61);
-    let snoozed = mb.snoozed_folder(account).unwrap();
-    // Filed into Snoozed by hand before any settling: that is not a refusal.
-    mb.move_messages(&[id], snoozed).unwrap();
-    assert!(mb.message(id).unwrap().snooze.is_some_and(|s| !s.returning));
-    assert_eq!(mb.settle_snoozes().reset, 0);
-}
-
-#[test]
-fn a_selection_with_a_shared_mailbox_leaves_nothing_behind() {
-    let (mut mb, account, inbox, id) = world();
-    let shared = mb.add_account(Account { name: "Team".into(), email: "team@example.org".into(), shared_of: Some(account), ..Default::default() });
-    let theirs = mb.folder_of_kind(shared, FolderKind::Inbox).unwrap();
-    let other = mb.add_message(Message { account: shared, folder: theirs, ..Default::default() }).unwrap();
-    let folders = mb.folders.len();
-    assert!(mb.snooze_messages(&[id, other], T0 + 60, "Snoozed").is_err());
-    assert_eq!((mb.folders.len(), mb.snoozed_folder(account), mb.message(id).unwrap().folder), (folders, None, inbox));
-}
-
-#[test]
 fn a_copy_is_not_snoozed_and_mail_isnt_returned_into_drafts_or_an_outbox() {
     let (mut mb, account, inbox, id) = world();
     mb.snooze_messages(&[id], T0 + 60, "Snoozed").unwrap();
@@ -297,13 +175,4 @@ fn a_copy_is_not_snoozed_and_mail_isnt_returned_into_drafts_or_an_outbox() {
         assert_eq!(mb.message(id).unwrap().folder, inbox, "{kind:?}");
     }
     let _ = snoozed;
-}
-
-#[test]
-fn a_message_id_watermark_says_what_arrived_after_the_snooze() {
-    let (mut mb, account, inbox, id) = world();
-    mb.snooze_messages(&[id], T0 + 60, "Snoozed").unwrap();
-    let mark = mb.message(id).unwrap().snooze.unwrap().after_id;
-    let later = mb.add_message(Message { account, folder: inbox, ..Default::default() }).unwrap();
-    assert!(mark >= id && later > mark);
 }

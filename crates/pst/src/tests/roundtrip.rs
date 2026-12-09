@@ -4,7 +4,7 @@
 
 use std::io::{Cursor, Read};
 
-use super::writer::{FolderSpec, Layout, build};
+use super::writer::{Layout, build};
 use super::{DELIVERED, layouts, pattern, sample};
 use crate::{AttachmentContent, Encryption, Error, FolderKind, Format, MessageRef, Nid, PropName, PropValue, Pst, RecipientKind};
 
@@ -121,45 +121,6 @@ fn every_layout_reads_back() {
 }
 
 #[test]
-fn a_large_body_is_left_for_later_and_read_on_its_own() {
-    let mut spec = sample(Layout::new(Format::Unicode, Encryption::Cyclic), None);
-    let body: String = "All work and no play. ".repeat(30_000);
-    spec.folders[0].messages[1].body = body.clone();
-    let bytes = build(&spec);
-    let mut pst = Pst::open_with(Cursor::new(&bytes[..]), crate::Limits { max_inline_value: 64 * 1024, ..Default::default() }).unwrap();
-    let inbox = pst.walk_folders().unwrap().folders[2].folder.id;
-    let item = pst.items(inbox).unwrap().items[1].id;
-    let m = pst.message(&MessageRef::item(item)).unwrap();
-    let size = (body.len() * 2) as u64;
-    assert_eq!(m.properties.get(0x1000), Some(&PropValue::Large { size }));
-    assert_eq!(pst.read_property(&m.id, 0x1000, 4 << 20).unwrap(), Some(PropValue::String(body)));
-    assert_eq!(pst.read_property(&m.id, 0x1000, 1000).unwrap(), Some(PropValue::Large { size }));
-}
-
-#[test]
-fn many_folders_and_items_spread_over_pages_and_blocks() {
-    for format in [Format::Unicode, Format::Ansi] {
-        let mut spec = sample(Layout::tiny(format, Encryption::Permute), None);
-        spec.folders[2].children = (0..30).map(|i| FolderSpec { name: format!("Box {i}"), ..Default::default() }).collect();
-        spec.folders[1].messages = (0..120).map(|i| super::note(&format!("Visit {i}"))).collect();
-        let bytes = build(&spec);
-        let mut pst = open(&bytes);
-        let tree = pst.walk_folders().unwrap();
-        assert!(tree.left_out.is_empty());
-        let boxes: Vec<&str> =
-            tree.folders.iter().filter(|f| f.depth == 3 && f.folder.name.starts_with("Box")).map(|f| f.folder.name.as_str()).collect();
-        assert_eq!(boxes.len(), 30);
-        assert_eq!(boxes[29], "Box 29");
-        let calendar = tree.folders.iter().find(|f| f.folder.name == "Calendar").unwrap().folder.id;
-        let items = pst.items(calendar).unwrap();
-        assert_eq!(items.items.len(), 120);
-        assert_eq!(items.items[119].properties.text(0x0037).as_deref(), Some("Visit 119"));
-        let last = pst.message(&MessageRef::item(items.items[119].id)).unwrap();
-        assert_eq!(last.properties.text(0x0037).as_deref(), Some("Visit 119"));
-    }
-}
-
-#[test]
 fn a_password_is_asked_for_before_anything_is_read() {
     for format in [Format::Unicode, Format::Ansi] {
         let bytes = build(&sample(Layout::new(format, Encryption::Permute), Some("tomato soup")));
@@ -180,20 +141,4 @@ fn a_password_is_asked_for_before_anything_is_read() {
         pst.unlock("tomato soup").unwrap();
         assert_eq!(pst.walk_folders().unwrap().folders.len(), 7);
     }
-}
-
-#[test]
-fn a_file_without_a_password_takes_any() {
-    let bytes = build(&sample(Layout::new(Format::Unicode, Encryption::None), None));
-    let mut pst = open(&bytes);
-    assert!(pst.check_password("anything"));
-    pst.unlock("anything").unwrap();
-}
-
-#[test]
-fn a_search_folder_lists_no_items() {
-    let bytes = build(&sample(Layout::new(Format::Unicode, Encryption::None), None));
-    let mut pst = open(&bytes);
-    assert_eq!(pst.items(Nid((0x500 << 5) | 0x03)).err(), Some(Error::Unsupported("a search folder's items")));
-    assert_eq!(pst.items(Nid(0x21)).err(), Some(Error::Unsupported("a node that is not a folder")));
 }

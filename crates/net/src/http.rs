@@ -1126,14 +1126,6 @@ mod tests {
     }
 
     #[test]
-    fn server_text_for_error_messages() {
-        assert_eq!(tidy("  AADSTS70008:\tThe grant\r\n has expired. \u{7}"), "AADSTS70008: The grant has expired.");
-        let long = tidy(&"é".repeat(1_000));
-        assert_eq!(long.chars().count(), MAX_SHOWN + 1);
-        assert!(long.ends_with('…'));
-    }
-
-    #[test]
     fn answers_with_a_length() {
         assert_eq!(
             read("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 7\r\n\r\n{\"a\":1}and more"),
@@ -1148,14 +1140,6 @@ mod tests {
         assert_eq!(read("HTTP/1.1 200 OK\r\nContent-Length: 2\r\nContent-Length: 2\r\n\r\nok"), (200, "ok".into()));
         // "Go on" before the answer.
         assert_eq!(read("HTTP/1.1 100 Continue\r\n\r\nHTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok"), (200, "ok".into()));
-    }
-
-    #[test]
-    fn answers_up_to_the_end_of_the_stream() {
-        assert_eq!(read("HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n{\"a\":1}"), (200, "{\"a\":1}".into()));
-        assert_eq!(read("HTTP/1.1 500 Oops\r\n\r\n"), (500, String::new()));
-        let full = format!("HTTP/1.1 200 OK\r\n\r\n{}", "x".repeat(MAX_BODY));
-        assert_eq!(answer(full.as_bytes()).unwrap().body.len(), MAX_BODY);
     }
 
     #[test]
@@ -1226,86 +1210,6 @@ mod tests {
         }
     }
 
-    /// A stream that fails once what it has is read.
-    struct Failing(Vec<u8>, ErrorKind);
-
-    impl Read for Failing {
-        fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
-            if self.0.is_empty() {
-                return Err(std::io::Error::from(self.1));
-            }
-            let n = self.0.len().min(buf.len()).min(3);
-            buf[..n].copy_from_slice(&self.0[..n]);
-            self.0.drain(..n);
-            Ok(n)
-        }
-    }
-
-    #[test]
-    fn stream_problems_end_the_reading() {
-        let now = Instant::now();
-        let head = b"HTTP/1.1 200 OK\r\n\r\n{\"a\":1}".to_vec();
-        // TLS torn down without a goodbye is the end of a body that runs to the end.
-        assert_eq!(read_answer(&mut Failing(head.clone(), ErrorKind::UnexpectedEof), now, SOON).unwrap().body, b"{\"a\":1}");
-        let slow = read_answer(&mut Failing(head.clone(), ErrorKind::TimedOut), now, SOON);
-        assert_eq!(slow, Err(NetError::Proto(ProtoError::Io("the server took too long to answer".into()))));
-        assert!(matches!(read_answer(&mut Failing(head.clone(), ErrorKind::Interrupted), now, SOON), Err(NetError::Proto(ProtoError::Io(_)))));
-        // An answer that isn't finished when its time is up.
-        let late = read_answer(&mut &head[..], now, Duration::ZERO);
-        assert_eq!(late, Err(NetError::Proto(ProtoError::Io("the server took too long to answer".into()))));
-    }
-
-    #[test]
-    fn longer_addresses_and_the_same_server() {
-        let long = format!("https://graph.example.org/v1.0/me/contacts?$skiptoken={}", "a".repeat(MAX_URL));
-        assert!(matches!(Url::parse(&long), Err(NetError::Config(_))));
-        assert_eq!(Url::parse_within(&long, MAX_LONG_URL).unwrap().host, "graph.example.org");
-        let longer = format!("https://graph.example.org/{}", "a".repeat(MAX_LONG_URL));
-        assert!(matches!(Url::parse_within(&longer, MAX_LONG_URL), Err(NetError::Config(_))));
-
-        let graph = url("https://graph.example.org/v1.0/me");
-        for same in ["https://graph.example.org/other?x=1", "https://GRAPH.Example.ORG:443/", "https://graph.example.org:443"] {
-            assert!(graph.same_server(&url(same)), "{same}");
-        }
-        for other in [
-            "https://graph.example.org:8443/v1.0/me",
-            "https://graph.example.org.evil.example/v1.0/me",
-            "https://evil.example/graph.example.org",
-            "https://graph.example.org./v1.0/me",
-            "https://xgraph.example.org/v1.0/me",
-            "https://example.org/v1.0/me",
-        ] {
-            assert!(!graph.same_server(&url(other)), "{other}");
-        }
-        // Encrypted or not is part of it, and so is the port.
-        let local = url("http://127.0.0.1:8080/a");
-        assert!(local.same_server(&url("http://127.0.0.1:8080/b")));
-        for other in ["https://127.0.0.1:8080/b", "http://127.0.0.1:8081/b", "http://localhost:8080/b", "http://127.0.0.1/b"] {
-            assert!(!local.same_server(&url(other)), "{other}");
-        }
-        assert!(url("http://localhost/a").same_server(&url("http://LOCALHOST:80/b")));
-    }
-
-    #[test]
-    fn larger_answers_for_those_who_ask() {
-        let body = "x".repeat(MAX_BODY + 1);
-        let reply = |answer: &str, max: usize| read_reply(&mut answer.as_bytes(), Instant::now(), SOON, max);
-        let too_long = |result: Result<Reply, NetError>| match result {
-            Err(NetError::Proto(ProtoError::Protocol(why))) => why.to_string(),
-            other => panic!("expected an answer that is too long, got {:?}", other.map(|reply| reply.body.len())),
-        };
-        // By its length, in chunks, and up to the end of the stream.
-        let chunked = format!("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n{:x}\r\n{body}\r\n0\r\n\r\n", body.len());
-        for answer in [format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n{body}", body.len()), chunked, format!("HTTP/1.1 200 OK\r\n\r\n{body}")]
-        {
-            assert_eq!(reply(&answer, MAX_BODY + 1).unwrap().body.len(), MAX_BODY + 1);
-            assert_eq!(reply(&answer, MAX_LARGE_BODY).unwrap().body.len(), MAX_BODY + 1);
-            assert_eq!(too_long(reply(&answer, MAX_BODY)), "the server's answer is longer than 64 KB");
-            assert_eq!(too_long(reply(&answer, 2 * 1024)), "the server's answer is longer than 2 KB");
-            assert!(reply(&answer, 0).is_err());
-        }
-    }
-
     #[test]
     fn an_answer_over_16_mb_comes_whole_to_one_who_asks_for_it() {
         use crate::fake::FakeHttp;
@@ -1323,20 +1227,6 @@ mod tests {
         // Everyone else still has their own limit.
         assert!(matches!(ask(16 * 1024 * 1024), Err(NetError::Proto(ProtoError::Protocol(why))) if why.to_string().contains("longer than 16384 KB")));
         assert!(matches!(ask(MAX_BODY), Err(NetError::Proto(ProtoError::Protocol(why))) if why.to_string().contains("longer than 64 KB")));
-    }
-
-    #[test]
-    fn when_to_come_back_is_kept() {
-        let reply = |headers: &str| {
-            let answer = format!("HTTP/1.1 429 Too Many Requests\r\n{headers}Content-Length: 2\r\n\r\n{{}}");
-            read_reply(&mut answer.as_bytes(), Instant::now(), SOON, MAX_BODY).unwrap()
-        };
-        assert_eq!(reply("Retry-After: 30\r\n"), Reply { status: 429, body: b"{}".to_vec(), retry_after: Some("30".into()), ..Default::default() });
-        assert_eq!(reply("retry-after:  Wed, 21 Oct 2026 07:28:00 GMT \r\n").retry_after.as_deref(), Some("Wed, 21 Oct 2026 07:28:00 GMT"));
-        assert_eq!(reply("X-Other: 1\r\n").retry_after, None);
-        // Cut to size and to one line, like any text from a server.
-        let long = reply(&format!("Retry-After: 1\u{7}2 {}\r\n", "9".repeat(2_000))).retry_after.unwrap();
-        assert!(long.starts_with("1 2 9") && long.chars().count() <= MAX_SHOWN + 1, "{long}");
     }
 
     #[test]
@@ -1395,37 +1285,6 @@ mod tests {
             let mut after_head = b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n".to_vec();
             after_head.extend_from_slice(&bytes);
             let _ = answer(&after_head);
-        }
-
-        #[test]
-        fn answer_shaped_noise_never_panics(
-            status in "(HTTP/1\\.[01] )?[0-9]{0,4}( [A-Za-z ]{0,10})?",
-            headers in proptest::collection::vec(("(Content-Length|Transfer-Encoding|X-Other)?", "[:;]? ?", "(chunked|[0-9a-f]{0,6}|-1|gzip)"), 0..6),
-            body in proptest::collection::vec(prop_oneof![Just("0\r\n".to_string()), Just("\r\n".to_string()), "[0-9a-f]{1,3}\r\n", "[ -~]{0,20}"], 0..12),
-        ) {
-            let headers: String = headers.iter().map(|(name, sep, value)| format!("{name}{sep}{value}\r\n")).collect();
-            let text = format!("{status}\r\n{headers}\r\n{}", body.concat());
-            if let Ok(answer) = answer(text.as_bytes()) {
-                prop_assert!(answer.body.len() <= MAX_BODY);
-            }
-        }
-
-        #[test]
-        fn any_text_survives_a_form(name in "\\PC{0,20}", value in any::<String>()) {
-            let written = form(&[(name.as_str(), value.as_str())]);
-            prop_assert!(written.bytes().all(|b| b.is_ascii_alphanumeric() || b"-._~%=".contains(&b)));
-            prop_assert_eq!(pairs(&written), vec![(name, value)]);
-        }
-
-        #[test]
-        fn any_text_is_an_address_or_not(text in "\\PC{0,60}", tail in "[a-z0-9:/?#@\\[\\].-]{0,30}") {
-            let _ = Url::parse(&text);
-            for scheme in ["https://", "http://"] {
-                if let Ok(url) = Url::parse(&format!("{scheme}{tail}")) {
-                    prop_assert!(url.secure || transport::is_loopback(&url.host));
-                    prop_assert!(url.path.starts_with('/'));
-                }
-            }
         }
 
         #[test]

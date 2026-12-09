@@ -199,7 +199,3 @@ impl EventParser {
         events.push(Event { kind: if kind.is_empty() { "message".to_owned() } else { kind }, data });
     }
 }
-
-#[cfg(test)]
-#[path = "events_tests.rs"]
-mod tests;

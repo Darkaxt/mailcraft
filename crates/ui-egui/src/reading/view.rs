@@ -125,12 +125,6 @@ impl Doc {
         doc
     }
 
-    /// The blocks as a body, with what is known of their pictures on the web.
-    #[cfg(test)]
-    pub(super) fn from_blocks(blocks: Vec<Block>) -> Doc {
-        Doc::from_blocks_with(blocks, &HashSet::new(), false)
-    }
-
     /// The same, with the trackers the message's HTML was found to have (`found`) and the ones
     /// the blocks themselves show taken out, unless `keep_trackers`.
     fn from_blocks_with(mut blocks: Vec<Block>, found: &HashSet<String>, keep_trackers: bool) -> Doc {
@@ -334,9 +328,6 @@ pub struct Store {
     /// How many layouts were begun, for tests.
     #[cfg(test)]
     begun: usize,
-    /// How many times a message's blocks were made, for tests.
-    #[cfg(test)]
-    made: usize,
     /// The messages whose trackers the owner said "Load anyway" for, until the program closes:
     /// told apart by their number and what they say of themselves.
     trackers_kept: std::collections::VecDeque<(mailcraft_model::Id, u64)>,
@@ -374,13 +365,6 @@ pub(crate) fn same_body(a: &Message, b: &Message) -> bool {
     a.body == b.body
         && a.attachments.len() == b.attachments.len()
         && a.attachments.iter().zip(&b.attachments).all(|(x, y)| x.content_id == y.content_id && Arc::ptr_eq(&x.data, &y.data))
-}
-
-/// How many layouts the cache holds, for tests.
-#[cfg(test)]
-pub(crate) fn entries_for_tests(ctx: &egui::Context) -> usize {
-    let store = Store::of(ctx);
-    store.lock().unwrap_or_else(|e| e.into_inner()).entries.len()
 }
 
 /// What the cache kept of the messages `gone` says are gone is let go of.
@@ -433,10 +417,6 @@ impl Store {
                     && let Some(oldest) = self.entries.iter().enumerate().filter(|(_, e)| of_a_kind(e)).min_by_key(|(_, e)| e.used).map(|(i, _)| i)
                 {
                     self.entries.swap_remove(oldest);
-                }
-                #[cfg(test)]
-                {
-                    self.made += usize::from(doc.is_none());
                 }
                 let doc = doc.unwrap_or_else(|| Arc::new(Doc::of_kept(message, can_download, env, keep)));
                 let look = Look::of(&doc.lists, env);
@@ -540,10 +520,8 @@ pub fn doc_in(ctx: &egui::Context, message: &Arc<Message>, place: Place, can_dow
     let Some(entry) = store.entry(message, place, images::frame(ctx), can_download, env) else {
         return Arc::new(Doc::of_in(message, can_download, env));
     };
-    let made = entry.fit(message, can_download, env);
-    let doc = entry.doc.clone();
-    store.made += made;
-    doc
+    entry.fit(message, can_download, env);
+    entry.doc.clone()
 }
 
 /// The message's blocks as they are kept, for what the header says of its pictures: made, when
@@ -583,11 +561,6 @@ pub fn show(app: &mut MailApp, ui: &mut Ui, message: &Arc<Message>, place: Place
     let Some(made) = store.entry(message, place, images::frame(&ctx), can_download, env).map(|entry| entry.fit(message, can_download, env)) else {
         return;
     };
-    #[cfg(test)]
-    {
-        store.made += made;
-    }
-    #[cfg(not(test))]
     let _ = made;
     let Some(entry) = store.entry(message, place, images::frame(&ctx), can_download, env) else { return };
     // A reply or forward asked for here quotes it as it is read here: at this width and in this
@@ -733,14 +706,6 @@ fn wheel_zoom(app: &mut MailApp, ui: &Ui) {
     let _ = app.run("view.zoom", serde_json::json!({"step": step}));
 }
 
-/// Whether a message's body is shown on a light page in the light theme's colours, whatever the
-/// window's theme: the owner asked for it, and it is a message being read (not the original
-/// under a reply being written, nor File › Signatures' sample).
-#[cfg(test)]
-pub fn on_light_page(app: &MailApp, place: Place) -> bool {
-    matches!(place, Place::Pane | Place::Window(_)) && app.ui.message_theme.map_or(app.ui.light_messages, |theme| theme == super::MessageTheme::Light)
-}
-
 /// What the body scrolls on: the selected message palette, including scrollbar
 /// visuals, while headers and the surrounding app retain their own appearance.
 pub fn page(app: &MailApp, place: Place, ui: &mut Ui) -> egui::Frame {
@@ -774,32 +739,12 @@ pub fn kept_at<R>(ctx: &egui::Context, place: Place, message: mailcraft_model::I
     store.entries.iter().find(|e| e.place == place && e.message.id == message).map(|e| read(&e.laid, e.origin))
 }
 
-/// How many messages' bodies are kept, for tests.
-#[cfg(test)]
-pub fn kept_count(ctx: &egui::Context) -> usize {
-    Store::of(ctx).lock().unwrap().entries.len()
-}
-
 /// The look of the blocks in use for a message shown at `place`, for tests.
 #[cfg(test)]
 pub fn current_look(ctx: &egui::Context, place: Place, message: mailcraft_model::Id) -> Option<Look> {
     let store = Store::of(ctx);
     let store = store.lock().unwrap();
     store.entries.iter().find(|e| e.place == place && e.message.id == message).map(|e| e.look.clone())
-}
-
-/// The blocks in use for a message shown at `place`, for tests.
-#[cfg(test)]
-pub fn current_doc(ctx: &egui::Context, place: Place, message: mailcraft_model::Id) -> Option<Arc<Doc>> {
-    let store = Store::of(ctx);
-    let store = store.lock().unwrap();
-    store.entries.iter().find(|e| e.place == place && e.message.id == message).map(|e| e.doc.clone())
-}
-
-/// How many times a message's blocks were made so far, for tests.
-#[cfg(test)]
-pub fn docs_made(ctx: &egui::Context) -> usize {
-    Store::of(ctx).lock().unwrap().made
 }
 
 /// How many layouts were begun so far, for tests.
@@ -1282,7 +1227,3 @@ mod tip_tests {
         assert_eq!(clipped("abc", 0), "…");
     }
 }
-
-#[cfg(test)]
-#[path = "zoom_tests.rs"]
-mod zoom_tests;

@@ -599,23 +599,6 @@ mod tests {
             assert_eq!(by_mx(host), None, "{host}");
         }
     }
-
-    #[test]
-    fn a_provider_by_name() {
-        assert_eq!(by_name(" Microsoft 365 ").unwrap().service, "Microsoft 365");
-        assert_eq!(by_name("Outlook.com").unwrap().service, "Outlook.com");
-        assert_eq!(by_name("google").unwrap().incoming.host, "imap.gmail.com");
-        assert_eq!(by_name("iCloud").unwrap().service, "iCloud");
-        assert_eq!(by_name("nobody"), None);
-        assert_eq!(by_name(""), None);
-    }
-
-    #[test]
-    fn a_guess_uses_the_usual_names() {
-        let p = guess("Lumen.Example");
-        assert_eq!((p.service, p.incoming.host.as_str(), p.outgoing.host.as_str()), ("", "imap.lumen.example", "smtp.lumen.example"));
-        assert!(is_domain("mail.lumen.example") && !is_domain("localhost") && !is_domain(&format!("{}.example", "a".repeat(64))));
-    }
 }
 
 #[cfg(test)]

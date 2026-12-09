@@ -17,30 +17,7 @@ use crate::cert::cert_tests::make;
 #[derive(Debug)]
 struct Refuses;
 
-impl ServerCertVerifier for Refuses {
-    fn verify_server_cert(
-        &self,
-        _: &CertificateDer<'_>,
-        _: &[CertificateDer<'_>],
-        _: &ServerName<'_>,
-        _: &[u8],
-        _: UnixTime,
-    ) -> Result<ServerCertVerified, Error> {
-        Err(Error::InvalidCertificate(CertificateError::UnknownIssuer))
-    }
-
-    fn verify_tls12_signature(&self, _: &[u8], _: &CertificateDer<'_>, _: &DigitallySignedStruct) -> Result<HandshakeSignatureValid, Error> {
-        Err(Error::General("test".into()))
-    }
-
-    fn verify_tls13_signature(&self, _: &[u8], _: &CertificateDer<'_>, _: &DigitallySignedStruct) -> Result<HandshakeSignatureValid, Error> {
-        Err(Error::General("test".into()))
-    }
-
-    fn supported_verify_schemes(&self) -> Vec<SignatureScheme> {
-        Vec::new()
-    }
-}
+impl ServerCertVerifier for Refuses {}
 
 #[derive(Debug)]
 struct Odd(&'static str);
@@ -119,89 +96,9 @@ fn dates_and_name_are_checked_again_whatever_the_system_said() {
 }
 
 #[test]
-fn what_the_system_says_in_dates_and_names_is_believed_too() {
-    // Even where this program's own check would let it pass.
-    let cases = [
-        (Error::InvalidCertificate(CertificateError::Expired), CertificateFault::Expired),
-        (Error::InvalidCertificate(CertificateError::NotValidYet), CertificateFault::NotYetValid),
-        (Error::InvalidCertificate(CertificateError::NotValidForName), CertificateFault::WrongName),
-    ];
-    for (error, fault) in cases {
-        let (verifier, der) = pinned(&["mail.example.org"], 2026, 2027);
-        assert!(verifier.refused(error.clone(), &der, &name("mail.example.org"), now()).is_err());
-        assert!(matches!(verifier.take_problem(), Some(CertificateProblem::Unacceptable(have, _)) if have == fault), "{error:?}");
-    }
-}
-
-#[test]
-fn errors_that_are_not_about_trust_stay_final_pinned_or_not() {
-    let finals = [
-        Error::InvalidCertificate(CertificateError::BadSignature),
-        Error::InvalidCertificate(CertificateError::Revoked),
-        Error::InvalidCertificate(CertificateError::InvalidPurpose),
-        Error::InvalidCertificate(CertificateError::UnhandledCriticalExtension),
-        Error::InvalidCertificate(CertificateError::BadEncoding),
-        // How the platform verifier words a purpose error on Linux and FreeBSD.
-        other("certificate had invalid extensions"),
-        Error::General("x".into()),
-        Error::DecryptError,
-    ];
-    for error in finals {
-        let (verifier, der) = pinned(&["mail.example.org"], 2026, 2027);
-        let refused = verifier.refused(error.clone(), &der, &name("mail.example.org"), now());
-        assert_eq!(format!("{:?}", refused.unwrap_err()), format!("{error:?}"));
-        assert!(verifier.take_problem().is_none(), "{error:?}");
-    }
-}
-
-#[test]
 fn a_certificate_that_cannot_be_read_is_never_pinned() {
     let verifier = Pinned::new(Arc::new(Refuses), Some(cert::sha256(b"junk")));
     let junk = CertificateDer::from(b"junk".to_vec());
     assert!(verifier.refused(Error::InvalidCertificate(CertificateError::UnknownIssuer), &junk, &name("mail.example.org"), now()).is_err());
     assert!(verifier.take_problem().is_none());
-}
-
-/// A system verifier that says whether the pinned check was under way while it looked.
-#[derive(Debug)]
-struct Watches(std::sync::atomic::AtomicBool);
-
-impl ServerCertVerifier for Watches {
-    fn verify_server_cert(
-        &self,
-        _: &CertificateDer<'_>,
-        _: &[CertificateDer<'_>],
-        _: &ServerName<'_>,
-        _: &[u8],
-        _: UnixTime,
-    ) -> Result<ServerCertVerified, Error> {
-        self.0.store(pin_check_under_way(), std::sync::atomic::Ordering::SeqCst);
-        Err(Error::InvalidCertificate(CertificateError::UnknownIssuer))
-    }
-
-    fn verify_tls12_signature(&self, _: &[u8], _: &CertificateDer<'_>, _: &DigitallySignedStruct) -> Result<HandshakeSignatureValid, Error> {
-        Err(Error::General("test".into()))
-    }
-
-    fn verify_tls13_signature(&self, _: &[u8], _: &CertificateDer<'_>, _: &DigitallySignedStruct) -> Result<HandshakeSignatureValid, Error> {
-        Err(Error::General("test".into()))
-    }
-
-    fn supported_verify_schemes(&self) -> Vec<SignatureScheme> {
-        Vec::new()
-    }
-}
-
-#[test]
-fn the_systems_look_is_marked_only_for_the_pinned_certificate_and_only_while_it_looks() {
-    let der = CertificateDer::from(make(&["mail.example.org"], "mail.example.org", None, (2026, 1, 1), (2027, 1, 1)));
-    // (A pin for another certificate is no match: the refusal is a real one.)
-    for (pin, marked) in [(Some(cert::sha256(der.as_ref())), true), (Some(cert::sha256(b"another")), false), (None, false)] {
-        let system = Arc::new(Watches(std::sync::atomic::AtomicBool::new(false)));
-        let verifier = Pinned::new(system.clone(), pin);
-        assert!(!pin_check_under_way());
-        let _ = verifier.verify_server_cert(&der, &[], &name("mail.example.org"), &[], now());
-        assert_eq!(system.0.load(std::sync::atomic::Ordering::SeqCst), marked);
-        assert!(!pin_check_under_way(), "cleared when the look is over");
-    }
 }

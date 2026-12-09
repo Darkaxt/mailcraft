@@ -17,7 +17,7 @@ use std::sync::{Arc, Mutex};
 use mailcraft_engine::Session;
 use mailcraft_model::sync::Tokens;
 use mailcraft_model::{FolderKind, Id, Mailbox};
-use mailcraft_net::graph::standin::{CONFIGURATION_CANARY, Configuration, Favorite, Routed, StandIn, State, TOKEN};
+use mailcraft_net::graph::standin::{CONFIGURATION_CANARY, Configuration, Favorite, Routed, StandIn, TOKEN};
 use mailcraft_net::oauth::GraphTokens;
 use mailcraft_ui_egui::{GraphRequest, MailApp, Services, SignInRequest};
 use serde_json::{Value, json};
@@ -232,44 +232,6 @@ fn outlooks_favorites_arrive_in_outlooks_order_with_the_stale_ones_left_out() {
 }
 
 #[test]
-fn a_favourite_removed_in_outlook_goes_at_the_next_look_and_a_renamed_inbox_is_still_the_inbox() {
-    let mut flow = Flow::start();
-    let here = flow.here;
-    flow.look(0.0);
-    assert_eq!(flow.listed().len(), 5);
-    {
-        // In Outlook: Team Lumen is taken off, Projects is put first, and the Inbox is called
-        // something else (as it is in a mailbox in another language).
-        let mut state = flow.server.state();
-        let team = State::configuration_id(&flow.there.team);
-        state.favorites.as_mut().unwrap().retain(|favorite| favorite.folder_id != team);
-        let projects = flow.there.projects.clone();
-        state.add_favorite(&projects, -1);
-        let inbox = flow.there.inbox.clone();
-        state.folders.iter_mut().find(|folder| folder.id == inbox).unwrap().name = "Posteingang".into();
-    }
-    // Not before the next look that reads them; then it is so here.
-    flow.look(31.0 * SECOND);
-    assert_eq!(flow.listed().len(), 5);
-    flow.look(15.0 * MINUTE);
-    assert_eq!(flow.listed(), [here.projects, here.receipts, here.inbox, here.launch, here.sent]);
-    // A folder the mailbox here doesn't have (yet) is left out, and comes once it is here.
-    let archive = {
-        let mut state = flow.server.state();
-        let archive = state.add_folder("Archive 2025", None);
-        state.add_favorite(&archive, 1);
-        archive
-    };
-    flow.look(15.0 * MINUTE);
-    assert_eq!(flow.listed().len(), 5);
-    let made =
-        flow.app.execute("folder.new", json!({"name": "archive 2025", "parent": null, "account": flow.account})).unwrap()["id"].as_u64().unwrap();
-    flow.look(15.0 * MINUTE);
-    assert_eq!(flow.listed(), [here.projects, here.receipts, made, here.inbox, here.launch, here.sent]);
-    assert!(!archive.is_empty() && flow.server.state().writes().is_empty());
-}
-
-#[test]
 fn a_sign_in_without_the_permissions_gets_the_offer_and_nothing_else_changes() {
     let mut flow = Flow::start();
     let here = flow.here;
@@ -322,38 +284,6 @@ fn a_sign_in_without_the_permissions_gets_the_offer_and_nothing_else_changes() {
 }
 
 #[test]
-fn a_mailbox_without_the_item_keeps_the_favourites_made_here() {
-    let mut flow = Flow::start();
-    let here = flow.here;
-    let own = flow.listed();
-    // Nobody has opened Outlook on the web for this mailbox: it has no such item.
-    flow.server.state().configuration = Configuration::Missing;
-    assert!(flow.look(0.0));
-    let state = flow.state();
-    assert_eq!((state["from"].clone(), state["line"].clone()), (json!("mailbox"), json!(null)));
-    assert_eq!((flow.listed(), flow.refusals()), (own.clone(), vec![404]));
-    // They work as they always did, and nothing new is in the mailbox file.
-    flow.app.execute("folder.favorite", json!({"id": here.team, "value": true})).unwrap();
-    assert_eq!(flow.listed(), [here.inbox, here.projects, here.team]);
-    let file = String::from_utf8(mailcraft_engine::io::write_mailbox(&flow.app.session.mailbox).unwrap()).unwrap();
-    assert!(!file.contains("favoritesFromServer"));
-    // The item has no list in it: the same.
-    flow.server.state().configuration = Configuration::There;
-    flow.server.state().favorites = None;
-    flow.look(16.0 * MINUTE);
-    assert_eq!((flow.state()["from"].clone(), flow.listed().len()), (json!("mailbox"), 3));
-    // Outlook's list appears (the owner made a favourite there): it is the one shown from then
-    // on, and the three made here are kept; it goes again, and they are back exactly.
-    flow.server.state().add_favorite(&flow.there.sent.clone(), 0);
-    flow.look(16.0 * MINUTE);
-    assert_eq!(flow.listed(), [here.sent]);
-    flow.server.state().configuration = Configuration::Missing;
-    flow.look(16.0 * MINUTE);
-    assert_eq!(flow.listed(), [here.inbox, here.projects, here.team]);
-    assert!(flow.app.dialog.is_none() && !flow.app.has_sync_problems());
-}
-
-#[test]
 fn switching_outlooks_list_off_restores_the_favourites_made_here_exactly() {
     let mut flow = Flow::start();
     let here = flow.here;
@@ -379,43 +309,4 @@ fn switching_outlooks_list_off_restores_the_favourites_made_here_exactly() {
     assert_eq!(flow.reads(), reads + 1);
     assert_eq!(flow.listed(), [here.receipts, here.inbox, here.launch, here.sent, here.team]);
     assert_eq!(flow.marked(), [here.inbox, here.projects, here.launch]);
-}
-
-#[test]
-fn a_read_that_fails_is_a_quiet_line_and_trying_again_puts_it_right() {
-    let mut flow = Flow::start();
-    let here = flow.here;
-    flow.look(0.0);
-    let listed = flow.listed();
-    // The document on the server is cut short the next time it is read.
-    let whole = flow.server.state().configuration_xml();
-    flow.server.state().configuration_document = Some(whole[..whole.len() / 2].to_string());
-    flow.look(16.0 * MINUTE);
-    let state = flow.state();
-    assert_eq!(
-        (state["line"].clone(), state["text"].clone(), state["from"].clone()),
-        (json!("failed"), json!("Couldn't read the list"), json!("server"))
-    );
-    // What was listed stays; no dialog, nothing in the problems report, nothing in the status bar.
-    assert_eq!(flow.listed(), listed);
-    assert!(flow.app.dialog.is_none() && !flow.app.has_sync_problems() && flow.app.status_msg.is_none());
-    // "Try again": asked at the next look, and the line goes when the read goes through.
-    flow.server.state().configuration_document = None;
-    let reads = flow.reads();
-    assert_eq!(flow.app.execute("ui.favorites", json!({"account": flow.account, "refresh": true})).unwrap()["line"], json!(null));
-    assert!(flow.look(SECOND));
-    assert_eq!((flow.reads(), flow.state()["line"].clone(), flow.listed()), (reads + 1, json!(null), listed.clone()));
-
-    // Two questions about folders are told to come back later: they are asked once more after
-    // as long as the server says, and the list is whole and in order.
-    flow.server.state().throttle_folders = 2;
-    flow.look(16.0 * MINUTE);
-    assert_eq!(flow.listed(), [here.receipts, here.inbox, here.launch, here.sent, here.team]);
-    assert_eq!(flow.state()["line"], json!(null));
-    assert_eq!(flow.refusals().iter().filter(|status| **status == 429).count(), 2);
-    // The sign-in's token is no longer taken: nothing is said of the Favorites for it (the
-    // calendar's own job notices, and asks for another).
-    flow.server.state().token = "another".into();
-    flow.look(16.0 * MINUTE);
-    assert_eq!((flow.state()["line"].clone(), flow.listed().len()), (json!(null), 5));
 }

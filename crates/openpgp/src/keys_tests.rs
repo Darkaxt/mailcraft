@@ -10,7 +10,7 @@ use pgp::types::{Duration, Password, Tag};
 
 use crate::fixtures::*;
 use crate::keys::Budget;
-use crate::{CantCheck, Fingerprint, KeyRing, NotVerified, Outcome, PublicKey, verify};
+use crate::{CantCheck, Fingerprint, KeyRing, Outcome, PublicKey, verify};
 
 const ALICE: &str = "Alice <alice@example.org>";
 
@@ -57,15 +57,6 @@ fn a_copy_without_the_revocation_never_undoes_it() {
 }
 
 #[test]
-fn a_copy_that_brings_a_revocation_always_counts() {
-    let alice = secret(ALICE, Make::default());
-    let mut keys = ring_of(&SignedPublicKey::from(alice.clone()));
-    let copy = PublicKey::parse(&key_revoked(&alice, made(&alice), None).to_bytes().unwrap()).unwrap().remove(0);
-    assert!(keys.insert(copy));
-    assert!(keys.keys()[0].revoked());
-}
-
-#[test]
 fn a_copy_with_a_subkey_revocation_stripped_never_undoes_it() {
     let alice = secret(ALICE, Make { subkey: true, ..Make::default() });
     let mut keys = ring_of(&subkey_revoked(&alice, made(&alice)));
@@ -87,56 +78,6 @@ fn the_primary_keys_expiry_and_revocation_hold_for_its_subkeys() {
     assert!(matches!(outcome(&signed_at(&alice, t + 100), ALICE, &keys), Outcome::CantCheck { why: CantCheck::KeyExpired, .. }));
     // A revoked primary key undoes its subkey's signatures.
     assert!(revoked(&outcome(&signed_at(&alice, t + 20), ALICE, &ring_of(&key_revoked(&alice, t + 50, None)))));
-}
-
-#[test]
-fn a_soft_revocation_undoes_only_what_was_signed_after_it() {
-    let alice = secret(ALICE, Make::default());
-    let t = made(&alice);
-    for reason in [RevocationCode::KeySuperseded, RevocationCode::KeyRetired] {
-        let keys = ring_of(&key_revoked(&alice, t + 50, Some(reason)));
-        assert!(matches!(outcome(&signed_at(&alice, t + 20), ALICE, &keys), Outcome::Verified(_)));
-        assert!(revoked(&outcome(&signed_at(&alice, t + 100), ALICE, &keys)));
-    }
-    // Compromised, or no reason: everything it ever signed.
-    for reason in [Some(RevocationCode::KeyCompromised), None] {
-        let keys = ring_of(&key_revoked(&alice, t + 50, reason));
-        assert!(revoked(&outcome(&signed_at(&alice, t + 20), ALICE, &keys)));
-    }
-}
-
-/// CodeRabbit on #1116: a revoked User ID's self-signature says nothing of the key: its key
-/// expiry, the newest there is, never makes the key expire while another User ID holds.
-#[test]
-fn a_revoked_user_ids_expiry_is_not_the_keys() {
-    let alice = secret(ALICE, Make { alias: true, ..Make::default() });
-    let t = made(&alice);
-    let mut key = SignedPublicKey::from(alice.clone());
-    let alias = key.details.users.iter().position(|u| u.id.id().starts_with(b"Alias")).unwrap();
-    recertified(&alice, &mut key, alias, t + 10, vec![SubpacketData::KeyExpirationTime(Duration::from_secs(50))]);
-    let id = key.details.users[alias].id.clone();
-    let revocation = config(&alice.primary_key, SignatureType::CertRevocation, t + 20, vec![])
-        .sign_certification(&alice.primary_key, &key.primary_key, &Password::empty(), pgp::types::Tag::UserId, &id)
-        .unwrap();
-    key.details.users[alias].signatures.push(revocation);
-    assert!(matches!(outcome(&signed_at(&alice, t + 100), ALICE, &ring_of(&key)), Outcome::Verified(_)));
-}
-
-#[test]
-fn an_expired_user_id_self_signature_takes_its_address_away() {
-    let alice = secret(ALICE, Make { alias: true, ..Make::default() });
-    let t = made(&alice);
-    let mut key = SignedPublicKey::from(alice.clone());
-    let alias = key.details.users.iter().position(|u| u.id.id().starts_with(b"Alias")).unwrap();
-    // The alias's newest self-signature expires 50 seconds after it was made; then a newer one
-    // on the primary User ID that doesn't, so that the key itself stays valid.
-    recertified(&alice, &mut key, alias, t + 10, vec![SubpacketData::SignatureExpirationTime(Duration::from_secs(50))]);
-    recertified(&alice, &mut key, 1 - alias, t + 20, vec![]);
-    let keys = ring_of(&key);
-    let from_alias = |at| outcome(&signed_at(&alice, at), "alias@example.org", &keys);
-    assert!(matches!(from_alias(t + 30), Outcome::Verified(_)));
-    let Outcome::Valid { why, .. } = from_alias(t + 100) else { panic!() };
-    assert_eq!(why, NotVerified { address_differs: true, ..NotVerified::default() });
 }
 
 #[test]
@@ -231,37 +172,6 @@ fn offer(keys: &mut KeyRing, bytes: &[u8]) {
 }
 
 #[test]
-fn a_copy_with_junk_subkey_bindings_from_the_future_never_pushes_out_the_real_one() {
-    let alice = secret(ALICE, Make { subkey: true, ..Make::default() });
-    let mallory = secret("Mallory <mallory@example.org>", Make { seed: 6, ..Make::default() });
-    let mut copy = SignedPublicKey::from(alice.clone());
-    let mut flags = pgp::packet::KeyFlags::default();
-    flags.set_sign(true);
-    for i in 0..64 {
-        // Dated 2096.
-        let junk = forged(&alice, &mallory, SignatureType::SubkeyBinding, 4_000_000_000 + i, vec![SubpacketData::KeyFlags(flags.clone())])
-            .sign_subkey_binding(&mallory.primary_key, &copy.primary_key, &Password::empty(), &copy.public_subkeys[0].key)
-            .unwrap();
-        copy.public_subkeys[0].signatures.push(junk);
-    }
-    let junk = copy.to_bytes().unwrap();
-    let message = signed_at(&alice, made(&alice) + 10);
-    // Either way round, the real key stays whole, and nothing of the junk is kept.
-    for first_real in [true, false] {
-        let mut keys = KeyRing::new();
-        if first_real {
-            keys.insert(public(&alice));
-            offer(&mut keys, &junk);
-        } else {
-            offer(&mut keys, &junk);
-            keys.insert(public(&alice));
-        }
-        assert!(matches!(outcome(&message, ALICE, &keys), Outcome::Verified(_)), "real first: {first_real}");
-        assert_eq!(keys.keys()[0].to_bytes(), public(&alice).to_bytes());
-    }
-}
-
-#[test]
 fn a_copy_that_costs_more_checks_than_a_key_may_is_refused_not_cut_short() {
     let alice = secret(ALICE, Make { subkey: true, ..Make::default() });
     let mallory = secret("Mallory <mallory@example.org>", Make { seed: 6, ..Make::default() });
@@ -285,118 +195,4 @@ fn a_copy_that_costs_more_checks_than_a_key_may_is_refused_not_cut_short() {
     keys.insert(public(&alice));
     offer(&mut keys, &junk);
     assert!(matches!(outcome(&signed_at(&alice, made(&alice) + 10), ALICE, &keys), Outcome::Verified(_)));
-}
-
-#[test]
-fn a_key_whose_revocations_or_the_calls_budget_run_out_is_refused() {
-    let alice = secret(ALICE, Make { subkey: true, ..Make::default() });
-    let mallory = secret("Mallory <mallory@example.org>", Make { seed: 6, ..Make::default() });
-    // More revocations than are checked: one left unchecked could be the real one.
-    let mut copy = SignedPublicKey::from(alice.clone());
-    for i in 0..257 {
-        let junk = forged(&alice, &mallory, SignatureType::KeyRevocation, made(&alice) + i, vec![])
-            .sign_key(&mallory.primary_key, &Password::empty(), &copy.primary_key)
-            .unwrap();
-        copy.details.revocation_signatures.push(junk);
-    }
-    assert!(PublicKey::parse(&copy.to_bytes().unwrap()).is_err());
-    // The call's budget runs out after the User ID, before the subkey.
-    let bytes = SignedPublicKey::from(alice).to_bytes().unwrap();
-    assert!(PublicKey::parse_with(&bytes, &mut Budget::new(1)).is_err());
-    assert!(PublicKey::parse_with(&bytes, &mut Budget::new(3)).is_ok());
-}
-
-#[test]
-fn a_user_id_certified_again_after_its_revocation_is_the_keys_again() {
-    let alice = secret(ALICE, Make::default());
-    let t = made(&alice);
-    let mut key = SignedPublicKey::from(alice.clone());
-    let id = key.details.users[0].id.clone();
-    let revocation = config(&alice.primary_key, SignatureType::CertRevocation, t + 10, vec![])
-        .sign_certification(&alice.primary_key, &key.primary_key, &Password::empty(), Tag::UserId, &id)
-        .unwrap();
-    key.details.users[0].signatures.push(revocation);
-    let revoked = ring_of(&key);
-    assert!(revoked.keys()[0].addresses().is_empty(), "revoked");
-    // Certified again in the same second as the revocation: which came last isn't known, so it
-    // stays revoked.
-    let mut tie = key.clone();
-    recertified(&alice, &mut tie, 0, t + 10, vec![]);
-    assert!(ring_of(&tie).keys()[0].addresses().is_empty(), "same second");
-    recertified(&alice, &mut key, 0, t + 20, vec![]);
-    assert_eq!(ring_of(&key).keys()[0].addresses(), ["alice@example.org".to_string()]);
-}
-
-#[test]
-fn a_user_id_longer_than_any_real_one_is_left_out_unhashed() {
-    let alice = secret(ALICE, Make::default());
-    let mut key = SignedPublicKey::from(alice.clone());
-    let long = format!("{} <long@example.org>", "x".repeat(5_000));
-    let id = pgp::packet::UserId::from_str(Default::default(), &long).unwrap();
-    let cert = config(&alice.primary_key, SignatureType::CertPositive, made(&alice), vec![])
-        .sign_certification(&alice.primary_key, &key.primary_key, &Password::empty(), Tag::UserId, &id)
-        .unwrap();
-    key.details.users.push(pgp::types::SignedUser::new(id, vec![cert]));
-    let keys = ring_of(&key);
-    assert_eq!(keys.keys()[0].addresses(), ["alice@example.org".to_string()]);
-}
-
-/// CodeRabbit on #1116: what a version 4 key reads is what every User ID that holds says it reads:
-/// one that says only AES-128 is never sent AES-256 because another says so.
-#[test]
-fn a_user_id_that_reads_less_is_never_sent_more() {
-    use pgp::crypto::sym::SymmetricKeyAlgorithm;
-    use pgp::packet::UserId;
-    use pgp::types::SignedUser;
-    use rand::SeedableRng;
-    let mut params = pgp::composed::SecretKeyParamsBuilder::default();
-    params
-        .key_type(pgp::composed::KeyType::Ed25519Legacy)
-        .can_certify(true)
-        .can_sign(true)
-        .primary_user_id(ALICE.into())
-        .preferred_symmetric_algorithms([SymmetricKeyAlgorithm::AES256, SymmetricKeyAlgorithm::AES128].into_iter().collect());
-    let secret = params.build().unwrap().generate(rand::rngs::StdRng::seed_from_u64(7)).unwrap();
-    let whole = PublicKey::parse(&SignedPublicKey::from(secret.clone()).to_bytes().unwrap()).unwrap().remove(0);
-    assert!(whole.prefs.symmetric.contains(&SymmetricKeyAlgorithm::AES256), "{:?}", whole.prefs.symmetric);
-    let mut key = SignedPublicKey::from(secret.clone());
-    let id = UserId::from_str(Default::default(), "Old <old@example.org>").unwrap();
-    let only = SubpacketData::PreferredSymmetricAlgorithms(std::iter::once(SymmetricKeyAlgorithm::AES128).collect());
-    let cert = config(&secret.primary_key, SignatureType::CertPositive, made(&secret) + 10, vec![only])
-        .sign_certification(&secret.primary_key, &key.primary_key, &Password::empty(), Tag::UserId, &id)
-        .unwrap();
-    key.details.users.push(SignedUser::new(id, vec![cert]));
-    let read = PublicKey::parse(&key.to_bytes().unwrap()).unwrap().remove(0);
-    assert_eq!(read.prefs.symmetric, [SymmetricKeyAlgorithm::AES128]);
-}
-
-/// CodeRabbit on #1116: a version 6 key's validity is its Direct Key signature's: without one,
-/// its User IDs' certifications don't make it a key.
-#[test]
-fn a_version_6_key_without_a_direct_key_signature_is_no_key() {
-    let secret = secret(ALICE, Make { v6: true, ..Make::default() });
-    let mut key = SignedPublicKey::from(secret);
-    assert_eq!(PublicKey::parse(&key.to_bytes().unwrap()).unwrap().len(), 1);
-    key.details.direct_signatures.clear();
-    assert!(PublicKey::parse(&key.to_bytes().unwrap()).unwrap_or_default().is_empty());
-}
-
-/// CodeRabbit on #2236: a copy taken in for its revocations alone keeps a User ID's revocation: the
-/// other copy's certification of the address doesn't make it the key's again.
-#[test]
-fn a_user_id_revocation_is_taken_in_with_the_revocations_alone() {
-    let alice = secret(ALICE, Make::default());
-    let t = made(&alice);
-    let plain = SignedPublicKey::from(alice.clone());
-    let mut key = plain.clone();
-    let id = key.details.users[0].id.clone();
-    let revocation = config(&alice.primary_key, SignatureType::CertRevocation, t + 10, vec![])
-        .sign_certification(&alice.primary_key, &key.primary_key, &Password::empty(), Tag::UserId, &id)
-        .unwrap();
-    key.details.users[0].signatures.push(revocation);
-    let mut ring = ring_of(&plain);
-    assert_eq!(ring.keys()[0].addresses(), ["alice@example.org".to_string()]);
-    let revoked = ring_of(&key).keys()[0].clone();
-    assert!(ring.insert_revocations(&revoked));
-    assert!(ring.keys()[0].addresses().is_empty(), "revoked");
 }

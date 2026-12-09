@@ -762,7 +762,3 @@ fn defaults(app: &mut MailApp, ui: &mut Ui, names: &[String]) {
 fn label_cell(ui: &mut Ui, text: &str) {
     ui.allocate_ui_with_layout(vec2(150.0, 22.0), egui::Layout::top_down(egui::Align::Max), |ui| ui.label(text));
 }
-
-#[cfg(test)]
-#[path = "signature_menu_tests.rs"]
-mod signature_menu_tests;

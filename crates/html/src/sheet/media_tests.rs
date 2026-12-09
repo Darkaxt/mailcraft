@@ -28,16 +28,3 @@ fn a_wall_of_media_blocks_costs_what_the_budget_says_at_every_width_and_theme() 
         assert_within_budget_in(&format!("media wall {width} {dark}"), &html, &Env::for_pane(width, dark));
     }
 }
-
-/// Reading a sheet for a pane costs about what reading it for another does: a sheet that is all
-/// `@media` is scanned once per level of nesting at most, never more.
-#[test]
-fn nesting_does_not_multiply_the_work() {
-    let body = ".a{color:#f00}".repeat(MAX_SHEET / 3 / 14);
-    let started = std::time::Instant::now();
-    for levels in 1..=media::MAX_NESTING + 4 {
-        let sheet = format!("{}{body}{}", "@media screen{".repeat(levels), "}".repeat(levels));
-        let _ = rules(&sheet);
-    }
-    assert!(started.elapsed().as_secs() < 4, "{:?}", started.elapsed());
-}

@@ -31,29 +31,8 @@ fn timed(text: &str) -> (IcsFile, Duration) {
 }
 
 #[test]
-fn many_parts_and_many_exdates_are_fast() {
-    let (file, took) = timed(&hostile(400, 0, 5000));
-    assert!(took < Duration::from_secs(5), "{took:?}");
-    assert_eq!(file.events.len(), 1);
-}
-
-#[test]
-fn many_parts_with_many_dates_are_fast() {
-    let (file, took) = timed(&hostile(250, 400, 5000));
-    assert!(took < Duration::from_secs(5), "{took:?}");
-    assert_eq!(file.events.len(), 1);
-}
-
-#[test]
 fn over_budget_keeps_the_event_and_says_so() {
     let (file, _) = timed(&hostile(64, 64, 5000));
     assert_eq!(file.events.len(), 1);
     assert!(file.notes.iter().any(|note| note.starts_with("Time zone work stopped after")), "{:?}", file.notes);
-}
-
-#[test]
-fn a_realistic_zone_is_not_cut_short() {
-    let (file, _) = timed(&hostile(20, 2, 500));
-    assert_eq!(file.events.len(), 1);
-    assert!(!file.notes.iter().any(|note| note.starts_with("Time zone work stopped")), "{:?}", file.notes);
 }

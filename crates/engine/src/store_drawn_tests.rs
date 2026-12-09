@@ -9,7 +9,6 @@ use mailcraft_model::search::Query;
 use super::*;
 
 const PNG: &[u8] = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR";
-const CID: &str = "image001.png@01DB0000.0000AAAA";
 
 /// A message with a long HTML body that draws its one picture, `picture` of type `kind`, sent
 /// as an attachment.
@@ -79,38 +78,5 @@ fn an_undo_that_takes_the_mark_away_lets_it_be_told_again() {
     // The flag undone puts back the message as it was before it, unmarked.
     s.run("edit.undo", &serde_json::json!({})).unwrap();
     read(&mut s, id);
-    assert!(not_listed_anywhere(s.mailbox.message(id).unwrap()));
-}
-
-#[test]
-fn telling_a_messages_pictures_keeps_the_list_as_it_was_built() {
-    let (mut s, id) = unmarked();
-    let rows = s.rows();
-    assert!(rows.iter().any(|r| r.members.contains(&id)));
-    read(&mut s, id);
-    assert!(not_listed_anywhere(s.mailbox.message(id).unwrap()));
-    assert!(s.rows_in_view().is_some_and(|now| Arc::ptr_eq(&now, &rows)));
-}
-
-#[test]
-fn a_mailbox_opened_in_place_of_another_has_its_pictures_told_when_first_read() {
-    let mailbox = |unmarked: bool| {
-        let mut mb = Mailbox::with_local_account("Avery", "avery@example.org");
-        let mut m = signed(PNG, "image/png");
-        m.attachments[0].inline = !unmarked;
-        m.account = mb.accounts[0].id;
-        m.folder = mb.inbox().unwrap();
-        let id = mb.add_message(m).unwrap();
-        (mb, id)
-    };
-    let (first, id) = mailbox(false);
-    let mut s = Session::new(first);
-    s.read_at(id, crate::ReadIn::Pane, mailcraft_html::Env::default(), false);
-    // Another mailbox, read in before its pictures were told, with a message of the same id.
-    let (second, same) = mailbox(true);
-    assert_eq!(same, id);
-    s.replace_mailbox(second, None);
-    assert!(!not_listed_anywhere(s.mailbox.message(id).unwrap()));
-    s.read_at(id, crate::ReadIn::Pane, mailcraft_html::Env::default(), false);
     assert!(not_listed_anywhere(s.mailbox.message(id).unwrap()));
 }

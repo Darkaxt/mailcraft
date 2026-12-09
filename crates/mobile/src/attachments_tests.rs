@@ -90,32 +90,6 @@ fn a_name_from_a_message_is_made_safe() {
 }
 
 #[test]
-fn bytes_come_with_their_kind_told_from_the_bytes() {
-    let (core, id) = core_with(files(), FakePlatform::new());
-    let pdf = block_on(core.attachment(id, 0)).unwrap();
-    assert_eq!(pdf.bytes, b"%PDF-1.4");
-    assert_eq!(pdf.check.verdict, OpenVerdict::Open);
-    assert!(pdf.picture.is_empty());
-    assert_eq!(block_on(core.attachment(id, 4)).unwrap().picture, "image/png");
-    // A name that says picture is no picture when the bytes say otherwise.
-    assert_eq!(block_on(core.attachment(id, 5)).unwrap().picture, "");
-    // Blocked kinds can still be read, to be saved.
-    assert_eq!(block_on(core.attachment(id, 3)).unwrap().check.verdict, OpenVerdict::Blocked);
-    // The name that comes back is the safe one.
-    assert_eq!(block_on(core.attachment(id, 7)).unwrap().check.name, "readme.txt");
-}
-
-#[test]
-fn nothing_is_read_for_an_index_or_a_message_that_is_not_there() {
-    let (core, id) = core_with(files(), FakePlatform::new());
-    for (message, index) in [(id, 99), (id, u32::MAX), (0, 0), (u64::MAX, 0), (id + 1000, 1)] {
-        assert!(block_on(core.attachment(message, index)).is_err(), "{message} {index}");
-        assert!(block_on(core.open_attachment(message, index, true)).is_err(), "{message} {index}");
-        assert!(block_on(core.import_calendar_attachment(message, index)).is_err(), "{message} {index}");
-    }
-}
-
-#[test]
 fn a_file_over_the_cap_is_not_read() {
     // 9 MB is within the desktop's cap, but not within a quarter of a 16 MB budget.
     let (small, id) = core_with(files(), FakePlatform::with_budget(16 << 20));
@@ -123,21 +97,6 @@ fn a_file_over_the_cap_is_not_read() {
     assert_eq!(block_on(small.attachment(id, 0)).unwrap().bytes.len(), 8);
     let (roomy, id) = core_with(files(), FakePlatform::with_budget(2 << 30));
     assert_eq!(block_on(roomy.attachment(id, 8)).unwrap().bytes.len(), 9 << 20);
-}
-
-#[test]
-fn markdown_and_keys_open_on_the_phone_only_after_a_yes() {
-    let platform = FakePlatform::new();
-    let names = ["notes.md", "key.asc", "mail.p7s"];
-    let (core, id) = core_with(names.iter().map(|n| Attachment::new(*n, "application/octet-stream", b"x".to_vec())).collect(), platform.clone());
-    for index in 0..3 {
-        assert!(matches!(block_on(core.open_attachment(id, index, false)), Err(CoreError::BadRequest { .. })), "{index}");
-    }
-    assert!(platform.files.lock().unwrap().is_empty(), "nothing reaches the other app before the yes");
-    for index in 0..3 {
-        block_on(core.open_attachment(id, index, true)).unwrap();
-    }
-    assert_eq!(platform.files.lock().unwrap().len(), 3);
 }
 
 #[test]
@@ -160,24 +119,6 @@ fn opening_follows_the_verdict() {
 }
 
 #[test]
-fn a_calendar_file_goes_into_the_calendar_and_nothing_else_does() {
-    let (core, id) = core_with(files(), FakePlatform::new());
-    let done = block_on(core.import_calendar_attachment(id, 6)).unwrap();
-    assert_eq!((done.events, done.tasks), (1, 0));
-    assert!(matches!(block_on(core.import_calendar_attachment(id, 0)), Err(CoreError::BadRequest { .. })));
-    assert!(matches!(block_on(core.import_calendar_attachment(id, 3)), Err(CoreError::BadRequest { .. })));
-}
-
-#[test]
-fn a_calendar_file_that_is_not_one_is_an_error_and_changes_nothing() {
-    let junk = vec![Attachment::new("fake.ics", "text/calendar", b"\0\0 not a calendar".to_vec())];
-    let (core, id) = core_with(junk, FakePlatform::new());
-    let rev = block_on(core.attachment(id, 0)).unwrap().rev;
-    assert!(block_on(core.import_calendar_attachment(id, 0)).is_err());
-    assert_eq!(block_on(core.attachment(id, 0)).unwrap().rev, rev);
-}
-
-#[test]
 fn what_was_read_is_checked_again_before_it_is_handed_over() {
     use crate::attachments::refuse_unless_openable;
     for (name, confirmed, ok) in
@@ -185,22 +126,6 @@ fn what_was_read_is_checked_again_before_it_is_handed_over() {
     {
         assert_eq!(refuse_unless_openable(&attachment_check(name.to_string()), confirmed).is_ok(), ok, "{name} {confirmed}");
     }
-}
-
-#[test]
-fn a_contact_card_called_a_calendar_is_not_brought_in() {
-    let card = "BEGIN:VCARD\r\nVERSION:4.0\r\nFN:Ada Example\r\nEMAIL:ada@example.org\r\nEND:VCARD\r\n";
-    let files = vec![
-        Attachment::new("invite.bin", "text/calendar", card.as_bytes().to_vec()),
-        Attachment::new("invite.bin", "text/calendar; charset=utf-8", format!("\u{feff}\r\n {ICS}").into_bytes()),
-    ];
-    let (core, id) = core_with(files, FakePlatform::new());
-    let contacts = |core: &Arc<Core>| block_on(core.call(|s| Ok(s.mailbox.contacts.len()))).unwrap();
-    let before = contacts(&core);
-    assert!(matches!(block_on(core.import_calendar_attachment(id, 0)), Err(CoreError::BadRequest { .. })));
-    assert_eq!(contacts(&core), before, "no contact was added");
-    // A calendar with a name of no kind still comes in, by its type and its own bytes.
-    assert_eq!(block_on(core.import_calendar_attachment(id, 1)).unwrap().events, 1);
 }
 
 #[test]

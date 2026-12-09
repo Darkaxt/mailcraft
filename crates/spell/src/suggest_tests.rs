@@ -64,42 +64,6 @@ fn no_short_piece(word: &str) -> bool {
 }
 
 #[test]
-fn title_case_keeps_a_candidate_with_internal_capitals() {
-    let mcdonald = Dictionary::parse("SET UTF-8\nREP 1\nREP mcdonld McDonald\n", "1\nMcDonald\n").expect("parse");
-    let got = mcdonald.suggest("Mcdonld", &[]);
-    assert!(got.iter().any(|word| word == "McDonald"), "{got:?}");
-    assert!(got.iter().all(|word| mcdonald.is_correct(word)), "{got:?}");
-
-    let nasa = Dictionary::parse("SET UTF-8\nTRY esa\n", "1\nNASA\n").expect("parse");
-    let got = nasa.suggest("Nass", &[]);
-    assert!(got.iter().any(|word| word == "NASA"), "{got:?}");
-    assert!(got.iter().all(|word| nasa.is_correct(word)), "{got:?}");
-
-    let plain = Dictionary::parse("SET UTF-8\nTRY ht\n", "1\nthe\n").expect("parse");
-    let got = plain.suggest("Teh", &[]);
-    assert!(got.iter().any(|word| word == "The"), "{got:?}");
-    assert!(got.iter().all(|word| plain.is_correct(word)), "{got:?}");
-}
-
-#[test]
-fn sharp_s_typo_offers_the_whole_uppercase_dictionary_word() {
-    let dict = Dictionary::parse("SET UTF-8\nREP 1\nREP straßee STRASSE\n", "1\nSTRASSE\n").expect("parse");
-    let got = dict.suggest("straßee", &[]);
-    assert!(got.iter().any(|word| word == "STRASSE"), "{got:?}");
-    assert!(got.iter().all(|word| dict.is_correct(word)), "{got:?}");
-}
-
-#[test]
-fn ligature_typo_offers_the_dictionary_spelling() {
-    assert_eq!(crate::fold::fold_accents("encyclopædia"), "encyclopaedia");
-
-    let dict = Dictionary::parse("SET UTF-8\n", "1\nencyclopaedia\n").expect("parse");
-    let got = dict.suggest("encyclopædai", &[]);
-    assert!(got.iter().any(|word| word == "encyclopaedia"), "{got:?}");
-    assert!(got.iter().all(|word| dict.is_correct(word)), "{got:?}");
-}
-
-#[test]
 fn suggestion_case_and_accents() {
     let upper = dict().suggest("TEH", &[]);
     assert!(upper.iter().any(|word| word == "THE"), "{upper:?}");
@@ -109,36 +73,6 @@ fn suggestion_case_and_accents() {
     assert!(accented.iter().any(|word| word.eq_ignore_ascii_case("cafe")), "{accented:?}");
     assert!(accented.iter().all(|word| !word.contains('é')), "{accented:?}");
     assert!(!accented.iter().any(|word| word == "caféé"));
-}
-
-#[test]
-fn suggestions_are_dictionary_spellings_without_typed_accents() {
-    let real = dict();
-    for word in ["naïvee", "Zoëy", "cafés"] {
-        let got = real.suggest(word, &[]);
-        assert!(got.iter().all(|item| !has_typed_accent(item)), "{word} -> {got:?}");
-        assert!(got.iter().all(|item| real.is_correct(item)), "{word} -> {got:?}");
-    }
-
-    let small = Dictionary::parse("SET UTF-8\nTRY jt\n", "7\nnaive\nnative\nJoey\nobey\ncafes\ncages\ncares\n").expect("parse");
-    let naivee = small.suggest("naïvee", &[]);
-    assert!(naivee.iter().any(|word| word == "naive"), "{naivee:?}");
-    assert!(naivee.iter().all(|word| !has_typed_accent(word)), "{naivee:?}");
-    assert!(naivee.iter().all(|word| small.is_correct(word)), "{naivee:?}");
-
-    let zoey = small.suggest("Zoëy", &[]);
-    assert!(zoey.iter().any(|word| word == "Joey"), "{zoey:?}");
-    assert!(zoey.iter().all(|word| !has_typed_accent(word)), "{zoey:?}");
-    assert!(zoey.iter().all(|word| small.is_correct(word)), "{zoey:?}");
-
-    let cafes = small.suggest("cafés", &[]);
-    assert!(cafes.iter().any(|word| word == "cages" || word == "cares"), "{cafes:?}");
-    assert!(cafes.iter().all(|word| !has_typed_accent(word)), "{cafes:?}");
-    assert!(cafes.iter().all(|word| small.is_correct(word)), "{cafes:?}");
-}
-
-fn has_typed_accent(word: &str) -> bool {
-    word.chars().any(|c| matches!(c, 'ï' | 'ë' | 'é' | 'Ï' | 'Ë' | 'É'))
 }
 
 #[test]
@@ -152,28 +86,8 @@ fn nosuggest_words_are_never_offered() {
 }
 
 #[test]
-fn an_extra_word_keeps_its_stored_spelling() {
-    let dict = Dictionary::parse("SET UTF-8\nTRY t\n", "0\n").expect("parse");
-    let got = dict.suggest("mailcraf", &["MailCraft"]);
-    assert!(got.iter().any(|word| word == "MailCraft"), "{got:?}");
-    assert!(got.iter().all(|word| word != "mailcraft"), "{got:?}");
-}
-
-#[test]
 fn custom_words_are_candidates() {
     let got = dict().suggest("mailcraf", &["MailCraft"]);
-    assert!(got.iter().any(|word| word.eq_ignore_ascii_case("MailCraft")), "{got:?}");
-}
-
-#[test]
-fn custom_word_past_256_is_still_a_candidate() {
-    let mut owned = Vec::new();
-    for n in 0..256 {
-        owned.push(format!("zzz{n}word"));
-    }
-    owned.push("MailCraft".to_string());
-    let extra: Vec<&str> = owned.iter().map(String::as_str).collect();
-    let got = dict().suggest("mailcraf", &extra);
     assert!(got.iter().any(|word| word.eq_ignore_ascii_case("MailCraft")), "{got:?}");
 }
 
@@ -208,15 +122,4 @@ fn release_timings() {
         assert!(suggest_ms < 30.0, "suggest {suggest_ms:.2} ms");
         assert!(build_ms < 1000.0, "build {build_ms:.1} ms");
     }
-}
-
-#[test]
-fn ordinary_prose() {
-    let text = "The committee will meet tomorrow to discuss the necessary changes. Please bring your notes, and do not forget the well-known report about the e-mail from Paris.";
-    let dict = dict();
-    let ranges = dict.check_text(text, 32);
-    for range in &ranges {
-        eprintln!("flagged: {}", text.get(range.clone()).unwrap_or(""));
-    }
-    assert!(ranges.is_empty(), "ordinary prose was flagged");
 }

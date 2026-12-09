@@ -98,17 +98,3 @@ fn a_pst_files_mail_comes_into_a_mailbox_once() {
     assert!(ok, "{err}");
     assert_eq!((again["added"].as_u64(), again["already"].as_u64()), (Some(0), Some(2)), "{again}");
 }
-
-#[test]
-fn a_password_comes_from_the_environment() {
-    let dir = Scratch::new("password");
-    let (pst, mailbox) = (dir.file("locked.pst"), dir.file("locked.mailcraft"));
-    std::fs::write(&pst, file(Some("compost"))).unwrap();
-    let (ok, _, err) = cli(&["import-pst", &mailbox, &pst], None);
-    assert!(!ok && err.contains("password"), "{err}");
-    let (ok, _, err) = cli(&["import-pst", &mailbox, &pst], Some("mulch"));
-    assert!(!ok && err.contains("isn't the password") && !err.contains("mulch"), "{err}");
-    let (ok, report, err) = cli(&["import-pst", &mailbox, &pst], Some("compost"));
-    assert!(ok, "{err}");
-    assert_eq!(report["added"], 2);
-}

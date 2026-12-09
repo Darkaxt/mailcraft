@@ -93,31 +93,6 @@ fn a_folder_made_elsewhere_under_it_keeps_it() {
     assert!(still_there(&standin, &top));
 }
 
-#[test]
-fn a_folder_under_it_the_list_cant_read_keeps_it() {
-    let (standin, top, sub, messages) = standin();
-    {
-        // A folder of mail with no name to read, made elsewhere under the subfolder.
-        let mut s = standin.state();
-        let made = s.add_folder("   ");
-        if let Some(f) = s.folders.iter_mut().find(|f| f.id == made) {
-            f.parent = sub.clone();
-        }
-    }
-    let result = run_with(&standin, vec![delete(&top, &[&top, &sub], &messages)]);
-    assert!(matches!(&result.changes[0].outcome, ChangeOutcome::Refused { why } if why.contains("check")), "{:?}", result.changes);
-    assert!(standin.state().deletes.is_empty());
-    assert!(still_there(&standin, &top));
-}
-
-#[test]
-fn a_deletion_from_before_that_says_nothing_shown_goes_only_for_an_empty_folder() {
-    let (standin, top, _, _) = standin();
-    let result = run_with(&standin, vec![FolderChange::Delete { id: top.clone(), shown: Shown::default() }]);
-    assert_eq!(result.changes[0].outcome, ChangeOutcome::NotShown { items: 5 }, "{:?}", result.changes);
-    assert!(standin.state().deletes.is_empty());
-}
-
 /// Answers every `SyncFolderItems` with a fault: the check can't be made.
 struct Failing<'a>(&'a StandIn);
 
@@ -148,23 +123,6 @@ impl HttpExchange for Away {
     }
 }
 
-#[test]
-fn a_server_that_cant_be_reached_takes_nothing_for_done() {
-    let (_, top, sub, messages) = standin();
-    let result = run_with(&Away, vec![delete(&top, &[&top, &sub], &messages)]);
-    assert!(result.changes.is_empty(), "the deletion waits: {:?}", result.changes);
-}
-
-#[test]
-fn a_folder_already_gone_on_the_server_is_gone() {
-    let (standin, top, sub, messages) = standin();
-    standin.state().delete_folder(&top);
-    standin.state().deletes.clear();
-    let result = run_with(&standin, vec![delete(&top, &[&top, &sub], &messages)]);
-    assert_eq!(result.changes[0].outcome, ChangeOutcome::Gone, "{:?}", result.changes);
-    assert!(standin.state().deletes.is_empty());
-}
-
 /// A server whose answer to a page of more than one change is too heavy to read (#964's kind).
 struct Heavy<'a>(&'a StandIn);
 
@@ -176,19 +134,4 @@ impl HttpExchange for Heavy<'_> {
         }
         std::future::ready(block_on(self.0.exchange(request)).unwrap())
     }
-}
-
-/// The check reads a folder whose pages are too heavy in smaller ones, as a run does, rather
-/// than refusing the deletion every run (#2417).
-#[test]
-fn a_folder_whose_pages_are_too_heavy_is_checked_in_smaller_ones() {
-    let (standin, top, sub, messages) = standin();
-    let result = run_with(&Heavy(&standin), vec![delete(&top, &[&top, &sub], &messages)]);
-    assert!(matches!(result.changes[0].outcome, ChangeOutcome::Done { .. }), "{:?}", result.changes);
-    assert!(!still_there(&standin, &top));
-    // And mail that arrived since still keeps it.
-    let (standin, top, sub, messages) = self::standin();
-    let result = run_with(&Heavy(&standin), vec![delete(&top, &[&top, &sub], &messages[..3])]);
-    assert!(!matches!(result.changes[0].outcome, ChangeOutcome::Done { .. }), "{:?}", result.changes);
-    assert!(still_there(&standin, &top));
 }

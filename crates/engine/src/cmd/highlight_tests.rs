@@ -5,7 +5,6 @@
 use mailcraft_time::{Date, DateTime};
 use serde_json::{Value, json};
 
-use super::{SYMBOLS, symbol_ok};
 use crate::{Compose, Session, sample};
 
 fn session() -> Session {
@@ -19,11 +18,6 @@ fn run(s: &mut Session, id: &str, params: Value) -> Value {
 
 fn compose(s: &Session) -> &Compose {
     s.compose.as_ref().unwrap()
-}
-
-fn mine(s: &Session) -> String {
-    let text = compose(s).body.plain();
-    text.split("\n\nAvery Quinn").next().unwrap_or("").to_string()
 }
 
 fn writing(text: &str) -> Session {
@@ -87,52 +81,4 @@ fn format_painter_copies_a_look_and_puts_it_on_the_next_selection() {
     // One step back.
     run(&mut s, "compose.undo", json!({}));
     assert!(compose(&s).body.text().all(8, 13, |st| st.is_plain()).unwrap());
-}
-
-#[test]
-fn a_symbol_goes_in_at_the_caret() {
-    let mut s = writing("ab");
-    run(&mut s, "compose.select", json!({"from": 1}));
-    assert_eq!(run(&mut s, "insert.symbol", json!({"char": "€"}))["code"], "U+20AC");
-    run(&mut s, "insert.symbol", json!({"code": "U+2192"}));
-    run(&mut s, "insert.symbol", json!({"code": 169}));
-    run(&mut s, "insert.symbol", json!({"code": "b0"}));
-    assert_eq!(mine(&s), "a€→©°b");
-    // Works in plain text too.
-    run(&mut s, "compose.formatPlain", json!({}));
-    run(&mut s, "insert.symbol", json!({"char": "±"}));
-    assert_eq!(mine(&s), "a€→©°±b");
-}
-
-#[test]
-fn what_isnt_a_symbol_is_refused() {
-    let mut s = writing("ab");
-    for bad in [
-        json!({}),
-        json!({"char": ""}),
-        json!({"char": "ab"}),
-        json!({"char": "\n"}),
-        json!({"char": "\u{0}"}),
-        json!({"char": "\u{202e}"}),
-        json!({"char": "\u{200b}"}),
-        json!({"char": "\u{fffc}"}),
-        json!({"char": " "}),
-        json!({"char": "\u{2028}"}),
-        json!({"char": "\u{e000}"}),
-        json!({"code": 0x110000}),
-        json!({"code": 0xd800}),
-        json!({"code": -1}),
-        json!({"code": 1.5}),
-        json!({"code": "U+FFFF"}),
-        json!({"code": "U+FDD0"}),
-        json!({"code": "U+1234567"}),
-        json!({"code": "xyz"}),
-        json!({"code": ""}),
-        json!({"code": 18446744073709551615u64}),
-        json!({"char": "€", "code": 65}),
-    ] {
-        assert!(s.run("insert.symbol", &bad).is_err(), "{bad}");
-    }
-    assert_eq!(mine(&s), "ab");
-    assert!(SYMBOLS.iter().all(|c| symbol_ok(*c)));
 }

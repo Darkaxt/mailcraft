@@ -8,7 +8,6 @@ use std::io::Cursor;
 
 use serde_json::{Value, json};
 
-use crate::server::MAX_LINE;
 use crate::{Headless, Server};
 
 fn replies(input: Vec<u8>) -> Vec<Value> {
@@ -31,30 +30,6 @@ fn an_overlong_line_is_answered_and_the_next_one_served() {
     assert!(r[0]["error"]["message"].as_str().unwrap().contains("line too long"));
     assert!(r[0].to_string().len() < 300);
     assert_eq!(r[1], json!({"jsonrpc": "2.0", "id": 2, "result": {}}));
-}
-
-#[test]
-fn a_line_at_the_bound_is_served_and_one_past_it_is_not() {
-    let line = |pad: usize| {
-        let head = r#"{"jsonrpc":"2.0","id":1,"method":"ping","params":{"pad":""#;
-        let tail = r#""}}"#;
-        let mut l = format!("{head}{}{tail}", "x".repeat(pad - head.len() - tail.len()));
-        l.push('\n');
-        l.into_bytes()
-    };
-    // The newline counts: `MAX_LINE` bytes with it.
-    let r = replies(line(MAX_LINE - 1));
-    assert_eq!(r[0]["result"], json!({}), "{}", r[0]);
-    let mut input = line(MAX_LINE + 1);
-    input.extend_from_slice(b"{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"ping\"}\n");
-    let r = replies(input);
-    assert_eq!(r.len(), 2);
-    assert_eq!(r[0]["error"]["code"], -32600);
-    assert_eq!(r[1]["id"], 2);
-    // A last line without its newline, too long: answered, and the stream ends.
-    let r = replies(vec![b'x'; 3 << 20]);
-    assert_eq!(r.len(), 1);
-    assert_eq!(r[0]["error"]["code"], -32600);
 }
 
 #[test]

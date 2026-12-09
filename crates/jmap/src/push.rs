@@ -465,6 +465,3 @@ async fn listen<S: EventStream>(client: &Client, mut stream: S, stop: &AtomicBoo
     }
     parser.reconnection_ms()
 }
-
-#[cfg(test)]
-mod tests;

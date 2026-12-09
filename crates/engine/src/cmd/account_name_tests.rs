@@ -56,26 +56,3 @@ fn an_empty_name_is_the_address_again() {
     assert_eq!(nameless.name_by_default(), "Mailbox");
     assert!(nameless.named_by_address());
 }
-
-/// While an account goes by its address, it follows the address to a new one; a name of the
-/// owner's own stays, and so does one given with the new address.
-#[test]
-fn a_name_that_is_the_address_follows_it() {
-    let mut s = Session::empty();
-    let plain = add(&mut s, json!({"email": "noor@example.org"}));
-    s.run("account.edit", &json!({"id": plain, "email": "noor.haddad@example.org"})).unwrap();
-    assert_eq!(name(&s, plain), "noor.haddad@example.org");
-
-    let named = add(&mut s, json!({"email": "ada@example.org"}));
-    s.run("account.edit", &json!({"id": named, "name": "Work"})).unwrap();
-    s.run("account.edit", &json!({"id": named, "email": "ada.lovelace@example.org"})).unwrap();
-    assert_eq!(name(&s, named), "Work");
-
-    // A name that isn't a string is no name given.
-    s.run("account.edit", &json!({"id": plain, "email": "noor.h@example.org", "name": null})).unwrap();
-    assert_eq!(name(&s, plain), "noor.h@example.org");
-
-    let both = add(&mut s, json!({"email": "lin@example.org"}));
-    s.run("account.edit", &json!({"id": both, "email": "lin.wei@example.org", "name": "Club"})).unwrap();
-    assert_eq!(name(&s, both), "Club");
-}

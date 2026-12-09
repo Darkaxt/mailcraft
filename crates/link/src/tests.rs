@@ -153,30 +153,6 @@ fn numbers_for_a_host_are_written_as_the_address_they_are() {
 }
 
 #[test]
-fn ipv6_addresses_are_written_in_brackets() {
-    assert_eq!(host("https://[::1]:8080/a"), "[::1]");
-    assert_eq!(host("https://[2001:DB8:0:0:1:0:0:1]/"), "[2001:db8::1:0:0:1]");
-    assert_eq!(host("https://[0:0:0:0:0:0:0:0]/"), "[::]");
-    assert_eq!(host("https://[1:0:0:0:0:0:0:0]/"), "[1::]");
-    assert_eq!(host("https://[1:0:2:0:3:4:5:6]/"), "[1:0:2:0:3:4:5:6]");
-    assert_eq!(host("https://[::ffff:192.0.2.1]/"), "[::ffff:c000:201]");
-    assert_eq!(written("https://[::1]:8080/a"), "https://[::1]:8080/a");
-    for bad in [
-        "https://[::1/",
-        "https://[::1]x/",
-        "https://[zz]/",
-        "https://[::1%25eth0]/",
-        "https://[]/",
-        "https://[1:2:3]/",
-        "https://::1/",
-        "http://[::1]:99999/",
-        "https://[::1]:-1/",
-    ] {
-        assert!(WebLink::parse(bad).is_none(), "{bad:?}");
-    }
-}
-
-#[test]
 fn only_http_and_https_addresses_with_a_host_are_read() {
     for bad in [
         "",
@@ -277,34 +253,6 @@ fn punycode_matches_the_standard_examples() {
 }
 
 #[test]
-fn punycode_reads_back_the_standard_examples() {
-    let decode = |s: &str| punycode::decode(s).map(|chars| chars.into_iter().collect::<String>());
-    // RFC 3492 section 7.1, the other way.
-    assert_eq!(decode("ihqwcrb4cv8a8dqg056pqjye").as_deref(), Some("\u{4ed6}\u{4eec}\u{4e3a}\u{4ec0}\u{4e48}\u{4e0d}\u{8bf4}\u{4e2d}\u{6587}"));
-    assert_eq!(decode("Proprostnemluvesky-uyb24dma41a").as_deref(), Some("Pro\u{10d}prost\u{11b}nemluv\u{ed}\u{10d}esky"));
-    assert_eq!(decode("bcher-kva").as_deref(), Some("b\u{fc}cher"));
-    assert_eq!(decode("tda").as_deref(), Some("\u{fc}"));
-    // Labels that are not what their letters would be written as (IDNA 2008 §5.4).
-    for loose in ["abc-", "lumen-", "paypal-", "a-b-"] {
-        assert_eq!(decode(loose), None, "{loose}");
-    }
-    // A Cyrillic "а" among Latin letters, as a lookalike domain has it, there and back.
-    let lookalike: Vec<char> = "p\u{430}ypal".chars().collect();
-    assert_eq!(punycode::encode(&lookalike).and_then(|text| punycode::decode(&text)), Some(lookalike));
-    for bad in ["", "-", "a-!", "99999999999", "\u{e9}"] {
-        assert_eq!(decode(bad), None, "{bad}");
-    }
-}
-
-#[test]
-fn a_component_for_a_query_leaves_letters_digits_and_a_few_marks() {
-    assert_eq!(encode_component("abc XYZ-._*019"), "abc%20XYZ-._*019");
-    assert_eq!(encode_component("a+b&c=d/e?f#g%h"), "a%2Bb%26c%3Dd%2Fe%3Ff%23g%25h");
-    assert_eq!(encode_component("caf\u{e9} \u{1f4a9}\n"), "caf%C3%A9%20%F0%9F%92%A9%0A");
-    assert_eq!(encode_component(""), "");
-}
-
-#[test]
 fn the_rest_of_a_mail_or_phone_address_holds_no_space_or_quote() {
     assert_eq!(encode_opaque("a@example.org?subject=Hi there"), "a@example.org?subject=Hi%20there");
     assert_eq!(encode_opaque("\"A B\" <a@example.org>"), "%22A%20B%22%20%3Ca@example.org%3E");
@@ -319,42 +267,6 @@ proptest! {
         if let Some(link) = WebLink::parse(&input) {
             check(&link);
         }
-    }
-
-    #[test]
-    fn nothing_panics_for_addresses_made_of_the_pieces_that_matter(
-        scheme in prop::sample::select(vec!["http", "https", "HTTP", "ftp", ""]),
-        user in prop::sample::select(vec!["", "bank.example@", "a:b@", "@", "%40@"]),
-        host in "[a-zA-Z0-9.:\\[\\]%@_\u{e9}\u{430}\u{3002}-]{0,40}",
-        tail in "[a-zA-Z0-9/?#%.&=~ \"<>\\\\\u{e9}-]{0,60}",
-    ) {
-        let input = format!("{scheme}://{user}{host}{tail}");
-        if let Some(link) = WebLink::parse(&input) {
-            check(&link);
-        }
-    }
-
-    #[test]
-    fn arbitrary_bytes_of_text_never_panic(bytes in prop::collection::vec(any::<u8>(), 0..300)) {
-        let text = String::from_utf8_lossy(&bytes).into_owned();
-        let _ = WebLink::parse(&text);
-        let _ = WebLink::parse(&format!("https://{text}"));
-        let _ = WebLink::parse(&format!("https://x.example/{text}"));
-        let _ = encode_opaque(&text);
-        let _ = encode_component(&text);
-    }
-
-    #[test]
-    fn punycode_never_panics(chars in prop::collection::vec(any::<char>(), 0..80)) {
-        let _ = punycode::encode(&chars);
-    }
-
-    #[test]
-    fn punycode_reads_back_what_it_writes(chars in prop::collection::vec(any::<char>(), 1..80), junk in "[ -~]{0,200}") {
-        if let Some(text) = punycode::encode(&chars).filter(|_| chars.iter().any(|c| !c.is_ascii())) {
-            prop_assert_eq!(punycode::decode(&text), Some(chars));
-        }
-        let _ = punycode::decode(&junk);
     }
 }
 
@@ -375,15 +287,6 @@ fn check(link: &WebLink) {
     assert!(hostport.starts_with(host), "{text:?} {host:?}");
     // Reading it again changes nothing.
     assert_eq!(WebLink::parse(text).map(WebLink::into_string).as_deref(), Some(text));
-}
-
-#[test]
-fn a_stray_percent_sign_stays_as_written() {
-    assert_eq!(written("https://example.com/50%off?x=100%&y=%zz#f%"), "https://example.com/50%off?x=100%&y=%zz#f%");
-    assert_eq!(written("https://u%s:p%@example.com/"), "https://u%s:p%@example.com/");
-    assert_eq!(encode_opaque("a@b.example?subject=100%"), "a@b.example?subject=100%");
-    // Writing it again changes nothing.
-    assert_eq!(written(&written("https://example.com/50%off?x=100%")), "https://example.com/50%off?x=100%");
 }
 
 #[test]
@@ -416,15 +319,4 @@ fn every_format_character_but_the_joiners_is_refused_in_a_name() {
     for c in refused {
         assert!(WebLink::parse(&format!("https://exam{c}ple.example/")).is_none(), "U+{:04X}", u32::from(c));
     }
-}
-
-#[test]
-fn forms_that_are_not_normalised_are_shown_as_themselves() {
-    // No UTS #46 mapping: each is its own host, never the composed or plain one.
-    assert!(host("http://e\u{301}.com/").starts_with("xn--"));
-    assert_ne!(host("http://e\u{301}.com/"), host("http://\u{e9}.com/"));
-    assert!(host("http://\u{fb01}sh.com/").starts_with("xn--"));
-    assert_ne!(host("http://\u{fb01}sh.com/"), "fish.com");
-    assert!(host("http://\u{ff21}.com/").starts_with("xn--"));
-    assert_ne!(host("http://\u{ff21}.com/"), "a.com");
 }

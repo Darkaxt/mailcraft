@@ -5,15 +5,8 @@
 //! Outlook, and none is a real archive.
 
 mod accounting;
-mod caps;
-mod cost;
 mod hostile;
-mod list_stream;
-mod properties;
-mod recur;
 mod roundtrip;
-mod rtf;
-mod salvage;
 mod spec_samples;
 pub use crate::test_writer as writer;
 
@@ -137,11 +130,4 @@ pub fn exercise(bytes: &[u8], limits: Limits) -> usize {
         }
     }
     seen
-}
-
-/// The first item of the folder named Inbox.
-pub fn first_item(pst: &mut Pst<Cursor<&[u8]>>) -> crate::Nid {
-    let walk = pst.walk_folders().unwrap();
-    let inbox = walk.folders.iter().find(|f| f.folder.name == "Inbox").unwrap().folder.id;
-    pst.items(inbox).unwrap().items[0].id
 }

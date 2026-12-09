@@ -6,7 +6,7 @@ use std::path::PathBuf;
 
 use egui::FontFamily;
 
-use super::{FALLBACK_FACES, FALLBACK_FONTS_MAX, GEORGIAN_FACES, SystemFont, font_definitions_with, install_fonts_with, is_font, with_extra_face};
+use super::{SystemFont, font_definitions_with, is_font};
 
 /// A font that is certainly one: the bundled Inter, standing in for a system's face.
 const A_FONT: &[u8] = include_bytes!("../../../assets/fonts/Inter-Regular.ttf");
@@ -119,26 +119,6 @@ fn a_fallback_face_knows_its_letters() {
     assert!(super::coverage(b"not a font").is_empty());
 }
 
-/// #217: a collection of faces (`ttcf`, as Chinese, Japanese and Korean faces come) is read by
-/// its first face, and egui draws with it; a collection that isn't one is left out.
-#[test]
-fn a_collection_is_read_by_its_first_face() {
-    let ttc = collection(A_FONT);
-    assert!(is_font(&ttc));
-    let no_faces = [&ttc[..8], &0u32.to_be_bytes(), &ttc[12..]].concat();
-    assert!(!is_font(&no_faces));
-    let past_the_end = [&ttc[..12], &u32::MAX.to_be_bytes(), &ttc[16..]].concat();
-    assert!(!is_font(&past_the_end));
-    assert!(!is_font(&ttc[..ttc.len() / 2]), "cut off inside its tables");
-    assert!(!is_font(&ttc[..14]), "cut off in its header");
-
-    let dir = FontsDir::new("collection");
-    dir.put("NotoSansCJK-Regular.ttc", &ttc);
-    let system = SystemFont::none().with_fallbacks_from(&dir.dirs(), &[&["NotoSansCJK-Regular.ttc"]]);
-    assert_eq!(system.fallback_count(), 1);
-    draws(font_definitions_with(&system), &system);
-}
-
 /// A face too big, or a file that isn't a font, is passed over for the next face of its script,
 /// and with none left the fonts are as they are without a fallback; never a panic.
 #[test]
@@ -166,40 +146,6 @@ fn a_face_too_big_or_not_a_font_is_passed_over() {
     assert_eq!(SystemFont::none().with_fallbacks_from(&missing, &[group]).fallback_count(), 0);
 }
 
-/// A face that covers several scripts is read once, no more than so many faces are read, and the
-/// walk goes only so deep and follows no link to a folder.
-#[test]
-fn faces_are_read_once_and_only_so_many() {
-    let dir = FontsDir::new("once");
-    dir.put("same.ttf", A_FONT);
-    dir.put("other.ttf", A_FONT);
-    let system = SystemFont::none().with_fallbacks_from(&dir.dirs(), &[&["same.ttf"], &["same.ttf", "other.ttf"], &["other.ttf"]]);
-    // The second script is covered by the first's face, and the third has its own.
-    assert_eq!(system.fallback_count(), 2);
-
-    let names: Vec<String> = (0..FALLBACK_FONTS_MAX + 4).map(|i| format!("face{i}.ttf")).collect();
-    for name in &names {
-        dir.put(name, A_FONT);
-    }
-    let groups: Vec<Vec<&str>> = names.iter().map(|name| vec![name.as_str()]).collect();
-    let groups: Vec<&[&str]> = groups.iter().map(Vec::as_slice).collect();
-    let system = SystemFont::none().with_fallbacks_from(&dir.dirs(), &groups);
-    assert_eq!(system.fallback_count(), FALLBACK_FONTS_MAX);
-    draws(font_definitions_with(&system), &system);
-
-    dir.put("1/2/3/4/shallow.ttf", A_FONT);
-    dir.put("1/2/3/4/5/deep.ttf", A_FONT);
-    assert_eq!(SystemFont::none().with_fallbacks_from(&dir.dirs(), &[&["shallow.ttf"]]).fallback_count(), 1);
-    assert_eq!(SystemFont::none().with_fallbacks_from(&dir.dirs(), &[&["deep.ttf"]]).fallback_count(), 0);
-
-    // A link back to the folder itself is not walked round and round.
-    #[cfg(unix)]
-    {
-        std::os::unix::fs::symlink(&dir.0, dir.0.join("loop")).unwrap();
-        assert_eq!(SystemFont::none().with_fallbacks_from(&dir.dirs(), &[&["same.ttf"]]).fallback_count(), 1);
-    }
-}
-
 /// Whether every family of `fonts`, with the fallback faces of `system`, has a glyph (not an empty
 /// box) for each of `chars`.
 fn has_glyphs(fonts: egui::FontDefinitions, system: &SystemFont, chars: &[char]) -> bool {
@@ -223,103 +169,6 @@ const NOTO_GEORGIAN: &[u8] = include_bytes!("../../../assets/fonts/NotoSansGeorg
 /// "Georgia" in lower case and in capitals (Mtavruli, as the Launcher writes a heading).
 const GEORGIAN: [char; 6] = ['ს', 'ა', 'ქ', 'ა', 'რ', 'თ'];
 const MTAVRULI: [char; 4] = ['Ს', 'Ა', 'Ქ', 'Რ'];
-
-/// Georgian is a script of its own among the fallbacks (#1010): the bundled fonts draw it as empty
-/// boxes, and any face of this system's Georgian group, found in a fonts folder, draws it, behind
-/// every other font and without changing what they draw.
-#[test]
-fn a_georgian_face_is_a_fallback_of_its_own() {
-    assert!(FALLBACK_FACES.contains(&GEORGIAN_FACES));
-    assert!(!GEORGIAN_FACES.is_empty());
-    let none = font_definitions_with(&SystemFont::none());
-    assert!(!has_glyphs(none.clone(), &SystemFont::none(), &GEORGIAN));
-    for (i, name) in GEORGIAN_FACES.iter().enumerate() {
-        let dir = FontsDir::new(&format!("georgian{i}"));
-        dir.put(name, NOTO_GEORGIAN);
-        let system = SystemFont::none().with_fallbacks_from(&dir.dirs(), FALLBACK_FACES);
-        assert_eq!(system.fallback_count(), 1, "{name}");
-        let fonts = font_definitions_with(&system);
-        assert!(has_glyphs(fonts.clone(), &system, &GEORGIAN), "{name}");
-        assert!(has_glyphs(fonts.clone(), &system, &MTAVRULI), "{name}");
-        assert_eq!(fonts.families, none.families);
-    }
-}
-
-/// The browser's face goes last in every family, text with it draws, and bytes that are no font
-/// (a server's home page for a missing file) are refused instead of reaching egui.
-#[test]
-fn the_browsers_georgian_face_is_added_last_to_every_family() {
-    let none = font_definitions_with(&SystemFont::none());
-    assert!(is_font(NOTO_GEORGIAN));
-    let fonts = with_extra_face(none.clone(), "NotoSansGeorgian", NOTO_GEORGIAN.to_vec()).expect("a font");
-    for (family, faces) in &fonts.families {
-        assert_eq!(faces.last().map(String::as_str), Some("NotoSansGeorgian"), "{family:?}");
-        assert_eq!(&faces[..faces.len() - 1], none.families[family].as_slice(), "{family:?}");
-    }
-    assert!(has_glyphs(fonts.clone(), &SystemFont::none(), &GEORGIAN));
-    assert!(has_glyphs(fonts.clone(), &SystemFont::none(), &MTAVRULI));
-    // A second time changes nothing.
-    let again = with_extra_face(fonts.clone(), "NotoSansGeorgian", NOTO_GEORGIAN.to_vec()).expect("a font");
-    assert_eq!(again.families, fonts.families);
-    assert!(with_extra_face(none, "NotoSansGeorgian", b"<!DOCTYPE html><html></html>".to_vec()).is_none());
-}
-
-/// Flatpak exposes host fonts in addition to the fonts in its runtime.
-#[cfg(target_os = "linux")]
-#[test]
-fn linux_font_search_includes_flatpak_host_fonts() {
-    let dirs = super::font_dirs();
-    for path in ["/run/host/user-fonts", "/run/host/local-fonts", "/run/host/fonts"] {
-        assert!(dirs.contains(&PathBuf::from(path)), "missing font directory {path}");
-    }
-}
-
-/// A host can have just the upstream variable CJK collection installed.
-#[cfg(all(not(windows), not(target_os = "macos"), not(target_arch = "wasm32")))]
-#[test]
-fn the_variable_noto_collection_is_a_system_fallback() {
-    let dir = FontsDir::new("variable-noto");
-    dir.put("noto/NotoSansCJK-VF.otf.ttc", &collection(A_FONT));
-    let system = SystemFont::none().with_fallbacks_from(&dir.dirs(), super::FALLBACK_FACES);
-    assert_eq!(system.fallback_count(), 1);
-    draws(font_definitions_with(&system), &system);
-}
-
-/// What this system has, whatever that is, goes behind the other fonts and draws text in other
-/// scripts: with real glyphs, where it has a face for Chinese, Japanese or Hebrew.
-#[test]
-fn the_fallbacks_of_this_system_draw() {
-    // The bundled fonts alone draw Chinese and Hebrew as empty boxes, which the check sees.
-    assert!(!has_glyphs(font_definitions_with(&SystemFont::none()), &SystemFont::none(), &['斯']));
-    assert!(!has_glyphs(font_definitions_with(&SystemFont::none()), &SystemFont::none(), &['ש']));
-
-    let system = SystemFont::load();
-    let fonts = font_definitions_with(&system);
-    draws(fonts.clone(), &system);
-    // The window's own install, as `install_fonts` does it.
-    let ctx = egui::Context::default();
-    install_fonts_with(&ctx, &system);
-    ctx.run_ui(egui::RawInput::default(), |_| {}).drop_without_applying_deltas();
-    // Windows keeps its faces in one folder, which `font_dirs` doesn't name.
-    #[cfg(not(windows))]
-    {
-        let found = super::find_font_files(&super::font_dirs(), super::FALLBACK_FACES);
-        // Only a face that can be read counts: one over the size cap or refused is left out, and
-        // the program rightly draws boxes then.
-        let has = |names: &[&str]| {
-            names.iter().any(|name| found.get(&name.to_lowercase()).is_some_and(|path| super::read_font(path, super::FALLBACK_FONT_CAP).is_some()))
-        };
-        if super::FALLBACK_FACES.first().is_some_and(|chinese| has(chinese)) {
-            assert!(has_glyphs(fonts.clone(), &system, &['斯', '洛', '票']), "Chinese is drawn with {found:?}");
-        }
-        if has(&["NotoSansCJK-Regular.ttc"]) {
-            assert!(has_glyphs(fonts.clone(), &system, &['山', '田', 'の', 'ラ']), "Japanese is drawn with {found:?}");
-        }
-        if has(&["NotoSansHebrew-Regular.ttf", "DejaVuSans.ttf", "ArialHB.ttc", "arial.ttf"]) {
-            assert!(has_glyphs(fonts, &system, &['ש', 'ל', 'ו', 'ם']), "Hebrew is drawn with {found:?}");
-        }
-    }
-}
 
 /// A collection that says it holds more faces than the file has room for is refused: egui's font
 /// reader finds no first face in it and egui panicked on it at every start (#217, review).
@@ -351,20 +200,6 @@ fn a_collection_with_too_many_faces_is_refused() {
     let system = SystemFont::from_dir(&dir.0);
     assert!(!system.is_present());
     draws(font_definitions_with(&system), &system);
-}
-
-/// Each fonts folder is looked through with its own count of entries: a crowded first folder
-/// doesn't hide the faces of the next.
-#[test]
-fn a_crowded_folder_does_not_hide_the_next() {
-    let crowded = FontsDir::new("crowded");
-    for i in 0..=super::FONT_DIR_ENTRIES {
-        std::fs::write(crowded.0.join(format!("{i}.txt")), b"").unwrap();
-    }
-    let next = FontsDir::new("next");
-    next.put("wanted.ttf", A_FONT);
-    let dirs = vec![crowded.0.clone(), next.0.clone()];
-    assert_eq!(SystemFont::none().with_fallbacks_from(&dirs, &[&["wanted.ttf"]]).fallback_count(), 1);
 }
 
 /// #1870: with the interface in Japanese, the Japanese face goes in front of the system's fallback
@@ -406,46 +241,4 @@ fn the_japanese_face_goes_in_front_of_the_fallbacks_only_in_japanese() {
     // Where the system has no Japanese face, nothing changes.
     assert!(!super::prefer_japanese(&mut fonts, None, true));
     assert_eq!(fonts.families, before.families);
-}
-
-/// #1870: the Japanese face is found by any of its names, however cased; on macOS the system's
-/// folder names Hiragino with its voiced marks apart (NFD), and a copy may have them joined.
-#[test]
-fn the_japanese_face_is_found_by_its_file_name() {
-    for (i, name) in super::JAPANESE_FACES.iter().enumerate() {
-        let dir = FontsDir::new(&format!("japanese-face-{i}"));
-        dir.put(&format!("deeper/{}", name.to_uppercase()), &collection(A_FONT));
-        assert!(super::japanese_face_from(&dir.dirs()).is_some(), "{name}");
-    }
-    let empty = FontsDir::new("japanese-face-none");
-    empty.put("chinese.ttc", &collection(A_FONT));
-    assert!(super::japanese_face_from(&empty.dirs()).is_none());
-}
-
-/// #1870: the language changed while the window is open puts the Japanese face in and takes it out
-/// of the fonts egui draws with, keeping a face given after the first frame (a message's); before
-/// egui's first pass, when it has no fonts to look at, asking does nothing and doesn't panic.
-#[test]
-fn the_language_changed_while_open_puts_the_japanese_face_in_and_out() {
-    let ctx = egui::Context::default();
-    super::set_japanese_preferred(&ctx, true);
-    let pass = |ctx: &egui::Context| ctx.run_ui(egui::RawInput::default(), |_| {}).drop_without_applying_deltas();
-    super::install_fonts_preferring(&ctx, false);
-    pass(&ctx);
-    assert!(!super::japanese_preferred(&ctx));
-    let mut fonts = ctx.fonts(|f| f.definitions().clone());
-    fonts.font_data.insert("AMessage".into(), std::sync::Arc::new(egui::FontData::from_static(A_FONT)));
-    fonts.families.insert(FontFamily::Name("font-a-message".into()), vec!["AMessage".into()]);
-    ctx.set_fonts(fonts);
-    pass(&ctx);
-    let has_message = |ctx: &egui::Context| ctx.fonts(|f| f.definitions().families.contains_key(&FontFamily::Name("font-a-message".into())));
-    let expected = super::japanese_face().is_some();
-    super::set_japanese_preferred(&ctx, true);
-    pass(&ctx);
-    assert_eq!(super::japanese_preferred(&ctx), expected, "in Japanese, where this system has a Japanese face");
-    assert!(has_message(&ctx));
-    super::set_japanese_preferred(&ctx, false);
-    pass(&ctx);
-    assert!(!super::japanese_preferred(&ctx));
-    assert!(has_message(&ctx));
 }

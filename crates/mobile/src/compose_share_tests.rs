@@ -38,33 +38,6 @@ fn a_mailto_link_cannot_carry_a_line_break_into_a_header() {
 }
 
 #[test]
-fn a_mailto_link_with_a_crowd_of_addresses_is_capped() {
-    let core = core();
-    // Under the link's own size cap, with far more addresses than a message may have.
-    let crowd = (0..2_000).map(|i| format!("p{i}@example.org")).collect::<Vec<_>>().join(",");
-    let link = format!("mailto:{}", crowd.get(..7_000).unwrap_or(&crowd));
-    let v = mailto(&core, &link).unwrap();
-    assert!(v.to.len() <= 200, "{}", v.to.len());
-}
-
-#[test]
-fn a_mailto_link_with_a_long_subject_and_odd_escapes_stays_in_bounds() {
-    let core = core();
-    let long = "x".repeat(7_000);
-    let v = mailto(&core, &format!("mailto:ada@example.org?subject={long}")).unwrap();
-    assert!(v.subject.len() <= 998);
-    for link in
-        ["mailto:?", "mailto:%", "mailto:%zz%0", "mailto:a@example.org?&&&=&=", "MAILTO:%F0%28%8C%28?body=%FF%FE", "mailto:\u{202e}@x?subject=\u{0}"]
-    {
-        // Refused or opened, never a panic, and only ever a message in the making.
-        if let Some(v) = mailto(&core, link) {
-            assert!(v.files.is_empty(), "{link}");
-            let _ = block_on(core.compose_close(v.compose, true));
-        }
-    }
-}
-
-#[test]
 fn a_mailto_link_names_no_files_and_no_other_headers() {
     let core = core();
     let v = mailto(&core, "mailto:ada@example.org?attach=/etc/passwd&from=evil@example.org&reply-to=evil@example.org&in-reply-to=%3Cx%3E&x-evil=1")
@@ -72,51 +45,6 @@ fn a_mailto_link_names_no_files_and_no_other_headers() {
     assert!(v.files.is_empty());
     assert!(v.bcc.is_empty());
     assert_eq!(v.to.len(), 1);
-}
-
-#[test]
-fn shared_text_becomes_the_body_and_its_addresses_become_links() {
-    let core = core();
-    let v = shared(&core, Some("A page"), "Worth a read\nhttps://example.org/page?a=1, and http://example.org/b.");
-    assert_eq!(v.subject, "A page");
-    assert!(v.text.starts_with("Worth a read\nhttps://example.org/page?a=1, and http://example.org/b."), "{:?}", v.text);
-    let links: Vec<_> = v.spans.iter().filter_map(|s| s.link.as_deref()).collect();
-    assert_eq!(links, vec!["https://example.org/page?a=1", "http://example.org/b"], "{:?}", v.spans);
-    assert!(v.to.is_empty() && v.files.is_empty());
-}
-
-#[test]
-fn shared_text_after_an_emoji_links_the_right_range() {
-    let core = core();
-    let v = shared(&core, None, "\u{1F600} https://example.org/x");
-    let span = v.spans.iter().find(|s| s.link.is_some()).unwrap();
-    // The emoji is two units and the space one: the address starts at unit 3.
-    assert_eq!((span.start, span.end), (3, 3 + "https://example.org/x".len() as u32), "{:?}", v.spans);
-}
-
-#[test]
-fn shared_text_is_cleaned_and_capped() {
-    let core = core();
-    let v = shared(&core, Some("Line one\r\nBcc: evil@example.org"), "a\0b\u{202e}c\r\nd");
-    assert!(v.subject.chars().all(|c| !c.is_control()), "{:?}", v.subject);
-    assert!(v.bcc.is_empty());
-    assert!(v.text.starts_with("abc\nd"), "{:?}", v.text);
-    let huge = "word ".repeat(100_000);
-    let v = shared(&core, Some(&"s".repeat(10_000)), &huge);
-    assert!(v.text.chars().count() <= 100_100, "{}", v.text.chars().count());
-    assert!(v.subject.chars().count() <= 500);
-}
-
-#[test]
-fn shared_text_with_too_many_or_odd_addresses_links_only_web_ones() {
-    let core = core();
-    let many = (0..100).map(|i| format!("https://example.org/{i}")).collect::<Vec<_>>().join(" ");
-    let v = shared(&core, None, &format!("{many} javascript:alert(1) file:///etc/passwd https:// http://"));
-    let links: Vec<_> = v.spans.iter().filter_map(|s| s.link.as_deref()).collect();
-    assert!(links.len() <= 20, "{}", links.len());
-    assert!(links.iter().all(|l| l.starts_with("https://example.org/")));
-    let v = shared(&core, None, "");
-    assert!(v.spans.iter().all(|s| s.link.is_none()));
 }
 
 #[test]

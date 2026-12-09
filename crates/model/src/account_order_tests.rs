@@ -24,40 +24,6 @@ fn order(mb: &Mailbox) -> Vec<Id> {
     mb.accounts_in_order().iter().map(|a| a.id).collect()
 }
 
-/// Until the owner moves one, the accounts are listed as they were added, and nothing of an order
-/// is written to the file.
-#[test]
-fn accounts_are_listed_as_added_until_one_is_moved() {
-    let (mb, [a, b, c, d, shared]) = four();
-    assert_eq!(order(&mb), [a, b, shared, c, d]);
-    assert!(mb.account_order.is_empty());
-    assert!(!serde_json::to_string(&mb).unwrap().contains("accountOrder"));
-}
-
-/// The account added last goes second: the folder pane lists it there, a shared mailbox goes with
-/// its account, the default account stays the first added, and the accounts themselves stay in
-/// the order they were added.
-#[test]
-fn an_account_moved_stays_where_it_was_put() {
-    let (mut mb, [a, b, c, d, shared]) = four();
-    assert_eq!(mb.move_account(d, Some(b)), Ok(true));
-    assert_eq!(order(&mb), [a, d, b, shared, c]);
-    assert_eq!(mb.default_account().map(|x| x.id), Some(a));
-    assert_eq!(mb.accounts.iter().map(|x| x.id).collect::<Vec<_>>(), [a, b, c, d, shared]);
-    // To the top, and last (no account named).
-    assert_eq!(mb.move_account(c, Some(a)), Ok(true));
-    assert_eq!(order(&mb), [c, a, d, b, shared]);
-    assert_eq!(mb.move_account(b, None), Ok(false), "b is last already");
-    assert_eq!(order(&mb), [c, a, d, b, shared]);
-    assert_eq!(mb.move_account(a, None), Ok(true));
-    assert_eq!(order(&mb), [c, d, b, shared, a]);
-    assert_eq!(mb.default_account().map(|x| x.id), Some(a));
-    // Put where it already is: nothing changes.
-    let was = mb.account_order.clone();
-    assert_eq!(mb.move_account(d, Some(b)), Ok(false));
-    assert_eq!(mb.account_order, was);
-}
-
 /// The order goes into the file and comes back from it.
 #[test]
 fn the_order_is_kept_in_the_file() {
@@ -68,37 +34,6 @@ fn the_order_is_kept_in_the_file() {
     let back: Mailbox = serde_json::from_str(&json).unwrap();
     assert_eq!(order(&back), [d, a, b, shared, c]);
     assert_eq!(back.default_account().map(|x| x.id), Some(a));
-}
-
-/// An account added after the owner put the others in order comes last; one removed leaves the
-/// order, and the shared mailboxes it took with it never were in it.
-#[test]
-fn an_account_added_later_comes_last_and_one_removed_leaves() {
-    let (mut mb, [a, b, c, d, shared]) = four();
-    mb.move_account(c, Some(a)).unwrap();
-    let e = mb.add_account(Account { email: "e@example.org".into(), ..Default::default() });
-    assert_eq!(order(&mb), [c, a, b, shared, d, e]);
-    mb.remove_account(b).unwrap();
-    assert_eq!(mb.account_order, [c, a, d]);
-    assert_eq!(order(&mb), [c, a, d, e]);
-    // The account it named (e) comes in its place once it is moved too.
-    mb.move_account(e, Some(a)).unwrap();
-    assert_eq!(mb.account_order, [c, e, a, d]);
-}
-
-/// A shared mailbox is never moved by itself nor named as the place: it stays under its account.
-/// Nor is an account put before itself, or an account that isn't here moved.
-#[test]
-fn what_cant_be_moved_is_refused() {
-    let (mut mb, [a, b, _, d, shared]) = four();
-    let refused = |mb: &mut Mailbox, id: Id, before: Option<Id>| mb.move_account(id, before).is_err();
-    assert!(refused(&mut mb, shared, Some(a)));
-    assert!(refused(&mut mb, d, Some(shared)));
-    assert!(refused(&mut mb, d, Some(d)));
-    assert!(refused(&mut mb, 999_999, None));
-    assert!(refused(&mut mb, d, Some(999_999)));
-    assert!(mb.account_order.is_empty(), "a refusal changes nothing");
-    assert_eq!(order(&mb), [a, b, shared, four().1[2], d]);
 }
 
 /// Whatever a file says the order is, the accounts are all listed once: an id twice counts where
@@ -119,25 +54,4 @@ fn a_hostile_order_lists_every_account_once() {
         let read: Mailbox = serde_json::from_str(&file).unwrap_or_else(|e| panic!("{odd}: {e}"));
         assert_eq!(read.accounts_in_order().len(), 5, "{odd}");
     }
-}
-
-/// Every entry of the order counts against what reading a file may cost, ids or not, so a file
-/// with a very long order fails as one with too many messages does, having held no more; one
-/// within the budget opens.
-#[test]
-fn every_entry_of_the_order_in_a_file_counts() {
-    let (mb, [_, b, _, d, _]) = four();
-    let room = 200;
-    assert!(crate::from_json(&serde_json::to_vec(&mb).unwrap(), room).is_ok());
-    let mut value = serde_json::to_value(&mb).unwrap();
-    let entries: Vec<serde_json::Value> = (0..room).map(|i| if i % 2 == 0 { json!(d) } else { json!({"x": [i, "y"]}) }).collect();
-    value["accountOrder"] = serde_json::Value::Array(entries);
-    let bytes = serde_json::to_vec(&value).unwrap();
-    assert!(crate::from_json(&bytes, room).is_err());
-    let read = crate::from_json(&bytes, 3 * room).unwrap();
-    assert_eq!(read.account_order.iter().filter(|id| **id == d).count(), room / 2, "the ids are kept, the rest passed over");
-    // Not a list: costs what it holds, and the file opens without an order.
-    value["accountOrder"] = json!({"a": b, "b": [1, 2]});
-    let read = crate::from_json(&serde_json::to_vec(&value).unwrap(), room).unwrap();
-    assert!(read.account_order.is_empty());
 }

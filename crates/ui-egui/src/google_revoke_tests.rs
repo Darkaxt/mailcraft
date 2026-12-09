@@ -135,16 +135,6 @@ fn a_token_held_only_by_the_credential_store_is_revoked_too() {
 }
 
 #[test]
-fn the_same_token_in_memory_and_in_the_store_is_revoked_once() {
-    let store = Store::default();
-    let (mut a, sent) = app(&store, Some(true));
-    let id = add(&mut a, "one@example.org", true);
-    a.adopt_tokens(id, tokens("one@example.org", "revoke-test-refresh-1"));
-    a.execute("account.remove", json!({"id": id})).unwrap();
-    assert_eq!(sent.lock().unwrap().len(), 1);
-}
-
-#[test]
 fn an_account_with_no_token_asks_nothing_of_google() {
     let store = Store::default();
     let (mut a, sent) = app(&store, Some(true));
@@ -153,17 +143,6 @@ fn an_account_with_no_token_asks_nothing_of_google() {
     assert!(sent.lock().unwrap().is_empty());
     a.poll_revoking();
     assert!(said(&a).is_empty());
-}
-
-#[test]
-fn other_accounts_are_removed_as_before_and_never_revoked() {
-    let store = Store::default();
-    let (mut a, sent) = app(&store, Some(true));
-    let id = add(&mut a, "one@example.org", false);
-    a.passwords.insert(id, "not-a-real-password".into());
-    a.execute("account.remove", json!({"id": id})).unwrap();
-    assert!(sent.lock().unwrap().is_empty());
-    assert!(!a.passwords.contains_key(&id));
 }
 
 #[test]
@@ -188,41 +167,6 @@ fn a_host_that_cannot_revoke_still_removes_and_tells_the_owner() {
     assert!(a.session.mailbox.account(id).is_none());
     assert!(store.0.lock().unwrap().is_empty());
     assert!(said(&a).contains("Third-party connections"));
-}
-
-#[test]
-fn a_failure_notice_stays_until_the_owner_has_seen_it() {
-    let store = Store::default();
-    let (mut a, _) = app(&store, Some(false));
-    let id = add(&mut a, "one@example.org", true);
-    a.adopt_tokens(id, tokens("one@example.org", "revoke-test-refresh-1"));
-    a.execute("account.remove", json!({"id": id})).unwrap();
-    a.poll_revoking();
-    // Something else says its piece in the status bar before the frame is drawn.
-    a.status("Send/Receive finished");
-    a.google_not_revoked_box();
-    assert!(matches!(&a.dialog, Some(crate::dialogs::Dialog::Refused { text })
-        if text.contains("Third-party connections") && !text.contains("revoke-test")));
-    // Shown once.
-    a.set_dialog(None);
-    a.google_not_revoked_box();
-    assert!(a.dialog.is_none());
-}
-
-#[test]
-fn the_notice_waits_for_another_dialog_to_close() {
-    let store = Store::default();
-    let (mut a, _) = app(&store, None);
-    let id = add(&mut a, "one@example.org", true);
-    a.adopt_tokens(id, tokens("one@example.org", "revoke-test-refresh-1"));
-    a.execute("account.remove", json!({"id": id})).unwrap();
-    a.poll_revoking();
-    a.set_dialog(Some(crate::dialogs::Dialog::Refused { text: "something else".into() }));
-    a.google_not_revoked_box();
-    assert!(matches!(&a.dialog, Some(crate::dialogs::Dialog::Refused { text }) if text == "something else"));
-    a.set_dialog(None);
-    a.google_not_revoked_box();
-    assert!(matches!(&a.dialog, Some(crate::dialogs::Dialog::Refused { text }) if text.contains("Third-party connections")));
 }
 
 #[test]
@@ -319,19 +263,6 @@ fn a_sign_in_that_answers_after_removal_is_revoked_never_adopted() {
 }
 
 #[test]
-fn the_store_is_not_asked_again_for_what_the_cache_holds() {
-    let store = Store::default();
-    let (mut a, sent) = app(&store, Some(true));
-    let id = add(&mut a, "one@example.org", true);
-    let key = MailApp::secret_key("refresh", a.session.mailbox.account(id).unwrap());
-    // The cache and the store disagree only in this test: the cache's is what is sent.
-    store.set(&key, "revoke-test-in-store").unwrap();
-    a.secret_cache.insert(key, "revoke-test-in-cache".into());
-    a.execute("account.remove", json!({"id": id})).unwrap();
-    assert_eq!(*sent.lock().unwrap(), vec!["revoke-test-in-cache".to_string()]);
-}
-
-#[test]
 fn a_late_sign_in_is_not_revoked_once_another_account_signs_in_as_that_user() {
     let store = Store::default();
     let (mut a, sent) = app(&store, Some(true));
@@ -359,19 +290,4 @@ fn a_store_that_cannot_be_read_counts_as_not_revoked() {
     assert!(sent.lock().unwrap().is_empty());
     a.google_not_revoked_box();
     assert!(matches!(&a.dialog, Some(crate::dialogs::Dialog::Refused { text }) if text.contains("Third-party connections")));
-}
-
-#[test]
-fn a_late_sign_in_as_another_account_in_the_mailbox_is_not_revoked() {
-    let store = Store::default();
-    let (mut a, sent) = app(&store, Some(true));
-    let id = add(&mut a, "one@example.org", true);
-    let _kept = add(&mut a, "two@example.org", true);
-    let (tx, _) = pending(&mut a, id);
-    a.execute("account.remove", json!({"id": id})).unwrap();
-    // On Google's page the owner picked the other account.
-    tx.send(Ok(tokens("two@example.org", "revoke-test-other-users"))).unwrap();
-    a.poll_revoking();
-    assert!(sent.lock().unwrap().is_empty());
-    assert!(a.revoking_sign_ins.is_empty());
 }

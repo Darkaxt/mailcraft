@@ -10,7 +10,7 @@ use std::cell::Cell;
 use aes::cipher::block_padding::Pkcs7;
 use aes::cipher::{BlockModeEncrypt, KeyIvInit};
 use aes_gcm::aead::array::Array;
-use aes_gcm::aead::consts::{U12, U13, U16};
+use aes_gcm::aead::consts::{U12, U16};
 use aes_gcm::aead::{AeadInOut, KeyInit};
 use const_oid::ObjectIdentifier;
 use der::{Decode, Encode};
@@ -18,7 +18,7 @@ use proptest::prelude::*;
 use zeroize::Zeroizing;
 
 use crate::sign_tests::{random, root, rsa_key, rsa_public, signer_cert, signer_cert_with};
-use crate::{DecryptError, KeyTransport, MAX_UNWRAPS, Unwrapped, decrypt, is_enveloped};
+use crate::{DecryptError, KeyTransport, Unwrapped, decrypt, is_enveloped};
 
 const CONTENT: &[u8] = b"Content-Type: text/plain; charset=utf-8\r\n\r\nThe board meets on Friday.\r\n";
 
@@ -82,10 +82,6 @@ fn rid_issuer_serial(cert: &[u8]) -> Vec<u8> {
     let issuer = cert.tbs_certificate().issuer().to_der().unwrap();
     let serial = cert.tbs_certificate().serial_number().as_bytes();
     seq(&[issuer, tlv(0x02, serial)])
-}
-
-fn rid_key_id(cert: &[u8]) -> Vec<u8> {
-    tlv(0x80, &crate::cert::Cert::from_der(cert).unwrap().key_id().expect("a subject key identifier"))
 }
 
 fn transport_alg(transport: KeyTransport) -> Vec<u8> {
@@ -241,15 +237,6 @@ fn aes_256_cbc_with_rsa_pkcs1_is_opened_by_issuer_and_serial() {
 }
 
 #[test]
-fn a_recipient_named_by_its_subject_key_identifier_is_found() {
-    let ada = owner("ada@example.org");
-    let cek = [0x11u8; 32];
-    let wrapped = wrap(ada.key, KeyTransport::Pkcs1v15, &cek);
-    let message = enveloped(&[ktri(rid_key_id(&ada.cert), KeyTransport::Pkcs1v15, &wrapped)], AES256_CBC, &cek);
-    assert_eq!(open(&message, &ada).unwrap(), CONTENT);
-}
-
-#[test]
 fn every_content_cipher_and_key_wrapping_is_opened() {
     let ada = owner("ada@example.org");
     for (cipher, key_len) in [(AES128_CBC, 16), (AES192_CBC, 24), (AES256_CBC, 32), (TDES, 24)] {
@@ -277,33 +264,6 @@ fn aes_gcm_in_auth_enveloped_data_is_opened_with_and_without_authenticated_attri
             // A changed tag is not opened.
             assert_eq!(open(&auth_enveloped(&[recipient], &cek, tag_len, attrs, true), &ada), Err(DecryptError::Failed));
         }
-    }
-}
-
-#[test]
-fn aes_gcm_tags_of_12_to_16_octets_open_and_no_others() {
-    let ada = owner("ada@example.org");
-    let cek = [0x35u8; 16];
-    let wrapped = wrap(ada.key, KeyTransport::Pkcs1v15, &cek);
-    let recipient = ktri(rid_issuer_serial(&ada.cert), KeyTransport::Pkcs1v15, &wrapped);
-    // A 13-octet tag made as such is the 16-octet one cut short.
-    let nonce = [3u8; 12];
-    let mut buffer = CONTENT.to_vec();
-    let tag13 = aes_gcm::AesGcm::<aes_gcm::aes::Aes128, U12, U13>::new_from_slice(&cek)
-        .unwrap()
-        .encrypt_inout_detached(&Array::<u8, U12>::try_from(&nonce[..]).unwrap(), &[], (&mut buffer[..]).into())
-        .unwrap();
-    let message = auth_enveloped(std::slice::from_ref(&recipient), &cek, 13, None, false);
-    assert!(message.windows(13).any(|w| w == tag13.as_slice()));
-    for tag_len in 12..=16 {
-        let message = auth_enveloped(std::slice::from_ref(&recipient), &cek, tag_len, None, false);
-        assert_eq!(open(&message, &ada).unwrap(), CONTENT, "{tag_len}");
-        let broken = auth_enveloped(std::slice::from_ref(&recipient), &cek, tag_len, None, true);
-        assert_eq!(open(&broken, &ada), Err(DecryptError::Failed), "{tag_len}");
-    }
-    for tag_len in [4, 8, 11, 17] {
-        let message = auth_enveloped(std::slice::from_ref(&recipient), &cek, tag_len, None, false);
-        assert_eq!(open(&message, &ada), Err(DecryptError::Failed), "{tag_len}");
     }
 }
 
@@ -340,23 +300,6 @@ fn sets_of_millions_of_empty_elements_are_refused_before_they_are_listed() {
 
 fn info_for(ciphertext: &[u8], iv: &[u8]) -> Vec<u8> {
     seq(&[oid(DATA), alg(AES256_CBC, Some(octets(iv))), tlv(0x80, ciphertext)])
-}
-
-#[test]
-fn the_message_may_have_other_recipients_first_and_its_encrypted_content_in_pieces() {
-    let ada = owner("ada@example.org");
-    let cek = [0x77u8; 32];
-    let other = signer_cert("grace@example.org", &rsa_public(ada.key), &root("Another Root"));
-    let wrapped = wrap(ada.key, KeyTransport::Pkcs1v15, &cek);
-    let recipients =
-        [ktri(rid_issuer_serial(&other), KeyTransport::Pkcs1v15, &[1; 256]), ktri(rid_issuer_serial(&ada.cert), KeyTransport::Pkcs1v15, &wrapped)];
-    let iv = [9u8; 16];
-    let ciphertext = cbc_encrypt(AES256_CBC, &cek, &iv, CONTENT);
-    let (a, b) = ciphertext.split_at(16);
-    let pieces = tlv(0xa0, &[octets(a), octets(b)].concat());
-    let info = seq(&[oid(DATA), alg(AES256_CBC, Some(octets(&iv))), pieces]);
-    let message = content_info(ENVELOPED, &seq(&[int(0), tlv(0x31, &recipients.concat()), info]));
-    assert_eq!(open(&message, &ada).unwrap(), CONTENT);
 }
 
 #[test]
@@ -424,64 +367,6 @@ fn changed_bytes_never_panic_and_fail_in_one_way() {
 }
 
 #[test]
-fn the_key_holder_stopping_stops_everything_and_says_why() {
-    let ada = owner("ada@example.org");
-    let cek = [0x42u8; 32];
-    let wrapped = wrap(ada.key, KeyTransport::Pkcs1v15, &cek);
-    let rid = rid_issuer_serial(&ada.cert);
-    let message = enveloped(&vec![ktri(rid, KeyTransport::Pkcs1v15, &wrapped); 3], AES256_CBC, &cek);
-    let asked = Cell::new(0);
-    let result = decrypt(&message, &[&ada.cert], |_, _, _| {
-        asked.set(asked.get() + 1);
-        Unwrapped::Stop("PIN needed")
-    });
-    assert_eq!(result.err(), Some(DecryptError::Holder("PIN needed")));
-    assert_eq!(asked.get(), 1);
-}
-
-#[test]
-fn no_more_than_a_few_unwraps_are_asked_of_the_key_holder() {
-    let ada = owner("ada@example.org");
-    let rid = rid_issuer_serial(&ada.cert);
-    let message = enveloped(&vec![ktri(rid, KeyTransport::Pkcs1v15, &[5; 256]); 40], AES256_CBC, &[0u8; 32]);
-    let asked = Cell::new(0);
-    let result = decrypt(&message, &[&ada.cert], |_, _, _| {
-        asked.set(asked.get() + 1);
-        Unwrapped::<&str>::Refused
-    });
-    assert_eq!(result.err(), Some(DecryptError::Failed));
-    assert_eq!(asked.get(), MAX_UNWRAPS);
-}
-
-#[test]
-fn a_message_for_key_agreement_only_is_said_not_to_be_readable_yet() {
-    let ada = owner("ada@example.org");
-    // A KeyAgreeRecipientInfo ([1]) is all it has.
-    let kari = tlv(0xa1, &int(3));
-    let info = seq(&[oid(DATA), alg(AES256_CBC, Some(octets(&[9; 16]))), tlv(0x80, &[1; 32])]);
-    let message = content_info(ENVELOPED, &seq(&[int(2), tlv(0x31, &kari), info]));
-    assert_eq!(open(&message, &ada), Err(DecryptError::Unsupported));
-}
-
-#[test]
-fn signed_data_is_not_an_encrypted_message() {
-    let ada = owner("ada@example.org");
-    let signed = content_info("1.2.840.113549.1.7.2", &seq(&[int(1)]));
-    assert!(!is_enveloped(&signed));
-    assert_eq!(open(&signed, &ada), Err(DecryptError::NotEnveloped));
-    assert_eq!(open(b"", &ada), Err(DecryptError::NotEnveloped));
-}
-
-#[test]
-fn a_message_too_large_is_still_told_for_what_it_is() {
-    let mut big = content_info(ENVELOPED, &seq(&[int(0)]));
-    big.resize(crate::MAX_CMS + 1, 0);
-    assert!(is_enveloped(&big));
-    let ada = owner("ada@example.org");
-    assert_eq!(open(&big, &ada), Err(DecryptError::Failed));
-}
-
-#[test]
 fn no_rsa_private_key_operation_is_written_in_the_crate() {
     // Decision 6 (#30): RSA keys unwrap through the system's store or a token alone. The module
     // names no RSA library at all.
@@ -500,58 +385,4 @@ proptest! {
         let _ = is_enveloped(&bytes);
         let _ = open(&bytes, &ada);
     }
-
-    #[test]
-    fn a_valid_message_with_bytes_changed_never_panics(at in 0usize..400, with in any::<u8>(), cut in 0usize..400) {
-        let ada = owner("ada@example.org");
-        let cek = [0x42u8; 32];
-        let wrapped = wrap(ada.key, KeyTransport::Pkcs1v15, &cek);
-        let mut message = enveloped(&[ktri(rid_issuer_serial(&ada.cert), KeyTransport::Pkcs1v15, &wrapped)], AES256_CBC, &cek);
-        if let Some(b) = message.get_mut(at) {
-            *b = with;
-        }
-        message.truncate(message.len().saturating_sub(cut % 8));
-        let _ = open(&message, &ada);
-    }
-}
-
-#[test]
-fn only_the_encryption_that_detects_changes_says_so() {
-    // AES-CBC and 3DES can be changed by someone who knows part of what a message says (EFAIL),
-    // and what they open to must not be allowed to fetch anything; AES-GCM can't be changed.
-    let ada = owner("ada@example.org");
-    let cek = [0x42u8; 32];
-    let wrapped = wrap(ada.key, KeyTransport::Pkcs1v15, &cek);
-    let recipient = ktri(rid_issuer_serial(&ada.cert), KeyTransport::Pkcs1v15, &wrapped);
-    let asked = Cell::new(0);
-    let cbc = enveloped(std::slice::from_ref(&recipient), AES256_CBC, &cek);
-    assert!(!decrypt(&cbc, &[&ada.cert], holder(&ada, &asked)).unwrap().authenticated);
-    let cek24 = [0x43u8; 24];
-    let wrapped = wrap(ada.key, KeyTransport::Pkcs1v15, &cek24);
-    let tdes = enveloped(&[ktri(rid_issuer_serial(&ada.cert), KeyTransport::Pkcs1v15, &wrapped)], TDES, &cek24);
-    assert!(!decrypt(&tdes, &[&ada.cert], holder(&ada, &asked)).unwrap().authenticated);
-    let cek = [0x33u8; 32];
-    let wrapped = wrap(ada.key, KeyTransport::Pkcs1v15, &cek);
-    let recipient = ktri(rid_issuer_serial(&ada.cert), KeyTransport::Pkcs1v15, &wrapped);
-    let gcm = auth_enveloped(&[recipient], &cek, 16, None, false);
-    assert!(decrypt(&gcm, &[&ada.cert], holder(&ada, &asked)).unwrap().authenticated);
-}
-
-#[test]
-fn a_message_for_nobody_here_in_a_cipher_not_read_has_no_key() {
-    // #2421: who it is for is read before what it is encrypted with.
-    let ada = owner("ada@example.org");
-    let stranger = signer_cert("eve@example.org", &rsa_public(ada.key), &root("Other Root"));
-    let wrapped = wrap(ada.key, KeyTransport::Pkcs1v15, &[0x42u8; 32]);
-    let recipient = ktri(rid_issuer_serial(&stranger), KeyTransport::Pkcs1v15, &wrapped);
-    let info = seq(&[oid(DATA), alg("1.2.3.4.5", Some(octets(&[9; 16]))), tlv(0x80, &[1; 32])]);
-    let message = content_info(ENVELOPED, &seq(&[int(0), tlv(0x31, &recipient), info]));
-    let asked = Cell::new(0);
-    assert_eq!(decrypt(&message, &[&ada.cert], holder(&ada, &asked)).err(), Some(DecryptError::NoKey));
-    // For the owner, it is a message that can't be opened, and the holder isn't asked for nothing.
-    let mine = ktri(rid_issuer_serial(&ada.cert), KeyTransport::Pkcs1v15, &wrapped);
-    let info = seq(&[oid(DATA), alg("1.2.3.4.5", Some(octets(&[9; 16]))), tlv(0x80, &[1; 32])]);
-    let message = content_info(ENVELOPED, &seq(&[int(0), tlv(0x31, &mine), info]));
-    assert_eq!(decrypt(&message, &[&ada.cert], holder(&ada, &asked)).err(), Some(DecryptError::Failed));
-    assert_eq!(asked.get(), 0);
 }

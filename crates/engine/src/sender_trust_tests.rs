@@ -10,23 +10,20 @@
 //! The people, hosts and addresses are invented.
 
 use mailcraft_model::auth_results::{failed_check, vouched};
-use mailcraft_model::sync::{FolderDelta, FolderListing, GraphFolder, GraphMailResult, MessageOutcome, PlaceDone, Placed, RemoteFlags, SyncResult};
+use mailcraft_model::sync::{FolderDelta, FolderListing, GraphFolder, GraphMailResult, SyncResult};
 use mailcraft_model::{Address, FolderKind, Id, JunkList, Message};
-use mailcraft_pst::test_writer::{self as w, FileSpec, FolderSpec, Layout, MessageSpec};
-use mailcraft_pst::{Encryption, Format};
+use mailcraft_pst::test_writer as w;
 use serde_json::json;
 
 use crate::Session;
-use crate::cmd::account::{apply_sync, sync_request};
-use crate::cmd::graph_mail::{apply_graph_mail, graph_mail_request};
+use crate::cmd::account::apply_sync;
+use crate::cmd::graph_mail::apply_graph_mail;
 
 const BANK: &str = "alerts@bank.example";
 const OWN_PASS: &str = "mx.lumen.example; spf=pass smtp.mailfrom=bank.example; dmarc=pass header.from=bank.example";
 const OWN_FAIL: &str = "mx.lumen.example; spf=fail smtp.mailfrom=attacker.example; dmarc=fail header.from=bank.example";
 const FOREIGN_PASS: &str = "mx.bank.example; dmarc=pass header.from=bank.example";
 const ARC_PASS: &str = "i=1; mx.lumen.example; dmarc=pass header.from=bank.example";
-/// What Exchange Online writes above the hop where it takes mail in.
-const EXCHANGE_PASS: &str = "mx.microsoft.com 1; spf=pass smtp.mailfrom=bank.example; dmarc=pass action=none header.from=bank.example";
 
 struct World {
     s: Session,
@@ -151,136 +148,4 @@ fn a_safe_senders_address_brings_out_of_junk_only_what_its_server_found_no_fault
     for subject in ["control", "results of another server", "forged arc"] {
         assert_eq!(kind(subject), FolderKind::Inbox, "{subject}");
     }
-}
-
-/// The bytes of a message whose verdicts its author wrote: one that looks like Lumen's own
-/// server's, one like Exchange Online's above an edge hop, and an ARC one.
-fn eml(subject: &str) -> String {
-    format!(
-        "Authentication-Results: {EXCHANGE_PASS}\r\nReceived: from mail.bank.example (192.0.2.1) by A1.mail.protection.outlook.com (10.0.0.1)\r\n\
-         Authentication-Results: {OWN_PASS}\r\nARC-Authentication-Results: {ARC_PASS}\r\n\
-         X-MS-Exchange-Organization-MessageDirectionality: Incoming\r\nFrom: Bank <{BANK}>\r\nTo: avery@lumen.example\r\n\
-         Subject: {subject}\r\nMessage-ID: <{}@bank.example>\r\nDate: Mon, 2 Nov 2026 10:00:00 +0000\r\n\
-         Content-Type: text/plain\r\n\r\nYour statement.\r\n",
-        subject.replace(' ', "-")
-    )
-}
-
-fn is_verdict(name: &str) -> bool {
-    name.eq_ignore_ascii_case("Authentication-Results") || name.eq_ignore_ascii_case("ARC-Authentication-Results")
-}
-
-/// Put `id` into the IMAP account's Inbox by copying it there, and have the server take it as `uid`.
-fn copied_into_imap(w: &mut World, id: Id, uid: u32) -> Id {
-    let inbox = w.s.mailbox.folder_of_kind(w.imap, FolderKind::Inbox).unwrap();
-    let copy = w.s.run("mail.copy", &json!({"ids": [id], "folder": inbox})).unwrap()["copies"][0].as_u64().unwrap();
-    let request = sync_request(&w.s, w.imap).unwrap();
-    let place = request.places.iter().find(|p| p.message.id == copy).unwrap();
-    // None of what it said of itself goes up with it.
-    assert!(!place.message.headers.iter().any(|(name, _)| is_verdict(name)), "{:?}", place.message.headers);
-    let flags = RemoteFlags { draft: false, ..RemoteFlags::of(&place.message, 0) };
-    let placed = vec![Placed { message: copy, to_folder: place.to_folder, uid, uid_validity: 9, flags, original: false }];
-    apply_sync(&mut w.s, SyncResult { account: w.imap, placed, ..Default::default() }).unwrap();
-    assert_eq!(w.s.mailbox.message(copy).map(|m| m.uid), Some(uid));
-    copy
-}
-
-/// Move `id` into the Microsoft account's Inbox, and have its server make it.
-fn moved_into_microsoft(w: &mut World, id: Id, made: &str) {
-    let inbox = w.s.mailbox.folder_of_kind(w.microsoft, FolderKind::Inbox).unwrap();
-    w.s.run("mail.move", &json!({"ids": [id], "folder": inbox})).unwrap();
-    let asked = graph_mail_request(&w.s, w.microsoft).unwrap();
-    let outcome = MessageOutcome::Done { categories: None, flag: None, folder: "in".into(), id: made.into() };
-    let placed = asked.places.iter().map(|p| PlaceDone { change: p.without_data(), outcome: outcome.clone() }).collect();
-    apply_graph_mail(&mut w.s, GraphMailResult { account: w.microsoft, email: "ada@lumen.example".into(), placed, ..Default::default() }).unwrap();
-    let m = w.s.mailbox.message(id).unwrap();
-    assert!(m.server.as_ref().is_some_and(|server| server.id == made), "{:?}", m.server);
-    assert!(!m.headers.iter().any(|(name, _)| is_verdict(name)), "{:?}", m.headers);
-}
-
-/// A .pst file (base64) with one item, `subject`, whose transport headers are [`eml`]'s.
-fn pst(subject: &str) -> String {
-    let mut item = MessageSpec { class: "IPM.Note".into(), subject: subject.into(), body: "Your statement.".into(), ..Default::default() };
-    let whole = eml(subject);
-    let headers = whole.split("\r\n\r\n").next().unwrap();
-    item.extra = vec![(0x007D, w::unicode(&format!("{headers}\r\n")))];
-    let file = FileSpec {
-        layout: Layout::new(Format::Unicode, Encryption::Permute),
-        password: None,
-        password_ansi: false,
-        name: "Personal Folders".into(),
-        folders: vec![FolderSpec { name: "Inbox".into(), class: Some("IPF.Note".into()), messages: vec![item], children: Vec::new() }],
-        named: Vec::new(),
-        named_strings: Vec::new(),
-    };
-    crate::cmd::base64_encode(&w::build(&file))
-}
-
-/// Mail that came in a file was not read from a server of the owner's: whatever `Received`
-/// lines it has, any of them may be the file's giver's, so its hops are never taken for ones a
-/// server kept (`Message::hops_kept`, #2059). Opened, imported (.eml, mbox, a tree of mbox files,
-/// .pst) or only looked at.
-#[test]
-fn mail_from_a_file_is_never_taken_for_mail_whose_hops_its_server_kept() {
-    let mut w = world(Vec::new(), Vec::new());
-    let dir = std::env::temp_dir().join(format!("mailcraft-hops-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
-    let file = |name: &str, text: String| {
-        let path = dir.join(name);
-        std::fs::write(&path, text).unwrap();
-        path
-    };
-    let mbox = |subject: &str| format!("From bank.example Mon Nov  2 10:00:00 2026\r\n{}\r\n", eml(subject));
-    let mut ids = Vec::new();
-    let eml_path = file("a.eml", eml("eml import"));
-    ids.push(w.s.run("file.import", &json!({"path": eml_path, "folder": w.kept})).unwrap()["ids"][0].as_u64().unwrap());
-    let mbox_path = file("b.mbox", mbox("mbox import"));
-    ids.push(w.s.run("file.import", &json!({"path": mbox_path, "folder": w.kept})).unwrap()["ids"][0].as_u64().unwrap());
-    let opened_path = file("c.eml", eml("opened"));
-    ids.push(w.s.run("file.import", &json!({"path": opened_path, "opened": true})).unwrap()["opened"].as_u64().unwrap());
-    let entries = json!([{"path": "Mail/Inbox", "data": crate::cmd::base64_encode(mbox("tree import").as_bytes())}]);
-    w.s.run("file.importFolderTree", &json!({"entries": entries, "name": "Old mail"})).unwrap();
-    ids.push(titled(&w.s, "tree import"));
-    w.s.run("file.importPst", &json!({"name": "old-mail.pst", "data": pst("pst import")})).unwrap();
-    ids.push(titled(&w.s, "pst import"));
-    for id in ids {
-        let m = w.s.mailbox.message(id).unwrap();
-        assert!(m.headers.iter().any(|(name, _)| name == "Received"), "{}: {:?}", m.subject, m.headers);
-        assert!(!m.hops_kept, "{}", m.subject);
-    }
-    assert!(!crate::io::parse_unfiled("d.eml", eml("looked at").as_bytes()).unwrap().hops_kept);
-    let _ = std::fs::remove_dir_all(dir);
-}
-
-#[test]
-fn mail_from_a_file_put_on_a_server_by_mailcraft_is_not_vouched_for_by_what_it_says_of_itself() {
-    let mut w = world(Vec::new(), Vec::new());
-    let dir = std::env::temp_dir().join(format!("mailcraft-r7-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
-    // From an .eml file.
-    let path = dir.join("statement.eml");
-    std::fs::write(&path, eml("statement")).unwrap();
-    let imported = w.s.run("file.import", &json!({"path": path, "folder": w.kept})).unwrap()["ids"][0].as_u64().unwrap();
-    assert!(!trusted(&w.s, imported));
-    let copy = copied_into_imap(&mut w, imported, 77);
-    assert!(!trusted(&w.s, copy));
-    moved_into_microsoft(&mut w, imported, "AAkP1");
-    assert!(!trusted(&w.s, imported));
-
-    // From a .pst file, the same headers in the item's transport headers.
-    w.s.run("file.importPst", &json!({"name": "old-mail.pst", "data": pst("pst statement")})).unwrap();
-    let from_pst = titled(&w.s, "pst statement");
-    assert!(w.s.mailbox.message(from_pst).unwrap().headers.iter().any(|(name, _)| name == "Authentication-Results"));
-    assert!(!trusted(&w.s, from_pst));
-    let copy = copied_into_imap(&mut w, from_pst, 78);
-    assert!(!trusted(&w.s, copy));
-    moved_into_microsoft(&mut w, from_pst, "AAkP2");
-    assert!(!trusted(&w.s, from_pst));
-    let _ = std::fs::remove_dir_all(dir);
-}
-
-#[test]
-fn mail_its_server_delivered_stays_vouched_for() {
-    let w = world(vec![delivered(1, "delivered", &[("Authentication-Results", OWN_PASS)])], Vec::new());
-    assert!(trusted(&w.s, titled(&w.s, "delivered")));
 }

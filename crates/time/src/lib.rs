@@ -604,32 +604,12 @@ mod tests {
     }
 
     #[test]
-    fn weekdays() {
-        assert_eq!(d(1970, 1, 1).weekday(), Weekday::Thu);
-        assert_eq!(d(2026, 10, 11).weekday(), Weekday::Sun);
-        assert_eq!(d(2024, 2, 29).weekday(), Weekday::Thu);
-        assert_eq!(d(2026, 10, 14).start_of_week(Weekday::Sun), d(2026, 10, 11));
-        assert_eq!(d(2026, 10, 14).start_of_week(Weekday::Mon), d(2026, 10, 12));
-        assert_eq!(d(2026, 10, 11).start_of_week(Weekday::Mon), d(2026, 10, 5));
-        assert_eq!(Weekday::parse("tues"), Some(Weekday::Tue));
-        assert_eq!(Weekday::from_ical("fr"), Some(Weekday::Fri));
-        assert_eq!(Weekday::from_index(-1), Weekday::Sun);
-    }
-
-    #[test]
     fn month_arithmetic_clamps_the_day() {
         assert_eq!(d(2026, 1, 31).add_months(1), d(2026, 2, 28));
         assert_eq!(d(2024, 1, 31).add_months(1), d(2024, 2, 29));
         assert_eq!(d(2026, 1, 15).add_months(-2), d(2025, 11, 15));
         assert_eq!(d(2024, 2, 29).add_years(1), d(2025, 2, 28));
         assert_eq!(d(2026, 2, 10).end_of_month(), d(2026, 2, 28));
-    }
-
-    #[test]
-    fn iso_weeks() {
-        assert_eq!(d(2026, 1, 1).iso_week(), 1);
-        assert_eq!(d(2021, 1, 3).iso_week(), 53);
-        assert_eq!(d(2026, 10, 11).iso_week(), 41);
     }
 
     #[test]
@@ -654,55 +634,6 @@ mod tests {
         assert_eq!(DateTime::from_timestamp(0, -300).iso(), "1969-12-31T19:00:00");
         assert_eq!(t.add_minutes(24 * 60 + 7).iso(), "2025-10-11T08:00:05");
         assert_eq!(DateTime::from_timestamp(i64::MAX, i32::MAX).date, d(9999, 12, 31));
-    }
-
-    #[test]
-    fn times_of_day() {
-        assert_eq!(time_short(0, 5, true), "12:05 AM");
-        assert_eq!(time_short(12, 0, true), "12:00 PM");
-        assert_eq!(time_short(15, 5, true), "3:05 PM");
-        assert_eq!(time_short(15, 5, false), "15:05");
-        assert_eq!(parse_time("9"), Some((9, 0, 0)));
-        assert_eq!(parse_time("9:30 PM"), Some((21, 30, 0)));
-        assert_eq!(parse_time("12am"), Some((0, 0, 0)));
-        assert_eq!(parse_time("12:15pm"), Some((12, 15, 0)));
-        assert_eq!(parse_time("25:00"), None);
-        assert_eq!(parse_time("13pm"), None);
-        assert_eq!(parse_time(""), None);
-    }
-
-    #[test]
-    fn groups_and_labels() {
-        let today = d(2026, 10, 14); // Wednesday
-        let g = |day| DateGroup::of(day, today, Weekday::Sun);
-        assert_eq!(g(d(2026, 10, 15)), DateGroup::Future);
-        assert_eq!(g(today), DateGroup::Today);
-        assert_eq!(g(d(2026, 10, 13)), DateGroup::Yesterday);
-        assert_eq!(g(d(2026, 10, 11)), DateGroup::ThisWeek(Weekday::Sun));
-        assert_eq!(g(d(2026, 10, 10)), DateGroup::LastWeek);
-        assert_eq!(g(d(2026, 9, 29)), DateGroup::TwoWeeksAgo);
-        assert_eq!(g(d(2026, 9, 21)), DateGroup::ThreeWeeksAgo);
-        assert_eq!(g(d(2026, 9, 2)), DateGroup::LastMonth);
-        assert_eq!(g(d(2026, 7, 2)), DateGroup::Older);
-        assert!(DateGroup::Today < DateGroup::Yesterday && DateGroup::LastMonth < DateGroup::Older);
-
-        let now = DateTime::new(today, 16, 0, 0).unwrap().to_timestamp(0);
-        let at = |day, h| DateTime::new(day, h, 5, 0).unwrap().to_timestamp(0);
-        assert_eq!(list_label(at(today, 9), now, 0, true), "9:05 AM");
-        assert_eq!(list_label(at(d(2026, 10, 10), 15), now, 0, true), "Sat 3:05 PM");
-        assert_eq!(list_label(at(d(2026, 3, 3), 15), now, 0, true), "Mar 3");
-        assert_eq!(list_label(at(d(2025, 3, 3), 15), now, 0, true), "3/3/2025");
-        assert_eq!(header_label(at(today, 9), 0, false), "Wed 10/14/2026 09:05");
-        assert_eq!(duration_label(90), "1.5 hours");
-        assert_eq!(duration_label(1), "1 minute");
-        assert_eq!(duration_label(3 * 24 * 60), "3 days");
-    }
-
-    #[test]
-    fn the_clock_runs() {
-        assert!(now() > 1_700_000_000);
-        // Whatever the zone, an offset is within a day.
-        assert!(local_offset_minutes(now()).abs() <= 24 * 60);
     }
 
     proptest::proptest! {

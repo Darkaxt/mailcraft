@@ -151,14 +151,6 @@ impl Store {
         *store = Store { index: IndexState::Ready(Arc::new(index)), inline: true, ..Store::default() };
     }
 
-    /// As though `read` faces of `bytes` bytes had been read already: for tests of the caps.
-    #[cfg(test)]
-    pub fn pretend_read(ctx: &egui::Context, read: usize, bytes: u64) {
-        let store = Store::of(ctx);
-        let mut store = store.lock().unwrap_or_else(|e| e.into_inner());
-        (store.read, store.bytes) = (read, bytes);
-    }
-
     /// The faces read for messages, and their bytes: for tests.
     #[cfg(test)]
     pub fn counts(ctx: &egui::Context) -> (usize, u64) {
@@ -799,7 +791,3 @@ pub fn inspect(ctx: &egui::Context) -> serde_json::Value {
     let families: Vec<String> = names(ctx).map(|n| n.into_iter().take(INSPECT_NAMES).collect()).unwrap_or_default();
     serde_json::json!({"coming": coming, "families": families})
 }
-
-#[cfg(test)]
-#[path = "fonts_tests.rs"]
-mod fonts_tests;

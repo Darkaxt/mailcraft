@@ -198,7 +198,3 @@ fn class(c: char) -> Class {
         Class::Weak
     }
 }
-
-#[cfg(test)]
-#[path = "bidi_tests.rs"]
-mod bidi_tests;

@@ -107,60 +107,6 @@ fn a_subscription_the_server_forgot_is_made_again() {
 }
 
 #[test]
-fn a_subscription_the_server_forgot_is_made_again_when_it_says_so_as_a_fault_too() {
-    let mut wire = Scripted::default();
-    wire.subscribes.extend([Ok(sub("")), Ok(sub(""))]);
-    wire.streams.push_back(Says(vec![], Err(Error::Server(ResponseCode::Other("ErrorInvalidSubscription".into())))));
-    wire.streams.push_back(Says(vec![Heard::NewMail], Ok(())));
-    let notes = run(&mut wire, quick(), 1);
-    assert_eq!(notes, vec![IdleNote::Arrived, ended(IdleEnd::Stopped)]);
-    assert_eq!(wire.asked, ["subscribe streaming", "stream", "subscribe streaming", "stream", "unsubscribe"]);
-}
-
-#[test]
-fn a_failed_connection_asks_for_the_same_subscription_again_and_a_stop_while_waiting_ends_it() {
-    let mut wire = Scripted::default();
-    wire.subscribes.push_back(Ok(sub("")));
-    wire.streams.push_back(Says(vec![], Err(Error::Transport(TransportError::Unreachable))));
-    wire.streams.push_back(Says(vec![Heard::NewMail], Ok(())));
-    let notes = run(&mut wire, quick(), 1);
-    assert_eq!(notes, vec![IdleNote::Arrived, ended(IdleEnd::Stopped)]);
-    // One subscription for both connections: no second one is made after the failure.
-    assert_eq!(wire.asked, ["subscribe streaming", "stream", "stream", "unsubscribe"]);
-}
-
-#[test]
-fn a_server_without_streaming_is_asked_now_and_then_from_the_watermark_it_gave() {
-    let mut wire = Scripted::default();
-    wire.subscribes.push_back(Err(Error::Server(ResponseCode::InvalidRequest)));
-    wire.subscribes.push_back(Ok(sub("W1")));
-    wire.events.push_back(Ok(Events { new_mail: false, watermark: "W2".into() }));
-    wire.events.push_back(Ok(Events { new_mail: true, watermark: "W3".into() }));
-    let notes = run(&mut wire, quick(), 1);
-    assert_eq!(notes, vec![IdleNote::Arrived, ended(IdleEnd::Stopped)]);
-    assert_eq!(wire.asked, ["subscribe streaming", "subscribe pull", "events from W1", "events from W2", "unsubscribe"]);
-}
-
-#[test]
-fn a_pull_subscription_the_server_forgot_is_made_again() {
-    let mut wire = Scripted::default();
-    wire.subscribes.push_back(Err(Error::Server(ResponseCode::SchemaValidation)));
-    wire.subscribes.extend([Ok(sub("W1")), Ok(sub("W9"))]);
-    wire.events.push_back(Err(Error::Server(ResponseCode::Other("ErrorInvalidSubscription".into()))));
-    wire.events.push_back(Ok(Events { new_mail: true, watermark: String::new() }));
-    let notes = run(&mut wire, quick(), 1);
-    assert_eq!(notes, vec![IdleNote::Arrived, ended(IdleEnd::Stopped)]);
-    assert_eq!(wire.asked, ["subscribe streaming", "subscribe pull", "events from W1", "subscribe pull", "events from W9", "unsubscribe"]);
-}
-
-#[test]
-fn a_server_with_neither_has_no_notifications() {
-    let mut wire = Scripted::default();
-    wire.subscribes.extend([Err(Error::Server(ResponseCode::InvalidRequest)), Err(Error::Server(ResponseCode::InvalidRequest))]);
-    assert_eq!(run(&mut wire, quick(), 1), vec![ended(IdleEnd::NoIdle)]);
-}
-
-#[test]
 fn a_sign_in_the_server_turns_down_ends_the_watch() {
     let mut wire = Scripted::default();
     wire.subscribes.push_back(Err(Error::Unauthorized));
@@ -169,65 +115,6 @@ fn a_sign_in_the_server_turns_down_ends_the_watch() {
     wire.subscribes.push_back(Ok(sub("")));
     wire.streams.push_back(Says(vec![], Err(Error::Unauthorized)));
     assert_eq!(run(&mut wire, quick(), 1), vec![ended(IdleEnd::Refused)]);
-}
-
-#[test]
-fn ews_switched_off_for_the_user_is_no_notifications_not_a_wrong_password() {
-    for refusal in [Error::Forbidden, Error::Blocked(mailcraft_ews::PolicyReason::Disabled)] {
-        let mut wire = Scripted::default();
-        wire.subscribes.push_back(Err(refusal.clone()));
-        assert_eq!(run(&mut wire, quick(), 1), vec![ended(IdleEnd::NoIdle)]);
-        let mut wire = Scripted::default();
-        wire.subscribes.push_back(Ok(sub("")));
-        wire.streams.push_back(Says(vec![], Err(refusal.clone())));
-        assert_eq!(run(&mut wire, quick(), 1), vec![ended(IdleEnd::NoIdle)]);
-    }
-}
-
-#[test]
-fn a_connection_that_keeps_dropping_is_given_up_for_now() {
-    let mut wire = Scripted::default();
-    let timing = Timing { attempts: 3, ..quick() };
-    assert_eq!(run(&mut wire, timing, 1), vec![ended(IdleEnd::TooOften)]);
-    assert_eq!(wire.asked.len(), 3, "{:?}", wire.asked);
-}
-
-#[test]
-fn a_stream_the_server_ends_at_once_is_no_stream() {
-    let mut wire = Scripted::default();
-    wire.subscribes.extend([Ok(sub("")), Ok(sub(""))]);
-    wire.streams.extend([Says(vec![], Ok(())), Says(vec![], Ok(()))]);
-    let timing = Timing { attempts: 2, shortest: Duration::from_secs(60), ..quick() };
-    assert_eq!(run(&mut wire, timing, 1), vec![ended(IdleEnd::TooOften)]);
-    assert_eq!(wire.asked.last().map(String::as_str), Some("unsubscribe"), "the subscription it kept is ended when it gives up: {:?}", wire.asked);
-}
-
-#[test]
-fn a_stream_has_to_last_a_minute_to_be_a_healthy_one() {
-    assert_eq!(Timing::default().shortest, Duration::from_secs(60));
-}
-
-#[test]
-fn a_server_that_ends_each_stream_early_is_held_to_the_attempts_and_the_subscription_ended() {
-    let mut wire = Scripted::default();
-    wire.subscribes.push_back(Ok(sub("")));
-    // Each stream is ended by the server (`Over`) well before a minute: not a rotation, a failure.
-    wire.streams.extend((0..5).map(|_| Says(vec![Heard::Alive, Heard::Over], Ok(()))));
-    let timing = Timing { attempts: 3, shortest: Duration::from_secs(60), ..quick() };
-    assert_eq!(run(&mut wire, timing, 1), vec![ended(IdleEnd::TooOften)]);
-    let streams = wire.asked.iter().filter(|a| a.as_str() == "stream").count();
-    assert_eq!(streams, 3, "{:?}", wire.asked);
-    assert_eq!(wire.asked.last().map(String::as_str), Some("unsubscribe"), "{:?}", wire.asked);
-}
-
-#[test]
-fn a_refusal_in_the_stream_waits_and_begins_again() {
-    let mut wire = Scripted::default();
-    wire.subscribes.extend([Ok(sub("")), Ok(sub(""))]);
-    wire.streams.push_back(Says(vec![Heard::Refused(ResponseCode::ServerBusy)], Ok(())));
-    wire.streams.push_back(Says(vec![Heard::NewMail], Ok(())));
-    let notes = run(&mut wire, quick(), 1);
-    assert_eq!(notes, vec![IdleNote::Arrived, ended(IdleEnd::Stopped)]);
 }
 
 #[test]

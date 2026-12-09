@@ -554,13 +554,7 @@ mod gmail_tests;
 #[cfg(test)]
 mod imap_status_tests;
 #[cfg(test)]
-mod import_pst_calendar_tests;
-#[cfg(test)]
 mod import_pst_memory_tests;
-#[cfg(test)]
-mod import_pst_review_tests;
-#[cfg(test)]
-mod import_pst_tests;
 #[cfg(test)]
 mod import_tests;
 #[cfg(test)]

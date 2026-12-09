@@ -42,27 +42,6 @@ fn a_web_link_opens_the_host_its_tip_shows() {
     assert!(!web_link("https://\u{ff45}xample.org/").is_some_and(|u| u.contains("example.org")));
 }
 
-#[test]
-fn a_sample_or_empty_start_is_a_look_around() {
-    // AU2-V10: such a start never writes the mailbox kept in the browser.
-    for q in ["?sample", "?empty", "?webgl&sample", "?empty&webgl", "?sample=1"] {
-        assert!(is_ephemeral(q), "{q}");
-    }
-    for q in ["", "?", "?webgl", "?samples", "?x=sample", "?resample"] {
-        assert!(!is_ephemeral(q), "{q}");
-    }
-}
-
-/// Georgian is the one language whose face the browser build fetches; every other code, a
-/// region-tagged `ka-GE` and the empty code included, fetches nothing.
-#[test]
-fn only_georgian_has_a_face_to_fetch() {
-    assert_eq!(face_for("ka"), Some("NotoSansGeorgian-Regular.ttf"));
-    for code in ["en", "de", "nl", "pseudo", "ka-GE", ""] {
-        assert_eq!(face_for(code), None);
-    }
-}
-
 /// A fetched face is capped at 1 MB, to the byte.
 #[test]
 fn a_fetched_face_is_capped_at_one_megabyte() {

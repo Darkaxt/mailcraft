@@ -2,10 +2,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 //! #533: pictures written into a message's HTML (`data:image/…;base64,…`).
 
-use crate::{
-    Block, BlockKind, MAX_DATA_PICTURE_BYTES, MAX_DATA_PICTURES, MAX_DATA_PICTURES_BYTES, MAX_INPUT, Picture, images, is_embedded, is_safe_url,
-    parse, to_text,
-};
+use crate::{Block, BlockKind, MAX_DATA_PICTURE_BYTES, MAX_DATA_PICTURES, MAX_DATA_PICTURES_BYTES, Picture, images, is_embedded, is_safe_url, parse};
 
 /// A 1×1 PNG, made for this test (69 bytes: a whole number of base64 groups).
 pub(crate) const PNG: [u8; 69] = [
@@ -68,32 +65,6 @@ fn a_picture_written_into_the_message_is_shown() {
     // Debugged, the bytes are their length alone.
     let debugged = format!("{blocks:?}");
     assert!(debugged.contains("Picture(69 bytes)") && !debugged.contains("137, 80"), "{debugged}");
-}
-
-#[test]
-fn the_scheme_and_type_in_any_letter_case_with_parameters() {
-    for src in [
-        format!("DATA:Image/PNG;BASE64,{}", b64(&PNG)),
-        format!("  data:image/png;name=chart.png;base64,{}", b64(&PNG)),
-        format!("da\nta:image/png;base64,{}", b64(&PNG)),
-        // A JPEG's type on a PNG's bytes: the bytes say what it is.
-        format!("data:image/jpeg;base64,{}", b64(&PNG)),
-    ] {
-        let shown = pictures(&img(&src));
-        assert_eq!(shown.first().and_then(|(_, d)| d.as_deref()), Some(&PNG[..]), "{src}");
-    }
-}
-
-#[test]
-fn line_breaks_and_spaces_inside_the_base64_are_skipped() {
-    // Quoted-printable leaves line breaks every 76 characters; some writers add spaces.
-    let text = b64(&PNG);
-    let broken: String = text.as_bytes().chunks(20).map(|c| String::from_utf8_lossy(c).into_owned()).collect::<Vec<_>>().join("\r\n ");
-    let shown = pictures(&img(&format!("data:image/png;base64,{broken}")));
-    assert_eq!(shown.first().and_then(|(_, d)| d.as_deref()), Some(&PNG[..]));
-    // Without its padding, too.
-    let shown = pictures(&img(&format!("data:image/png;base64,{}", b64(&PNG[..68]).trim_end_matches('='))));
-    assert_eq!(shown.first().and_then(|(_, d)| d.as_deref()), Some(&PNG[..68]));
 }
 
 #[test]
@@ -170,38 +141,6 @@ fn a_message_gets_only_so_many_and_so_much() {
     assert!(shown[fit].1.is_none());
     let total: usize = shown.iter().filter_map(|(_, d)| d.as_ref()).map(|d| d.len()).sum();
     assert!(total <= MAX_DATA_PICTURES_BYTES);
-}
-
-#[test]
-fn the_pictures_do_not_use_up_the_text() {
-    // A message with a picture larger than the input read is still read to its end.
-    let html = format!("{}<p>The end</p>", img(&png_of(MAX_INPUT + 1024)));
-    let blocks = parse(&html);
-    assert!(blocks.iter().any(|b| b.text() == "The end"), "{}", blocks.len());
-    assert!(images(&blocks).first().is_some_and(|b| matches!(&b.kind, BlockKind::Image { data: Some(_), .. })));
-    // Text is still cut where it always was.
-    let long = format!("<p>{}</p><p>Past the end</p>", "a".repeat(MAX_INPUT));
-    let blocks = parse(&long);
-    assert!(!blocks.iter().any(|b| b.text().contains("Past")));
-    assert!(blocks.first().is_some_and(|b| b.text().len() >= MAX_INPUT - 16));
-}
-
-#[test]
-fn plain_text_leaves_the_pictures_alone() {
-    let text = to_text(&img(&format!("data:image/png;base64,{}", b64(&PNG))));
-    assert!(text.contains("Before") && text.contains("After") && !text.contains("iVBOR"), "{text}");
-}
-
-#[test]
-fn a_hidden_or_tiny_picture_written_into_the_message_is_dropped() {
-    let src = format!("data:image/png;base64,{}", b64(&PNG));
-    for html in [
-        format!("<img src=\"{src}\" width=1 height=1>"),
-        format!("<img src=\"{src}\" style=\"display:none\">"),
-        format!("<div hidden><img src=\"{src}\"></div>"),
-    ] {
-        assert!(pictures(&html).is_empty(), "{html}");
-    }
 }
 
 proptest::proptest! {

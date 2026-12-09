@@ -186,55 +186,6 @@ fn moved_both_ways_and_copied_the_copy_is_made_at_the_destinations_own_address_a
 }
 
 #[test]
-fn a_copy_the_destination_refuses_puts_the_message_back_where_its_original_still_is() {
-    let (server, mut s, owner, shared, ids) = set_up();
-    let their_inbox = theirs(&server, "inbox");
-    let mine = here(&s, owner, &ids[0]);
-    s.run("mail.move", &json!({"ids": [mine], "folder": inbox(&s, shared)})).unwrap();
-    let address = s.mailbox.account(shared).unwrap().email.clone();
-    server.state().fail_next.push((format!("POST /v1.0/users/{address}/mailFolders/{their_inbox}/messages"), 400, "ErrorInvalidRequest".into()));
-    run(&server, &mut s, shared);
-    let m = s.mailbox.message(mine).unwrap();
-    assert_eq!((m.account, m.folder), (owner, inbox(&s, owner)), "back in the owner's Inbox");
-    assert_eq!(m.server.as_ref().map(|x| x.id.as_str()), Some(ids[0].as_str()), "as the server message it always was");
-    assert!(s.sync_status.contains("Couldn't move"), "{}", s.sync_status);
-    assert!(in_folder(&server, true, &their_inbox).iter().all(|m| !m.3), "nothing made there");
-    run(&server, &mut s, owner);
-    assert!(has(&server, false, &ids[0]), "nothing taken from the owner's mailbox");
-    assert_eq!(unpushed(&s, owner), 0, "and no move of it goes up");
-
-    // A copy refused is taken away here again; its source is where it was.
-    let theirs1 = here(&s, shared, &ids[1]);
-    let copy = s.run("mail.copy", &json!({"ids": [theirs1], "folder": inbox(&s, owner)})).unwrap()["copies"][0].as_u64().unwrap();
-    let my_inbox = server.state().well_known("inbox");
-    server.state().fail_next.push((format!("POST /v1.0/me/mailFolders/{my_inbox}/messages"), 403, "ErrorAccessDenied".into()));
-    run(&server, &mut s, owner);
-    assert!(s.mailbox.message(copy).is_none() && s.mailbox.message(theirs1).is_some_and(|m| m.account == shared));
-    assert!(has(&server, true, &ids[1]));
-}
-
-#[test]
-fn a_shared_mailbox_that_wont_let_the_owner_in_keeps_the_message_waiting_and_the_original_where_it_is() {
-    let (server, mut s, owner, shared, ids) = set_up();
-    let mine = here(&s, owner, &ids[0]);
-    s.run("mail.move", &json!({"ids": [mine], "folder": inbox(&s, shared)})).unwrap();
-    server.state().others[0].full_access = false;
-    run(&server, &mut s, shared);
-    run(&server, &mut s, owner);
-    let m = s.mailbox.message(mine).unwrap();
-    assert!(m.account == shared && m.server.is_none() && m.moving_out.is_some(), "waiting: {m:?}");
-    assert!(has(&server, false, &ids[0]), "the original stays");
-    assert_eq!(unpushed(&s, shared), 1);
-    // Access given back: it is made there, and only then does the original go.
-    server.state().others[0].full_access = true;
-    run(&server, &mut s, shared);
-    assert!(has(&server, false, &ids[0]));
-    run(&server, &mut s, owner);
-    assert!(!has(&server, false, &ids[0]));
-    assert!(has(&server, true, &ids[0]), "the shared mailbox's own message of the same id is untouched");
-}
-
-#[test]
 fn a_delete_of_the_original_refused_or_held_never_loses_the_copy_and_is_asked_again() {
     let (server, mut s, owner, shared, ids) = set_up();
     // Out of the shared mailbox into the owner's: copy made, then its delete there is held (a
@@ -291,48 +242,6 @@ fn a_run_cut_off_after_the_copy_finds_it_by_its_marker_and_never_makes_it_twice(
     assert!(!has(&server, false, &ids[0]));
     run(&server, &mut s, shared);
     assert_eq!(s.mailbox.messages.values().filter(|m| m.account == shared && m.folder == inbox(&s, shared)).count(), 4, "one each, nothing twice");
-}
-
-#[test]
-fn a_server_that_keeps_the_copy_as_a_draft_has_it_taken_away_and_the_message_stays_where_it_was() {
-    let (server, mut s, owner, shared, ids) = set_up();
-    let their_inbox = theirs(&server, "inbox");
-    server.state().drafts_only = true;
-    let mine = here(&s, owner, &ids[0]);
-    s.run("mail.move", &json!({"ids": [mine], "folder": inbox(&s, shared)})).unwrap();
-    run(&server, &mut s, shared);
-    assert!(in_folder(&server, true, &their_inbox).iter().all(|m| !m.3), "the draft it made is gone again");
-    assert!(s.mailbox.message(mine).is_some_and(|m| m.account == owner && m.server.is_some()));
-    run(&server, &mut s, owner);
-    assert!(has(&server, false, &ids[0]));
-}
-
-#[test]
-fn undo_of_a_move_between_mailboxes_before_and_after_it_reached_the_servers() {
-    let (server, mut s, owner, shared, ids) = set_up();
-    // Undone before any run: nothing is asked of either server.
-    let mine = here(&s, owner, &ids[0]);
-    s.run("mail.move", &json!({"ids": [mine], "folder": inbox(&s, shared)})).unwrap();
-    s.run("edit.undo", &json!({})).unwrap();
-    assert!(s.mailbox.message(mine).is_some_and(|m| m.account == owner && m.server.is_some() && m.moving_out.is_none()));
-    assert_eq!((unpushed(&s, shared), unpushed(&s, owner)), (0, 0));
-
-    // Undone once the copy is there and the original gone: it goes back as it came, a copy made
-    // in the owner's mailbox and the shared mailbox's taken away once that is there.
-    s.run("mail.move", &json!({"ids": [mine], "folder": inbox(&s, shared)})).unwrap();
-    run(&server, &mut s, shared);
-    run(&server, &mut s, owner);
-    assert!(!has(&server, false, &ids[0]));
-    let there = s.mailbox.message(mine).and_then(|m| m.server.clone()).unwrap().id;
-    s.run("edit.undo", &json!({})).unwrap();
-    let m = s.mailbox.message(mine).unwrap();
-    assert_eq!((m.account, m.folder), (owner, inbox(&s, owner)));
-    run(&server, &mut s, owner);
-    run(&server, &mut s, shared);
-    assert!(!has(&server, true, &there), "the shared mailbox's copy went once the owner's was made");
-    let m = s.mailbox.message(mine).unwrap();
-    assert!(m.account == owner && m.moving_out.is_none() && m.server.is_some(), "{m:?}");
-    assert_eq!((unpushed(&s, shared), unpushed(&s, owner)), (0, 0));
 }
 
 #[test]

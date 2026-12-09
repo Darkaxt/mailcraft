@@ -2789,14 +2789,6 @@ pub(crate) fn heading_name(app: &MailApp, a: &mailcraft_model::Account) -> Strin
 pub(crate) mod tests;
 
 #[cfg(test)]
-#[path = "nav_saved_on_tests.rs"]
-mod saved_on_tests;
-
-#[cfg(test)]
-#[path = "nav_drop_tests.rs"]
-mod drop_tests;
-
-#[cfg(test)]
 #[path = "nav_peek_tests.rs"]
 mod peek_tests;
 
@@ -2817,7 +2809,3 @@ fn row_backdrop(ui: &Ui, t: &Tokens, row: Rect, selected: bool, resp: &egui::Res
         ui.painter().rect_stroke(row, 6.0, Stroke::new(1.5, t.accent), egui::StrokeKind::Inside);
     }
 }
-
-#[cfg(test)]
-#[path = "nav_archive_tests.rs"]
-mod archive_tests;

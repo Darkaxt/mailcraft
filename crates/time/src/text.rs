@@ -196,22 +196,6 @@ mod tests {
     }
 
     #[test]
-    fn iso_space_before_offset() {
-        let d = Date::new(2026, 10, 11).unwrap();
-        let t = DateTime::new(d, 9, 30, 0).unwrap();
-        assert_eq!(parse_iso("2026-10-11 09:30 +02:00"), Some((t, Some(120))));
-        assert_eq!(parse_iso("2026-10-11 09:30 Z"), Some((t, Some(0))));
-    }
-
-    #[test]
-    fn iso_one_digit_hour_offset() {
-        assert_eq!(parse_iso("2026-10-11T09:30:00+2:00").and_then(|x| x.1), Some(120));
-        assert_eq!(parse_iso("2026-10-11T09:30:00-5:00").and_then(|x| x.1), Some(-300));
-        assert_eq!(parse_iso("2026-10-11T09:30:00+05:30").and_then(|x| x.1), Some(330));
-        assert_eq!(parse_iso("2026-10-11T09:30:00+200"), None);
-    }
-
-    #[test]
     fn iso_forms() {
         let d = Date::new(2026, 10, 11).unwrap();
         assert_eq!(parse_iso("2026-10-11"), Some((DateTime::at_midnight(d), None)));

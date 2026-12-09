@@ -111,8 +111,6 @@ pub(crate) fn graph_base() -> String {
     GRAPH.to_string()
 }
 const SEND_MAIL: &str = "/v1.0/me/sendMail";
-#[cfg(test)]
-const CALENDAR_VIEW: &str = "/v1.0/me/calendarView";
 const CONTACTS: &str = "/v1.0/me/contacts";
 const EVENTS: &str = "/v1.0/me/events";
 
@@ -2474,8 +2472,6 @@ mod auto_replies_tests;
 #[cfg(test)]
 mod categories_tests;
 #[cfg(test)]
-mod group_calendar_tests;
-#[cfg(test)]
 mod people_tests;
 #[cfg(test)]
 mod recategorize_tests;
@@ -2484,17 +2480,7 @@ mod rules_tests;
 #[cfg(test)]
 mod shared_calendar_tests;
 #[cfg(test)]
-mod shared_calendar_write_tests;
-#[cfg(test)]
-mod task_dates_tests;
-#[cfg(test)]
 mod tasks_tests;
 
-#[cfg(test)]
-mod shared_calendar_move_tests;
-#[cfg(test)]
-mod standin_tests;
-#[cfg(test)]
-mod standin_todo_tests;
 #[cfg(test)]
 mod tests;

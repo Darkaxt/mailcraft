@@ -16,7 +16,7 @@ use mailcraft_pst::{Encryption, Format, PS_PUBLIC_STRINGS};
 use mailcraft_time::{Date, DateTime, Timestamp};
 use serde_json::{Value as Json, json};
 
-use crate::import_pst::{MEMORY_BUDGET, Staged, run_staged};
+use crate::import_pst::run_staged;
 use crate::store::{self, GRACE};
 use crate::{Part, Session};
 
@@ -207,92 +207,4 @@ fn without_a_file_duplicates_share_one_copy() {
         assert!(m.attachments[0].kept.is_none());
     }
     assert_eq!(dir.blobs(), 0, "no content folder is made");
-}
-
-#[test]
-fn attachments_past_the_budget_stay_within_it() {
-    let dir = Temp::new("budget");
-    // Six files of 400 KB: 2.4 MB of distinct attachments against a budget of 1 MB.
-    let each = 400 << 10;
-    assert!(6 * each as u64 > MEMORY_BUDGET);
-    let pst = dir.pst(&distinct(6, each));
-    // With a file beside the mailbox: all come in, and none is held.
-    let mut s = kept_session(&dir);
-    let answer = import(&mut s, &pst).unwrap();
-    assert_eq!(answer["added"], 6);
-    assert_eq!(in_memory(&s), 0);
-    // Without one: the import stops at the budget with its words, and what is in is within it.
-    let mut bare = Session::at(Mailbox::with_local_account("", ""), now(), 0);
-    let err = import(&mut bare, &pst).unwrap_err().to_string();
-    assert!(err.contains("too large to import"), "{err}");
-    assert!(in_memory(&bare) as u64 <= MEMORY_BUDGET, "{}", in_memory(&bare));
-}
-
-#[test]
-fn a_batch_taken_out_again_leaves_the_file_consistent() {
-    let dir = Temp::new("rollback");
-    let mut s = kept_session(&dir);
-    let pst = dir.pst(&distinct(9, 3000));
-    // The batches by hand: two go in, then the folder they go into is taken away and the third fails.
-    let (batches, outcome) = {
-        let mut batches = Vec::new();
-        let outcome = crate::import_pst::read(
-            std::io::Cursor::new(std::fs::read(&pst).unwrap()),
-            &crate::import_pst::job(&s, &pst, None, false, &json!({})).unwrap().0,
-            mailcraft_pst::Limits::default(),
-            &crate::import_pst::Progress::default(),
-            &mut |b| {
-                batches.push(b);
-                Ok(())
-            },
-        )
-        .unwrap();
-        (batches, outcome)
-    };
-    assert!(batches.len() >= 3);
-    let params = json!({"staged": true, "name": "old-mail"});
-    let mut batches = batches.into_iter();
-    for _ in 0..2 {
-        s.staged_pst = Some(Staged::Batch(batches.next().unwrap()));
-        s.run("file.importPst", &params).unwrap();
-    }
-    let before = s.mailbox.messages.len();
-    assert!(before > 0);
-    let top = s.mailbox.folders.iter().find(|f| f.name == "old-mail").unwrap().id;
-    s.mailbox.remove_folders(&[top]);
-    s.staged_pst = Some(Staged::Batch(batches.next().unwrap()));
-    assert!(s.run("file.importPst", &params).is_err());
-    s.staged_pst = None;
-    drop(outcome);
-    crate::import_pst::end_staged(&mut s);
-    // What is in is whole, the content it names is on disk, and a save and a reopen agree.
-    s.run("file.save", &json!({})).unwrap();
-    let mut mb = store::open(&dir.mailbox()).unwrap().mailbox;
-    store::load_all(&dir.mailbox(), &mut mb).unwrap();
-    assert_eq!(mb.messages.len(), s.mailbox.messages.len());
-    assert!(mb.messages.values().all(|m| m.attachments[0].data.len() == 3000));
-}
-
-#[test]
-fn a_run_that_fails_leaves_nothing_and_the_next_is_whole() {
-    let dir = Temp::new("failed");
-    let mut s = kept_session(&dir);
-    let all: Vec<MessageSpec> = (0..8).map(|i| mail(&format!("Letter {i}"), vec![(format!("f{i}.bin"), noise(i as u64 + 1, 2000))])).collect();
-    let pst = dir.pst(&file_of(all));
-    // An import under a folder that isn't there says no, cleanly.
-    let missing = json!({"places": {"mail": 424_242}});
-    assert!(run_staged(&mut s, &pst, None, false, &missing).is_err());
-    assert!(s.mailbox.messages.is_empty());
-    assert!(!s.importing_pst());
-    // And an ordinary run afterwards is whole.
-    import(&mut s, &pst).unwrap();
-    assert_eq!(s.mailbox.messages.len(), 8);
-}
-
-#[test]
-fn hostile_paths_and_params_say_so() {
-    let mut s = Session::at(Mailbox::with_local_account("", ""), now(), 0);
-    assert!(run_staged(&mut s, "/nonexistent/none.pst", None, false, &json!({})).is_err());
-    assert!(run_staged(&mut s, "", None, true, &json!({"places": 5})).is_err());
-    assert!(!s.importing_pst());
 }

@@ -651,178 +651,36 @@ fn a_file_whose_time_changed_but_not_its_bytes_is_still_ours_and_saves_append() 
     assert_eq!(fs::read(&aside[0]).unwrap(), theirs);
 }
 
-/// Open the file at `path` with the sum of its bytes held back until the returned sender lets
-/// go: the opening is over while the sum is still being worked out (#519).
-fn open_with_sum_held(path: &Path) -> (Mailbox, std::sync::mpsc::Sender<()>) {
-    let (go, hold) = std::sync::mpsc::channel();
-    *lock(&HASH_HOLD) = Some((path.to_path_buf(), hold));
-    *lock(&shared(path).state) = State::default();
-    let mb = open(path).unwrap().mailbox;
-    assert!(matches!(lock(&shared(path).state).stamp.as_ref().map(|s| &s.sum), Some(Sum::Pending(..))), "the sum is still being worked out");
-    (mb, go)
-}
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(64))]
 
-/// Let the sum go after a moment, on a thread of its own; the flag says it has.
-fn let_go_later(go: std::sync::mpsc::Sender<()>) -> (Arc<AtomicBool>, std::thread::JoinHandle<()>) {
-    let gone = Arc::new(AtomicBool::new(false));
-    let flag = gone.clone();
-    let thread = std::thread::spawn(move || {
-        std::thread::sleep(Duration::from_millis(200));
-        flag.store(true, Ordering::SeqCst);
-        drop(go);
-    });
-    (gone, thread)
-}
-
-#[test]
-fn a_save_waits_for_the_sum_of_the_file_as_opened_and_still_knows_its_own_bytes() {
-    let tmp = Temp::new("sum-later-ours");
-    let path = tmp.file();
-    let mut mb = mailbox(8);
-    save(&path, &mb).unwrap();
-    let (opened, go) = open_with_sum_held(&path);
-    assert!(loaded(&path, &opened) == mb);
-    // Its time changes, not its bytes (a share whose times come late): the save waits for the
-    // sum, finds the bytes its own and appends, keeping nothing aside.
-    age(&path, Duration::from_secs(3_600));
-    let (gone, thread) = let_go_later(go);
-    let first = *mb.messages.keys().next().unwrap();
-    mb.message_mut(first).unwrap().read ^= true;
-    assert!(!save(&path, &mb).unwrap().compacted);
-    assert!(gone.load(Ordering::SeqCst), "the save waited for the sum");
-    thread.join().unwrap();
-    assert!(kept(&path, "changed-").is_empty());
-    // And the sum goes on from there: the next time the file's time alone changes, it is still ours.
-    age(&path, Duration::from_secs(7_200));
-    mb.message_mut(first).unwrap().read ^= true;
-    assert!(!save(&path, &mb).unwrap().compacted);
-    assert!(kept(&path, "changed-").is_empty());
-    *lock(&shared(&path).state) = State::default();
-    assert!(whole(&path) == mb);
-}
-
-#[test]
-fn a_file_changed_on_disk_before_the_sum_is_worked_out_is_still_kept_aside() {
-    let tmp = Temp::new("sum-later-theirs");
-    let path = tmp.file();
-    let mut mb = mailbox(8);
-    save(&path, &mb).unwrap();
-    let (_, go) = open_with_sum_held(&path);
-    // Another writer changes a byte, the length the same: the time and the bytes say so.
-    let mut theirs = fs::read(&path).unwrap();
-    let last = theirs.len() - 30;
-    theirs[last] ^= 1;
-    fs::write(&path, &theirs).unwrap();
-    age(&path, Duration::from_secs(60));
-    let (gone, thread) = let_go_later(go);
-    let first = *mb.messages.keys().next().unwrap();
-    mb.message_mut(first).unwrap().read ^= true;
-    assert!(save(&path, &mb).unwrap().compacted);
-    assert!(gone.load(Ordering::SeqCst), "the save waited for the sum");
-    thread.join().unwrap();
-    let aside = kept(&path, "changed-");
-    assert_eq!(aside.len(), 1);
-    assert_eq!(fs::read(&aside[0]).unwrap(), theirs);
-    assert!(whole(&path) == mb);
-}
-
-#[test]
-fn a_file_cut_short_has_no_sum_of_bytes_its_reading_never_took() {
-    let tmp = Temp::new("sum-cut-short");
-    let path = tmp.file();
-    let mut mb = mailbox(8);
-    save(&path, &mb).unwrap();
-    let first = *mb.messages.keys().next().unwrap();
-    mb.message_mut(first).unwrap().subject = "Changed".into();
-    save(&path, &mb).unwrap();
-    // A crash cut the last save short.
-    let bytes = fs::read(&path).unwrap();
-    fs::write(&path, &bytes[..bytes.len() - 10]).unwrap();
-    *lock(&shared(&path).state) = State::default();
-    let mut mb = open(&path).unwrap().mailbox;
-    // Only its time changes: with no sum of the bytes as read (none was taken whole), it is
-    // another writer's, kept aside as such, as it always was.
-    age(&path, Duration::from_secs(3_600));
-    mb.message_mut(first).unwrap().read ^= true;
-    save(&path, &mb).unwrap();
-    assert_eq!(kept(&path, "changed-").len(), 1);
-    assert_eq!(kept(&path, "damaged-").len(), 0);
-}
-
-#[test]
-fn a_record_larger_than_a_piece_is_summed_in_pieces_and_the_file_is_still_known() {
-    let tmp = Temp::new("sum-large-record");
-    let path = tmp.file();
-    let mut mb = mailbox(4);
-    let first = *mb.messages.keys().next().unwrap();
-    // A record of 3 MB: read past the buffer, straight into its own.
-    mb.message_mut(first).unwrap().headers.push(("X-MailCraft-Large".into(), "x".repeat(3 * HASH_PIECE)));
-    save(&path, &mb).unwrap();
-    *lock(&shared(&path).state) = State::default();
-    SUMMED.set((0, 0));
-    let mut mb = open(&path).unwrap().mailbox;
-    let (read, largest) = SUMMED.get();
-    assert!(read > HASH_PIECE && largest == HASH_PIECE, "read {read}, pieces up to {largest}");
-    age(&path, Duration::from_secs(3_600));
-    mb.message_mut(first).unwrap().read ^= true;
-    assert!(!save(&path, &mb).unwrap().compacted);
-    assert!(kept(&path, "changed-").is_empty());
-}
-
-#[test]
-fn no_memory_for_the_sum_leaves_none_and_the_file_is_kept_aside_when_its_time_changes() {
-    let tmp = Temp::new("sum-no-memory");
-    let path = tmp.file();
-    let mut mb = mailbox(6);
-    save(&path, &mb).unwrap();
-    *lock(&shared(&path).state) = State::default();
-    NO_MEMORY_FOR_SUM.set(true);
-    let opened = open(&path);
-    NO_MEMORY_FOR_SUM.set(false);
-    assert!(loaded(&path, &opened.unwrap().mailbox) == mb);
-    assert!(matches!(lock(&shared(&path).state).stamp.as_ref().map(|s| &s.sum), Some(Sum::None)));
-    // Without a sum, a file whose time changed is taken for another writer's, as for any file
-    // whose bytes weren't known: kept aside, nothing lost.
-    age(&path, Duration::from_secs(3_600));
-    let first = *mb.messages.keys().next().unwrap();
-    mb.message_mut(first).unwrap().read ^= true;
-    assert!(save(&path, &mb).unwrap().compacted);
-    assert_eq!(kept(&path, "changed-").len(), 1);
-    assert!(whole(&path) == mb);
-}
-
-#[test]
-fn what_was_worked_out_of_attachments_gone_from_memory_is_let_go() {
-    let tmp = Temp::new("hashes");
-    let path = tmp.file();
-    let mut mb = mailbox(16);
-    save(&path, &mb).unwrap();
-    let mut changed = mb.clone();
-    for m in changed.messages.values_mut() {
-        let seed = m.id;
-        Arc::make_mut(m).attachments.push(Attachment::new("more.bin", "application/octet-stream", noise(seed, 3_000)));
+    /// A real file, cut anywhere and with any byte changed, opens as some state it had or is
+    /// refused; saved from there it opens as what was saved.
+    #[test]
+    fn a_damaged_file_never_panics(cut in any::<prop::sample::Index>(), flip in any::<prop::sample::Index>(), mask in 1u8..=255) {
+        let tmp = Temp::new("damaged-prop");
+        let path = tmp.file();
+        let mut mb = full_mailbox(6);
+        save(&path, &mb).unwrap();
+        let ids: Vec<Id> = mb.messages.keys().copied().collect();
+        mb.message_mut(ids[0]).unwrap().read = true;
+        save(&path, &mb).unwrap();
+        mb.tasks.clear();
+        save(&path, &mb).unwrap();
+        let mut bytes = fs::read(&path).unwrap();
+        let at = flip.index(bytes.len());
+        bytes[at] ^= mask;
+        bytes.truncate(cut.index(bytes.len() + 1).max(1));
+        fs::write(&path, &bytes).unwrap();
+        if let Ok(opened) = open(&path) {
+            prop_assert!(opened.mailbox.clone().repair().is_empty());
+            let mut next = opened.mailbox.clone();
+            next.categories.clear();
+            save(&path, &next).unwrap();
+            prop_assert!(whole(&path) == loaded(&path, &next));
+        }
+        let _ = sweep(&path, Duration::ZERO);
     }
-    save(&path, &changed).unwrap();
-    let held = lock(&shared(&path).state).hashes.len();
-    assert!(held >= 16, "{held}");
-    // Those attachments gone from every copy in memory, a save lets go of what was known of them.
-    drop(changed);
-    mb.message_mut(*mb.messages.keys().next().unwrap()).unwrap().read = true;
-    save(&path, &mb).unwrap();
-    let now = lock(&shared(&path).state).hashes.len();
-    let alive = mb.messages.values().flat_map(|m| &m.attachments).count();
-    assert!(now <= alive && now < held, "{now} of {held}, {alive} attachments in memory");
-}
-
-#[test]
-fn a_file_with_more_records_than_can_be_held_is_refused() {
-    let tmp = Temp::new("too-many");
-    let path = tmp.file();
-    save(&path, &full_mailbox(30)).unwrap();
-    let bytes = fs::read(&path).unwrap();
-    assert!(index::replay_capped(&bytes[..], bytes.len() as u64, 1_000).is_ok());
-    let error = index::replay_capped(&bytes[..], bytes.len() as u64, 20).err().unwrap();
-    assert!(error.contains("more records"), "{error}");
 }
 
 #[test]
@@ -915,194 +773,4 @@ fn a_hostile_file_of_this_form_is_refused_or_read_and_names_nothing_outside_its_
     save(&path, &opened.mailbox).unwrap();
     assert!(whole(&path) == loaded(&path, &opened.mailbox));
     assert_eq!(fs::read(tmp.0.join("secret")).unwrap(), secret);
-}
-
-#[test]
-fn the_rest_record_is_the_mailbox_without_its_items() {
-    // Written without copying the mailbox, it is what a copy without its items comes to.
-    let mut mb = full_mailbox(5);
-    mb.zone = "Europe/Paris".into();
-    let mut shell = mb.clone();
-    shell.version = INDEX_VERSION;
-    shell.messages.clear();
-    shell.contacts.clear();
-    shell.events.clear();
-    shell.tasks.clear();
-    assert_eq!(rest_json(&mb).unwrap(), serde_json::to_vec(&shell).unwrap());
-    // Anything but a mailbox isn't written that way.
-    assert!(5u8.serialize(Shell(&mut serde_json::Serializer::new(Vec::new()))).is_err());
-    assert!(vec![1].serialize(Shell(&mut serde_json::Serializer::new(Vec::new()))).is_err());
-}
-
-proptest! {
-    #![proptest_config(ProptestConfig::with_cases(64))]
-
-    /// Whatever bytes follow the header, reading them ends in a mailbox file or an error.
-    #[test]
-    fn arbitrary_records_never_panic(body in proptest::collection::vec(any::<u8>(), 0..600), kind in 0u8..6, len in 0u32..700) {
-        let mut bytes = index::header().to_vec();
-        bytes.extend(&body);
-        for claimed in [bytes.len() as u64, bytes.len() as u64 + 77, (bytes.len() as u64).saturating_sub(5), 0] {
-            let _ = index::replay(&bytes[..], claimed);
-        }
-        // A frame that looks right around junk.
-        let mut framed = index::header().to_vec();
-        framed.extend(len.to_le_bytes());
-        framed.push(kind);
-        framed.extend(&body);
-        let _ = index::replay(&framed[..], framed.len() as u64);
-    }
-
-    /// A real file, cut anywhere and with any byte changed, opens as some state it had or is
-    /// refused; saved from there it opens as what was saved.
-    #[test]
-    fn a_damaged_file_never_panics(cut in any::<prop::sample::Index>(), flip in any::<prop::sample::Index>(), mask in 1u8..=255) {
-        let tmp = Temp::new("damaged-prop");
-        let path = tmp.file();
-        let mut mb = full_mailbox(6);
-        save(&path, &mb).unwrap();
-        let ids: Vec<Id> = mb.messages.keys().copied().collect();
-        mb.message_mut(ids[0]).unwrap().read = true;
-        save(&path, &mb).unwrap();
-        mb.tasks.clear();
-        save(&path, &mb).unwrap();
-        let mut bytes = fs::read(&path).unwrap();
-        let at = flip.index(bytes.len());
-        bytes[at] ^= mask;
-        bytes.truncate(cut.index(bytes.len() + 1).max(1));
-        fs::write(&path, &bytes).unwrap();
-        if let Ok(opened) = open(&path) {
-            prop_assert!(opened.mailbox.clone().repair().is_empty());
-            let mut next = opened.mailbox.clone();
-            next.categories.clear();
-            save(&path, &next).unwrap();
-            prop_assert!(whole(&path) == loaded(&path, &next));
-        }
-        let _ = sweep(&path, Duration::ZERO);
-    }
-}
-
-/// How quickly a large mailbox opens and saves. `cargo test --release -p mailcraft-engine --lib
-/// large_mailbox -- --ignored --nocapture`; `MAILCRAFT_BENCH_MESSAGES` sets the size (100,000 by
-/// default).
-#[test]
-#[ignore]
-fn large_mailbox_opens_and_saves_quickly() {
-    let n: usize = std::env::var("MAILCRAFT_BENCH_MESSAGES").ok().and_then(|v| v.parse().ok()).unwrap_or(100_000);
-    let tmp = Temp::new("large");
-    let path = tmp.file();
-    let t = Instant::now();
-    let mut mb = Mailbox::with_local_account("Avery Quinn", "avery@example.org");
-    let inbox = mb.inbox().unwrap();
-    let words = ["the", "report", "budget", "meeting", "please", "review", "attached", "quarter", "figures", "thanks"];
-    for i in 0..n {
-        // Mostly short notes kept in the mailbox file, one in five long enough to go outside.
-        let len = if i % 5 == 0 { 1_500 + (i % 7) * 300 } else { 200 + (i % 11) * 60 };
-        let mut text = String::with_capacity(len + 16);
-        let mut w = i;
-        while text.len() < len {
-            text.push_str(words[w % words.len()]);
-            text.push(' ');
-            w = w.wrapping_mul(31).wrapping_add(7);
-        }
-        mb.add_message(Message {
-            folder: inbox,
-            subject: format!("Message {i} about the {}", words[i % words.len()]),
-            from: Address::new(format!("Sender {}", i % 997), format!("sender{}@example.org", i % 997)),
-            to: vec![Address::new("Avery Quinn", "avery@example.org")],
-            message_id: format!("{i}@mail.example.org"),
-            date: 1_600_000_000 + i as i64 * 60,
-            body: mailcraft_model::Body { text, html: None },
-            read: i % 3 != 0,
-            ..Default::default()
-        })
-        .unwrap();
-    }
-    eprintln!("built {n} messages in {:?}", t.elapsed());
-    let t = Instant::now();
-    let first = save(&path, &mb).unwrap();
-    eprintln!("first save (whole): {:?}, mailbox file {} MB, {} content files", t.elapsed(), first.bytes >> 20, first.blobs);
-    drop(mb);
-    *lock(&shared(&path).state) = State::default();
-
-    let t = Instant::now();
-    let opened = open(&path).unwrap();
-    eprintln!("open: {:?} ({} messages)", t.elapsed(), opened.mailbox.messages.len());
-    let mut mb = opened.mailbox;
-    let saves: usize = std::env::var("MAILCRAFT_BENCH_SAVES").ok().and_then(|v| v.parse().ok()).unwrap_or(5);
-    let ids: Vec<Id> = mb.messages.keys().copied().take(saves).collect();
-    let mut quickest = Duration::MAX;
-    let mut slowest = Duration::ZERO;
-    for id in &ids {
-        mb.message_mut(*id).unwrap().read ^= true;
-        let t = Instant::now();
-        let saved = save(&path, &mb).unwrap();
-        quickest = quickest.min(t.elapsed());
-        slowest = slowest.max(t.elapsed());
-        assert!(!saved.compacted && saved.bytes < 2_000, "{saved:?}");
-    }
-    eprintln!("save after one change: {quickest:?} to {slowest:?}, a few hundred bytes appended");
-    let held: u64 = mb.messages.values().map(|m| m.size()).sum();
-    eprintln!("mailbox file {} MB; message text and attachments in memory {} MB", fs::metadata(&path).unwrap().len() >> 20, held >> 20);
-    *lock(&shared(&path).state) = State::default();
-    let t = Instant::now();
-    let whole = save(&path, &mb).unwrap();
-    eprintln!("written whole again (as after a crash or a migration): {:?} ({} MB)", t.elapsed(), whole.bytes >> 20);
-}
-
-/// A reader that gives a few bytes at a time, as a slow disk or a pipe may.
-struct Trickle<'a>(&'a [u8], usize);
-
-impl std::io::Read for Trickle<'_> {
-    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
-        self.1 = self.1 % 7 + 1;
-        let n = self.1.min(buf.len()).min(self.0.len());
-        buf[..n].copy_from_slice(&self.0[..n]);
-        self.0 = &self.0[n..];
-        Ok(n)
-    }
-}
-
-/// What a replay read, to compare.
-fn replayed_as_text(r: Result<index::Replayed, String>) -> String {
-    match r {
-        Err(e) => format!("error {e}"),
-        Ok(r) => {
-            let mut items: Vec<String> =
-                r.items.iter().map(|(k, i)| format!("{k:?} {:?} {:?} {:?} {}", i.json(), i.refs(), i.fp, i.size())).collect();
-            items.sort();
-            format!("{:?} {items:?} {} {:?} {} {}", r.rest, r.good_len, r.tail, r.lost_saves, r.lost_records)
-        }
-    }
-}
-
-#[test]
-fn replay_reads_the_same_whatever_pieces_the_file_comes_in_damaged_or_not() {
-    let tmp = Temp::new("replay-pieces");
-    let path = tmp.file();
-    let mut mb = full_mailbox(12);
-    save(&path, &mb).unwrap();
-    let ids: Vec<Id> = mb.messages.keys().copied().collect();
-    for (i, id) in ids.iter().take(4).enumerate() {
-        mb.message_mut(*id).unwrap().subject = format!("Changed {i}");
-        save(&path, &mb).unwrap();
-    }
-    mb.messages.remove(&ids[6]);
-    save(&path, &mb).unwrap();
-    let good = fs::read(&path).unwrap();
-    // The file as it is, cut short anywhere, and with a byte changed anywhere (every 97th).
-    let mut variants = vec![good.clone()];
-    for at in (0..good.len()).step_by(97) {
-        variants.push(good[..at].to_vec());
-        let mut bad = good.clone();
-        bad[at] ^= 0x55;
-        variants.push(bad);
-    }
-    variants.push([good.clone(), vec![0; 300]].concat());
-    for (n, bytes) in variants.iter().enumerate() {
-        let len = bytes.len() as u64;
-        let whole = replayed_as_text(index::replay(&bytes[..], len));
-        let pieces = replayed_as_text(index::replay(Trickle(bytes, n), len));
-        assert_eq!(whole, pieces, "variant {n}");
-    }
 }

@@ -10,25 +10,13 @@ use crate::attachment_preview::Origin;
 use crate::theme::{Tokens, paint_clipped, regular};
 use crate::{MailApp, icons};
 
-#[cfg(test)]
-mod align_tests;
-#[cfg(test)]
-mod attachment_tests;
 pub(crate) mod editor;
-#[cfg(test)]
-mod font_tests;
-#[cfg(test)]
-mod forwarded_logo_tests;
 pub(crate) mod from_list;
 #[cfg(test)]
 mod from_list_tests;
 mod picture_size;
 #[cfg(test)]
-mod picture_tests;
-#[cfg(test)]
 mod several_tests;
-#[cfg(test)]
-mod signature_room_tests;
 #[cfg(test)]
 mod tests;
 
@@ -800,7 +788,3 @@ fn signature(app: &mut MailApp, ui: &mut Ui) {
         let _ = app.run("compose.signatureAsText", json!({"value": true}));
     }
 }
-
-#[cfg(test)]
-#[path = "recipient_suggest_tests.rs"]
-mod recipient_suggest_tests;

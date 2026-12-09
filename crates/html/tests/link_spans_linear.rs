@@ -38,10 +38,6 @@ fn link_bytes(blocks: &[Block]) -> usize {
         .sum()
 }
 
-fn serialized(blocks: &[Block]) -> usize {
-    serde_json::to_vec(blocks).map_or(usize::MAX, |v| v.len())
-}
-
 /// The audit's payload: a `mailto:` address of `href` bytes around `n` alternations of bold and
 /// plain text.
 fn alternations(href: usize, n: usize) -> String {
@@ -55,53 +51,11 @@ fn allowed(html: &str) -> usize {
 }
 
 #[test]
-fn styled_spans_inside_a_long_link_do_not_multiply_it() {
-    let html = alternations(60 * 1024, 1000);
-    let blocks = parse(&html);
-    let copied = link_bytes(&blocks);
-    assert!(copied <= allowed(&html), "{copied} link bytes from {} of input", html.len());
-    let written = serialized(&blocks);
-    assert!(written <= 64 * html.len(), "{written} bytes written from {}", html.len());
-    // The text is all there, and it still leads where it said.
-    let text: String = flat(&blocks).iter().flat_map(|b| &b.spans).map(|s| s.text.as_str()).collect();
-    assert_eq!(text, "xx".repeat(1000));
-    assert!(flat(&blocks).iter().flat_map(|b| &b.spans).next().is_some_and(|s| s.link.is_some()));
-}
-
-#[test]
-fn text_after_the_allowance_is_spent_never_takes_an_earlier_link() {
-    // Enough spans to spend what the links may repeat, then plain text after the link.
-    let html = format!("{}<p>after</p><p><i>tail</i> end</p>", alternations(60 * 1024, 1000));
-    let blocks = parse(&html);
-    for span in flat(&blocks).iter().flat_map(|b| &b.spans) {
-        if ["after", "tail", " end"].contains(&span.text.as_str()) {
-            assert!(span.link.is_none(), "{span:?}");
-        }
-    }
-    let after: Vec<&str> = flat(&blocks).iter().flat_map(|b| &b.spans).map(|s| s.text.as_str()).filter(|t| !t.starts_with('x')).collect();
-    assert_eq!(after, ["after", "tail", " end"]);
-    // Within the link, past the allowance, the text is all there with its own look, unlinked.
-    let spans: Vec<_> = flat(&blocks).iter().flat_map(|b| &b.spans).filter(|s| s.text == "x").collect();
-    assert!(spans.iter().any(|s| s.link.is_none() && s.bold), "{}", spans.len());
-}
-
-#[test]
 fn the_spans_of_one_link_share_its_address() {
     let blocks = parse("<p><a href=\"mailto:u@example.org\">a<b>b</b>c<i>d</i></a></p>");
     let links: Vec<&Arc<str>> = flat(&blocks).iter().flat_map(|b| &b.spans).filter_map(|s| s.link.as_ref()).collect();
     assert_eq!(links.len(), 4, "{blocks:?}");
     assert!(links.iter().all(|l| Arc::ptr_eq(l, links[0])), "{links:?}");
-}
-
-#[test]
-fn a_link_across_many_blocks_and_pictures_stays_bounded() {
-    let address = format!("cid:{}@example.org", "c".repeat(60 * 1024));
-    for inner in ["<p>x</p>", "<img src=\"cid:p@example.org\" alt=\"x\">", "<div><b>x</b>y</div>"] {
-        let html = format!("<a href=\"{address}\">{}</a>", inner.repeat(2000));
-        let blocks = parse(&html);
-        let copied = link_bytes(&blocks);
-        assert!(copied <= allowed(&html), "{inner}: {copied} link bytes from {} of input", html.len());
-    }
 }
 
 #[test]

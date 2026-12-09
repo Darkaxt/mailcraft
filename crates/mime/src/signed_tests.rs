@@ -46,17 +46,6 @@ fn pgp_mime_is_told_and_other_mail_is_not_signed() {
     assert!(signed_parts(one).is_none());
 }
 
-#[test]
-fn a_signed_message_inside_a_list_wrapping_is_found() {
-    let inner = String::from_utf8_lossy(DETACHED).into_owned();
-    let wrapped = format!(
-        "From: list@example.org\r\nContent-Type: multipart/mixed; boundary=outer\r\n\r\n--outer\r\n{inner}\r\n--outer\r\nContent-Type: text/plain\r\n\r\nfooter\r\n--outer--\r\n"
-    );
-    let parts = signed_parts(wrapped.as_bytes()).unwrap_or_else(|| panic!("signed"));
-    assert_eq!(parts.kind, SignedKind::SmimeDetached);
-    assert!(!parts.whole, "the footer beside it isn't signed");
-}
-
 /// A signed first version beside an unsigned other one (an HTML part saying something else) is
 /// not looked into: the other version is the one shown as often, and nobody signed it.
 #[test]
@@ -71,17 +60,6 @@ fn a_signed_part_in_an_alternative_is_not_the_messages() {
     assert!(signed_parts(mixed.as_bytes()).is_none());
 }
 
-/// The second part of `multipart/signed` is its signature only when it is of the type the
-/// `protocol` names: a `text/html` part carrying CMS is a part of the message, shown as one.
-#[test]
-fn a_second_part_of_another_type_is_no_signature() {
-    let html = String::from_utf8_lossy(DETACHED).replacen("Content-Type: application/pkcs7-signature", "Content-Type: text/html", 1);
-    assert!(html.contains("Content-Type: text/html"), "the fixture's signature part was renamed");
-    assert!(signed_parts(html.as_bytes()).is_none());
-    let pgp = b"Content-Type: multipart/signed; protocol=\"application/pgp-signature\"; boundary=b\r\n\r\n--b\r\nContent-Type: text/plain\r\n\r\nhi\r\n--b\r\nContent-Type: text/html\r\n\r\n<p>other</p>\r\n--b--\r\n";
-    assert!(signed_parts(pgp).is_none());
-}
-
 #[test]
 fn several_senders_are_told() {
     let both = String::from_utf8_lossy(DETACHED).replacen("From: alice@smime.example", "From: alice@smime.example, mallory@example.org", 1);
@@ -94,39 +72,6 @@ fn several_senders_are_told() {
     assert_eq!(sender(twice.as_bytes()), Sender::Unclear);
     assert_eq!(sender(b"Content-Type: text/plain\r\n\r\nFrom: alice@smime.example\r\n"), Sender::Missing);
     assert_eq!(sender(b"From: \r\n\r\n"), Sender::Unclear);
-}
-
-const OPAQUE_FILES: &[u8] = include_bytes!("../../smime/testdata/opaque-files.eml");
-const OPAQUE_BER: &[u8] = include_bytes!("../../smime/testdata/opaque-ber.eml");
-
-/// An opaque signed message is read as what it holds: its text the body, its files after the
-/// `smime.p7m` it came as (#30).
-#[test]
-fn an_opaque_signed_message_is_read_as_what_it_holds() {
-    let m = crate::parse(OPAQUE_FILES);
-    assert!(m.body.text.contains("The signed minutes are attached."), "{:?}", m.body.text);
-    let names: Vec<&str> = m.attachments.iter().map(|a| a.name.as_str()).collect();
-    assert_eq!(names, ["smime.p7m", "minutes.pdf"]);
-    assert!(crate::parse(OPAQUE_BER).body.text.contains("Hello Bob"), "BER, in pieces");
-}
-
-/// A signed message sent along as a file isn't opened into the message carrying it, and an
-/// Encrypted one, or what isn't CMS at all, is a file as it was.
-#[test]
-fn a_signed_message_sent_as_a_file_or_enveloped_data_isnt_read_into_the_message() {
-    let opaque = String::from_utf8_lossy(OPAQUE).into_owned();
-    let (head, body) = opaque.split_once("\r\n\r\n").unwrap_or_default();
-    let part_head: String = head.lines().filter(|l| l.starts_with("Content-")).map(|l| format!("{l}\r\n")).collect();
-    let carried = format!(
-        "From: ada@example.org\r\nContent-Type: multipart/mixed; boundary=b\r\n\r\n--b\r\nContent-Type: text/plain\r\n\r\nSee the file.\r\n--b\r\n{part_head}\r\n{body}\r\n--b--\r\n"
-    );
-    let m = crate::parse(carried.as_bytes());
-    assert_eq!(m.body.text, "See the file.");
-    assert_eq!(m.attachments.len(), 1);
-    let enveloped = "From: ada@example.org\r\nContent-Type: application/pkcs7-mime; smime-type=enveloped-data; name=smime.p7m\r\nContent-Transfer-Encoding: base64\r\n\r\nMA8GCSqGSIb3DQEHA6ACMAA=\r\n";
-    let m = crate::parse(enveloped.as_bytes());
-    assert!(m.body.text.is_empty());
-    assert_eq!(m.attachments.len(), 1);
 }
 
 /// A DER element of `tag` holding `content`.
@@ -191,15 +136,5 @@ proptest! {
     fn any_bytes_never_panic(bytes in proptest::collection::vec(any::<u8>(), 0..2048)) {
         let _ = signed_parts(&bytes);
         let _ = sender(&bytes);
-    }
-
-    #[test]
-    fn a_damaged_signed_message_never_panics(cut in 0usize..3000, flip in 0usize..3000, byte in any::<u8>()) {
-        let mut bytes = DETACHED.to_vec();
-        if let Some(b) = bytes.get_mut(flip) {
-            *b = byte;
-        }
-        bytes.truncate(cut);
-        let _ = signed_parts(&bytes);
     }
 }

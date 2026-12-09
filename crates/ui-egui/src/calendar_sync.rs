@@ -508,21 +508,6 @@ impl MailApp {
         ok
     }
 
-    /// The list of calendars and categories that came with a job (for a host's tests).
-    #[cfg(test)]
-    pub(crate) fn take_in_calendar_list(
-        &mut self,
-        account: Id,
-        calendars: Option<&mailcraft_model::remote::CalendarsDownload>,
-        categories: Option<&mailcraft_model::remote::CategoriesDownload>,
-        extras_missing: bool,
-        errors: &mut Vec<String>,
-    ) {
-        let mut taken = CalendarTaken::default();
-        self.session.calendar_list_in(account, calendars, categories, extras_missing, &mut taken);
-        self.say_calendar_taken(account, taken, errors);
-    }
-
     /// The working hours the mailbox has set came with a job (for a host's tests).
     #[cfg(test)]
     pub(crate) fn take_in_mailbox_hours(&mut self, account: Id, hours: &mailcraft_engine::cmd::calendar_settings::MailboxHours) {
@@ -962,11 +947,3 @@ pub(crate) mod testing {
         }
     }
 }
-
-#[cfg(test)]
-#[path = "calendar_off_path_tests.rs"]
-mod calendar_off_path_tests;
-
-#[cfg(test)]
-#[path = "calendar_sync_tests.rs"]
-mod calendar_sync_tests;

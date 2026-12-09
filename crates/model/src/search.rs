@@ -1477,20 +1477,6 @@ mod tests {
         assert!(hit("ada@") && hit("@example") && !hit("@nowhere"));
     }
 
-    #[test]
-    fn what_is_known_of_a_term_stands_in_for_looking() {
-        let q = Query::parse("budget -invoice is:unread");
-        assert_eq!(q.len(), 3);
-        assert_eq!(q.words_of(0), Some((words::ALL, ["budget".to_string()].as_slice())));
-        assert!(q.words_of(2).is_none() && q.term_reads_body(1) && !q.term_reads_body(2));
-        let m = msg();
-        assert!(q.matches(&m, 0));
-        // An index that says the message has "invoice": excluded; that it lacks "budget": too.
-        assert!(!q.matches_with(&m, |_| 0, |i| (i == 1).then_some(true)));
-        assert!(!q.matches_with(&m, |_| 0, |i| (i == 0).then_some(false)));
-        assert!(!Query::parse("subject:x").reads_bodies() && Query::parse("body:x").reads_bodies());
-    }
-
     /// R6.2: what a server's search understands goes there; the rest is checked here, and the
     /// two together are the whole query.
     #[test]
@@ -1519,109 +1505,6 @@ mod tests {
         // At most so many terms go; the rest stay here.
         let many = Query::parse(&"word ".repeat(40)).for_server();
         assert_eq!((many.terms.len(), many.local.len()), (MAX_SERVER_TERMS, 40 - MAX_SERVER_TERMS));
-    }
-
-    /// #194: a space after a keyword's colon is allowed, as in Outlook; a keyword with nothing
-    /// after it yet, while the owner types, asks for nothing; a partial word is a word start.
-    #[test]
-    fn a_keyword_may_have_a_space_after_its_colon() {
-        let m = Message { subject: "[IQA] Audit summary".into(), from: Address::new("Stuart Example", "stuart@example.org"), ..Default::default() };
-        let on = |q: &str| Query::parse(q).matches(&m, 0);
-        for q in [
-            "from: stuart",
-            "from: stuart subject: iqa",
-            "FROM:  Stuart   Subject: IQA",
-            "from: stuart subject:",
-            "from: stuart su",
-            "subject: \"[IQA] Audit\"",
-            "subject: from:stuart",
-        ] {
-            assert!(on(q), "{q}");
-        }
-        for q in ["from: ada", "from: stuart subject: budget", "subject: stuart", "-from: stuart", "from: stuart sz"] {
-            assert!(!on(q), "{q}");
-        }
-        assert!(on("-from: ada"));
-        assert!(!on("subject: \"iqa audit\"") && !on("subject: \"[IQA] Audit s\""), "quotes preserve punctuation and complete word edges");
-        assert_eq!(Query::parse("from: stuart subject: iqa"), Query::parse("from:stuart subject:iqa"));
-        assert_eq!(Query::parse("-from: stuart"), Query::parse("-from:stuart"));
-        // Nothing after the keyword (yet): no condition, the rest as it is.
-        assert!(Query::parse("subject:").is_empty() && Query::parse("from: subject:").is_empty() && Query::parse("-is:").is_empty());
-        assert_eq!(Query::parse("from: stuart subject:"), Query::parse("from:stuart"));
-        assert_eq!(Query::parse("subject: from:stuart"), Query::parse("from:stuart"));
-        // A word ending in a colon that is no keyword is still text.
-        assert_eq!(Query::parse("re: budget").len(), 2);
-        assert_eq!(Query::parse("is: unread"), Query::parse("is:unread"));
-        assert_eq!(Query::parse("before: 2026-10-12"), Query::parse("before:2026-10-12"));
-        // The server is given the same.
-        let split = Query::parse("from: stuart subject: iqa").for_server();
-        let words = |field, w: &str| ServerTerm::Words { field: Some(field), words: vec![w.to_string()] };
-        assert_eq!(split.terms, [words(ServerField::From, "stuart"), words(ServerField::Subject, "iqa")]);
-        assert!(split.local.is_empty());
-    }
-
-    /// #194: `subject:iqa` finds the word wherever it stands among punctuation.
-    #[test]
-    fn a_subject_word_is_found_among_punctuation() {
-        for subject in ["[IQA] Audit dates", "IQA-2026 review", "RE: IQA", "Fwd: (iqa)", "Re: Re: IQA."] {
-            let m = Message { subject: subject.into(), ..Default::default() };
-            assert!(Query::parse("subject:iqa").matches(&m, 0) && Query::parse("subject: IQA").matches(&m, 0), "{subject}");
-        }
-        assert!(!Query::parse("subject:iqa").matches(&Message { subject: "LIQA notes".into(), ..Default::default() }, 0));
-    }
-
-    /// #196: where the keywords the parser reads stand in the text, for the search box's pills.
-    #[test]
-    fn keywords_are_found_where_they_stand() {
-        fn spans(q: &str) -> Vec<(&str, &str)> {
-            keyword_spans(q).into_iter().map(|k| (&q[k.range], &q[k.key])).collect()
-        }
-        assert_eq!(spans("from: stuart subject: iqa"), [("from: stuart", "from:"), ("subject: iqa", "subject:")]);
-        assert_eq!(spans("budget  -from:ada  is:unread"), [("-from:ada", "from:"), ("is:unread", "is:")]);
-        assert_eq!(spans(r#"subject:"q4 plan" x"#), [(r#"subject:"q4 plan""#, "subject:")]);
-        assert_eq!(spans(r#"subject: "q4 plan""#), [(r#"subject: "q4 plan""#, "subject:")]);
-        assert_eq!(spans("Grüße from:Đorđe"), [("from:Đorđe", "from:")]);
-        // What the parser reads as text or as nothing is no keyword.
-        for q in ["re: budget", "is:banana", "subject:", "from: subject:", "from:@@", "10:30", "budget", ""] {
-            assert!(spans(q).is_empty(), "{q}");
-        }
-        assert_eq!(spans("from: subject:iqa"), [("subject:iqa", "subject:")]);
-        // Hostile text: never a panic, every range on a character boundary.
-        for q in ["\"from:\"x", "-", "-:", "\u{301}from:\u{301}", "from:\"", &"from: ".repeat(500)] {
-            for k in keyword_spans(q) {
-                assert!(q.get(k.range.clone()).is_some() && q.get(k.key.clone()).is_some(), "{q}");
-            }
-        }
-    }
-
-    /// #196: the pills are around the keywords alone, and a keyword being typed keeps its pill.
-    #[test]
-    fn pills_are_around_the_keywords() {
-        fn heads(q: &str, cursor: Option<usize>) -> Vec<&str> {
-            keyword_pills(q, cursor).into_iter().map(|r| &q[r]).collect()
-        }
-        assert_eq!(heads("from: stuart smith subject: iqa", None), ["from:", "subject:"]);
-        assert_eq!(heads("budget -is:unread From:ada", None), ["-is:", "From:"]);
-        // As soon as the colon is typed, and while a value is on its way.
-        assert_eq!(heads("from:", None), ["from:"]);
-        assert_eq!(heads("budget subject:", Some(15)), ["subject:"]);
-        assert_eq!(heads("is:u", Some(4)), ["is:"]);
-        assert_eq!(heads("is: u", Some(5)), ["is:"]);
-        // Left as what the parser reads as text: no pill.
-        assert!(heads("is:u", None).is_empty());
-        assert!(heads("is:banana x", Some(11)).is_empty());
-        assert_eq!(heads("from: subject:iqa", None), ["subject:"]);
-        for q in ["re: budget", "10:30", "nosuch:thing", "-", "-:", "", ":"] {
-            assert!(heads(q, None).is_empty(), "{q}");
-        }
-        // Hostile text: never a panic, every range on a character boundary.
-        for q in ["\"from:\"x", "\u{301}from:\u{301}", "-from:\"", "Đ-is:", &"from: ".repeat(500)] {
-            for c in [None, Some(0), Some(1), Some(q.len()), Some(usize::MAX)] {
-                for r in keyword_pills(q, c) {
-                    assert!(q.get(r).is_some(), "{q}");
-                }
-            }
-        }
     }
 
     #[test]

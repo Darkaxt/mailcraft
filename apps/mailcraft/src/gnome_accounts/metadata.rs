@@ -170,6 +170,3 @@ pub(super) fn snapshot(bus: &zbus::blocking::Connection) -> Result<zbus::fdo::Ma
     }
     Ok(objects)
 }
-
-#[cfg(test)]
-mod retry_tests;

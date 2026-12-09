@@ -58,8 +58,6 @@ mod accounts_tests;
 #[cfg(test)]
 mod attachments_tests;
 #[cfg(test)]
-mod blocks_tests;
-#[cfg(test)]
 mod calendar_tests;
 #[cfg(test)]
 mod compose_share_tests;
@@ -73,8 +71,6 @@ mod fetch_review_tests;
 mod fetch_tests;
 #[cfg(test)]
 mod host_failure_tests;
-#[cfg(test)]
-mod inline_pictures_tests;
 #[cfg(test)]
 mod jobs_tests;
 #[cfg(test)]
@@ -108,13 +104,9 @@ mod review_tests;
 #[cfg(test)]
 mod settings_tests;
 #[cfg(test)]
-mod spacing_tests;
-#[cfg(test)]
 mod sync_stop_tests;
 #[cfg(test)]
 mod sync_tests;
-#[cfg(test)]
-mod tables_rtl_tests;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]

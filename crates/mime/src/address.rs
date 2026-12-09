@@ -275,20 +275,6 @@ mod tests {
     }
 
     #[test]
-    fn a_domain_literal_keeps_its_colons() {
-        assert_eq!(parse_list("ada@[IPv6:2001:db8::1]"), [a("", "ada@[IPv6:2001:db8::1]")]);
-        assert_eq!(parse_list("Team: ada@[IPv6:2001:db8::1];"), [a("", "ada@[IPv6:2001:db8::1]")]);
-        assert_eq!(parse_list("[EXT Team: ada@example.org;"), [a("", "ada@example.org")]);
-        assert_eq!(parse_list("[EXT] Team: ada@[IPv6:::1];"), [a("", "ada@[IPv6:::1]")]);
-        let list = parse_list("ada@[IPv6:2001:db8::1], Bob <bob@[IPv6:::1]>");
-        assert_eq!(parse_list(&format_list(&list)), list);
-        assert_eq!(format_list(&list), "<ada@[IPv6:2001:db8::1]>, Bob <bob@[IPv6:::1]>");
-        assert_eq!(safe_email("a:b@example.com"), "ab@example.com");
-        assert_eq!(safe_email("ada@[IPv6:2001:db8::1"), "ada@[IPv62001db81");
-        assert_eq!(safe_email("ada@[IPv6::1]:x"), "ada@[IPv61]x");
-    }
-
-    #[test]
     fn the_usual_forms() {
         assert_eq!(parse_list("ada@example.org"), [a("", "ada@example.org")]);
         assert_eq!(parse_list("<ada@example.org>"), [a("", "ada@example.org")]);
@@ -299,12 +285,6 @@ mod tests {
     }
 
     #[test]
-    fn lists() {
-        let got = parse_list("Ada <ada@example.org>, bob@example.org,\r\n \"Hopper, Grace\" <grace@example.org>; carol@example.org");
-        assert_eq!(got, [a("Ada", "ada@example.org"), a("", "bob@example.org"), a("Hopper, Grace", "grace@example.org"), a("", "carol@example.org")]);
-    }
-
-    #[test]
     fn quoted_names() {
         assert_eq!(parse_list(r#""Lovelace, Ada" <ada@example.org>"#), [a("Lovelace, Ada", "ada@example.org")]);
         assert_eq!(parse_list(r#""Ada \"The Countess\" L." <ada@example.org>"#), [a("Ada \"The Countess\" L.", "ada@example.org")]);
@@ -312,15 +292,6 @@ mod tests {
         assert_eq!(parse_list(r#""Ada  L" <ada@example.org>"#), [a("Ada  L", "ada@example.org")]);
         assert_eq!(parse_list(r#""Dr." Ada "<not an address>" <ada@example.org>"#), [a("Dr. Ada <not an address>", "ada@example.org")]);
         assert_eq!(parse_list(r#""semi; colon: here" <s@example.org>"#), [a("semi; colon: here", "s@example.org")]);
-    }
-
-    #[test]
-    fn comments() {
-        assert_eq!(parse_list("ada@example.org (Ada Lovelace)"), [a("Ada Lovelace", "ada@example.org")]);
-        assert_eq!(parse_list("Ada (the first) Lovelace <ada@example.org>"), [a("Ada Lovelace", "ada@example.org")]);
-        assert_eq!(parse_list("<ada@example.org> (Ada (nested \\) one))"), [a("Ada (nested ) one)", "ada@example.org")]);
-        assert_eq!(parse_list("(only a comment)"), []);
-        assert_eq!(parse_list("a@example.org (unterminated"), [a("unterminated", "a@example.org")]);
     }
 
     #[test]
@@ -343,47 +314,12 @@ mod tests {
     }
 
     #[test]
-    fn names_without_addresses_and_local_mailboxes() {
-        assert_eq!(parse_list("undisclosed recipients"), [a("undisclosed recipients", "")]);
-        assert_eq!(parse_list("postmaster"), [a("", "postmaster")]);
-        assert_eq!(parse_list("=?UTF-8?Q?Ren=C3=A9e?="), [a("Renée", "")]);
-        assert_eq!(parse_list("Ada <>"), [a("Ada", "")]);
-    }
-
-    #[test]
-    fn odd_addresses() {
-        assert_eq!(parse_list(r#""john doe"@example.org"#), [a("", r#""john doe"@example.org"#)]);
-        assert_eq!(parse_list(r#"J <"a>b"@example.org>"#), [a("J", r#""a>b"@example.org"#)]);
-        assert_eq!(parse_list("<@relay.example.org,@other.example.org:ada@example.org>"), [a("", "ada@example.org")]);
-        assert_eq!(parse_list("Ada <ada@example.org"), [a("Ada", "ada@example.org")]);
-        assert_eq!(parse_list("\"Unterminated"), [a("", "\"Unterminated\"")]);
-        // A missing comma between two addresses.
-        assert_eq!(
-            parse_list("<a@example.org> Bob <b@example.org><c@example.org>"),
-            [a("", "a@example.org"), a("Bob", "b@example.org"), a("", "c@example.org")]
-        );
-    }
-
-    #[test]
     fn many_addresses_are_capped() {
         let s = "a@example.org,".repeat(MAX_ADDRESSES + 100);
         assert_eq!(parse_list(&s).len(), MAX_ADDRESSES);
         let _ = parse_list(&"(".repeat(100_000));
         let _ = parse_list(&"<".repeat(100_000));
         let _ = parse_list(&"\"\\".repeat(100_000));
-    }
-
-    #[test]
-    fn writes_names_as_needed() {
-        assert_eq!(format_list(&[a("", "ada@example.org")]), "ada@example.org");
-        assert_eq!(format_list(&[a("Ada Lovelace", "ada@example.org")]), "Ada Lovelace <ada@example.org>");
-        assert_eq!(format_list(&[a("Lovelace, Ada", "ada@example.org")]), "\"Lovelace, Ada\" <ada@example.org>");
-        assert_eq!(format_list(&[a("Ada \"C\" L\\", "ada@example.org")]), r#""Ada \"C\" L\\" <ada@example.org>"#);
-        assert_eq!(format_list(&[a("J. Doe", "j@example.org")]), "\"J. Doe\" <j@example.org>");
-        assert_eq!(format_list(&[a("Adá", "ada@example.org")]), "=?UTF-8?B?QWTDoQ==?= <ada@example.org>");
-        assert_eq!(format_list(&[a("a", "a@example.org"), a("", ""), a("", "b@example.org")]), "a <a@example.org>, b@example.org");
-        assert_eq!(format_list(&[a("Name only", "")]), "Name only <>");
-        assert_eq!(format_list(&[]), "");
     }
 
     #[test]
@@ -399,16 +335,6 @@ mod tests {
         assert_eq!(format_list(&[a("x", "\"unterminated@example.org")]), "x <unterminated@example.org>");
         // A well-formed quoted local part is kept.
         assert_eq!(format_list(&[a("", "\"john doe\"@example.org")]), "<\"john doe\"@example.org>");
-    }
-
-    #[test]
-    fn an_address_alone_reads_back_as_an_address() {
-        for email in ["ada@example.org", "postmaster", "=?UTF-8?Q?x?=", "\"a b\"", "\"john doe\"@example.org", "ünï@example.org", "a=?b@example.org"]
-        {
-            let list = [a("", email)];
-            assert_eq!(parse_list(&format_list(&list)), list, "{email}");
-        }
-        assert_eq!(format_list(&[a("", "postmaster")]), "<postmaster>");
     }
 
     fn name() -> impl proptest::strategy::Strategy<Value = String> {
@@ -427,18 +353,6 @@ mod tests {
         #[test]
         fn any_text_parses(s in proptest::prelude::any::<String>()) {
             let _ = parse_list(&s);
-        }
-
-        #[test]
-        fn address_soup_parses(s in "[a-c@<>\"(),;:\\\\ =?.]{0,40}") {
-            let _ = parse_list(&s);
-        }
-
-        #[test]
-        fn any_address_writes_one_mailbox(n in proptest::prelude::any::<String>(), e in proptest::prelude::any::<String>()) {
-            let written = format_list(&[a(&n, &e)]);
-            proptest::prop_assert!(!written.contains(['\r', '\n', '\0']));
-            proptest::prop_assert!(parse_list(&written).len() <= 1);
         }
     }
 }

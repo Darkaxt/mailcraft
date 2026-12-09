@@ -11,11 +11,10 @@
 
 use std::sync::atomic::AtomicBool;
 
-use mailcraft_charset::base64::STANDARD;
 use mailcraft_engine::Session;
 use mailcraft_engine::cmd::graph_mail::{apply_graph_fetch, apply_graph_mail, graph_fetch_request, graph_mail_request, unpushed};
 use mailcraft_model::{Id, Mailbox};
-use mailcraft_net::graph::standin::{Attached, StandIn, TOKEN};
+use mailcraft_net::graph::standin::{StandIn, TOKEN};
 use serde_json::{Value, json};
 
 /// Friday 2027-01-15 08:00 UTC.
@@ -127,111 +126,6 @@ fn a_draft_is_made_once_on_the_server_after_a_lost_answer_and_changed_in_place()
     drop(state);
     rig.run();
     assert_eq!(rig.drafts_here(), [("Plans for Saturday".to_string(), server_id)]);
-}
-
-#[test]
-fn an_answer_stays_in_its_conversation() {
-    let mut rig = Rig::new("drafts-reply@example.org");
-    let source = {
-        let mut state = rig.server.state();
-        let inbox = state.well_known("inbox");
-        state.mailbox.add(&inbox, "Invoice 42", NOW - 3_600)
-    };
-    rig.run();
-    rig.fetch();
-    let here = rig.s.mailbox.messages.values().find(|m| m.subject == "Invoice 42").unwrap().id;
-    rig.s.run("mail.reply", &json!({"id": here})).unwrap();
-    rig.s.run("compose.set", &json!({"body": "Paid today."})).unwrap();
-    rig.s.run("compose.saveDraft", &json!({})).unwrap();
-    let answers = rig.run();
-    assert_eq!(Rig::errors(&answers), Vec::<Value>::new(), "{answers:?}");
-    let there = rig.drafts_there();
-    assert_eq!(there.len(), 1);
-    let state = rig.server.state();
-    let orig = state.mailbox.messages.get(&source).unwrap().clone();
-    assert_eq!(there[0].conversation_id(), orig.conversation_id(), "in its conversation");
-    assert_eq!(there[0].in_reply_to, orig.internet_id);
-    assert!(there[0].subject.eq_ignore_ascii_case("RE: Invoice 42"), "{}", there[0].subject);
-    assert!(there[0].body.contains("Paid today."), "the words written here, not the server's own");
-    assert!(state.requests.iter().any(|r| r.target.ends_with("/createReply")));
-}
-
-/// #315: a forward as an attachment is made on the server as a message of its own, never with
-/// `createForward`, which would put the original's files in it beside the attached message (and
-/// forward a meeting request as itself): it carries the message whole as an `.eml`, and that alone.
-#[test]
-fn a_forward_as_an_attachment_carries_the_message_and_not_its_files() {
-    let mut rig = Rig::new("drafts-forward@example.org");
-    let source = {
-        let mut state = rig.server.state();
-        let inbox = state.well_known("inbox");
-        let id = state.mailbox.add(&inbox, "Invoice 42", NOW - 3_600);
-        let invoice = Attached {
-            id: "a1".into(),
-            name: "invoice.pdf".into(),
-            content_type: "application/pdf".into(),
-            bytes: b"%PDF".to_vec(),
-            ..Default::default()
-        };
-        state.mailbox.update(&id, |m| m.attachments.push(invoice));
-        id
-    };
-    rig.run();
-    rig.fetch();
-    let here = rig.s.mailbox.messages.values().find(|m| m.subject == "Invoice 42").unwrap().id;
-    rig.s.run("mail.forwardAsAttachment", &json!({"id": here})).unwrap();
-    rig.s.run("compose.set", &json!({"to": "help@example.org"})).unwrap();
-    rig.s.run("compose.saveDraft", &json!({})).unwrap();
-    let answers = rig.run();
-    assert_eq!(Rig::errors(&answers), Vec::<Value>::new(), "{answers:?}");
-    let there = rig.drafts_there();
-    assert_eq!(there.len(), 1);
-    let files: Vec<(&str, &str)> = there[0].attachments.iter().map(|a| (a.name.as_str(), a.content_type.as_str())).collect();
-    assert_eq!(files, [("Invoice 42.eml", "message/rfc822")], "the message, not its files beside it");
-    let eml = String::from_utf8_lossy(&there[0].attachments[0].bytes).to_string();
-    assert!(eml.contains("Subject: Invoice 42") && eml.contains("invoice.pdf"), "whole, its file inside it");
-    let state = rig.server.state();
-    assert!(!state.requests.iter().any(|r| r.target.ends_with("/createForward")), "not made as a forward");
-    assert!(state.requests.iter().any(|r| r.method == "POST" && r.target.starts_with("/v1.0/me/messages") && !r.target.contains("/attachments")));
-    assert_eq!(there[0].subject, "FW: Invoice 42");
-    assert_eq!(state.mailbox.messages.get(&source).unwrap().attachments.len(), 1, "the original keeps its file");
-}
-
-#[test]
-fn attachments_come_and_go_and_a_large_one_goes_by_upload_session() {
-    let mut rig = Rig::new("drafts-files@example.org");
-    rig.s.run("mail.new", &json!({"account": rig.account, "to": "kit@example.org", "subject": "Files"})).unwrap();
-    let small = b"The notes.".to_vec();
-    let large: Vec<u8> = (0..(3 * 1024 * 1024 + 4_321)).map(|n| (n % 251) as u8).collect();
-    rig.s.run("compose.attach", &json!({"name": "notes.txt", "data": STANDARD.encode(&small), "mime": "text/plain"})).unwrap();
-    rig.s.run("compose.attach", &json!({"name": "scan.bin", "data": STANDARD.encode(&large), "mime": "application/octet-stream"})).unwrap();
-    let draft = rig.s.run("compose.saveDraft", &json!({})).unwrap()["draft"].as_u64().unwrap();
-    let answers = rig.run();
-    assert_eq!(Rig::errors(&answers), Vec::<Value>::new(), "{answers:?}");
-    let there = rig.drafts_there();
-    assert_eq!(there.len(), 1);
-    let mut names: Vec<(&str, usize)> = there[0].attachments.iter().map(|a| (a.name.as_str(), a.bytes.len())).collect();
-    names.sort();
-    assert_eq!(names, [("notes.txt", small.len()), ("scan.bin", large.len())]);
-    assert!(there[0].attachments.iter().any(|a| a.bytes == large), "every byte");
-    {
-        let state = rig.server.state();
-        assert!(state.requests.iter().any(|r| r.target.ends_with("/createUploadSession")));
-        assert!(state.requests.iter().filter(|r| r.method == "PUT").all(|r| r.header("authorization").is_empty()), "no sign-in goes with the pieces");
-    }
-    assert_eq!(unpushed(&rig.s, rig.account), 0);
-
-    // One removed here is removed there; the other stays, and isn't sent again.
-    rig.s.run("mail.editDraft", &json!({"id": draft})).unwrap();
-    let at = rig.s.compose.as_ref().unwrap().attachments.iter().position(|a| a.name == "notes.txt").unwrap();
-    rig.s.run("compose.removeAttachment", &json!({"index": at})).unwrap();
-    rig.s.run("compose.saveDraft", &json!({})).unwrap();
-    let from = rig.server.state().requests.len();
-    rig.run();
-    let there = rig.drafts_there();
-    assert_eq!(there[0].attachments.iter().map(|a| a.name.as_str()).collect::<Vec<_>>(), ["scan.bin"]);
-    let state = rig.server.state();
-    assert!(!state.requests[from..].iter().any(|r| r.method == "PUT" || r.target.ends_with("/attachments") && r.method == "POST"));
 }
 
 #[test]

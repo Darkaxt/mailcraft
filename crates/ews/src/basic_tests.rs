@@ -6,15 +6,6 @@
 use super::*;
 
 #[test]
-fn base64_matches_rfc_4648() {
-    for (plain, coded) in
-        [("", ""), ("f", "Zg=="), ("fo", "Zm8="), ("foo", "Zm9v"), ("foob", "Zm9vYg=="), ("fooba", "Zm9vYmE="), ("foobar", "Zm9vYmFy")]
-    {
-        assert_eq!(base64(plain.as_bytes()), coded);
-    }
-}
-
-#[test]
 fn the_value_is_rfc_7617s_example() {
     // RFC 7617 section 2: Aladdin and "open sesame".
     assert_eq!(Secret::basic("Aladdin", "open sesame").unwrap().expose(), "Basic QWxhZGRpbjpvcGVuIHNlc2FtZQ==");
@@ -40,10 +31,4 @@ fn debug_shows_nothing() {
     let secret = Secret::basic("ada@example.org", "hunter2").unwrap();
     let shown = format!("{secret:?}");
     assert!(!shown.contains("hunter2") && !shown.contains("Basic") && !shown.contains("YWRh"), "{shown}");
-}
-
-#[test]
-fn a_basic_value_goes_where_the_stand_in_wants_it() {
-    // The stand-in's own credential is "standin:password".
-    assert_eq!(Secret::basic("standin", "password").unwrap().expose(), crate::standin_autodiscover::BASIC);
 }

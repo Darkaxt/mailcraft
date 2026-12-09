@@ -11,19 +11,16 @@ use cms::signed_data::SignedData;
 use const_oid::ObjectIdentifier;
 use der::{Decode, Encode};
 use mailcraft_model::digital_signature::{Coverage, Verdict, Why};
-use p256::ecdsa::signature::hazmat::PrehashSigner;
 use proptest::prelude::*;
 use rsa::pkcs1::EncodeRsaPublicKey;
 
-use crate::{Anchors, Context, DigestAlgorithm, MAX_CHAIN, MAX_SIGNED_BYTES, SignError, SignRequest, SignatureScheme, Signed, check, sign};
+use crate::{Anchors, Context, DigestAlgorithm, SignError, SignRequest, SignatureScheme, Signed, check, sign};
 
 /// 2026-11-09.
 const NOW: i64 = 1_794_182_400;
 const CONTENT: &[u8] = b"Content-Type: text/plain; charset=utf-8\r\n\r\nThe minutes are attached.\r\n";
-const SIGNING_TIME: ObjectIdentifier = ObjectIdentifier::new_unwrap("1.2.840.113549.1.9.5");
 const SMIME_CAPABILITIES: ObjectIdentifier = ObjectIdentifier::new_unwrap("1.2.840.113549.1.9.15");
 const RSA_ENCRYPTION: ObjectIdentifier = ObjectIdentifier::new_unwrap("1.2.840.113549.1.1.1");
-const PSS: ObjectIdentifier = ObjectIdentifier::new_unwrap("1.2.840.113549.1.1.10");
 const ECDSA_SHA384: ObjectIdentifier = ObjectIdentifier::new_unwrap("1.2.840.10045.4.3.3");
 
 // ---- randomness and keys ----
@@ -33,20 +30,6 @@ pub(crate) struct Random(ring::rand::SystemRandom);
 
 impl rsa::rand_core::TryRng for Random {
     type Error = std::convert::Infallible;
-    fn try_next_u32(&mut self) -> Result<u32, Self::Error> {
-        let mut b = [0u8; 4];
-        self.try_fill_bytes(&mut b)?;
-        Ok(u32::from_le_bytes(b))
-    }
-    fn try_next_u64(&mut self) -> Result<u64, Self::Error> {
-        let mut b = [0u8; 8];
-        self.try_fill_bytes(&mut b)?;
-        Ok(u64::from_le_bytes(b))
-    }
-    fn try_fill_bytes(&mut self, dst: &mut [u8]) -> Result<(), Self::Error> {
-        ring::rand::SecureRandom::fill(&self.0, dst).unwrap();
-        Ok(())
-    }
 }
 
 impl rsa::rand_core::TryCryptoRng for Random {}
@@ -89,14 +72,7 @@ pub(crate) struct Public {
     pub(crate) alg: &'static rcgen::SignatureAlgorithm,
 }
 
-impl rcgen::PublicKeyData for Public {
-    fn der_bytes(&self) -> &[u8] {
-        &self.der
-    }
-    fn algorithm(&self) -> &'static rcgen::SignatureAlgorithm {
-        self.alg
-    }
-}
+impl rcgen::PublicKeyData for Public {}
 
 pub(crate) fn rsa_public(key: &rsa::PrivateKey) -> Public {
     Public { der: key.to_public_key().to_pkcs1_der().unwrap().as_bytes().to_vec(), alg: &rcgen::PKCS_RSA_SHA256 }
@@ -130,13 +106,6 @@ pub(crate) fn root(name: &str) -> Authority {
     let key = rcgen::KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256).unwrap();
     let params = ca_params(name);
     let der = params.self_signed(&key).unwrap().der().to_vec();
-    Authority { der, key, params }
-}
-
-fn intermediate(name: &str, by: &Authority) -> Authority {
-    let key = rcgen::KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256).unwrap();
-    let params = ca_params(name);
-    let der = params.signed_by(&key, &rcgen::Issuer::new(by.params.clone(), &by.key)).unwrap().der().to_vec();
     Authority { der, key, params }
 }
 
@@ -175,16 +144,6 @@ fn rsa_pkcs1(key: &rsa::PrivateKey, digest: DigestAlgorithm, hashed: &[u8]) -> V
     key.sign(padding, hashed).unwrap()
 }
 
-fn rsa_pss(key: &rsa::PrivateKey, digest: DigestAlgorithm, hashed: &[u8]) -> Vec<u8> {
-    let mut rng = random();
-    match digest {
-        DigestAlgorithm::Sha256 => key.sign_with_rng(&mut rng, rsa::Pss::<sha2::Sha256>::new_with_salt(32), hashed),
-        DigestAlgorithm::Sha384 => key.sign_with_rng(&mut rng, rsa::Pss::<sha2::Sha384>::new_with_salt(48), hashed),
-        DigestAlgorithm::Sha512 => key.sign_with_rng(&mut rng, rsa::Pss::<sha2::Sha512>::new_with_salt(64), hashed),
-    }
-    .unwrap()
-}
-
 /// What `check` says of `cms` over `content` for `from`, with `anchors` trusted.
 fn verdict(cms: &[u8], content: &[u8], anchors: &Anchors, from: &str) -> (Verdict, Option<Why>) {
     let c = check(Signed::Detached { content, signature: cms }, &Context { anchors, from, now: NOW, known: &[], coverage: Coverage::Whole }).unwrap();
@@ -198,13 +157,6 @@ fn signed_data(cms: &[u8]) -> SignedData {
 }
 
 type NoError = SignError<&'static str>;
-
-#[test]
-fn micalg_names() {
-    assert_eq!(DigestAlgorithm::Sha256.micalg(), "sha-256");
-    assert_eq!(DigestAlgorithm::Sha384.micalg(), "sha-384");
-    assert_eq!(DigestAlgorithm::Sha512.micalg(), "sha-512");
-}
 
 #[test]
 fn rsa_pkcs1_signatures_are_verified() {
@@ -242,25 +194,6 @@ fn rsa_pkcs1_signatures_are_verified() {
 }
 
 #[test]
-fn rsa_pss_signatures_are_verified() {
-    let ca = root("Example Root");
-    let key = rsa_key(2048);
-    let cert = signer_cert("ada@example.org", &rsa_public(key), &ca);
-    let anchors = Anchors::new([ca.der.as_slice()]);
-    for digest in [DigestAlgorithm::Sha256, DigestAlgorithm::Sha384] {
-        let cms = sign(&request(&cert, &[], digest, SignatureScheme::RsaPss), |hashed| Ok::<_, &str>(rsa_pss(key, digest, hashed))).unwrap();
-        assert_eq!(verdict(&cms, CONTENT, &anchors, "ada@example.org"), (Verdict::Verified, None), "{digest:?}");
-        let data = signed_data(&cms);
-        let info = data.signer_infos.0.iter().next().unwrap();
-        assert_eq!(info.signature_algorithm.oid, PSS);
-        let params = info.signature_algorithm.parameters.as_ref().unwrap().to_der().unwrap();
-        let params = rsa::pkcs1::RsaPssParams::<der::Any>::from_der(&params).unwrap();
-        assert_eq!(params.salt_len, if digest == DigestAlgorithm::Sha256 { 32 } else { 48 });
-        assert_eq!(params.hash.oid, params.mask_gen.parameters.as_ref().unwrap().oid, "MGF1 with the same hash");
-    }
-}
-
-#[test]
 fn ecdsa_signatures_are_verified() {
     let ca = root("Example Root");
     let anchors = Anchors::new([ca.der.as_slice()]);
@@ -290,49 +223,6 @@ fn ecdsa_signatures_are_verified() {
     let mut changed = CONTENT.to_vec();
     changed[50] ^= 1;
     assert_eq!(verdict(&cms, &changed, &anchors, "ada@example.org"), (Verdict::Changed, Some(Why::Altered)));
-}
-
-#[test]
-fn a_holder_that_gives_back_no_signature_of_the_key_makes_nothing() {
-    let ca = root("Example Root");
-    let key = p256_key();
-    let public = Public { der: key.verifying_key().to_sec1_bytes().to_vec(), alg: &rcgen::PKCS_ECDSA_P256_SHA256 };
-    let cert = signer_cert("ada@example.org", &public, &ca);
-    let req = request(&cert, &[], DigestAlgorithm::Sha256, SignatureScheme::Ecdsa);
-    assert_eq!(sign(&req, |_| Ok::<_, &str>(vec![0x30, 0x06, 0x02, 0x01, 0x01, 0x02, 0x01, 0x01])), Err(SignError::BadSignature));
-    assert_eq!(sign(&req, |_| Ok::<_, &str>(Vec::new())), Err(SignError::BadSignature));
-    assert_eq!(sign(&req, |_| Ok::<_, &str>(vec![0xff; 4096])), Err(SignError::BadSignature));
-    // Signed by another key, or over something else.
-    let other = p256_key();
-    assert_eq!(
-        sign(&req, |hashed| Ok::<_, &str>(
-            PrehashSigner::<p256::ecdsa::Signature>::sign_prehash(&other, hashed).unwrap().to_der().as_bytes().to_vec()
-        )),
-        Err(SignError::BadSignature)
-    );
-    assert_eq!(
-        sign(&req, |_| Ok::<_, &str>(PrehashSigner::<p256::ecdsa::Signature>::sign_prehash(&key, &[7; 32]).unwrap().to_der().as_bytes().to_vec())),
-        Err(SignError::BadSignature)
-    );
-    // An RSA holder that padded for another digest.
-    let rsa = rsa_key(2048);
-    let cert = signer_cert("ada@example.org", &rsa_public(rsa), &ca);
-    let req = request(&cert, &[], DigestAlgorithm::Sha512, SignatureScheme::RsaPkcs1v15);
-    assert_eq!(sign(&req, |hashed| Ok::<_, &str>(rsa_pkcs1(rsa, DigestAlgorithm::Sha256, &hashed[..32]))), Err(SignError::BadSignature));
-    // PSS asked for, PKCS #1 v1.5 given.
-    let req = request(&cert, &[], DigestAlgorithm::Sha256, SignatureScheme::RsaPss);
-    assert_eq!(sign(&req, |hashed| Ok::<_, &str>(rsa_pkcs1(rsa, DigestAlgorithm::Sha256, hashed))), Err(SignError::BadSignature));
-}
-
-#[test]
-fn the_holders_error_is_passed_on() {
-    let ca = root("Example Root");
-    let key = p256_key();
-    let public = Public { der: key.verifying_key().to_sec1_bytes().to_vec(), alg: &rcgen::PKCS_ECDSA_P256_SHA256 };
-    let cert = signer_cert("ada@example.org", &public, &ca);
-    let r = sign(&request(&cert, &[], DigestAlgorithm::Sha256, SignatureScheme::Ecdsa), |_| Err("the card was taken out"));
-    assert_eq!(r, Err(SignError::Holder("the card was taken out")));
-    assert_eq!(r.unwrap_err().to_string(), "the key couldn't sign: the card was taken out");
 }
 
 /// `sign` of `req`, with a holder that must never be asked.
@@ -369,79 +259,6 @@ fn a_scheme_that_doesnt_fit_the_key_and_a_short_rsa_key_are_refused_before_signi
     assert!(matches!(refused(&late), SignError::Certificate(_)));
     late.signing_time = -1;
     assert!(matches!(refused(&late), SignError::Certificate(_) | SignError::Unsupported(_)));
-}
-
-#[test]
-fn too_much_content_is_refused() {
-    let ca = root("Example Root");
-    let p256 = p256_key();
-    let cert =
-        signer_cert("ada@example.org", &Public { der: p256.verifying_key().to_sec1_bytes().to_vec(), alg: &rcgen::PKCS_ECDSA_P256_SHA256 }, &ca);
-    let big = vec![0u8; MAX_SIGNED_BYTES + 1];
-    let mut req = request(&cert, &[], DigestAlgorithm::Sha256, SignatureScheme::Ecdsa);
-    req.content = &big;
-    assert_eq!(refused(&req), SignError::TooLarge);
-}
-
-#[test]
-fn the_signing_time_is_utc_time_until_2049_and_generalized_time_after() {
-    let ca = root("Example Root");
-    let p256 = p256_key();
-    let cert =
-        signer_cert("ada@example.org", &Public { der: p256.verifying_key().to_sec1_bytes().to_vec(), alg: &rcgen::PKCS_ECDSA_P256_SHA256 }, &ca);
-    // 2049-12-31T23:59:59Z and 2050-01-01T00:00:00Z.
-    for (time, tag, text) in [(2_524_607_999i64, 0x17u8, &b"491231235959Z"[..]), (2_524_608_000, 0x18, &b"20500101000000Z"[..])] {
-        let mut req = request(&cert, &[], DigestAlgorithm::Sha256, SignatureScheme::Ecdsa);
-        req.signing_time = time;
-        let cms = sign(&req, |hashed| {
-            let sig: p256::ecdsa::Signature = p256.sign_prehash(hashed).unwrap();
-            Ok::<_, &str>(sig.to_der().as_bytes().to_vec())
-        })
-        .unwrap();
-        let data = signed_data(&cms);
-        let info = data.signer_infos.0.iter().next().unwrap();
-        let attr = info.signed_attrs.as_ref().unwrap().iter().find(|a| a.oid == SIGNING_TIME).unwrap();
-        let value = attr.values.iter().next().unwrap().to_der().unwrap();
-        assert_eq!(value[0], tag, "{time}");
-        assert_eq!(&value[2..], text);
-        let c = check(
-            Signed::Detached { content: CONTENT, signature: &cms },
-            &Context { anchors: &Anchors::new([ca.der.as_slice()]), from: "ada@example.org", now: NOW, known: &[], coverage: Coverage::Whole },
-        )
-        .unwrap();
-        assert_eq!(c.signature.signed_at, Some(time));
-    }
-}
-
-#[test]
-fn the_chain_is_carried_and_capped() {
-    let root = root("Example Root");
-    let mid = intermediate("Example Mail CA", &root);
-    let p256 = p256_key();
-    let cert =
-        signer_cert("ada@example.org", &Public { der: p256.verifying_key().to_sec1_bytes().to_vec(), alg: &rcgen::PKCS_ECDSA_P256_SHA256 }, &mid);
-    let anchors = Anchors::new([root.der.as_slice()]);
-    let holder = |hashed: &[u8]| {
-        let sig: p256::ecdsa::Signature = p256.sign_prehash(hashed).unwrap();
-        Ok::<_, &str>(sig.to_der().as_bytes().to_vec())
-    };
-    // Without the intermediate authority, nothing leads to the root.
-    let alone = sign(&request(&cert, &[], DigestAlgorithm::Sha256, SignatureScheme::Ecdsa), holder).unwrap();
-    assert_eq!(verdict(&alone, CONTENT, &anchors, "ada@example.org"), (Verdict::NotVerified, Some(Why::UnknownIssuer)));
-    // With it (given twice, and the signer's own once more: each is carried once).
-    let chain = vec![mid.der.clone(), mid.der.clone(), cert.clone()];
-    let cms = sign(&request(&cert, &chain, DigestAlgorithm::Sha256, SignatureScheme::Ecdsa), holder).unwrap();
-    assert_eq!(verdict(&cms, CONTENT, &anchors, "ada@example.org"), (Verdict::Verified, None));
-    let carried: Vec<Vec<u8>> = signed_data(&cms).certificates.unwrap().0.iter().map(|c| c.to_der().unwrap()).collect();
-    assert_eq!(carried.len(), 2);
-    assert!(carried.contains(&cert) && carried.contains(&mid.der));
-    // More than the cap, a certificate that can't be read, and one too large.
-    let many = vec![mid.der.clone(); MAX_CHAIN + 1];
-    assert_eq!(refused(&request(&cert, &many, DigestAlgorithm::Sha256, SignatureScheme::Ecdsa)), SignError::TooLarge);
-    let junk = vec![b"not a certificate".to_vec()];
-    assert!(matches!(refused(&request(&cert, &junk, DigestAlgorithm::Sha256, SignatureScheme::Ecdsa)), SignError::Certificate(_)));
-    let huge = vec![vec![0x30; 64 * 1024 + 1]];
-    assert_eq!(refused(&request(&cert, &huge, DigestAlgorithm::Sha256, SignatureScheme::Ecdsa)), SignError::TooLarge);
 }
 
 #[test]

@@ -72,22 +72,10 @@ pub(crate) struct Subscribed {
 }
 
 impl Subscribed {
-    /// The engine is asked again at the next frame, not in twenty seconds (tests).
-    #[cfg(test)]
-    pub(crate) fn reset_clock(&mut self) {
-        self.next_ask = 0.0;
-    }
-
     /// Let go of every address held in memory (Remove MailCraft's Data).
     pub(crate) fn forget_addresses(&mut self) {
         self.addresses.clear();
         self.again = None;
-    }
-
-    /// No address is held in memory (tests).
-    #[cfg(test)]
-    pub(crate) fn addresses_are_empty(&self) -> bool {
-        self.addresses.is_empty()
     }
 }
 

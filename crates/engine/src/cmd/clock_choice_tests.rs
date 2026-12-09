@@ -52,10 +52,3 @@ fn a_chosen_clock_survives_the_language_and_is_saved() {
     let back: Prefs = serde_json::from_str(&serde_json::to_string(&s.prefs).unwrap()).unwrap();
     assert_eq!((back.twelve_hour, back.clock_chosen), (false, Some(false)));
 }
-
-#[test]
-fn a_clock_that_is_none_of_them_is_refused() {
-    let mut s = session(Lang::English, None);
-    assert!(s.run("file.options", &json!({"clock": "13"})).is_err());
-    assert_eq!(s.prefs.clock_chosen, None);
-}

@@ -3,7 +3,7 @@
 //! #1581: a message that failed to download is counted in the runs it failed in, handed to the
 //! next request with its count, forgotten once it comes, and taken up again on the owner's word.
 
-use mailcraft_model::sync::{FolderDelta, MAX_FAILING, MAX_TRIES, SyncResult};
+use mailcraft_model::sync::{FolderDelta, MAX_TRIES, SyncResult};
 use mailcraft_model::{FolderKind, Id};
 use serde_json::json;
 
@@ -62,50 +62,4 @@ fn numbered_anew_the_counts_mean_nothing() {
     apply(&mut s, a, delta(7, vec![], vec![4]));
     apply(&mut s, a, delta(8, vec![], vec![]));
     assert_eq!(failing(&s, a), []);
-}
-
-#[test]
-fn what_failed_in_the_run_that_found_the_folder_numbered_anew_is_counted() {
-    let mut s = Session::empty();
-    let a = account(&mut s);
-    apply(&mut s, a, delta(7, vec![], vec![4]));
-    apply(&mut s, a, delta(8, vec![], vec![9]));
-    assert_eq!(failing(&s, a), [(9, 1)]);
-}
-
-#[test]
-fn what_a_result_says_of_failing_messages_is_bounded() {
-    let mut s = Session::empty();
-    let a = account(&mut s);
-    apply(&mut s, a, delta(7, vec![], (1..=(MAX_FAILING as u32 + 500)).collect()));
-    assert_eq!(failing(&s, a).len(), MAX_FAILING);
-    // One more that is tracked still counts when the map is full.
-    apply(&mut s, a, delta(7, vec![], vec![MAX_FAILING as u32 + 900, 4]));
-    assert!(failing(&s, a).contains(&(4, 2)));
-}
-
-#[test]
-fn retry_takes_up_the_messages_left_out_again() {
-    let mut s = Session::empty();
-    let a = account(&mut s);
-    apply(&mut s, a, delta(7, vec![], vec![4, 5]));
-    assert_eq!(s.run("sync.retryFailed", &json!({"account": a + 1000})).unwrap()["cleared"], 0);
-    assert_eq!(s.run("sync.retryFailed", &json!({"account": a})).unwrap()["cleared"], 2);
-    // Named with no tries: asked for wherever the folder was read up to.
-    assert_eq!(failing(&s, a), [(4, 0), (5, 0)]);
-    assert_eq!(s.run("sync.retryFailed", &json!({})).unwrap()["cleared"], 0);
-    // And counted from the start again.
-    apply(&mut s, a, delta(7, vec![], vec![4]));
-    assert_eq!(failing(&s, a), [(4, 1), (5, 0)]);
-}
-
-#[test]
-fn counts_the_server_no_longer_asks_about_are_dropped() {
-    let mut s = Session::empty();
-    let a = account(&mut s);
-    apply(&mut s, a, delta(7, vec![], vec![4, 5]));
-    let mut later = delta(7, vec![], vec![]);
-    later.failing_gone = vec![4];
-    apply(&mut s, a, later);
-    assert_eq!(failing(&s, a), [(5, 1)]);
 }

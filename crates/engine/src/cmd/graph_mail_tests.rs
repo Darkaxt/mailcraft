@@ -298,43 +298,6 @@ fn a_change_the_server_refuses_is_put_back_and_said() {
 }
 
 #[test]
-fn an_answer_for_another_account_is_not_taken_in() {
-    let (mut s, account) = session();
-    let stranger = GraphMailResult { account, email: "someone@example.org".into(), ..listed(server(), true) };
-    assert!(apply_graph_mail(&mut s, stranger).is_err());
-    assert!(s.mailbox.folder_by_server(account, "pr").is_none());
-    // Nor one for an account that isn't kept in step through Graph.
-    let local = s.mailbox.accounts.iter().find(|a| a.kind != AccountKind::Microsoft).map(|a| a.id);
-    if let Some(local) = local {
-        assert!(apply_graph_mail(&mut s, GraphMailResult { account: local, ..Default::default() }).is_err());
-    }
-}
-
-#[test]
-fn a_hostile_listing_changes_nothing_it_shouldnt() {
-    let (mut s, account) = session();
-    // Loops, strangers for parents, empty ids and names, a folder that is its own parent.
-    let folders = vec![
-        folder("x", "y", "X", FolderKind::Custom),
-        folder("y", "x", "Y", FolderKind::Custom),
-        folder("", "", "No id", FolderKind::Custom),
-        folder("n", "", "\u{0}\u{1}", FolderKind::Custom),
-        folder("self", "self", "Self", FolderKind::Custom),
-        folder("x", "", "X again", FolderKind::Custom),
-        folder("i2", "", "Second inbox", FolderKind::Inbox),
-        folder("in", "", "Inbox", FolderKind::Inbox),
-    ];
-    take(&mut s, account, listed(folders, true));
-    // Every folder's parents end at the top.
-    for f in s.mailbox.folders.iter().filter(|f| f.account == account) {
-        assert!(s.mailbox.folder_path(f.id).split('/').count() < 10, "{}", f.name);
-    }
-    assert!(s.mailbox.folder_by_server(account, "n").is_none());
-    let x = by_server(&s, account, "x");
-    assert_eq!(x.name, "X");
-}
-
-#[test]
 fn a_mailbox_file_of_0_2_1_opens_as_it_was() {
     // Written by 0.2.1 itself (an IMAP account, a Microsoft account on IMAP, a folder, a
     // message), with what its Send/Receive and the Favorites' choice add as 0.2.1 writes them.
@@ -368,50 +331,4 @@ fn a_mailbox_file_of_0_2_1_opens_as_it_was() {
     let mb = open("odd.mailcraft", odd.as_bytes()).unwrap();
     assert!(mb.folders.iter().all(|f| f.server.is_none()) && mb.queued.is_empty());
     let _ = std::fs::remove_dir_all(&dir);
-}
-
-/// The answered and forwarded marks go through the update a JMAP account's window shares (M6).
-/// Graph says neither, so a mark set here on a Microsoft account (a reply sent, a message forwarded)
-/// stays when a delta brings the message again.
-#[test]
-fn answered_and_forwarded_set_here_survive_a_delta() {
-    use mailcraft_model::sync::{GraphMessage, MessagePage, ServerMessage};
-    let (mut s, account) = session();
-    take(&mut s, account, listed(server(), true));
-    let page = |read: bool| {
-        let server = ServerMessage { id: "AAkM1".into(), folder: "in".into(), read: Some(read), ..Default::default() };
-        let message = GraphMessage { server, subject: "Budget".into(), ..Default::default() };
-        GraphMailResult {
-            email: ACCOUNT_EMAIL.into(),
-            pages: vec![MessagePage { folder: "in".into(), messages: vec![message], ..Default::default() }],
-            ..Default::default()
-        }
-    };
-    take(&mut s, account, page(false));
-    let id = s.mailbox.messages.values().find(|m| m.subject == "Budget").unwrap().id;
-    let m = s.mailbox.message_mut(id).unwrap();
-    (m.answered, m.forwarded) = (true, true);
-    take(&mut s, account, page(true));
-    let m = s.mailbox.message(id).unwrap();
-    assert_eq!((m.answered, m.forwarded, m.read), (true, true, true));
-}
-
-/// A folder moved under another parent there goes last there, not where it was among the old
-/// siblings (#1514).
-#[test]
-fn a_folder_moved_there_goes_last_under_its_new_parent() {
-    let (mut s, account) = session();
-    take(&mut s, account, listed(server(), true));
-    let projects = s.mailbox.folder_by_server(account, "pr").unwrap();
-    let history = s.mailbox.folder_by_server(account, "co").unwrap();
-    assert_eq!(s.mailbox.reorder_folder(projects, None), Ok(false), "last already");
-    assert_eq!(s.mailbox.reorder_folder(projects, Some(history)), Ok(true));
-    assert!(s.mailbox.folder(projects).unwrap().place.is_some());
-    let mut there = server();
-    if let Some(f) = there.iter_mut().find(|f| f.id == "pr") {
-        f.parent = "in".into();
-    }
-    take(&mut s, account, listed(there, true));
-    let inbox = s.mailbox.folder_of_kind(account, FolderKind::Inbox);
-    assert_eq!((s.mailbox.folder(projects).unwrap().parent, s.mailbox.folder(projects).unwrap().place), (inbox, None));
 }

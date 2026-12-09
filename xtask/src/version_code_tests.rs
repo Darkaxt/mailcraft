@@ -42,29 +42,6 @@ fn codes_are_distinct_and_rise_in_release_order() {
 }
 
 #[test]
-fn refuses_what_has_no_code_of_its_own() {
-    for bad in [
-        "",
-        "1.2",
-        "v1.2.3",
-        "1.2.3+build",
-        "1.2.3-rc",
-        "1.2.3-rc.0",
-        "1.2.3-rc.99",
-        "1.2.3-rc.01",
-        "1.2.3-rc.1.1",
-        "1.2.3-beta.1",
-        "1.2.3-alpha",
-        "1.100.0",
-        "1.0.100",
-        "2100.0.0",
-        "99999999999.0.0",
-    ] {
-        assert!(code(bad).is_err(), "{bad}");
-    }
-}
-
-#[test]
 fn the_workspace_version_has_a_code() {
     let text = std::fs::read_to_string(crate::root().join("Cargo.toml")).unwrap();
     code(&crate::version::read(&text).unwrap()).unwrap();

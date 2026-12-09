@@ -178,7 +178,3 @@ impl MoveContacts {
         }
     }
 }
-
-#[cfg(test)]
-#[path = "move_contacts_tests.rs"]
-mod move_contacts_tests;

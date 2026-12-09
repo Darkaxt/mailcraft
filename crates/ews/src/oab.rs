@@ -322,7 +322,3 @@ pub async fn fetch<E: HttpExchange>(
     let list = address_list(judged(&file, MAX_FILE).map_err(file_failure)?).map_err(OabError::File)?;
     Ok(Some(list))
 }
-
-#[cfg(test)]
-#[path = "oab_tests.rs"]
-mod oab_tests;

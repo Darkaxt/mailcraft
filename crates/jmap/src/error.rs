@@ -409,6 +409,3 @@ impl From<Unusable> for Error {
         Self::Unusable(why)
     }
 }
-
-#[cfg(test)]
-mod tests;

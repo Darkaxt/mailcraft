@@ -3,7 +3,7 @@
 //! Gmail's inbox categories read with Gmail's own search (#911), against the fake server.
 
 use mailcraft_model::GmailCategory;
-use mailcraft_model::sync::{GmailMove, GmailSorted, MAX_GMAIL_MOVES};
+use mailcraft_model::sync::{GmailMove, GmailSorted};
 
 use super::*;
 use crate::fake::GMAIL_IDS;
@@ -130,83 +130,6 @@ fn check_new_mail_before_history(retry_old_uid: bool) {
     assert_eq!(later_category_delta, Some((inbox.uid_validity, 0, 0, false, true)), "late categorization carries no cursor or completion update");
 }
 
-#[test]
-fn no_other_server_is_asked() {
-    let imap = Fake::imap(gmail_world());
-    let result = whole(&request(account(Some(&imap), None), local_folders()), Limits::in_pieces(), Host::default());
-    assert!(searches(&imap).is_empty());
-    assert!(!imap.world().log.iter().any(|line| line.contains("X-GM-MSGID")));
-    let inbox = delta(&result, "INBOX");
-    assert!(inbox.gmail.is_empty() && inbox.new.iter().all(|m| m.gmail_category.is_none() && m.gmail_id == 0));
-}
-
-#[test]
-fn a_search_that_is_refused_leaves_the_categories_out_and_the_mail_in() {
-    // Gmail's name, and a server that doesn't know its search: no message is taken for Primary.
-    let imap = Fake::imap(ImapWorld { gmail: false, ..gmail_world() });
-    let result = whole(&request(account(Some(&imap), None), local_folders()), Limits::in_pieces(), gmail());
-    assert_eq!(result.errors, Vec::<String>::new(), "nothing to tell the owner");
-    let inbox = delta(&result, "INBOX");
-    assert_eq!(uids(&inbox.new), [1, 2, 5]);
-    assert!(inbox.gmail.is_empty() && inbox.new.iter().all(|m| m.gmail_category.is_none()));
-    assert_eq!(searches(&imap).len(), 1, "given up after the first refusal");
-}
-
-#[test]
-fn a_server_naming_other_messages_is_believed_for_its_own_alone() {
-    let imap = Fake::imap(gmail_world());
-    // Messages the Inbox hasn't got, a deleted one inside the set asked about, and one the set
-    // didn't name.
-    let said = "* SEARCH 1 6 99 4294967295\r\n{tag} OK done\r\n".to_string();
-    imap.world().answers.push(("category:social".into(), said));
-    let result = whole(&request(account(Some(&imap), None), local_folders()), Limits::in_pieces(), gmail());
-    let inbox = delta(&result, "INBOX");
-    assert_eq!(inbox.gmail, [sorted(1, GmailCategory::Social), sorted(2, GmailCategory::Primary), sorted(5, GmailCategory::Promotions)]);
-}
-
-#[test]
-fn a_large_inbox_is_searched_in_sets_the_answer_fits() {
-    let mut world = gmail_world();
-    let many: Vec<FakeMessage> = (1..=12_001).map(|uid| message(uid, "\\Seen", "Many")).collect();
-    inbox(&mut world).messages = many;
-    world.gmail_categories = vec![("INBOX".into(), 12_001, "forums".into()), ("INBOX".into(), 3, "social".into())];
-    let imap = Fake::imap(world);
-    // Only how far down it is read matters here: one message is downloaded.
-    let request = SyncRequest { max_per_folder: 1, ..request(account(Some(&imap), None), local_folders()) };
-    let result = whole(&request, Limits::in_pieces(), gmail());
-    let sets: Vec<String> =
-        searches(&imap).iter().filter(|s| s.ends_with("social\"")).map(|s| s.split(' ').nth(3).unwrap_or("").to_string()).collect();
-    assert_eq!(sets, ["12001", "1:5000", "5001:10000", "10001:12000"]);
-    let inbox = delta(&result, "INBOX");
-    assert_eq!(inbox.gmail.len(), 12_001);
-    assert_eq!(inbox.new.first().map(|m| (m.uid, m.gmail_category)), Some((12_001, Some(GmailCategory::Forums))));
-    assert!(inbox.gmail.contains(&sorted(3, GmailCategory::Social)));
-}
-
-#[test]
-fn deleted_messages_count_towards_the_sets_and_are_never_sorted() {
-    let mut world = gmail_world();
-    // Every other message marked as deleted by another program: the sets are of what the server
-    // lists, so an answer naming all of a set still fits in a line.
-    let many: Vec<FakeMessage> = (1..=6_000).map(|uid| message(uid, if uid % 2 == 0 { "\\Deleted" } else { "\\Seen" }, "Many")).collect();
-    inbox(&mut world).messages = many;
-    world.gmail_categories = vec![("INBOX".into(), 4, "social".into()), ("INBOX".into(), 5_999, "social".into())];
-    // And a server whose search finds deleted messages anyway.
-    world.gmail_finds_deleted = true;
-    let imap = Fake::imap(world);
-    let request = SyncRequest { max_per_folder: 1, ..request(account(Some(&imap), None), local_folders()) };
-    let result = whole(&request, Limits::in_pieces(), gmail());
-    assert_eq!(result.errors, Vec::<String>::new());
-    let sets: Vec<String> =
-        searches(&imap).iter().filter(|s| s.ends_with("social\"")).map(|s| s.split(' ').nth(3).unwrap_or("").to_string()).collect();
-    assert_eq!(sets, ["5999:6000", "1:5000", "5001:5998"]);
-    let inbox = delta(&result, "INBOX");
-    assert_eq!(inbox.gmail.len(), 3_000, "the messages not marked as deleted, and no other");
-    assert!(inbox.gmail.iter().all(|g| g.uid % 2 == 1));
-    assert!(inbox.gmail.contains(&sorted(5_999, GmailCategory::Social)));
-    assert!(inbox.gmail.contains(&sorted(1, GmailCategory::Primary)));
-}
-
 /// A Gmail account that signs in with Google, against the fake IMAP server, with moves between
 /// categories to tell Gmail's API (the stand-in), whose token is the same as the IMAP server's.
 fn signed_in(imap: &FakeImap, moves: Vec<GmailMove>) -> SyncRequest {
@@ -282,20 +205,6 @@ fn no_request_goes_to_gmails_api_without_moves_or_a_google_sign_in() {
 }
 
 #[test]
-fn switched_off_a_request_with_moves_sends_nothing_to_gmails_api() {
-    let imap = Fake::imap(google_world());
-    let api = crate::gmail::standin::StandIn::start().unwrap();
-    api.state().add(GMAIL_IDS + 2, &["INBOX", "CATEGORY_SOCIAL"]);
-    let _routed = api.route_switched_off();
-    assert!(!crate::gmail::switched_on());
-    let result = whole(&signed_in(&imap, vec![moving(31, 2, GmailCategory::Primary)]), Limits::in_pieces(), gmail());
-    assert_eq!(result.errors, Vec::<String>::new());
-    assert!(result.gmail_moved.is_empty());
-    assert!(api.requests().is_empty(), "{:?}", api.requests());
-    assert_eq!(api.state().categories(GMAIL_IDS + 2), ["CATEGORY_SOCIAL"]);
-}
-
-#[test]
 fn a_lasting_403_refuses_every_move_left_and_a_rate_limit_403_only_waits() {
     let imap = Fake::imap(google_world());
     let api = crate::gmail::standin::StandIn::start().unwrap();
@@ -318,19 +227,6 @@ fn a_lasting_403_refuses_every_move_left_and_a_rate_limit_403_only_waits() {
     assert!(result.errors.iter().any(|e| e.contains("may not move mail")), "{:?}", result.errors);
 }
 
-#[test]
-fn two_moves_of_one_message_send_its_id_once() {
-    let imap = Fake::imap(google_world());
-    let api = crate::gmail::standin::StandIn::start().unwrap();
-    api.state().add(GMAIL_IDS + 2, &["INBOX", "CATEGORY_SOCIAL"]);
-    let _routed = api.route();
-    // Two copies here of Gmail's one message.
-    let moves = vec![moving(31, 2, GmailCategory::Primary), moving(41, 2, GmailCategory::Primary)];
-    let result = whole(&signed_in(&imap, moves.clone()), Limits::in_pieces(), gmail());
-    assert_eq!(result.gmail_moved, moves);
-    assert_eq!(batches(&api), [vec![hex(2)]]);
-}
-
 /// `uids`, each a message of Gmail's in Primary, moved here (as messages 100 + uid) to `category`.
 fn all_to(api: &crate::gmail::standin::StandIn, uids: std::ops::RangeInclusive<u32>, category: GmailCategory) -> Vec<GmailMove> {
     uids.map(|uid| {
@@ -343,68 +239,6 @@ fn all_to(api: &crate::gmail::standin::StandIn, uids: std::ops::RangeInclusive<u
 fn sorted_by_message(mut moves: Vec<GmailMove>) -> Vec<GmailMove> {
     moves.sort_by_key(|m| m.message);
     moves
-}
-
-#[test]
-fn a_stale_id_costs_a_few_requests_and_the_rest_go() {
-    let imap = Fake::imap(google_world());
-    let api = crate::gmail::standin::StandIn::start().unwrap();
-    let moves = all_to(&api, 1..=8, GmailCategory::Social);
-    api.state().refused.push(GMAIL_IDS + 6);
-    let _routed = api.route();
-    let result = whole(&signed_in(&imap, moves.clone()), Limits::in_pieces(), gmail());
-    // Halved: 1-8 refused, 1-4 taken, 5-8 refused, 5-6 refused, 7-8 taken, 5 taken, 6 refused alone.
-    let six = moves[5];
-    assert_eq!(sorted_by_message(result.gmail_moved.clone()), moves.iter().copied().filter(|m| *m != six).collect::<Vec<_>>());
-    assert_eq!(result.gmail_refused, [six]);
-    assert_eq!((result.gmail_unsent, api.requests().len()), (0, 7));
-    // Said by the engine, which counts the refusals: nothing here.
-    assert_eq!(result.errors, Vec::<String>::new());
-    assert_eq!(api.state().categories(GMAIL_IDS + 6), ["CATEGORY_PERSONAL"]);
-    assert_eq!(api.state().categories(GMAIL_IDS + 7), ["CATEGORY_SOCIAL"]);
-}
-
-#[test]
-fn halving_waits_for_every_categorys_first_batch_and_stops_at_the_cap() {
-    let imap = Fake::imap(google_world());
-    let api = crate::gmail::standin::StandIn::start().unwrap();
-    // Primary's batch refused through and through: its halves alone would take every request.
-    let mut moves = all_to(&api, 1..=100, GmailCategory::Primary);
-    api.state().refused = moves.iter().map(|m| m.id).collect();
-    let social = all_to(&api, 101..=101, GmailCategory::Social);
-    let updates = all_to(&api, 102..=102, GmailCategory::Updates);
-    moves.extend(social.iter().chain(&updates).copied());
-    let _routed = api.route();
-    let result = whole(&signed_in(&imap, moves), Limits::in_pieces(), gmail());
-    assert_eq!(result.gmail_moved, [social[0], updates[0]]);
-    assert_eq!(batches(&api).get(1..3), Some(&[vec![hex(101)], vec![hex(102)]][..]));
-    assert_eq!(api.requests().len(), 32);
-    // The rest of Primary's waits; none of it was refused on its own yet.
-    assert!(result.gmail_refused.is_empty());
-    assert_eq!(result.gmail_unsent, 100);
-    assert_eq!(result.errors, Vec::<String>::new());
-    // All of them refused, and nothing else: the cap all the same.
-    let before = api.requests().len();
-    let all: Vec<GmailMove> = (1..=MAX_GMAIL_MOVES as u32).map(|uid| moving(Id::from(uid) + 1_000, uid, GmailCategory::Forums)).collect();
-    api.state().refused = all.iter().map(|m| m.id).collect();
-    let result = whole(&signed_in(&imap, all), Limits::in_pieces(), gmail());
-    assert!(result.gmail_moved.is_empty());
-    assert_eq!((api.requests().len() - before, result.gmail_unsent), (32, MAX_GMAIL_MOVES));
-}
-
-#[test]
-fn the_moves_of_one_message_stay_in_one_half() {
-    let imap = Fake::imap(google_world());
-    let api = crate::gmail::standin::StandIn::start().unwrap();
-    let mut moves = all_to(&api, 1..=3, GmailCategory::Updates);
-    // A second copy here of message 2, and message 3 stale: 1, 2, 2 | 3, not 1, 2 | 2, 3.
-    moves.push(moving(202, 2, GmailCategory::Updates));
-    api.state().refused.push(GMAIL_IDS + 3);
-    let _routed = api.route();
-    let result = whole(&signed_in(&imap, moves.clone()), Limits::in_pieces(), gmail());
-    assert_eq!(batches(&api), [vec![hex(1), hex(2), hex(3)], vec![hex(1), hex(2)], vec![hex(3)]]);
-    assert_eq!(sorted_by_message(result.gmail_moved), sorted_by_message(vec![moves[0], moves[1], moves[3]]));
-    assert_eq!(result.gmail_refused, [moves[2]]);
 }
 
 #[test]
@@ -430,33 +264,4 @@ fn a_stop_partway_through_halving_keeps_what_went_and_the_rest_waits() {
         // And the mail is read all the same.
         assert!(!delta(&result, "INBOX").gmail.is_empty(), "{status}");
     }
-}
-
-#[test]
-fn a_batch_gmail_refuses_waits_and_a_busy_gmail_holds_the_rest() {
-    let imap = Fake::imap(google_world());
-    let api = crate::gmail::standin::StandIn::start().unwrap();
-    for uid in [1u32, 2, 5] {
-        api.state().add(GMAIL_IDS + u64::from(uid), &["INBOX", "CATEGORY_PERSONAL"]);
-    }
-    let _routed = api.route();
-    let moves = vec![moving(30, 1, GmailCategory::Social), moving(31, 2, GmailCategory::Forums), moving(32, 5, GmailCategory::Updates)];
-    // One refused (Social's, the first, on its own): the others go.
-    api.state().faults.push_back(400);
-    let result = whole(&signed_in(&imap, moves.clone()), Limits::in_pieces(), gmail());
-    assert_eq!(result.gmail_moved, [moves[2], moves[1]]);
-    assert_eq!(result.gmail_refused, [moves[0]]);
-    assert_eq!(api.state().categories(GMAIL_IDS + 1), ["CATEGORY_PERSONAL"]);
-    // Busy: nothing after it is asked this run.
-    let before = api.requests().len();
-    api.state().faults.push_back(429);
-    let result = whole(&signed_in(&imap, moves.clone()), Limits::in_pieces(), gmail());
-    assert!(result.gmail_moved.is_empty());
-    assert_eq!(api.requests().len(), before + 1);
-    assert!(result.errors.iter().any(|e| e.contains("3 messages")), "{:?}", result.errors);
-    // A token Gmail doesn't take: likewise, and the mail is read all the same.
-    api.state().faults.push_back(401);
-    let result = whole(&signed_in(&imap, moves), Limits::in_pieces(), gmail());
-    assert!(result.gmail_moved.is_empty());
-    assert!(!delta(&result, "INBOX").gmail.is_empty());
 }

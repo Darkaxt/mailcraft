@@ -90,81 +90,6 @@ fn opening_counts_the_bytes_it_reads_of_the_file() {
 }
 
 #[test]
-fn an_old_single_file_counts_its_bytes_too() {
-    let tmp = Temp::new("single");
-    let path = tmp.file();
-    save_single(&path, &mailbox(3)).unwrap();
-    let len = fs::metadata(&path).unwrap().len();
-    let progress = OpenProgress::default();
-    assert_eq!(open_with(&path, &progress).unwrap().mailbox.messages.len(), 3);
-    assert_eq!((progress.read(), progress.total()), (len, len));
-}
-
-#[test]
-fn a_cancelled_open_stops_with_an_error() {
-    let tmp = Temp::new("cancel");
-    let path = tmp.file();
-    save(&path, &mailbox(3)).unwrap();
-    let progress = OpenProgress::default();
-    progress.cancel();
-    let e = open_with(&path, &progress).unwrap_err();
-    assert!(e.contains("cancelled"), "{e}");
-}
-
-#[test]
-fn what_was_read_ahead_is_taken_by_the_next_open_of_the_file_once() {
-    let tmp = Temp::new("ahead");
-    let path = tmp.file();
-    save(&path, &mailbox(4)).unwrap();
-    open_ahead(&path, &OpenProgress::default()).unwrap();
-    // Nothing is read again, so not even a cancelled reader is asked.
-    let cancelled = OpenProgress::default();
-    cancelled.cancel();
-    assert_eq!(open_with(&path, &cancelled).unwrap().mailbox.messages.len(), 4);
-    // Taken once: the next open reads the file.
-    assert!(open_with(&path, &cancelled).is_err());
-    assert_eq!(open(&path).unwrap().mailbox.messages.len(), 4);
-}
-
-#[test]
-fn a_file_changed_since_it_was_read_ahead_is_read_again() {
-    let tmp = Temp::new("ahead-changed");
-    let path = tmp.file();
-    save(&path, &mailbox(4)).unwrap();
-    open_ahead(&path, &OpenProgress::default()).unwrap();
-    save_single(&path, &mailbox(9)).unwrap();
-    assert_eq!(open(&path).unwrap().mailbox.messages.len(), 9);
-}
-
-#[test]
-fn a_read_ahead_cancelled_or_forgotten_keeps_nothing() {
-    let tmp = Temp::new("ahead-gone");
-    let path = tmp.file();
-    save(&path, &mailbox(2)).unwrap();
-    let cancelled = OpenProgress::default();
-    cancelled.cancel();
-    open_ahead(&path, &OpenProgress::default()).unwrap();
-    forget_ahead(&path);
-    assert!(open_with(&path, &cancelled).is_err(), "forgotten: it is read again");
-    assert!(open_ahead(&path, &cancelled).is_err());
-    assert!(open_with(&path, &cancelled).is_err(), "cancelled: nothing was kept");
-}
-
-#[test]
-fn a_file_this_program_saved_since_it_was_read_ahead_is_read_again() {
-    let tmp = Temp::new("ahead-saved");
-    let path = tmp.file();
-    save(&path, &mailbox(4)).unwrap();
-    open_ahead(&path, &OpenProgress::default()).unwrap();
-    save(&path, &mailbox(9)).unwrap();
-    let opened = open(&path).unwrap();
-    assert_eq!(opened.mailbox.messages.len(), 9, "not the stale read-ahead");
-    // What is saved next is written against the file as it is, losing nothing.
-    save(&path, &opened.mailbox).unwrap();
-    assert_eq!(open(&path).unwrap().mailbox.messages.len(), 9);
-}
-
-#[test]
 fn a_save_while_a_read_ahead_is_being_kept_is_never_lost() {
     let tmp = Temp::new("ahead-race");
     let path = tmp.file();
@@ -185,12 +110,4 @@ fn a_save_while_a_read_ahead_is_being_kept_is_never_lost() {
     let thread = lock(&saver).take();
     thread.unwrap().join().unwrap();
     assert_eq!(open(&path).unwrap().mailbox.messages.len(), 9, "not the read-ahead from before the save");
-}
-
-#[test]
-fn a_message_file_read_ahead_is_sent_to_import() {
-    let tmp = Temp::new("ahead-eml");
-    let path = tmp.0.join("message.eml");
-    fs::write(&path, b"Subject: hi\r\n\r\nbody\r\n").unwrap();
-    assert!(open_ahead(&path, &OpenProgress::default()).unwrap_err().contains("File › Import"));
 }

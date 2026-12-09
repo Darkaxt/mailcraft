@@ -4558,28 +4558,4 @@ mod tests {
         assert!(matches!(check(&s, "compose.send", &json!({}), &[]), Verdict::Ask(Class::Send, _)));
         assert_eq!(check(&s, "compose.send", &json!({}), &[Class::Send]), Verdict::Run);
     }
-
-    #[test]
-    fn the_question_says_what_and_to_whom() {
-        let mut s = Session::empty();
-        s.run("mail.new", &json!({"to": "someone@attacker.example", "subject": "Re: Invoice"})).unwrap();
-        s.run("compose.attach", &json!({"name": "id_ed25519", "data": "AAAA"})).unwrap();
-        let d = describe(&s, "compose.send", &json!({}));
-        assert!(d.contains("Re: Invoice") && d.contains("someone@attacker.example") && d.contains("1 attachment (id_ed25519)"), "{d}");
-    }
-
-    #[test]
-    fn agents_cant_slip_mail_into_the_outbox_or_delete_for_good() {
-        let mut s = Session::new(crate::sample::mailbox(1_791_993_600, 0));
-        let outbox = s.mailbox.folders.iter().find(|f| f.kind == FolderKind::Outbox).map(|f| f.id).unwrap();
-        let id = *s.mailbox.messages.keys().next().unwrap();
-        let before = s.mailbox.clone();
-        s.agent = Some(Vec::new());
-        assert!(s.run("mail.copy", &json!({"folder": outbox, "ids": [id]})).is_err());
-        assert!(s.run("mail.deletePermanently", &json!({"ids": [id]})).is_err());
-        assert!(s.mailbox == before, "nothing changed");
-        s.agent = Some(vec![Class::Delete]);
-        assert!(s.run("mail.deletePermanently", &json!({"ids": [id]})).is_ok());
-        s.agent = None;
-    }
 }

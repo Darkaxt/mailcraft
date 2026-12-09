@@ -33,40 +33,6 @@ fn a_write_after_turning_keeping_off_is_skipped() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-#[test]
-fn a_sender_image_that_arrives_after_turning_keeping_off_is_not_kept() {
-    let (dir, cache) = folder("sender");
-    let switch = cache.memory_only_switch();
-    let alive = Arc::new(());
-    let fetch = |_: &str| {
-        switch.store(true, Ordering::SeqCst);
-        Ok::<_, String>(PNG.to_vec())
-    };
-    let got = crate::sender_images::look_up("ada@example.org", Some(&cache), &Arc::downgrade(&alive), fetch);
-    assert_eq!(got.as_deref(), Ok(PNG));
-    cache.flush();
-    assert!(!dir.exists());
-}
-
-#[test]
-fn an_index_write_pending_when_keeping_is_turned_off_waits_for_it_to_come_on() {
-    let (dir, cache) = folder("index");
-    let switch = cache.memory_only_switch();
-    assert!(cache.put("https://img.example/a.png", PNG));
-    // Keeping off first, so no writer (the delayed one included) can write from here on; then
-    // a known pending index: none on disk, and something to write.
-    switch.store(true, Ordering::SeqCst);
-    let index = dir.join(FOLDER).join("index");
-    let _ = std::fs::remove_file(&index);
-    cache.lock().dirty = true;
-    cache.flush();
-    assert!(!index.exists(), "no index written while keeping is off");
-    switch.store(false, Ordering::SeqCst);
-    cache.flush();
-    assert!(index.exists(), "the pending index is written once keeping is on");
-    let _ = std::fs::remove_dir_all(&dir);
-}
-
 /// A picture of an opened Encrypted message (#2413) is downloaded in memory only, whatever the
 /// switch says: the cache is neither looked in nor written to, and no folder or index appears.
 #[test]

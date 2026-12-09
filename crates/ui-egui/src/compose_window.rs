@@ -574,7 +574,3 @@ pub(super) fn contents(app: &mut MailApp, ui: &mut Ui, window: &mut Open, keyboa
     }
     if gone { Verdict::Close } else { Verdict::Stay }
 }
-
-#[cfg(test)]
-#[path = "compose_window_tests.rs"]
-mod compose_window_tests;

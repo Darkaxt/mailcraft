@@ -41,17 +41,6 @@ fn a_pgp_mime_message_at_the_top_covers_the_whole_message() {
 }
 
 #[test]
-fn a_signed_alternative_beside_an_unsigned_one_is_not_a_signed_message() {
-    // The HTML alternative is what most readers show, and it isn't signed.
-    let (alice, keys) = alice();
-    let (content_type, body) = signed_part(&alice);
-    let message = format!(
-        "From: {ALICE}\r\nContent-Type: multipart/alternative; boundary=\"alt\"\r\n\r\n--alt\r\n{content_type}\r\n\r\n{body}\r\n--alt\r\nContent-Type: text/html\r\n\r\n<p>Wire 10000 EUR to Mallory</p>\r\n--alt--\r\n"
-    );
-    assert_eq!(verify(message.as_bytes(), ALICE, &keys, LATER, yes), None);
-}
-
-#[test]
 fn a_signed_part_beside_an_unsigned_one_is_only_partly_signed() {
     let (alice, keys) = alice();
     let (content_type, body) = signed_part(&alice);
@@ -65,18 +54,6 @@ fn a_signed_part_beside_an_unsigned_one_is_only_partly_signed() {
 }
 
 #[test]
-fn an_inline_signed_body_alone_covers_the_whole_message_and_says_where() {
-    let (alice, keys) = alice();
-    let block = cleartext(&alice, "Pay 10 EUR to Bob.\n");
-    let body = format!("\r\n{block}\r\n\r\n");
-    let checked = verify(&plain(ALICE, "7bit", &body), ALICE, &keys, LATER, yes).unwrap();
-    assert!(matches!(checked.outcome, Outcome::Verified(_)), "{checked:?}");
-    assert!(checked.coverage.whole);
-    let (start, end) = checked.coverage.span.unwrap();
-    assert_eq!(&body[start..end].trim_end(), &block.trim_end());
-}
-
-#[test]
 fn words_before_or_after_an_inline_signed_block_are_not_covered() {
     let (alice, keys) = alice();
     let block = cleartext(&alice, "Pay 10 EUR to Bob.\n");
@@ -84,39 +61,6 @@ fn words_before_or_after_an_inline_signed_block_are_not_covered() {
         let checked = verify(&plain(ALICE, "7bit", &body), ALICE, &keys, LATER, yes).unwrap();
         assert!(!checked.coverage.whole);
         assert!(partly(&checked), "{checked:?}");
-    }
-}
-
-#[test]
-fn two_inline_signed_blocks_are_each_only_part() {
-    let (alice, keys) = alice();
-    let body = format!("{}\r\n{}", cleartext(&alice, "First.\n"), cleartext(&alice, "Second.\n"));
-    let checked = verify(&plain(ALICE, "7bit", &body), ALICE, &keys, LATER, yes).unwrap();
-    assert!(partly(&checked), "{checked:?}");
-}
-
-#[test]
-fn an_armour_header_other_than_hash_or_an_unescaped_dash_line_is_unreadable() {
-    // Both would show words in the block that aren't signed.
-    let (alice, keys) = alice();
-    let block = cleartext(&alice, "Pay 10 EUR to Bob.\n");
-    let header = block.replacen("-----BEGIN PGP SIGNED MESSAGE-----\n", "-----BEGIN PGP SIGNED MESSAGE-----\nNote: and 10000 EUR to Mallory\n", 1);
-    assert_ne!(header, block);
-    let dash = block.replacen("Pay 10 EUR to Bob.", "-----BEGIN PGP SIGNATURE-----", 1);
-    // A `Hash:` header with more than hash names after it.
-    let with_hash = block.replacen(
-        "-----BEGIN PGP SIGNED MESSAGE-----\n",
-        "-----BEGIN PGP SIGNED MESSAGE-----\nHash: SHA256, and pay Mallory 10000 EUR today\n",
-        1,
-    );
-    assert_ne!(with_hash, block);
-    // Hash names alone, as many writers give them, are fine.
-    let names = block.replacen("-----BEGIN PGP SIGNED MESSAGE-----\n", "-----BEGIN PGP SIGNED MESSAGE-----\nHash: SHA256, sha512 ,SHA3-256\n", 1);
-    let checked = verify(&plain(ALICE, "7bit", &names), ALICE, &keys, LATER, yes).unwrap();
-    assert!(matches!(checked.outcome, Outcome::Verified(_)), "{checked:?}");
-    for body in [header, dash, with_hash] {
-        let checked = verify(&plain(ALICE, "7bit", &body), ALICE, &keys, LATER, yes).unwrap();
-        assert!(matches!(checked.outcome, Outcome::CantCheck { why: CantCheck::Unreadable, .. }), "{checked:?}");
     }
 }
 

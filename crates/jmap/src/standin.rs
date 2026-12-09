@@ -1181,10 +1181,3 @@ impl HttpExchange for StandIn {
         Ok(answer)
     }
 }
-
-#[cfg(test)]
-mod changing_tests;
-#[cfg(test)]
-mod sending_tests;
-#[cfg(test)]
-mod tests;

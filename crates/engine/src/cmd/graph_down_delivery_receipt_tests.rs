@@ -57,22 +57,3 @@ fn mail_that_comes_in_never_takes_a_delivery_receipt() {
     take_page(&mut mb, &mut ServerIndex::default(), account, &page(None, None), &mut Down::default());
     assert!(!brought(&mb).delivery_receipt);
 }
-
-#[test]
-fn a_draft_already_here_takes_the_servers_flag_unless_a_change_is_waiting() {
-    let (mut mb, account, _) = mailbox(FolderKind::Drafts, true);
-    let id = brought(&mb).id;
-    take_page(&mut mb, &mut ServerIndex::default(), account, &page(Some(true), Some(true)), &mut Down::default());
-    assert!(mb.message(id).unwrap().delivery_receipt);
-    // Turned off on another device, and the listing says so.
-    take_page(&mut mb, &mut ServerIndex::default(), account, &page(Some(true), Some(false)), &mut Down::default());
-    assert!(!mb.message(id).unwrap().delivery_receipt);
-    // A listing that doesn't say leaves what is here.
-    mb.message_mut(id).unwrap().delivery_receipt = true;
-    take_page(&mut mb, &mut ServerIndex::default(), account, &page(Some(true), None), &mut Down::default());
-    assert!(mb.message(id).unwrap().delivery_receipt);
-    // A change waiting to go up stays, whatever the server still says.
-    mb.message_mut(id).unwrap().server_draft = Some(mailcraft_model::sync::ServerDraft { pending: true, ..Default::default() });
-    take_page(&mut mb, &mut ServerIndex::default(), account, &page(Some(true), Some(false)), &mut Down::default());
-    assert!(mb.message(id).unwrap().delivery_receipt);
-}

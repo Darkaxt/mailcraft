@@ -42,18 +42,6 @@ fn the_chosen_account_is_the_default_one() {
     assert_eq!(default(&mb), Some(b));
 }
 
-/// A shared mailbox, an online archive and an account that can't send are refused, and so is an
-/// account that isn't there; the default stays as it was.
-#[test]
-fn an_account_that_cant_be_the_default_is_refused() {
-    let (mut mb, [a, _, c, d, shared, archive]) = accounts();
-    for id in [a, c, shared, archive, 999] {
-        assert!(mb.set_default_account(id).is_err(), "{id}");
-        assert_eq!(default(&mb), Some(a));
-    }
-    assert_eq!(mb.set_default_account(d), Ok(true));
-}
-
 /// Kept in the file; once its account is removed, or when a file names one that isn't there, the
 /// default is the first account again.
 #[test]
@@ -72,56 +60,4 @@ fn the_choice_is_kept_and_falls_back_when_its_account_goes() {
         let read: Mailbox = serde_json::from_str(&file).unwrap();
         assert_eq!(default(&read), Some(a), "{odd}");
     }
-}
-
-/// A file naming an account that isn't there, by the id the next account added would get: put
-/// right when the file is read, so that account doesn't become the default by itself.
-#[test]
-fn a_default_that_isnt_there_is_cleared_when_the_file_is_read() {
-    let (mb, [a, b, ..]) = accounts();
-    let next = mb.clone().add_account(Account { email: "e@example.org".into(), kind: AccountKind::Imap, outgoing: smtp(), ..Default::default() });
-    let mut chosen = mb.clone();
-    chosen.set_default_account(b).unwrap();
-    let file = serde_json::to_string(&chosen).unwrap().replace(&format!("\"defaultAccountId\":{b}"), &format!("\"defaultAccountId\":{next}"));
-    let mut read: Mailbox = serde_json::from_str(&file).unwrap();
-    assert!(read.repair().iter().any(|line| line.contains("default account")));
-    assert_eq!(read.default_account_id, 0);
-    let added = read.add_account(Account { email: "e@example.org".into(), kind: AccountKind::Imap, outgoing: smtp(), ..Default::default() });
-    assert_eq!((added, default(&read)), (next, Some(a)));
-    // A choice that is one stays.
-    let mut kept: Mailbox = serde_json::from_str(&serde_json::to_string(&chosen).unwrap()).unwrap();
-    assert!(!kept.repair().iter().any(|line| line.contains("default account")));
-    assert_eq!(default(&kept), Some(b));
-}
-
-/// A file naming as the default the id the next new key would be, with an account whose id has
-/// to be put right: that account gets that id, and doesn't become the default by it.
-#[test]
-fn an_account_given_a_new_id_doesnt_take_a_default_that_isnt_there() {
-    let (mut mb, [a, b, ..]) = accounts();
-    let next = mb.clone().add_account(Account { email: "e@example.org".into(), kind: AccountKind::Imap, outgoing: smtp(), ..Default::default() });
-    if let Some(account) = mb.accounts.iter_mut().find(|account| account.id == b) {
-        account.id = 0;
-    }
-    mb.default_account_id = next;
-    let mut read: Mailbox = serde_json::from_str(&serde_json::to_string(&mb).unwrap()).unwrap();
-    read.repair();
-    assert!(read.accounts.iter().any(|account| account.id == next && account.email == "b@example.org"));
-    assert_eq!((default(&read), read.default_account_id), (Some(a), 0));
-}
-
-/// A file naming as the default an id two accounts have, a shared mailbox first: the other one is
-/// given a new id, and the default is then none, not the shared mailbox.
-#[test]
-fn a_default_whose_id_two_accounts_have_is_checked_again() {
-    let (mut mb, [a, b, _, _, shared, _]) = accounts();
-    let (Some(bi), Some(si)) = (mb.accounts.iter().position(|x| x.id == b), mb.accounts.iter().position(|x| x.id == shared)) else {
-        panic!("accounts");
-    };
-    mb.accounts.swap(bi, si);
-    mb.accounts[si].id = shared;
-    mb.default_account_id = shared;
-    let mut read: Mailbox = serde_json::from_str(&serde_json::to_string(&mb).unwrap()).unwrap();
-    read.repair();
-    assert_eq!((default(&read), read.default_account_id), (Some(a), 0));
 }

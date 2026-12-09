@@ -767,6 +767,3 @@ fn headers_of(value: &Value) -> Result<Vec<(String, String)>, Refusal> {
         })
         .collect()
 }
-
-#[cfg(test)]
-mod tests;

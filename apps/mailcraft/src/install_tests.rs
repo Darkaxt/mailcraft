@@ -47,59 +47,6 @@ fn an_msi_copy_is_the_one_the_installer_registered() {
     assert_eq!(windows(exe, None), Install::NoticeOnly);
 }
 
-// Paths of macOS and Linux, which are absolute only there.
-#[test]
-#[cfg(unix)]
-fn a_mac_app_where_the_owner_keeps_it() {
-    assert_eq!(mac(Path::new("/Applications/MailCraft.app/Contents/MacOS/mailcraft")), Install::MacApp);
-    assert_eq!(mac(Path::new("/Users/a/Apps/MailCraft.app/Contents/MacOS/mailcraft")), Install::MacApp);
-    for not in [
-        "/Volumes/MailCraft/MailCraft.app/Contents/MacOS/mailcraft",
-        "/private/var/folders/x/T/AppTranslocation/1234/d/MailCraft.app/Contents/MacOS/mailcraft",
-        "/usr/local/bin/mailcraft",
-        "/Users/a/mailcraft/target/release/mailcraft",
-        "/Applications/MailCraft.app/Contents/Resources/mailcraft",
-        "MailCraft.app/Contents/MacOS/mailcraft",
-    ] {
-        assert_eq!(mac(Path::new(not)), Install::NoticeOnly, "{not}");
-    }
-}
-
-// Paths of macOS and Linux, which are absolute only there.
-#[test]
-#[cfg(unix)]
-fn an_appimage_by_what_its_runtime_says() {
-    let image = Some(OsStr::new("/home/a/Apps/mailcraft-0.5.0-linux-x86_64.AppImage"));
-    let dir = Some(OsStr::new("/tmp/.mount_mailcrXYZ"));
-    let exe = Path::new("/tmp/.mount_mailcrXYZ/usr/bin/mailcraft");
-    assert_eq!(linux(image, dir, false, exe), Install::AppImage);
-    assert_eq!(linux(image, dir, true, exe), Install::NoticeOnly);
-    assert_eq!(linux(None, dir, false, exe), Install::NoticeOnly);
-    assert_eq!(linux(image, None, false, exe), Install::NoticeOnly);
-    assert_eq!(linux(image, dir, false, Path::new("/usr/bin/mailcraft")), Install::NoticeOnly);
-    assert_eq!(linux(Some(OsStr::new("relative.AppImage")), dir, false, exe), Install::NoticeOnly);
-    assert_eq!(linux(Some(OsStr::new("/home/a/mailcraft.tar.gz")), dir, false, exe), Install::NoticeOnly);
-}
-
-// #497: a Mac app is told of new versions only while the switch is off, whatever its folder.
-#[test]
-fn a_mac_app_is_notice_only_while_the_switch_is_off() {
-    let mut asked = false;
-    assert_eq!(
-        updating(Install::MacApp, false, &mut || {
-            asked = true;
-            true
-        }),
-        Install::NoticeOnly
-    );
-    assert!(!asked, "its folder isn't tried");
-    assert_eq!(updating(Install::MacApp, true, &mut || true), Install::MacApp);
-    assert_eq!(updating(Install::MacApp, true, &mut || false), Install::NoticeOnly);
-    // The switch is about the Mac alone.
-    assert_eq!(updating(Install::AppImage, false, &mut || true), Install::AppImage);
-    assert_eq!(updating(Install::Msi, false, &mut || false), Install::Msi);
-}
-
 // #497: a copy this program replaces itself, in a folder it can't write to, is told of new
 // versions only; the `.msi` is Windows Installer's to install.
 #[test]

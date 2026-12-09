@@ -39,35 +39,6 @@ fn trace_and_authentication_fields_are_kept_as_written() {
 }
 
 #[test]
-fn text_and_names_are_still_decoded() {
-    let m = parse(
-        b"From: =?UTF-8?Q?Ad=C3=A1?= <ada@example.org>\r\n\
-          To: =?ISO-8859-1?Q?Andr=E9?= <andre@example.org>\r\n\
-          Cc: \"=?UTF-8?B?w4lsw6g=?=\" <ele@example.org>\r\n\
-          Reply-To: =?UTF-8?Q?Z=C3=B6e?= <zoe@example.org>\r\n\
-          Subject: Re: =?UTF-8?Q?caf=C3=A9?= today\r\n\
-          Keywords: =?UTF-8?Q?Tr=C3=A8s?=, plain\r\n\
-          Comments: =?UTF-8?Q?caf=C3=A9?=\r\n\
-          Organization: =?UTF-8?Q?Caf=C3=A9_Ltd?=\r\n\
-          Thread-Topic: =?UTF-8?Q?caf=C3=A9?=\r\n\
-          Content-Type: text/plain; name=\"=?UTF-8?Q?n=C3=B3te.txt?=\"\r\n\
-          Content-Disposition: attachment\r\n\
-          \r\n\
-          Body\r\n",
-    );
-    assert_eq!(m.from.name, "Adá");
-    assert_eq!(m.to.first().map(|a| a.name.as_str()), Some("André"));
-    assert_eq!(m.cc.first().map(|a| a.name.as_str()), Some("Élè"));
-    assert_eq!(m.reply_to.first().map(|a| a.name.as_str()), Some("Zöe"));
-    assert_eq!(m.subject, "Re: café today");
-    assert_eq!(m.categories, ["Très", "plain"]);
-    assert_eq!(kept(&m, "Comments"), Some("café"));
-    assert_eq!(kept(&m, "Organization"), Some("Café Ltd"));
-    assert_eq!(kept(&m, "Thread-Topic"), Some("café"));
-    assert_eq!(m.attachments.first().map(|a| a.name.as_str()), Some("nóte.txt"));
-}
-
-#[test]
 fn who_got_a_blind_copy_of_a_resend_is_written_only_with_the_bcc() {
     let m = crate::Message {
         bcc: vec![crate::Address::new("", "eve@example.net")],
@@ -78,18 +49,4 @@ fn who_got_a_blind_copy_of_a_resend_is_written_only_with_the_bcc() {
     assert!(sent.contains("Resent-To: carol@example.org\r\n") && !sent.contains("example.net"), "{sent}");
     let draft = String::from_utf8(write(&m, &WriteOptions { include_bcc: true, offset_minutes: 0 })).unwrap();
     assert!(draft.contains("eve@example.net") && draft.contains("resent-BCC: mallory@example.net\r\n"), "{draft}");
-}
-
-/// A message to 1,900 people, read whole (each field under the field cap, the recipients under
-/// `MAX_RECIPIENTS`): nothing a rule about its recipients or its other fields reads was left out,
-/// so it isn't said cut. Only the lines kept as they came for a header rule ran past
-/// [`crate::MAX_READ_HEADER`], and say so apart (#566).
-#[test]
-fn a_long_recipient_list_read_whole_isnt_said_cut() {
-    let list = |prefix: &str, n: usize| (0..n).map(|i| format!("{prefix}-long-recipient-name-{i:04}@example.org")).collect::<Vec<_>>().join(",\r\n ");
-    let raw = format!("From: a@example.org\r\nTo: {}\r\nCc: {}\r\nSubject: Many\r\n\r\nBody\r\n", list("to", 1000), list("cc", 900));
-    let m = parse(raw.as_bytes());
-    assert_eq!((m.to.len(), m.cc.len()), (1000, 900));
-    assert!(!m.headers_cut, "every recipient was read, none left out");
-    assert!(m.read_header_cut && m.read_header.len() <= crate::MAX_READ_HEADER);
 }

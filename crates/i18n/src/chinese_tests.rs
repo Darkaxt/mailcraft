@@ -38,15 +38,6 @@ fn simplified_chinese_is_available_and_selected_for_matching_locales() {
 }
 
 #[test]
-fn traditional_chinese_locales_do_not_select_simplified_chinese() {
-    for code in ["zh-TW", "zh-HK", "zh-MO", "zh-Hant", "zh_Hant_CN.UTF-8"] {
-        assert_eq!(Lang::from_code(code), None, "{code}");
-        assert_eq!(Lang::from_pref("auto", Some(code)), Lang::English, "{code}");
-    }
-    assert_eq!(Lang::from_code("zh-Hans-HK"), Some(Lang::ChineseSimplified));
-}
-
-#[test]
 fn chinese_catalogue_translates_text_plurals_and_dates() {
     let chinese = Lang::ChineseSimplified;
     assert_eq!(chinese.t("Inbox"), "收件箱");

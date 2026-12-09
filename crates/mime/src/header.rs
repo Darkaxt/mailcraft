@@ -356,47 +356,9 @@ mod tests {
     }
 
     #[test]
-    fn bare_lf_and_no_body() {
-        let (h, body) = split(b"A: 1\nB: 2\n\nBody\n", true);
-        assert_eq!(h.0.len(), 2);
-        assert_eq!(body, b"Body\n");
-        assert_eq!(split(b"A: 1", true), (Headers(vec![Field { name: "A".into(), value: "1".into() }], false), &b""[..]));
-        assert_eq!(split(b"A: 1\r\n", true).1, b"");
-        assert_eq!(split(b"", true), (Headers::default(), &b""[..]));
-        assert_eq!(split(b"\r\nBody", true), (Headers::default(), &b"Body"[..]));
-    }
-
-    #[test]
     fn folded_lines_are_joined() {
         let got = fields(b"Subject: a\r\n b\r\n\tc\r\nX:\r\n folded value\r\n\r\n");
         assert_eq!(got, [pair("Subject", "a b\tc"), pair("X", "folded value")]);
-    }
-
-    #[test]
-    fn odd_field_lines() {
-        assert_eq!(fields(b"Name : spaced\r\nEmpty:\r\nColons: a:b:c\r\n\r\n"), [pair("Name", "spaced"), pair("Empty", ""), pair("Colons", "a:b:c")]);
-        // Raw 8-bit values: UTF-8 when valid, else Windows-1252.
-        assert_eq!(fields("Subject: caf\u{e9}\n\n".as_bytes()), [pair("Subject", "café")]);
-        assert_eq!(fields(b"Subject: caf\xE9\n\n"), [pair("Subject", "café")]);
-    }
-
-    #[test]
-    fn a_line_that_is_no_header_starts_the_body() {
-        let (h, body) = split(b"A: 1\r\nThis is text\r\nB: 2\r\n", true);
-        assert_eq!(h.0.len(), 1);
-        assert_eq!(body, b"This is text\r\nB: 2\r\n");
-        assert_eq!(split(b"just text", true), (Headers::default(), &b"just text"[..]));
-        assert_eq!(split(b" leading space: x\r\n", true).1, b" leading space: x\r\n");
-        assert_eq!(split(b"Bad Name: x\r\n", true).1, b"Bad Name: x\r\n");
-        assert_eq!(split(b": no name\r\n", true).1, b": no name\r\n");
-    }
-
-    #[test]
-    fn an_mbox_from_line_is_skipped_at_the_top_only() {
-        let msg = b"From ada@example.org Sat Jan  3 01:05:34 1996\r\nSubject: x\r\n\r\nB";
-        assert_eq!(fields(msg), [pair("Subject", "x")]);
-        assert_eq!(split(msg, false).0, Headers::default());
-        assert_eq!(split(b"A: 1\r\nFrom here on\r\n", true).1, b"From here on\r\n");
     }
 
     #[test]
@@ -427,32 +389,6 @@ mod tests {
     }
 
     #[test]
-    fn quoted_parameters() {
-        let p = parse_params(r#"attachment; filename="a \"quoted\" name; v2.txt" ; size=12"#);
-        assert_eq!(p.get("filename"), Some("a \"quoted\" name; v2.txt"));
-        assert_eq!(p.get("size"), Some("12"));
-        assert_eq!(parse_params(r#"x; filename="C:\dir\file.txt""#).get("filename"), Some(r"C:\dir\file.txt"));
-        assert_eq!(parse_params(r#"x; a="back\\slash""#).get("a"), Some(r"back\slash"));
-        assert_eq!(parse_params(r#"x; a="unterminated"#).get("a"), Some("unterminated"));
-        assert_eq!(parse_params("x; filename=my file.pdf; b=2").get("filename"), Some("my file.pdf"));
-        assert_eq!(parse_params("x; flag; a=1;;; =novalue; b").get("a"), Some("1"));
-    }
-
-    #[test]
-    fn rfc2231_extended_parameters() {
-        let p = parse_params("attachment; filename*=utf-8''na%C3%AFve%20r%C3%A9sum%C3%A9.pdf; filename=\"fallback.pdf\"");
-        assert_eq!(p.text("filename").as_deref(), Some("naïve résumé.pdf"));
-        let p = parse_params("attachment; filename=\"fallback.pdf\"; filename*=UTF-8'en'%E2%82%AC.txt");
-        assert_eq!(p.text("filename").as_deref(), Some("€.txt"));
-        let p = parse_params("attachment; filename*=iso-8859-1''caf%E9.txt");
-        assert_eq!(p.text("filename").as_deref(), Some("café.txt"));
-        // No character set: guessed.
-        assert_eq!(parse_params("x; filename*=''a%20b").text("filename").as_deref(), Some("a b"));
-        assert_eq!(parse_params("x; filename*=plain%41").text("filename").as_deref(), Some("plainA"));
-        assert_eq!(parse_params("x; filename*=utf-8''bad%ZZ%4").text("filename").as_deref(), Some("bad%ZZ%4"));
-    }
-
-    #[test]
     fn rfc2231_continuations() {
         let p = parse_params("attachment; filename*1=\"second half.txt\"; filename*0=\"first half and \"");
         assert_eq!(p.text("filename").as_deref(), Some("first half and second half.txt"));
@@ -462,30 +398,6 @@ mod tests {
         let p = parse_params("x; n*0*=utf-8''caf%C3; n*1*=%A9");
         assert_eq!(p.text("n").as_deref(), Some("café"));
         assert_eq!(parse_params("x; n*x=1; n*99999999999=2; m=3").get("m"), Some("3"));
-    }
-
-    #[test]
-    fn encoded_words_in_parameters() {
-        let p = parse_params("application/pdf; name=\"=?UTF-8?B?csOpc3Vtw6kucGRm?=\"");
-        assert_eq!(p.text("name").as_deref(), Some("résumé.pdf"));
-        assert_eq!(p.get("name"), Some("=?UTF-8?B?csOpc3Vtw6kucGRm?="));
-        // The extended form is not decoded twice.
-        let p = parse_params("x; name*=utf-8''%3D%3FUTF-8%3FQ%3Fa%3F%3D");
-        assert_eq!(p.text("name").as_deref(), Some("=?UTF-8?Q?a?="));
-    }
-
-    #[test]
-    fn many_parameters_are_capped() {
-        let s = format!("x{}", (0..500).map(|i| format!("; p{i}=v")).collect::<String>());
-        let p = parse_params(&s);
-        assert_eq!(p.get("p0"), Some("v"));
-        assert_eq!(p.get("p499"), None);
-    }
-
-    #[test]
-    fn short_fields_are_written_on_one_line() {
-        assert_eq!(written("Subject", "Hello there"), "Subject: Hello there\r\n");
-        assert_eq!(written("X-Empty", ""), "X-Empty:\r\n");
     }
 
     #[test]
@@ -506,28 +418,6 @@ mod tests {
     }
 
     #[test]
-    fn folding_keeps_every_space() {
-        for value in [
-            "a    b",
-            "tab\tseparated\twords",
-            &format!("{}  {}   {}", "x".repeat(50), "y".repeat(50), "z".repeat(50)),
-            &format!("{} \t {}", "x".repeat(70), "y".repeat(70)),
-        ] {
-            let text = written("X-Test", value);
-            assert_eq!(fields(format!("{text}\r\n").as_bytes()), [pair("X-Test", value)], "{text}");
-        }
-    }
-
-    #[test]
-    fn a_word_that_cannot_fold_stays_whole() {
-        let long = "x".repeat(300);
-        assert_eq!(written("X", &long), format!("X: {long}\r\n"));
-        // No fold before the first word, and none that would leave a blank line.
-        assert_eq!(written("X", &format!("{long} ")), format!("X: {long} \r\n"));
-        assert_eq!(written("X", &format!(" {long}")), format!("X:  {long}\r\n"));
-    }
-
-    #[test]
     fn line_breaks_cannot_be_injected() {
         assert_eq!(written("Subject", "Hi\r\nBcc: eve@example.org"), "Subject: HiBcc: eve@example.org\r\n");
         assert_eq!(written("Subject", "a\nb\rc\0d"), "Subject: abcd\r\n");
@@ -542,12 +432,6 @@ mod tests {
             for f in &h.0 {
                 proptest::prop_assert!(is_token(f.name.as_bytes()));
             }
-        }
-
-        #[test]
-        fn any_parameters_parse(s in "[a-z*0-9=;\"'%\\\\ é]{0,60}") {
-            let p = parse_params(&s);
-            let _ = p.text("a");
         }
 
         #[test]

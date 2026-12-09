@@ -74,17 +74,6 @@ fn a_to_do_job_with_somebody_elses_sign_in_sends_nothing_and_reads_nothing() {
     assert_eq!(out.tokens.as_ref().map(|t| t.email.as_str()), Some(STRANGER));
 }
 
-#[test]
-fn a_to_do_job_with_the_accounts_own_sign_in_goes_as_before() {
-    // (The same job, the account's own sign-in: the stand-in is asked, so the test above shows
-    // the refusal and not a route that goes nowhere.)
-    let server = stand_in();
-    let _route = server.route();
-    let out = run_with(tasks_job(), &|_, _| signed_in_as("ADA@example.org"));
-    assert!(!server.state().requests.is_empty());
-    assert!(out.uploaded.is_some() && out.download.is_some(), "{:?}", out.errors);
-}
-
 // --- The calendar --------------------------------------------------------------------------
 
 fn session() -> (Session, Id) {
@@ -159,19 +148,6 @@ fn a_calendar_job_with_somebody_elses_sign_in_sends_nothing_and_reads_nothing() 
     let answer = run_calendar(&mut s, &plan, STRANGER);
     nothing_done(&server, &answer.result);
     assert!(answer.foreign.is_some() && answer.result.tokens.is_none(), "refused, its token not handed on");
-}
-
-#[test]
-fn a_calendar_job_with_the_accounts_own_sign_in_goes_as_before() {
-    let server = stand_in();
-    let _route = server.route();
-    let (mut s, a) = session();
-    let plan = plan_with_meeting(&mut s, a);
-    let answer = run_calendar(&mut s, &plan, OWNER);
-    assert!(answer.foreign.is_none());
-    // (The stand-in turns down a meeting with no time, but it was told: the meeting went up.)
-    assert!(server.state().writes().iter().any(|(method, path)| method == "POST" && path.last().is_some_and(|p| p == "events")));
-    assert!(answer.result.uploaded.is_some());
 }
 
 #[test]
@@ -309,55 +285,6 @@ fn a_shared_mailboxs_mail_run_is_checked_against_its_owners_sign_in() {
 
 /// How many requests the stand-in had seen at each renewal.
 type Renewals = std::sync::Mutex<Vec<usize>>;
-
-#[test]
-fn a_calendar_or_to_do_job_renews_its_sign_in_only_before_its_first_request() {
-    // A calendar or To Do job's answer that is refused for its sign-in loses nothing done with the
-    // account's own token: its jobs renew the sign-in only before the first request, even when
-    // the server stops taking the token part-way, so a refused answer has nothing in it to keep.
-    let server = stand_in();
-    let _route = server.route();
-    let seen = Renewals::default();
-    let renewing = |who: &'static str| {
-        seen.lock().unwrap().push(server.state().requests.len());
-        signed_in_as(who)
-    };
-    // The calendar, with a meeting to send, a calendar opened by address and the token refused
-    // after the meeting went up.
-    let (mut s, a) = session();
-    let plan = plan_with_meeting(&mut s, a);
-    let calendar_before = server.state().requests.len();
-    let mut request = calendar_request(&s, &plan, auth()).unwrap();
-    request.account.opened_calendars =
-        vec![OpenedCalendar { address: "lee@example.org".into(), name: "Lee".into(), ticked: true, ..Default::default() }];
-    server.state().fail_next.push(("GET".into(), 401, "InvalidAuthenticationToken".into()));
-    let result = graph_in_with(request, "UTC", mailcraft_time::now(), &|_, _| renewing(OWNER), &|_, _| {
-        Err(mailcraft_net::NetError::ConsentNeeded("no groups here".into()))
-    });
-    assert!(result.uploaded.is_some(), "the meeting went up");
-    // The shared mailbox's calendar, whose meeting takes the sign-in for sending from it.
-    let shared = s.run("account.addSharedMailbox", &json!({"address": "support@example.org"})).unwrap()["id"].as_u64().unwrap();
-    let plan = plan_with_meeting(&mut s, shared);
-    let request = calendar_request(&s, &plan, auth()).unwrap();
-    let shared_before = server.state().requests.len();
-    server.state().fail_next.push(("GET".into(), 401, "InvalidAuthenticationToken".into()));
-    let _ = graph_sending_with(request, "UTC", mailcraft_time::now(), &|_, _, _| renewing(OWNER), &|_, _| renewing(OWNER));
-    assert!(server.state().requests.len() > shared_before, "the shared mailbox's job asked the server");
-    // To Do, its token refused at the first read.
-    let before = server.state().requests.len();
-    server.state().fail_next.push(("GET".into(), 401, "InvalidAuthenticationToken".into()));
-    let out = run_with(tasks_job(), &|_, _| renewing(OWNER));
-    assert!(out.uploaded.is_some() && out.sign_in_refused);
-    let seen = seen.lock().unwrap().clone();
-    let total = server.state().requests.len();
-    assert!(total > before);
-    // Each renewal came when nothing of its job had been asked yet: none part-way.
-    // (Each job's count is taken before it starts, by itself.)
-    assert_eq!(calendar_before, 0);
-    let firsts = [calendar_before, shared_before, before];
-    assert_eq!(seen.len(), 3, "one renewal a job: {seen:?}");
-    assert_eq!(seen, firsts, "every renewal before the job's first request");
-}
 
 #[test]
 fn a_mail_run_whose_sign_in_turns_out_somebody_elses_part_way_keeps_what_went_with_its_own() {

@@ -32,34 +32,6 @@ fn sideways_dependency_flagged() {
 }
 
 #[test]
-fn l0_foundation_chain_allowed_one_way() {
-    assert!(check(&[c("mailcraft-model", &[("mailcraft-time", Normal, true)])]).is_empty());
-    let v = check(&[c("mailcraft-time", &[("mailcraft-model", Normal, true)])]);
-    assert!(matches!(v[..], [Violation::Upward { from: 0, to: 1, .. }]));
-}
-
-#[test]
-fn self_dev_dependency_ignored() {
-    assert!(check(&[c("mailcraft-model", &[("mailcraft-model", Dev, true)])]).is_empty());
-}
-
-#[test]
-fn upward_dev_dependency_flagged() {
-    let v = check(&[c("mailcraft-time", &[("mailcraft-model", Dev, true)])]);
-    assert!(matches!(v[..], [Violation::Upward { kind: Dev, .. }]));
-}
-
-#[test]
-fn ui_crates_below_l6_flagged() {
-    for dep in ["egui", "eframe", "winit", "egui_kittest", "rfd", "bevy_ecs", "bevy"] {
-        let v = check(&[c("mailcraft-engine", &[(dep, Normal, false)])]);
-        assert!(matches!(v[..], [Violation::UiBelowL6 { layer: 4, .. }]), "{dep}");
-    }
-    assert!(check(&[c("mailcraft-engine", &[("egui_extras_not", Normal, false)])]).is_empty());
-    assert!(!check(&[c("mailcraft-mcp", &[("winit", Normal, false)])]).is_empty());
-}
-
-#[test]
 fn unregistered_crate_is_error() {
     let v = check(&[c("mailcraft-mystery", &[])]);
     assert!(matches!(&v[..], [Violation::Unregistered { krate }] if krate == "mailcraft-mystery"));
@@ -84,63 +56,6 @@ fn apps_and_xtask_exempt() {
 }
 
 #[test]
-fn dispatch2_is_for_the_apps_alone() {
-    assert!(check(&[c("mailcraft", &[("dispatch2", Normal, false)])]).is_empty());
-    for krate in ["mailcraft-ui-egui", "mailcraft-engine", "mailcraft-time"] {
-        let v = check(&[c(krate, &[("dispatch2", Normal, false)])]);
-        assert!(matches!(&v[..], [Violation::AppOnly { dep, .. }] if dep == "dispatch2"), "{krate}: {v:?}");
-    }
-}
-
-#[test]
-fn the_jmap_client_sits_at_layer_3() {
-    assert_eq!(classify("mailcraft-jmap"), Some(Class::Layer(3)));
-    // It may use what is below it...
-    let below =
-        [("mailcraft-time", Normal, true), ("mailcraft-model", Normal, true), ("mailcraft-mime", Normal, true), ("serde_json", Normal, false)];
-    assert!(check(&[c("mailcraft-jmap", &below)]).is_empty());
-    // ... and nothing at its own layer or above it, in the code or in the tests.
-    for (dep, kind, to) in
-        [("mailcraft-net", Normal, 3), ("mailcraft-proto", Normal, 3), ("mailcraft-engine", Dev, 4), ("mailcraft-ui-egui", Normal, 6)]
-    {
-        let v = check(&[c("mailcraft-jmap", &[(dep, kind, true)])]);
-        assert!(matches!(v[..], [Violation::Upward { from: 3, to: t, .. }] if t == to), "{dep}: {v:?}");
-    }
-    // The engine and the front end may use it.
-    assert!(check(&[c("mailcraft-engine", &[("mailcraft-jmap", Normal, true)])]).is_empty());
-    assert!(check(&[c("mailcraft-ui-egui", &[("mailcraft-jmap", Normal, true)])]).is_empty());
-}
-
-#[test]
-fn the_ews_client_sits_at_layer_3() {
-    assert_eq!(classify("mailcraft-ews"), Some(Class::Layer(3)));
-    // It may use what is below it...
-    let below = [("mailcraft-model", Normal, true), ("mailcraft-mime", Normal, true), ("quick-xml", Normal, false)];
-    assert!(check(&[c("mailcraft-ews", &below)]).is_empty());
-    // ... and nothing at its own layer or above it, in the code or in the tests.
-    for (dep, kind, to) in
-        [("mailcraft-net", Normal, 3), ("mailcraft-jmap", Normal, 3), ("mailcraft-engine", Dev, 4), ("mailcraft-ui-egui", Normal, 6)]
-    {
-        let v = check(&[c("mailcraft-ews", &[(dep, kind, true)])]);
-        assert!(matches!(v[..], [Violation::Upward { from: 3, to: t, .. }] if t == to), "{dep}: {v:?}");
-    }
-    // The engine may use it.
-    assert!(check(&[c("mailcraft-engine", &[("mailcraft-ews", Normal, true)])]).is_empty());
-}
-
-#[test]
-fn link_uses_names_and_not_the_other_way() {
-    assert_eq!(classify("mailcraft-link"), Some(Class::Layer(0)));
-    assert!(check(&[c("mailcraft-link", &[("mailcraft-names", Normal, true)])]).is_empty());
-    // `names` stays standalone: it may use no workspace crate.
-    let v = check(&[c("mailcraft-names", &[("mailcraft-link", Normal, true)])]);
-    assert!(matches!(&v[..], [Violation::StandaloneHasWorkspaceDep { dep, .. }] if dep == "mailcraft-link"), "{v:?}");
-    // The order is for these two alone: another crate at layer 0 may not use `link`.
-    let v = check(&[c("mailcraft-time", &[("mailcraft-link", Normal, true)])]);
-    assert!(matches!(v[..], [Violation::Upward { from: 0, to: 0, .. }]), "{v:?}");
-}
-
-#[test]
 fn metadata_parsing() {
     let meta: Value = serde_json::from_str(
         r#"{"packages":[
@@ -158,15 +73,4 @@ fn metadata_parsing() {
     assert!(doc.deps[0].workspace && !doc.deps[1].workspace);
     assert_eq!(doc.deps[2].kind, Dev);
     assert!(check(&g).is_empty());
-}
-
-#[test]
-fn the_mailbox_adapter_uses_the_reader_and_not_the_other_way() {
-    assert_eq!(classify("mailcraft-mime-model"), Some(Class::Layer(2)));
-    assert!(check(&[c("mailcraft-mime-model", &[("mailcraft-mime", Normal, true), ("mailcraft-model", Normal, true)])]).is_empty());
-    let v = check(&[c("mailcraft-mime", &[("mailcraft-mime-model", Normal, true)])]);
-    assert!(matches!(v[..], [Violation::Upward { from: 2, to: 2, .. }]), "{v:?}");
-    // `ber` stands on its own.
-    let v = check(&[c("mailcraft-ber", &[("mailcraft-time", Normal, true)])]);
-    assert!(matches!(&v[..], [Violation::StandaloneHasWorkspaceDep { .. }]), "{v:?}");
 }

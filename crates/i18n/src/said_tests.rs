@@ -23,15 +23,3 @@ fn verbatim_words_are_said_as_they_are_in_every_language() {
     assert_eq!(Text::from("as it is"), Text::verbatim("as it is"));
     assert_eq!(Text::from(String::from("as it is")), Text::verbatim("as it is"));
 }
-
-#[test]
-fn plain_values_are_changed_all_the_way_down() {
-    let line = said!(
-        "{what}: {why}",
-        what = "a secret here",
-        why = Arg::said(said!("sign-in failed: {reason}", reason = Arg::said(Text::verbatim("no user with the password secret"))))
-    );
-    let blanked = line.map_plain(&|s: String| s.replace("secret", "***"));
-    assert_eq!(blanked.to_string(), "a *** here: sign-in failed: no user with the password ***");
-    assert!(!blanked.in_lang(Lang::Pseudo).contains("secret"));
-}

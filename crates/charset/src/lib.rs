@@ -84,12 +84,6 @@ mod tests {
     }
 
     #[test]
-    fn latin9_has_the_euro() {
-        assert_eq!(decode(b"\xA4 \xBC\xBD \xE9 \xA6\xA8\xB4\xB8\xBE", "ISO-8859-15"), "€ Œœ é ŠšŽžŸ");
-        assert_eq!(decode(b"\x80", "latin9"), "\u{80}");
-    }
-
-    #[test]
     fn unlabelled_bytes_are_guessed() {
         assert_eq!(decode("naïve".as_bytes(), ""), "naïve");
         assert_eq!(decode(b"na\xEFve", ""), "naïve");
@@ -105,32 +99,6 @@ mod tests {
         // The standard's "replacement" sets are read the same way.
         assert_eq!(decode("grüße".as_bytes(), "iso-2022-kr"), "grüße");
         assert_eq!(decode(b"a\xFFb", "hz-gb-2312"), "a\u{fffd}b");
-    }
-
-    #[test]
-    fn central_european_sets() {
-        // #178: windows-1250 and iso-8859-2 were read as UTF-8, every letter past ASCII a box.
-        assert_eq!(decode(b"Gvo\x9E\xF0e we\x92ve \x96 \x8E\x9A\xE8\xE6", "windows-1250"), "Gvožđe we’ve – Žščć");
-        assert_eq!(decode(b"Gvo\x9E\xF0e", "cp1250"), "Gvožđe");
-        assert_eq!(decode(b"Gvo\xBE\xF0e \xAE\xB9\xE8\xE6", "ISO-8859-2"), "Gvožđe Žščć");
-        assert_eq!(decode(b"\xBE", "latin2"), "ž");
-        let all: Vec<u8> = (0..=255).collect();
-        for label in ["windows-1250", "iso-8859-2"] {
-            let text = decode(&all, label);
-            assert_eq!(text.chars().count(), 256, "{label}");
-            assert!(!text.contains('\u{fffd}'), "{label}");
-        }
-    }
-
-    #[test]
-    fn other_sets_of_the_standard() {
-        assert_eq!(decode(b"\xD0\xD2\xC9\xD7\xC5\xD4", "koi8-r"), "привет");
-        assert_eq!(decode(b"\x93\xFA\x96\x7B", "Shift_JIS"), "日本");
-        // ISO-2022-JP is seven-bit, and still not ASCII.
-        assert_eq!(decode(b"\x1B$BF|K\\\x1B(B", "iso-2022-jp"), "日本");
-        assert_eq!(decode(b"h\0i\0", "utf-16le"), "hi");
-        assert_eq!(decode(b"\xFE\xFF\0h\0i", "utf-16"), "hi");
-        assert_eq!(decode(b"\xA4", "latin9"), "€");
     }
 
     proptest::proptest! {

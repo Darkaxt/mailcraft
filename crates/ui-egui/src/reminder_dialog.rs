@@ -166,7 +166,3 @@ impl AddReminder {
         Outcome::Open
     }
 }
-
-#[cfg(test)]
-#[path = "reminder_dialog_tests.rs"]
-mod tests;

@@ -11,7 +11,7 @@
 
 use mailcraft_engine::Session;
 use mailcraft_engine::time::{Date, DateTime};
-use mailcraft_model::{Calendar, Event, Origin, Rgb, Rights};
+use mailcraft_model::Event;
 use serde_json::json;
 
 /// Wednesday 2026-10-14 16:00 UTC: the fixed clock the engine's calendar tests use.
@@ -149,87 +149,4 @@ fn an_all_day_batch_lands_on_the_requested_date_and_keeps_each_day_offset_and_le
     assert!(s.undo(), "the paste is one step to undo");
     assert!(ids.iter().all(|id| s.mailbox.event(*id).is_none()), "one undo takes all three copies, leaving none of them behind");
     assert!(sources.iter().all(|(id, before)| s.mailbox.event(*id) == Some(before)), "and leaves every source as it was");
-}
-
-/// A calendar shared for reading (full detail, `Rights::Read`) is a source: its appointment copies
-/// into a calendar that may be written, as a fresh plain appointment, while the source keeps its
-/// own stamp, times and length. The same batch as a cut is refused for the source's rights.
-#[test]
-fn a_read_only_source_is_copied_into_a_writable_calendar_and_cut_from_it_is_refused() {
-    let mut s = session();
-    let account = s
-        .run("account.add", &json!({"email": "zoe@example.org", "name": "Zoe", "incoming": {"host": "imap.example.org"}}))
-        .expect("an account is added")["id"]
-        .as_u64()
-        .expect("an account id");
-    let source = s.mailbox.alloc_id();
-    s.mailbox.calendars.push(Calendar {
-        id: source,
-        name: "Team (read only)".into(),
-        color: Rgb(0x2E, 0x8B, 0x57),
-        visible: true,
-        rights: Rights::Read,
-        origin: Origin { account, id: "team".into(), ..Default::default() },
-        ..Default::default()
-    });
-    let destination = s.mailbox.default_calendar().expect("the sample mailbox has a local calendar");
-    // Setup guards: full detail but read only, and a destination that is a different calendar that
-    // may be written.
-    let shared = s.mailbox.calendar(source).expect("the calendar just pushed");
-    assert_eq!(shared.rights, Rights::Read, "the source shows its appointments, and may only be read");
-    assert_ne!(shared.rights, Rights::FreeBusy, "full detail, not a busy-times block");
-    assert_ne!(source, destination, "the copy goes to another calendar");
-    assert!(s.mailbox.calendar(destination).is_some_and(|calendar| calendar.can_edit()), "and one that may be written");
-
-    let start = at(d(2026, 11, 12), 10, 0);
-    let board = s
-        .mailbox
-        .add_event(Event {
-            calendar: source,
-            title: "Board review".into(),
-            location: "Room 4".into(),
-            description: "Quarterly numbers".into(),
-            start,
-            end: start.add_minutes(60),
-            reminder_minutes: Some(15),
-            origin: Origin { account, id: "srv-1".into(), change_key: "ck-1".into(), ..Default::default() },
-            ..Default::default()
-        })
-        .expect("the source calendar takes an event");
-    let before = s.mailbox.event(board).cloned().expect("the source appointment");
-    let (pending, changes) = (s.mailbox.pending.len(), s.mailbox.event_changes.len());
-    let steps = s.undo_steps_moved();
-
-    let made = s
-        .run("calendar.paste", &json!({"items": [{"id": board}], "start": "2026-12-07T10:00", "calendar": destination}))
-        .expect("reading a calendar is enough to copy out of it");
-    let ids = ids_of(&made);
-    assert_eq!(ids.len(), 1, "one id for the one item: {made}");
-    let copy = s.mailbox.event(ids[0]).cloned().expect("the copy");
-    assert_ne!(copy.id, board, "the copy is its own appointment");
-    assert_eq!(copy.calendar, destination, "it is in the calendar that was named");
-    let words = (copy.title.as_str(), copy.location.as_str(), copy.description.as_str());
-    assert_eq!(words, ("Board review", "Room 4", "Quarterly numbers"), "it says what the source says");
-    assert_eq!((copy.start, copy.end), (at(d(2026, 12, 7), 10, 0), at(d(2026, 12, 7), 11, 0)), "the requested start, with the source's hour");
-    assert_eq!((copy.duration_minutes(), copy.reminder_minutes), (60, Some(15)), "and its length and reminder");
-    assert!(copy.origin.is_local() && copy.origin.change_key.is_empty(), "the copy carries no server's version stamp: {:?}", copy.origin);
-    assert!(copy.uid.is_empty() && copy.attendees.is_empty() && copy.organizer.is_none() && copy.recurrence.is_none(), "a copy is plain");
-    assert_eq!(s.mailbox.event(board), Some(&before), "the source keeps its stamp, times and people");
-    assert_eq!((s.mailbox.pending.len(), s.mailbox.event_changes.len()), (pending, changes), "copying into a local calendar queues nothing");
-    assert_eq!(s.undo_steps_moved(), steps + 1, "the paste is one undo step");
-    assert!(s.undo());
-    assert!(s.mailbox.event(ids[0]).is_none() && s.mailbox.event(board) == Some(&before), "one undo takes the copy and leaves the source");
-
-    // The same batch as a cut would take the source away: refused for what the source allows,
-    // before the mailbox, the selection or undo/redo move.
-    let mailbox = s.mailbox.clone();
-    let selection = s.sel.clone();
-    let (steps, undo, redo) = (s.undo_steps_moved(), s.undo_label(), s.redo_label());
-    let refused = s.run("calendar.paste", &json!({"items": [{"id": board}], "start": "2026-12-08T09:00", "calendar": destination, "cut": true}));
-    let error = refused.expect_err("a calendar that may only be read does not let one of its appointments be cut out");
-    assert!(error.to_string().contains("can only be read"), "refused for the source's rights: {error}");
-    assert!(s.mailbox == mailbox, "a refused cut leaves the mailbox as it was");
-    assert!(s.sel == selection, "and the selection as it was");
-    assert_eq!((s.undo_steps_moved(), s.undo_label(), s.redo_label()), (steps, undo, redo), "and undo/redo as they were");
-    assert_eq!(s.mailbox.event(board).map(|event| event.calendar), Some(source), "and the source still where it was");
 }

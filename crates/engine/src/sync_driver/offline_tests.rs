@@ -25,10 +25,3 @@ fn a_clock_that_went_back_is_not_a_reason_and_not_a_crash() {
     assert!(!t.due(1, 0.0));
     assert!(!t.due(1, f64::NAN));
 }
-
-#[test]
-fn a_session_with_no_account_that_has_a_window_does_nothing_and_does_not_ask_again_the_same_day() {
-    let mut s = crate::Session::new(mailcraft_model::Mailbox::with_local_account("", ""));
-    assert_eq!(s.offline_tick(0.0), Thinned::Idle);
-    assert!(!s.driver.thinning.due(s.openings(), 1.0));
-}

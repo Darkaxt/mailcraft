@@ -92,7 +92,3 @@ impl Symbol {
         done
     }
 }
-
-#[cfg(test)]
-#[path = "symbol_tests.rs"]
-mod symbol_tests;

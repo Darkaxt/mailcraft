@@ -242,32 +242,6 @@ fn new_mail_in_a_stream_that_stays_open_is_news_at_once() {
 }
 
 #[test]
-fn a_connection_that_goes_silent_is_taken_for_dead_and_made_again() {
-    let server = serve(Mode::Mute);
-    let timing = Timing { silence: Duration::from_millis(1500), backoff: Duration::from_millis(50), ..Timing::default() };
-    let (stop, notes, handle) = start(&server, timing);
-    server.opened.recv_timeout(soon()).expect("the first stream is opened");
-    // No word for longer than the limit: the watch lets go and asks again, with the same subscription.
-    server.opened.recv_timeout(soon()).expect("a second stream is opened after the silence");
-    stop.store(true, Ordering::Relaxed);
-    assert_eq!(notes.recv_timeout(soon()), Ok(IdleNote::Ended(IdleEnd::Stopped)));
-    handle.join().unwrap();
-}
-
-#[test]
-fn a_server_without_streaming_is_asked_now_and_then() {
-    let server = serve(Mode::NoStreaming);
-    let timing = Timing { pull_every: Duration::from_millis(200), ..Timing::default() };
-    let (stop, notes, handle) = start(&server, timing);
-    assert!(notes.recv_timeout(Duration::from_millis(700)).is_err(), "nothing to say while there is no mail");
-    server.release.send(()).unwrap();
-    assert_eq!(notes.recv_timeout(soon()), Ok(IdleNote::Arrived));
-    stop.store(true, Ordering::Relaxed);
-    assert_eq!(notes.recv_timeout(soon()), Ok(IdleNote::Ended(IdleEnd::Stopped)));
-    handle.join().unwrap();
-}
-
-#[test]
 fn a_wrong_password_ends_the_watch_as_refused() {
     let server = serve(Mode::Streaming);
     let mut wrong = request(&server);

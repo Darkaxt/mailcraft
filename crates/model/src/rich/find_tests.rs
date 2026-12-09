@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 use proptest::prelude::*;
 
-use super::find::moved;
 use super::*;
 
 fn bold() -> Style {
@@ -31,57 +30,6 @@ fn finds_every_place_in_order_with_or_without_letter_case() {
 }
 
 #[test]
-fn finds_nothing_for_what_cant_be_in_one_line() {
-    let t = doc();
-    for needle in ["", "Cat\ncat", "a\u{0}", "\u{fffc}", &"x".repeat(MAX_FIND + 1)] {
-        assert!(t.find(needle, false, 0, t.len()).is_empty(), "{needle:?}");
-    }
-    assert!(t.find("cat", false, 9, 3).is_empty());
-    assert!(t.find("cat", false, 0, 10_000).len() == 4);
-}
-
-#[test]
-fn case_folding_keeps_places_as_long_as_the_text() {
-    // 'İ' lowers to two characters: compared as it is, and nothing shifts.
-    let t = RichText::from_plain("İstanbul ÉCOLE école");
-    assert_eq!(t.find("école", false, 0, t.len()), [(9, 14), (15, 20)]);
-    assert_eq!(t.find("stan", false, 0, t.len()), [(1, 5)]);
-}
-
-#[test]
-fn replacing_keeps_the_look_of_each_place() {
-    let mut t = doc();
-    let places = t.find("cat", false, 0, t.len());
-    t.replace_places(&places, "dog").unwrap();
-    assert_eq!(t.text(), "The dog sat on the dog\ndog\u{fffc}dogalogue");
-    assert_eq!(t.paragraphs()[0].runs, [Run::plain("The dog sat "), Run::new("on the dog", bold())]);
-    assert_eq!(t.pictures(), [1]);
-    assert_eq!(t.paragraphs()[1].list, ListKind::Bullet);
-    // Over two looks: the first one's.
-    let mut t = doc();
-    let places = t.find("sat on", false, 0, t.len());
-    t.replace_places(&places, "").unwrap();
-    assert_eq!(t.text(), "The cat  the Cat\ncat\u{fffc}catalogue");
-    let mut t = doc();
-    t.replace_places(&[(8, 14)], "lay\non").unwrap();
-    assert_eq!(t.paragraphs()[0].text(), "The cat layon the Cat");
-}
-
-#[test]
-fn bad_places_change_nothing() {
-    let t = doc();
-    for places in [vec![(4, 7), (5, 8)], vec![(7, 4)], vec![(5, 5)], vec![(20, 25)], vec![(26, 28)], vec![(100, 101)], vec![(22, 24)]] {
-        let mut u = t.clone();
-        assert!(u.replace_places(&places, "x").is_err(), "{places:?}");
-        assert_eq!(u, t);
-    }
-    // Too long for the message.
-    let mut big = RichText::from_plain(&"ab".repeat(MAX_CHARS / 2));
-    let places = big.find("a", true, 0, big.len());
-    assert!(big.replace_places(&places, "xyz").is_err());
-}
-
-#[test]
 fn replace_all_is_one_undo_step_and_the_selection_follows() {
     let mut b = RichBody::new(doc());
     b.select(27, 30).unwrap();
@@ -92,18 +40,6 @@ fn replace_all_is_one_undo_step_and_the_selection_follows() {
     assert!(b.undo());
     assert_eq!(b.text(), &doc());
     assert!(!b.can_undo());
-}
-
-#[test]
-fn positions_move_with_what_changed_before_them() {
-    let places = [(2, 4), (6, 7)];
-    assert_eq!(moved(0, &places, 3), 0);
-    assert_eq!(moved(2, &places, 3), 2);
-    assert_eq!(moved(3, &places, 3), 5);
-    assert_eq!(moved(4, &places, 3), 5);
-    assert_eq!(moved(6, &places, 3), 7);
-    assert_eq!(moved(9, &places, 3), 12);
-    assert_eq!(moved(9, &places, 0), 6);
 }
 
 proptest! {

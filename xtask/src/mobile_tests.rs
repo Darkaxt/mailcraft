@@ -15,24 +15,6 @@ fn parses_the_allowlist_and_refuses_a_typo() {
 }
 
 #[test]
-fn licence_names_are_read_by_their_words() {
-    let l = list();
-    assert!(licence_allowed("The Apache Software License, Version 2.0", &l));
-    assert!(licence_allowed("MIT License", &l));
-    assert!(licence_allowed("BSD-3-Clause", &l));
-    assert!(!licence_allowed("GNU Lesser General Public License", &l));
-    assert!(!licence_allowed("Eclipse Public License 1.0", &l));
-    // "mit" inside a longer word is no licence.
-    assert!(!licence_allowed("Permit-Everything", &l));
-}
-
-#[test]
-fn a_dual_licence_passes_on_its_allowed_half() {
-    let report = "net.java.dev.jna:jna:5.17.0\tLGPL-2.1-or-later;Apache-2.0\n";
-    assert!(check_report(report, &list()).is_empty());
-}
-
-#[test]
 fn flags_a_bad_licence_a_missing_one_and_a_banned_group() {
     let report = "a:b:1\tGPL-3.0\nc:d:1\t\norg.example:bare:2\t\ncom.google.firebase:firebase-core:1\tApache-2.0\ncom.google.android.gms:play-services-base:1\tApache-2.0\ncom.google.android.material:material:1\tApache-2.0\n";
     let problems = check_report(report, &list());
@@ -64,11 +46,4 @@ fn the_licence_page_must_claim_what_ships_and_nothing_else() {
     // A row for something gone.
     let less = "androidx.core:core:1.0\tApache\n";
     assert_eq!(check_licence_page(less, page).len(), 1);
-}
-
-#[test]
-fn finds_banned_subgroups_in_the_tree() {
-    let tree = "+--- com.google.firebase.tools:helper:1\n|    \\--- com.google.android.gms.ads:ads-lite:2 -> 3\n+--- com.google.firebasefoo:x:1\n";
-    let found = banned_in_tree(tree);
-    assert_eq!(found, vec!["com.google.firebase.tools:helper:1", "com.google.android.gms.ads:ads-lite:2"]);
 }

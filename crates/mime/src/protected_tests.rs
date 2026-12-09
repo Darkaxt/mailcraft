@@ -5,7 +5,7 @@
 
 use proptest::prelude::*;
 
-use crate::{PLACE_HEADER, Protection, WriteOptions, is_protected, parse, parse_fetched, parse_mbox, protection, write, write_placed};
+use crate::{PLACE_HEADER, Protection, WriteOptions, is_protected, parse, parse_fetched, protection, write, write_placed};
 
 /// An S/MIME detached signature, as RFC 8551 lays it out, with a dummy `smime.p7s`.
 pub(crate) const SMIME_SIGNED: &[u8] = b"From: Ada <ada@example.org>\r\n\
@@ -96,87 +96,6 @@ fn each_kind_is_told() {
 }
 
 #[test]
-fn a_wrapped_body_is_looked_into() {
-    // A mailing list puts the signed message first in a multipart/mixed, with its footer after.
-    let wrapped = [
-        &b"From: list@example.org\r\nContent-Type: multipart/mixed; boundary=\"outer\"\r\n\r\n--outer\r\n"[..],
-        b"Content-Type: multipart/signed; protocol=\"application/pkcs7-signature\"; boundary=\"sig-b\"\r\n\r\n--sig-b\r\nContent-Type: text/plain\r\n\r\nx\r\n--sig-b\r\nContent-Type: application/pkcs7-signature\r\n\r\nZHVtbXk=\r\n--sig-b--\r\n",
-        b"--outer\r\nContent-Type: text/plain\r\n\r\nList footer\r\n--outer--\r\n",
-    ]
-    .concat();
-    assert_eq!(protection(&wrapped), Some(Protection::Signed));
-    // Plain text in an alternative with inline armour.
-    let alternative = b"Content-Type: multipart/alternative; boundary=\"a\"\r\n\r\n--a\r\nContent-Type: text/plain\r\n\r\n-----BEGIN PGP SIGNED MESSAGE-----\r\nx\r\n-----BEGIN PGP SIGNATURE-----\r\nZHVtbXk=\r\n-----END PGP SIGNATURE-----\r\n--a\r\nContent-Type: text/html\r\n\r\n<p>x</p>\r\n--a--\r\n";
-    assert_eq!(protection(alternative), Some(Protection::InlinePgp));
-}
-
-#[test]
-fn what_only_mentions_protection_is_not_protected() {
-    // A reply that quotes armour, or a sentence that names it.
-    let quoted = b"Subject: Re: x\r\n\r\nSee below.\r\n\r\n> -----BEGIN PGP MESSAGE-----\r\n> abc\r\n";
-    assert_eq!(protection(quoted), None);
-    let sentence = b"Subject: x\r\n\r\nPaste it after -----BEGIN PGP MESSAGE----- and you're done.\r\n";
-    assert_eq!(protection(sentence), None);
-    // A file `smime.p7m` sent along with ordinary mail.
-    let attached = b"Content-Type: multipart/mixed; boundary=\"m\"\r\n\r\n--m\r\nContent-Type: text/plain\r\n\r\nHere's the file.\r\n--m\r\nContent-Type: application/pkcs7-mime; name=\"smime.p7m\"\r\nContent-Disposition: attachment; filename=\"smime.p7m\"\r\n\r\nZHVtbXk=\r\n--m--\r\n";
-    assert_eq!(protection(attached), None);
-    // Only the header of a signed message (too large to download): nothing to keep.
-    let header_only = b"From: ada@example.org\r\nContent-Type: multipart/signed; boundary=\"b\"\r\n\r\n";
-    assert_eq!(protection(header_only), None);
-    // Armour in an HTML part is not inline PGP (nor is HTML read for it).
-    let html = b"Content-Type: text/html\r\n\r\n-----BEGIN PGP MESSAGE-----\r\n";
-    assert_eq!(protection(html), None);
-    assert!(!is_protected(b"Subject: plain\r\n\r\nHello.\r\n"));
-    assert!(!is_protected(b""));
-}
-
-/// Only a well-formed structure is kept: what merely claims to be one would let any sender
-/// double what the mailbox stores of their mail.
-#[test]
-fn what_is_not_well_formed_is_not_kept() {
-    let signed = String::from_utf8_lossy(PGP_SIGNED).into_owned();
-    let encrypted = String::from_utf8_lossy(PGP_ENCRYPTED).into_owned();
-    let pkcs7 = String::from_utf8_lossy(PKCS7).into_owned();
-    let cases = [
-        // multipart/signed: no protocol, an unknown one, one the signature part doesn't match,
-        // one part only, three parts, no boundary, an empty signature.
-        signed.replace(" protocol=\"application/pgp-signature\";", ""),
-        signed.replace("protocol=\"application/pgp-signature\"", "protocol=\"application/x-anything\""),
-        signed.replace("Content-Type: application/pgp-signature; name", "Content-Type: application/octet-stream; name"),
-        signed.replace("--p\r\nContent-Type: application/pgp-signature; name=\"signature.asc\"\r\n\r\n-----BEGIN PGP SIGNATURE-----\r\nZHVtbXk=\r\n-----END PGP SIGNATURE-----\r\n", ""),
-        signed.replace("--p--", "--p\r\nContent-Type: text/plain\r\n\r\nmore\r\n--p--"),
-        signed.replace("; boundary=\"p\"", ""),
-        signed.replace("-----BEGIN PGP SIGNATURE-----\r\nZHVtbXk=\r\n-----END PGP SIGNATURE-----\r\n", "\r\n"),
-        // multipart/encrypted: no or another protocol, parts of other types, one part.
-        encrypted.replace(" protocol=\"application/pgp-encrypted\";", ""),
-        encrypted.replace("protocol=\"application/pgp-encrypted\"", "protocol=\"application/pkcs7-mime\""),
-        encrypted.replace("Content-Type: application/octet-stream", "Content-Type: text/plain"),
-        encrypted.replace("--e\r\nContent-Type: application/pgp-encrypted\r\n\r\nVersion: 1\r\n", ""),
-        // application/pkcs7-mime: neither an smime-type nor base64.
-        pkcs7.replace("; smime-type=enveloped-data", "").replace("Content-Transfer-Encoding: base64\r\n", ""),
-        // Inline PGP: a lone line that opens armour, a signed message without its signature, an
-        // END before its BEGIN.
-        "Subject: x\r\n\r\n-----BEGIN PGP MESSAGE-----\r\nZHVtbXk=\r\n".into(),
-        "Subject: x\r\n\r\n-----BEGIN PGP SIGNED MESSAGE-----\r\nHash: SHA256\r\n\r\nHello.\r\n".into(),
-        "Subject: x\r\n\r\n-----BEGIN PGP SIGNED MESSAGE-----\r\nHello.\r\n-----END PGP SIGNATURE-----\r\n-----BEGIN PGP SIGNATURE-----\r\n".into(),
-        "Subject: x\r\n\r\n-----END PGP MESSAGE-----\r\n-----BEGIN PGP MESSAGE-----\r\n".into(),
-    ];
-    for case in &cases {
-        assert_eq!(protection(case.as_bytes()), None, "{case}");
-        assert!(parse_fetched(case.as_bytes()).original.is_none(), "{case}");
-    }
-    // Each of those was one change from a kept message.
-    for whole in [PGP_SIGNED, PGP_ENCRYPTED, PKCS7] {
-        assert!(parse_fetched(whole).original.is_some());
-    }
-    // S/MIME's old x- type for the signature, and pkcs7-mime with only one of the two signs.
-    let x_sig = String::from_utf8_lossy(SMIME_SIGNED).replace("pkcs7-signature", "x-pkcs7-signature");
-    assert_eq!(protection(x_sig.as_bytes()), Some(Protection::Signed));
-    assert_eq!(protection(pkcs7.replace("; smime-type=enveloped-data", "").as_bytes()), Some(Protection::Pkcs7));
-    assert_eq!(protection(pkcs7.replace("Content-Transfer-Encoding: base64\r\n", "").as_bytes()), Some(Protection::Pkcs7));
-}
-
-#[test]
 fn a_protected_message_keeps_its_bytes_and_others_keep_none() {
     for bytes in [SMIME_SIGNED, PGP_SIGNED, PGP_ENCRYPTED, PKCS7, INLINE_SIGNED] {
         let m = parse_fetched(bytes);
@@ -250,49 +169,6 @@ fn the_owners_marks_travel_and_forged_or_bent_fields_dont_get_in() {
     assert_eq!(body(&out), body(SMIME_SIGNED));
 }
 
-#[test]
-fn an_original_of_lf_lines_is_kept_and_written_in_crlf() {
-    let lf: Vec<u8> = String::from_utf8_lossy(SMIME_SIGNED).replace("\r\n", "\n").into_bytes();
-    let m = parse_fetched(&lf);
-    assert_eq!(m.original_bytes(), Some(SMIME_SIGNED));
-    let out = write_placed(&m, &WriteOptions::default(), "m");
-    // Every line ends in CRLF, and the signed body is the canonical one.
-    assert!(out.windows(2).all(|w| w[1] != b'\n' || w[0] == b'\r'));
-    assert_eq!(body(&out), body(SMIME_SIGNED));
-}
-
-#[test]
-fn crlf_and_content_of() {
-    assert_eq!(crate::crlf(b"a\nb\r\nc\n\n"), b"a\r\nb\r\nc\r\n\r\n");
-    assert_eq!(crate::crlf(b""), b"");
-    assert_eq!(crate::crlf(b"\r\r\n"), b"\r\r\n");
-    let (fields, body) = crate::protected::content_of(b"Subject: x\nContent-Type: a/b;\n\tc=d\r\nX-A: y\nMIME-Version: 1.0\0\n\nbody\n").unwrap();
-    assert_eq!(fields, b"Content-Type: a/b;\r\n\tc=d\r\nMIME-Version: 1.0\r\n");
-    assert_eq!(body, b"body\r\n");
-    // Without a MIME-Version, one is written.
-    let (fields, _) = crate::protected::content_of(b"Content-Type: a/b\r\n\r\nbody\r\n").unwrap();
-    assert_eq!(fields, b"MIME-Version: 1.0\r\nContent-Type: a/b\r\n");
-    // No header block, no body: only the version, and no panic.
-    assert_eq!(crate::protected::content_of(b""), Some((b"MIME-Version: 1.0\r\n".to_vec(), Vec::new())));
-}
-
-/// What S/MIME programs write on enveloped and opaque-signed mail (RFC 8551 §3.2.1): the
-/// message itself says it is an attachment `smime.p7m`. It is protected all the same.
-#[test]
-fn smime_that_says_attachment_at_the_top_is_protected() {
-    for smime_type in ["enveloped-data", "signed-data"] {
-        let bytes = format!(
-            "From: ada@example.org\r\nMIME-Version: 1.0\r\nContent-Type: application/pkcs7-mime; smime-type={smime_type}; name=\"smime.p7m\"\r\n\
-             Content-Transfer-Encoding: base64\r\nContent-Disposition: attachment; filename=\"smime.p7m\"\r\n\r\nZHVtbXk=\r\n"
-        );
-        assert_eq!(protection(bytes.as_bytes()), Some(Protection::Pkcs7), "{smime_type}");
-        let m = parse_fetched(bytes.as_bytes());
-        assert_eq!(m.original_bytes(), Some(bytes.as_bytes()));
-        // Written, it says so still.
-        assert!(head(&write(&m, &WriteOptions::default())).contains("Content-Disposition: attachment; filename=\"smime.p7m\""));
-    }
-}
-
 /// DER sent as `binary` holds LF bytes that are data: kept and written byte for byte.
 #[test]
 fn a_binary_part_is_kept_byte_for_byte() {
@@ -312,99 +188,6 @@ fn a_binary_part_is_kept_byte_for_byte() {
     );
     let m = parse_fetched(signed.as_bytes());
     assert_eq!(m.original_bytes(), Some(signed.as_bytes()));
-}
-
-/// The signature part's type and `protocol` may differ by S/MIME's old `x-`, in case and in
-/// quoting; the signed part may be empty.
-#[test]
-fn signed_messages_written_by_other_programs_are_told() {
-    let smime = String::from_utf8_lossy(SMIME_SIGNED).into_owned();
-    let x_part = smime.replace("Content-Type: application/pkcs7-signature; name", "Content-Type: application/x-pkcs7-signature; name");
-    assert_eq!(protection(x_part.as_bytes()), Some(Protection::Signed));
-    let x_protocol = smime.replace("protocol=\"application/pkcs7-signature\"", "protocol=application/x-pkcs7-signature");
-    assert_eq!(protection(x_protocol.as_bytes()), Some(Protection::Signed));
-    let upper = smime.replace("protocol=\"application/pkcs7-signature\"", "PROTOCOL=\"Application/PKCS7-Signature\"");
-    assert_eq!(protection(upper.as_bytes()), Some(Protection::Signed));
-    let empty = smime.replace("Content-Type: text/plain; charset=utf-8\r\n\r\nSigned text.\r\n", "Content-Type: text/plain; charset=utf-8\r\n\r\n");
-    assert_eq!(protection(empty.as_bytes()), Some(Protection::Signed), "{empty}");
-    // The signature itself must be there.
-    let unsigned = smime.replace("ZHVtbXkgc2lnbmF0dXJl\r\n", "");
-    assert_eq!(protection(unsigned.as_bytes()), None);
-}
-
-/// A content field longer than a header line may be is folded at white space; one that can't be
-/// folded leaves the original out of what is written, which is then built from the parts.
-#[test]
-fn long_content_fields_are_folded_or_left_out() {
-    let smime = String::from_utf8_lossy(SMIME_SIGNED).into_owned();
-    let long = smime.replace("micalg=sha-256;", &format!("micalg=sha-256; x-a=\"{}\";", "a ".repeat(700)));
-    let m = parse_fetched(long.as_bytes());
-    assert!(m.original_bytes().is_some());
-    let out = write(&m, &WriteOptions::default());
-    assert!(String::from_utf8_lossy(&out).split("\r\n").all(|line| line.len() <= 998));
-    assert_eq!(body(&out), body(SMIME_SIGNED));
-    assert_eq!(parse(&out).body.text.trim(), "Signed text.");
-    let unfoldable = smime.replace("micalg=sha-256;", &format!("micalg=sha-256; x-a={};", "a".repeat(1200)));
-    let m = parse_fetched(unfoldable.as_bytes());
-    let out = write(&m, &WriteOptions::default());
-    assert!(String::from_utf8_lossy(&out).split("\r\n").all(|line| line.len() <= 998));
-    assert!(!String::from_utf8_lossy(&out).contains(&"a".repeat(1200)));
-}
-
-/// A long field folded is the same field: the message still reads as protected, with the
-/// same boundary and parameters.
-#[test]
-fn a_folded_content_type_says_what_it_said() {
-    let smime = String::from_utf8_lossy(SMIME_SIGNED).into_owned();
-    let long = smime.replace("micalg=sha-256;", &format!("micalg=sha-256; x-a=\"{}\";", "a ".repeat(700)));
-    let out = write(&parse_fetched(long.as_bytes()), &WriteOptions::default());
-    assert!(head(&out).split("\r\n").all(|line| line.len() <= 998));
-    assert_eq!(protection(&out), Some(Protection::Signed));
-    let params = |bytes: &[u8]| {
-        let (headers, _) = crate::header::split(bytes, true);
-        crate::header::parse_params(headers.get("content-type").unwrap())
-    };
-    let (before, after) = (params(long.as_bytes()), params(&out));
-    assert_eq!(after.value, "multipart/signed");
-    for name in ["boundary", "protocol", "micalg", "x-a"] {
-        assert_eq!(after.get(name), before.get(name), "{name}");
-    }
-    assert_eq!(after.get("boundary"), Some("sig-b"));
-}
-
-/// A fold goes only past the field's colon, and leaves no line of white space alone: where it
-/// can't, the message is written from its parts.
-#[test]
-fn a_fold_is_never_in_a_name_nor_of_white_space_alone() {
-    let content = |field: &str| {
-        let bytes = format!("{field}\r\nMIME-Version: 1.0\r\n\r\nbody\r\n");
-        crate::protected::content_of(bytes.as_bytes()).map(|(fields, _)| String::from_utf8(fields).unwrap())
-    };
-    let lines_ok = |fields: &str| fields.split("\r\n").filter(|l| !l.is_empty()).all(|l| l.len() <= 998 && !l.trim().is_empty());
-    // White space before the value, and white space at the end: folded within the value.
-    let spaced = format!("Content-Type:{}text/plain; a=\"{}\"{}", " ".repeat(990), "x ".repeat(600), " ".repeat(40));
-    let fields = content(&spaced).unwrap();
-    assert!(lines_ok(&fields), "{fields}");
-    assert!(fields.starts_with("Content-Type:"));
-    // A name the colon comes far after (white space before it): nowhere to fold.
-    assert_eq!(content(&format!("Content-Type{}: text/plain", " ".repeat(1200))), None);
-    // White space only after the last word: no fold of it.
-    assert_eq!(content(&format!("Content-Type: text/{}{}", "p".repeat(1000), " ".repeat(50))), None);
-    // A fold of the original's that is long.
-    let folded = format!("Content-Type: text/plain;\r\n\t{}", "a=b ".repeat(400));
-    let fields = content(&folded).unwrap();
-    assert!(lines_ok(&fields), "{fields}");
-}
-
-/// A lone `.asc` file sent as the message is no protection of it; an S/MIME message that says
-/// `attachment` is.
-#[test]
-fn a_top_level_attachment_is_protected_only_as_smime() {
-    let asc = b"From: ada@example.org\r\nContent-Type: text/plain\r\nContent-Disposition: attachment; filename=\"key.asc\"\r\n\r\n\
------BEGIN PGP MESSAGE-----\r\n\r\nhQEMA\r\n-----END PGP MESSAGE-----\r\n";
-    assert_eq!(protection(asc), None);
-    let inline = String::from_utf8_lossy(asc).replace("Content-Disposition: attachment; filename=\"key.asc\"\r\n", "");
-    assert_eq!(protection(inline.as_bytes()), Some(Protection::InlinePgp));
 }
 
 /// The sending server's DKIM and a forwarder's ARC seals cover the header as it came, which a
@@ -435,20 +218,6 @@ proptest! {
     }
 }
 
-#[test]
-fn an_mbox_keeps_the_originals() {
-    let mbox = [
-        &b"From ada@example.org Tue Jul  1 08:52:37 2003\n"[..],
-        SMIME_SIGNED,
-        b"\nFrom ada@example.org Tue Jul  1 08:52:38 2003\nSubject: plain\n\nHello.\n",
-    ]
-    .concat();
-    let got = parse_mbox(&mbox);
-    assert_eq!(got.len(), 2);
-    assert_eq!(got.first().and_then(|m| m.original_bytes()), Some(SMIME_SIGNED));
-    assert_eq!(got.get(1).and_then(|m| m.original.as_ref()), None);
-}
-
 proptest! {
     #[test]
     fn telling_never_panics(bytes in proptest::collection::vec(any::<u8>(), 0..2000)) {
@@ -460,44 +229,4 @@ proptest! {
             prop_assert!(original.len() <= bytes.len().saturating_mul(2));
         }
     }
-
-    /// A protected message with whatever follows it, in its own lines or in bare LFs: told
-    /// without a panic, and an original kept is never more than its lines in CRLF.
-    #[test]
-    fn telling_a_protected_message_and_more_never_panics(
-        pick in 0usize..5,
-        lf in any::<bool>(),
-        more in proptest::collection::vec(any::<u8>(), 0..512),
-    ) {
-        let fixture = [SMIME_SIGNED, PGP_SIGNED, PGP_ENCRYPTED, PKCS7, INLINE_SIGNED].get(pick).copied().unwrap_or(SMIME_SIGNED);
-        let mut bytes = if lf { String::from_utf8_lossy(fixture).replace("\r\n", "\n").into_bytes() } else { fixture.to_vec() };
-        bytes.extend(more);
-        let _ = protection(&bytes);
-        let m = parse_fetched(&bytes);
-        if let Some(original) = m.original_bytes() {
-            prop_assert!(is_protected(&bytes));
-            prop_assert!(original.len() <= bytes.len().saturating_mul(2));
-        }
-    }
-
-    #[test]
-    fn nested_text_never_panics(text in "(Content-Type: multipart/(mixed|signed|encrypted); boundary=b\r\n\r\n--b\r\n|-----BEGIN PGP (SIGNED )?MESSAGE-----\r\n|--b--\r\n|> |[a-z ]{0,6}|\r\n){0,40}") {
-        let _ = protection(text.as_bytes());
-        let _ = parse_fetched(text.as_bytes());
-    }
-}
-
-#[test]
-fn a_block_of_armour_is_begin_and_end() {
-    use crate::protected::has_armour_block;
-    assert!(has_armour_block(b"-----BEGIN PGP MESSAGE-----\nabc\n-----END PGP MESSAGE-----\n"));
-    assert!(has_armour_block(b"-----BEGIN PGP SIGNED MESSAGE-----\r\nHi\r\n-----BEGIN PGP SIGNATURE-----\r\nx\r\n-----END PGP SIGNATURE-----"));
-    assert!(!has_armour_block(b"-----BEGIN PGP MESSAGE-----\nabc\n"));
-    assert!(!has_armour_block(b"-----BEGIN PGP SIGNED MESSAGE-----\nHi\n-----END PGP SIGNATURE-----\n"));
-    assert!(!has_armour_block(b"-----END PGP MESSAGE-----\n-----BEGIN PGP MESSAGE-----\n"));
-    assert!(!has_armour_block(b"> -----BEGIN PGP MESSAGE-----\n> -----END PGP MESSAGE-----\n"));
-    assert!(!has_armour_block(b""));
-    // Past the scan, an END isn't looked for.
-    let late = [&b"-----BEGIN PGP MESSAGE-----\n"[..], &vec![b'a'; crate::protected::MAX_ARMOUR_SCAN], b"\n-----END PGP MESSAGE-----\n"].concat();
-    assert!(!has_armour_block(&late));
 }

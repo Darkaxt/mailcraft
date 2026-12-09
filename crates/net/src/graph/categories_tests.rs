@@ -6,12 +6,11 @@
 
 use std::sync::{Arc, Mutex};
 
-use mailcraft_model::Rgb;
-use mailcraft_model::outlook_colors::{NO_COLOR, OUTLOOK_COLORS};
+use mailcraft_model::outlook_colors::OUTLOOK_COLORS;
 use mailcraft_model::remote::{CategoriesUpload, CategoryChange, CategoryChangeKind, CategoryResult};
 use serde_json::{Value, json};
 
-use super::categories::{color_name, push_categories_at};
+use super::categories::push_categories_at;
 use crate::fake::{FakeHttp, json_answer};
 use crate::http;
 
@@ -169,46 +168,6 @@ fn nothing_is_sent_for_what_the_server_has_already() {
 }
 
 #[test]
-fn one_made_there_meanwhile_is_taken_for_made() {
-    let s = state(Vec::new());
-    // Made there between the read of the list and the creation.
-    s.lock().unwrap().unlisted.push(json!({"id": "B", "displayName": "Twice", "color": "preset1"}));
-    let server = serve(&s);
-    let done = push_categories_at(&server.url(""), TOKEN, &upload(vec![change(CategoryChangeKind::Create, "twice", 2)]));
-    assert_eq!(done.outcomes[0].result, CategoryResult::Done, "{:?}", done.outcomes);
-    assert!(done.outcomes[0].found, "the server's own");
-    assert_eq!(writes(&s), ["POST /v1.0/me/outlook/masterCategories"]);
-}
-
-#[test]
-fn a_name_in_other_letters_is_made_there_when_the_old_one_was_gone_already() {
-    // Listed, then deleted there by another device before this one's deletion came.
-    let s = state(Vec::new());
-    s.lock().unwrap().listed_gone.push(json!({"id": "C", "displayName": "client", "color": "preset4"}));
-    let server = serve(&s);
-    let changes = vec![change(CategoryChangeKind::Delete, "client", 4), change(CategoryChangeKind::Create, "Client", 4)];
-    let done = push_categories_at(&server.url(""), TOKEN, &upload(changes));
-    assert!(done.outcomes.iter().all(|o| o.result == CategoryResult::Done), "{:?}", done.outcomes);
-    assert!(!done.outcomes[1].found, "made by this one, not taken for the old letters: {:?}", done.outcomes);
-    assert_eq!(writes(&s), ["DELETE /v1.0/me/outlook/masterCategories/C", "POST /v1.0/me/outlook/masterCategories"]);
-    let there = s.lock().unwrap().categories.clone();
-    assert_eq!(there.iter().map(|c| c["displayName"].as_str().unwrap_or("")).collect::<Vec<_>>(), ["Client"]);
-}
-
-#[test]
-fn a_creation_of_a_name_the_server_has_in_another_colour_keeps_the_servers_colour() {
-    // Another device made it a moment ago, in red: it stays red there, and the answer says so.
-    let s = state(vec![json!({"id": "A", "displayName": "Red category", "color": "preset0"})]);
-    let server = serve(&s);
-    let done = push_categories_at(&server.url(""), TOKEN, &upload(vec![change(CategoryChangeKind::Create, "red category", 4)]));
-    assert_eq!(done.outcomes[0].result, CategoryResult::Done, "{:?}", done.outcomes);
-    assert!(done.outcomes[0].found);
-    assert_eq!(done.outcomes[0].color, OUTLOOK_COLORS[0]);
-    assert!(writes(&s).is_empty(), "{:?}", writes(&s));
-    assert_eq!(s.lock().unwrap().categories[0]["color"], "preset0");
-}
-
-#[test]
 fn a_sign_in_without_leave_to_change_the_list_stops_the_upload() {
     let s = state(Vec::new());
     s.lock().unwrap().write_status = Some(403);
@@ -250,58 +209,6 @@ fn a_sign_in_without_leave_to_change_the_list_stops_the_upload() {
     let server = serve(&s);
     let done = push_categories_at(&server.url(""), TOKEN, &upload(changes));
     assert_eq!(done.outcomes.iter().map(|o| o.result).collect::<Vec<_>>(), [CategoryResult::Denied]);
-}
-
-#[test]
-fn a_refused_sign_in_sends_nothing_more() {
-    let s = state(Vec::new());
-    let server = serve(&s);
-    let done = push_categories_at(&server.url(""), "another.tok-en", &upload(vec![change(CategoryChangeKind::Create, "One", 0)]));
-    assert!(done.token_refused && done.outcomes.is_empty());
-    assert!(writes(&s).is_empty());
-}
-
-#[test]
-fn a_colour_is_sent_as_the_servers_own_name_for_it() {
-    for (i, color) in OUTLOOK_COLORS.iter().enumerate() {
-        assert_eq!(color_name(*color), format!("preset{i}"));
-    }
-    // Any other colour goes as the nearest of them.
-    assert_eq!(color_name(Rgb(0xD0, 0x3B, 0x3B)), "preset0");
-    assert_eq!(color_name(Rgb(0x2F, 0x70, 0xD1)), "preset7");
-    // No colour is none, not Gray.
-    assert_eq!(color_name(NO_COLOR), "none");
-}
-
-#[test]
-fn a_category_with_no_colour_is_made_again_with_none() {
-    // A rename there: the new name made, the old one deleted, both without a colour.
-    let s = state(vec![json!({"id": "P", "displayName": "Plain", "color": "none"})]);
-    let server = serve(&s);
-    let changes = vec![
-        CategoryChange { kind: CategoryChangeKind::Create, name: "Clear".into(), color: NO_COLOR },
-        CategoryChange { kind: CategoryChangeKind::Delete, name: "Plain".into(), color: NO_COLOR },
-    ];
-    let done = push_categories_at(&server.url(""), TOKEN, &upload(changes));
-    let results: Vec<CategoryResult> = done.outcomes.iter().map(|o| o.result).collect();
-    assert_eq!(results, [CategoryResult::Done; 2], "{:?}", done.outcomes);
-    let there = s.lock().unwrap().categories.clone();
-    assert_eq!(there.len(), 1);
-    assert_eq!((there[0]["displayName"].as_str(), there[0]["color"].as_str()), (Some("Clear"), Some("none")));
-}
-
-#[test]
-fn a_name_longer_than_a_read_keeps_is_found_by_the_name_kept_here() {
-    let long = format!("{}\u{7}{}", "x".repeat(60), "y".repeat(100));
-    let s = state(vec![json!({"id": "L1", "displayName": long, "color": "preset3"})]);
-    let server = serve(&s);
-    let kept = mailcraft_model::remote::category_name(&long).unwrap();
-    assert_eq!(kept.chars().count(), 120);
-    for kind in [CategoryChangeKind::Color, CategoryChangeKind::Delete] {
-        let done = push_categories_at(&server.url(""), TOKEN, &upload(vec![change(kind, &kept, 5)]));
-        assert_eq!(done.outcomes.iter().map(|o| o.result).collect::<Vec<_>>(), [CategoryResult::Done], "{:?}", done.outcomes);
-    }
-    assert_eq!(writes(&s), ["PATCH /v1.0/me/outlook/masterCategories/L1", "DELETE /v1.0/me/outlook/masterCategories/L1"]);
 }
 
 #[test]

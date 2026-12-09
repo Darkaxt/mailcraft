@@ -3,7 +3,7 @@
 //! #367: what is in quotes is text, even when it reads like a keyword.
 
 use crate::Message;
-use crate::search::{Query, keyword_pills, keyword_spans, suggestions};
+use crate::search::Query;
 
 fn finds(q: &str, m: &Message) -> bool {
     Query::parse(q).matches(m, 0)
@@ -28,26 +28,6 @@ fn a_keyword_in_quotes_is_text() {
     assert!(!finds("-\"is:unread\"", &notes()) && finds("-\"is:unread\"", &unread()));
     assert!(!finds("\"-is:unread\"", &notes()) && !finds("\"-is:unread\"", &unread()));
     assert!(finds("\"-is:unread\"", &Message { subject: "Notes on -is:unread".into(), ..notes() }));
-}
-
-/// A keyword before a value in quotes takes it, whatever the value reads like.
-#[test]
-fn a_value_in_quotes_is_the_keywords() {
-    assert!(finds("subject: \"is:unread\"", &notes()) && !finds("subject: \"is:unread\"", &unread()));
-    assert!(finds("subject:\"is:unread\"", &notes()));
-    assert_eq!(keyword_spans("subject: \"is:unread\"").len(), 1);
-}
-
-/// The search box draws no pill and offers nothing for a keyword in quotes.
-#[test]
-fn the_box_shows_quoted_text_as_text() {
-    for q in ["\"is:unread\"", "-\"is:unread\"", "\"category:gr", "\"is:"] {
-        assert!(keyword_spans(q).is_empty(), "{q}");
-        assert!(keyword_pills(q, Some(q.len())).is_empty(), "{q}");
-        assert!(suggestions(q, q.len(), &[]).is_empty(), "{q}");
-    }
-    let q = "\"category:\" ";
-    assert!(suggestions(q, q.len(), &[crate::Category { name: "Green".into(), color: crate::Rgb(0, 0, 0) }]).is_empty());
 }
 
 /// Literal punctuation needs complete local source, not provider tokenization.

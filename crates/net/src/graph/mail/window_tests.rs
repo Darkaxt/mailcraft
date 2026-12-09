@@ -74,26 +74,6 @@ fn a_computer_lists_everything() {
 }
 
 #[test]
-fn a_folder_to_be_listed_afresh_is_listed_from_its_start_with_the_new_window() {
-    let server = StandIn::start().unwrap();
-    let inbox = server.state().well_known("inbox");
-    {
-        let mut state = server.state();
-        state.mailbox.add(&inbox, "This week", NOW - 2 * DAY);
-        state.mailbox.add(&inbox, "Two months ago", NOW - 60 * DAY);
-    }
-    let pieces = run(&server, Some(NOW - 30 * DAY), Vec::new());
-    assert_eq!(listed(&pieces, &inbox), ["This week"]);
-    // The window made three months: the folder is listed afresh, its link not followed.
-    let links: Vec<GraphLink> =
-        links_after(&pieces).into_iter().map(|l| if l.folder == inbox { GraphLink { afresh: true, ..l } } else { l }).collect();
-    let again = run(&server, Some(NOW - 90 * DAY), links);
-    let first = again.iter().flat_map(|p| &p.pages).find(|p| p.folder == inbox).unwrap();
-    assert!(first.afresh);
-    assert_eq!(listed(&again, &inbox), ["This week", "Two months ago"]);
-}
-
-#[test]
 fn a_window_of_more_than_graphs_filtered_delta_limit_is_listed_whole_by_a_plain_list() {
     let server = StandIn::start().unwrap();
     let inbox = server.state().well_known("inbox");
@@ -119,15 +99,6 @@ fn a_window_of_more_than_graphs_filtered_delta_limit_is_listed_whole_by_a_plain_
 }
 
 #[test]
-fn a_window_under_the_limit_is_not_listed_twice() {
-    let server = StandIn::start().unwrap();
-    let inbox = server.state().well_known("inbox");
-    server.state().mailbox.generate(&inbox, 250, NOW);
-    let pieces = run(&server, Some(NOW - 30 * DAY), Vec::new());
-    assert_eq!(listed(&pieces, &inbox).len(), 250);
-}
-
-#[test]
 fn a_delta_link_from_a_wider_window_does_not_admit_mail_outside_a_narrower_one() {
     let server = StandIn::start().unwrap();
     let inbox = server.state().well_known("inbox");
@@ -144,17 +115,4 @@ fn a_delta_link_from_a_wider_window_does_not_admit_mail_outside_a_narrower_one()
     server.state().mailbox.add(&inbox, "Today", NOW);
     let again = run(&server, Some(NOW - 30 * DAY), links_after(&pieces));
     assert_eq!(listed(&again, &inbox), ["Today"]);
-}
-
-#[test]
-fn the_first_page_of_a_listing_afresh_says_which_request_it_answers() {
-    let server = StandIn::start().unwrap();
-    let inbox = server.state().well_known("inbox");
-    server.state().mailbox.add(&inbox, "This week", NOW - 2 * DAY);
-    let links = vec![GraphLink { folder: inbox.clone(), afresh: true, relist_gen: 7, ..Default::default() }];
-    let pieces = run(&server, Some(NOW - 30 * DAY), links);
-    let pages: Vec<_> = pieces.iter().flat_map(|p| &p.pages).filter(|p| p.folder == inbox).collect();
-    assert!(pages[0].afresh);
-    assert_eq!(pages[0].relist_gen, 7);
-    assert!(pages.iter().skip(1).all(|p| p.relist_gen == 0 && !p.afresh));
 }

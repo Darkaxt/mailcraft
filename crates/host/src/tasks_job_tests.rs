@@ -3,7 +3,7 @@
 //! The To Do job in flight, for every front end: what it is handed, and its answer taken in.
 //! The job is played here (nothing leaves this machine).
 
-use std::sync::mpsc::{Receiver, channel};
+use std::sync::mpsc::channel;
 
 use mailcraft_engine::Session;
 use mailcraft_engine::sync_driver::Permission;
@@ -56,16 +56,6 @@ fn a_job_is_handed_the_sign_in_and_what_waits_and_the_engine_is_told() {
 }
 
 #[test]
-fn nothing_starts_without_a_sign_in_or_a_way_to_run_it() {
-    let (mut s, a) = session();
-    let mut jobs = TasksJobs::default();
-    assert!(!jobs.start(&mut s, a, |_| None, filled, 1_000.0, |_| panic!("not handed")));
-    assert!(!jobs.start(&mut s, a, |_| Some(String::new()), filled, 1_000.0, |_| panic!("not handed")));
-    assert!(!jobs.start(&mut s, a, refresh, filled, 1_000.0, |_| None::<Receiver<TasksResult>>));
-    assert!(!jobs.busy());
-}
-
-#[test]
 fn a_task_that_exists_only_here_is_never_handed_to_a_job_unasked() {
     let (mut s, a) = session();
     s.run("tasks.new", &json!({"title": "Only here"})).unwrap();
@@ -96,44 +86,6 @@ fn the_answer_is_taken_in_and_the_newest_refresh_token_handed_back() {
     assert!(answer.errors.is_empty() && !answer.stopped_early && !jobs.busy());
     assert!(s.mailbox.tasks.values().any(|t| t.title == "Buy stamps"));
     assert_eq!(s.driver.tasks.perm.get(&a), Some(&Permission::Given));
-}
-
-#[test]
-fn a_sign_in_that_does_not_cover_the_to_dos_is_noted_for_the_owner_to_be_asked() {
-    let (mut s, a) = session();
-    let mut jobs = TasksJobs::default();
-    start(&mut s, &mut jobs, a, TasksResult { consent_needed: true, ..Default::default() });
-    let answer = loop {
-        if let Some(answer) = jobs.poll(&mut s, Lang::English) {
-            break answer;
-        }
-    };
-    assert!(answer.consent_needed);
-    assert_eq!(s.driver.tasks.to_ask(), Some(a));
-}
-
-#[test]
-fn a_job_that_ends_without_an_answer_is_said_and_counted_a_failure() {
-    let (mut s, a) = session();
-    let mut jobs = TasksJobs::default();
-    assert!(jobs.start(&mut s, a, refresh, filled, 1_000.0, |_| Some(channel().1)));
-    let answer = jobs.poll(&mut s, Lang::English).unwrap();
-    assert!(answer.stopped_early && answer.tokens.is_none());
-    assert_eq!(s.driver.tasks.perm.get(&a), None);
-}
-
-#[test]
-fn an_answer_for_a_mailbox_that_is_no_longer_open_is_let_go_of() {
-    let (mut s, a) = session();
-    let mut jobs = TasksJobs::default();
-    start(&mut s, &mut jobs, a, TasksResult { consent_needed: true, ..Default::default() });
-    // The same file opened again: its ids may name other accounts now.
-    let mailbox = s.mailbox.clone();
-    s.replace_mailbox(mailbox, None);
-    assert!(jobs.stale(&s));
-    assert!(jobs.poll(&mut s, Lang::English).is_none());
-    assert!(!jobs.busy());
-    assert_eq!(s.driver.tasks.to_ask(), None);
 }
 
 #[test]

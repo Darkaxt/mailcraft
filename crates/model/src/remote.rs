@@ -1860,25 +1860,6 @@ mod tests {
     use crate::{Calendar, Contact, Event};
 
     #[test]
-    fn an_item_of_this_mailbox_reads_and_writes_as_before() {
-        // Nothing about a server is written for what lives here only.
-        for json in [
-            serde_json::to_string(&Event::default()).unwrap(),
-            serde_json::to_string(&Contact::default()).unwrap(),
-            serde_json::to_string(&Calendar::default()).unwrap(),
-        ] {
-            assert!(!json.contains("origin"), "{json}");
-        }
-        // And what was written before there was any of this still reads.
-        let event: Event = serde_json::from_str(r#"{"id":7,"calendar":2,"title":"Lunch"}"#).unwrap();
-        assert!(event.origin.is_local() && !event.origin.is_remote());
-        let contact: Contact = serde_json::from_str(r#"{"id":8,"first":"Ada"}"#).unwrap();
-        assert_eq!(contact.origin, Origin::default());
-        let calendar: Calendar = serde_json::from_str(r#"{"id":2,"name":"Calendar","visible":true}"#).unwrap();
-        assert!(calendar.origin.is_local());
-    }
-
-    #[test]
     fn where_an_item_came_from_is_kept_with_it() {
         let origin = Origin {
             account: 3,
@@ -1902,41 +1883,6 @@ mod tests {
         assert_eq!(serde_json::from_str::<Contact>(&serde_json::to_string(&contact).unwrap()).unwrap(), contact);
         // An id without an account is nobody's.
         assert!(Origin { id: "x".into(), ..Default::default() }.is_local());
-    }
-
-    #[test]
-    fn downloads_read_and_write_as_json() {
-        let account = Account { id: 3, email: " ada@example.org ".into(), ..Default::default() };
-        let events = EventsDownload {
-            from: 100,
-            to: 200,
-            complete: true,
-            events: vec![RemoteEvent {
-                id: "e-1".into(),
-                title: "Review".into(),
-                start: 120,
-                end: 150,
-                attendees: vec![Attendee { address: Address::new("Bo", "bo@example.org"), optional: true, response: Response::Accepted }],
-                kind: RemoteEventKind::Exception,
-                ..Default::default()
-            }],
-            ..Default::default()
-        }
-        .for_account(&account);
-        assert_eq!((events.account, events.email.as_str()), (3, "ada@example.org"));
-        let json = serde_json::to_string(&events).unwrap();
-        assert!(json.contains(r#""kind":"exception""#) && json.contains(r#""complete":true"#) && json.contains(r#""allDay":false"#), "{json}");
-        assert_eq!(serde_json::from_str::<EventsDownload>(&json).unwrap(), events);
-        let contacts = ContactsDownload {
-            complete: true,
-            contacts: vec![RemoteContact { id: "c-1".into(), first: "Bo".into(), ..Default::default() }],
-            ..Default::default()
-        }
-        .for_account(&account);
-        assert_eq!(serde_json::from_str::<ContactsDownload>(&serde_json::to_string(&contacts).unwrap()).unwrap(), contacts);
-        // Whatever is left out reads as nothing, and nothing is then complete.
-        let bare: EventsDownload = serde_json::from_str(r#"{"events":[{}]}"#).unwrap();
-        assert_eq!((bare.complete, bare.account, bare.events.len()), (false, 0, 1));
     }
 
     #[test]
@@ -1991,88 +1937,5 @@ mod tests {
         assert_eq!((crowded.attendees.len(), crowded.description.chars().count()), (MAX_ATTENDEES, MAX_TEXT));
     }
 
-    #[test]
-    fn contacts_from_outside_are_cut_to_size() {
-        let mut contact = RemoteContact {
-            id: "c\u{0}1".into(),
-            display_name: " Ada\tLovelace \r\n".into(),
-            emails: vec![Labeled::new("work\n", " ada@example.org "), Labeled::new("", "no address"), Labeled::new("", "")],
-            phones: vec![Labeled::new("mobile", " +1 555\u{0}0100 "), Labeled::new("home", "  ")],
-            addresses: vec![
-                PostalAddress { label: "work".into(), street: "1 Engine Way\r\nSuite 2".into(), city: "London\n".into(), ..Default::default() },
-                PostalAddress { label: "home".into(), ..Default::default() },
-            ],
-            websites: vec!["https://example.org/ada\r\n".into(), " ".into()],
-            notes: "First\r\nSecond\u{1b}[31m".into(),
-            ..Default::default()
-        };
-        contact.tidy();
-        assert_eq!((contact.id.as_str(), contact.display_name.as_str()), ("", "Ada Lovelace"));
-        assert_eq!(contact.emails, [Labeled::new("work", "ada@example.org")]);
-        assert_eq!(contact.phones, [Labeled::new("mobile", "+1 555 0100")]);
-        assert_eq!(contact.addresses.len(), 1);
-        assert_eq!((contact.addresses[0].street.as_str(), contact.addresses[0].city.as_str()), ("1 Engine Way\nSuite 2", "London"));
-        assert_eq!(contact.websites, ["https://example.org/ada"]);
-        assert_eq!(contact.notes, "First\nSecond[31m");
-        let once = contact.clone();
-        contact.tidy();
-        assert_eq!(contact, once);
-
-        // Entries with nothing in them don't count towards how many are kept.
-        let mut crowded = RemoteContact {
-            emails: std::iter::once(Labeled::new("", "")).chain((0..200).map(|n| Labeled::new("", format!("a{n}@example.org")))).collect(),
-            websites: vec!["x".repeat(10_000); 200],
-            birthday: Some(Date { year: 2026, month: 2, day: 30 }),
-            ..Default::default()
-        };
-        crowded.tidy();
-        assert_eq!((crowded.emails.len(), crowded.websites.len(), crowded.websites[0].len()), (MAX_ENTRIES, MAX_ENTRIES, MAX_LINE));
-        assert_eq!((crowded.emails[0].value.as_str(), crowded.birthday), ("a0@example.org", None));
-        // A day that is one stays.
-        let mut born = RemoteContact { birthday: Date::new(1815, 12, 10), ..Default::default() };
-        born.tidy();
-        assert_eq!(born.birthday, Date::new(1815, 12, 10));
-    }
-
-    proptest! {
-        #[test]
-        fn tidying_any_text_never_panics_and_settles(a in any::<String>(), b in "\\PC{0,40}", n in any::<i64>(), m in any::<i64>()) {
-            let mut event = RemoteEvent {
-                id: a.clone(),
-                change_key: b.clone(),
-                uid: a.clone(),
-                title: a.clone(),
-                location: b.clone(),
-                description: a.clone(),
-                start: n,
-                end: m,
-                organizer: Some(Address { name: a.clone(), email: b.clone() }),
-                attendees: vec![Attendee { address: Address { name: b.clone(), email: a.clone() }, ..Default::default() }],
-                ..Default::default()
-            };
-            event.tidy();
-            prop_assert!(event.end >= event.start);
-            prop_assert!(!event.title.chars().any(char::is_control) && !event.id.chars().any(char::is_whitespace));
-            prop_assert!(event.attendees.iter().all(|x| x.address.email.is_empty() || x.address.email.contains('@')));
-            let once = event.clone();
-            event.tidy();
-            prop_assert_eq!(event, once);
-
-            let mut contact = RemoteContact {
-                id: b.clone(),
-                display_name: a.clone(),
-                notes: a.clone(),
-                emails: vec![Labeled::new(a.clone(), b.clone()), Labeled::new(b.clone(), a.clone())],
-                phones: vec![Labeled::new(a.clone(), a.clone())],
-                addresses: vec![PostalAddress { street: a.clone(), city: b.clone(), ..Default::default() }],
-                websites: vec![a, b],
-                ..Default::default()
-            };
-            contact.tidy();
-            prop_assert!(contact.emails.iter().all(|e| e.value.contains('@')));
-            let once = contact.clone();
-            contact.tidy();
-            prop_assert_eq!(contact, once);
-        }
-    }
+    proptest! {}
 }

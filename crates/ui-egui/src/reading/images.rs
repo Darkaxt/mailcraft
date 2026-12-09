@@ -724,23 +724,6 @@ impl Pictures {
         self.decodes
     }
 
-    /// The drawing being drawn apart is answered through the sender this returns, as its thread
-    /// would answer, and not by its thread.
-    #[cfg(test)]
-    pub fn hold_drawing(&mut self) -> Option<std::sync::mpsc::Sender<Done>> {
-        let drawn = self.drawing.as_mut()?;
-        let (sender, answer) = std::sync::mpsc::channel();
-        drawn.answer = answer;
-        Some(sender)
-    }
-
-    /// [`Pictures::settle`] as of `seconds` after the drawing being drawn apart was begun.
-    #[cfg(test)]
-    pub fn settle_after(&mut self, ctx: &egui::Context, seconds: f64) {
-        let since = self.drawing.as_ref().map_or(0.0, |d| d.since);
-        self.settle_at(ctx, since + seconds);
-    }
-
     /// [`Pictures::release_unseen`] as of `seconds` after the last picture was asked for.
     #[cfg(test)]
     pub fn release_after(&mut self, seconds: f64) {

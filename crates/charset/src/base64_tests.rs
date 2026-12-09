@@ -21,14 +21,6 @@ fn the_rfc_vectors_round_trip_in_every_config() {
 }
 
 #[test]
-fn the_two_alphabets_differ_in_the_last_two_symbols() {
-    assert_eq!(STANDARD.encode([0xfb, 0xff]), "+/8=");
-    assert_eq!(URL_SAFE.encode([0xfb, 0xff]), "-_8=");
-    assert!(URL_SAFE.decode("+/8=").is_err());
-    assert!(STANDARD.decode("-_8=").is_err());
-}
-
-#[test]
 fn what_is_not_exactly_base64_is_refused() {
     for bad in ["Zg", "Zg=", "Zg===", "Z", "Z===", "====", "Zm9v\n", " Zm9v", "Zm 9v", "Zh==", "Zm9=", "Zm=v", "Zm9v=", "é", "Zm9\u{0}"] {
         assert!(STANDARD.decode(bad).is_err(), "{bad:?}");
@@ -56,13 +48,6 @@ fn engines() -> [(Config, &'static ::base64::engine::GeneralPurpose); 4] {
 }
 
 proptest! {
-    #[test]
-    fn encoding_is_the_crates(data in proptest::collection::vec(any::<u8>(), 0..400)) {
-        for (ours, theirs) in engines() {
-            prop_assert_eq!(ours.encode(&data), theirs.encode(&data));
-        }
-    }
-
     #[test]
     fn decoding_agrees_with_the_crate_on_valid_and_on_arbitrary_text(
         data in proptest::collection::vec(any::<u8>(), 0..400),

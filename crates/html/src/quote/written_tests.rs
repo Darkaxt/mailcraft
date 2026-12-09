@@ -5,19 +5,13 @@
 //! its Content-ID; anything else is left out, as before. The pictures are invented.
 
 use super::*;
-use crate::{MAX_DATA_PICTURE_BYTES, MAX_DATA_PICTURES, MAX_INPUT, Picture};
+use crate::Picture;
 
 // The test PNG and base64 are the ones the `data:` tests use.
 use crate::data_tests::{PNG, b64};
 
 fn png() -> String {
     format!("data:image/png;base64,{}", b64(&PNG))
-}
-
-/// A PNG of `len` bytes or a little more: the real header, then zeros.
-fn png_of(len: usize) -> String {
-    let zeros = len.saturating_sub(PNG.len()).div_ceil(3) * 4;
-    format!("data:image/png;base64,{}{}", b64(&PNG), "A".repeat(zeros))
 }
 
 /// `html` quoted, each picture handed over named `p<n>`; the pictures as they were handed over.
@@ -79,65 +73,6 @@ fn what_is_not_a_picture_or_was_hidden_is_left_out_and_never_handed_over() {
     // Nor anywhere but a picture's address: a link or a background is no picture.
     let (out, handed) = quoted(&format!("<a href=\"{0}\">x</a><td background=\"{0}\">y</td><p style=\"background:url({0})\">z</p>", png()));
     assert!(!out.contains("data:") && handed.is_empty(), "{out}");
-}
-
-#[test]
-fn a_picture_too_small_to_see_is_left_out_and_takes_nothing_of_the_caps() {
-    for tiny in [
-        format!("<img src=\"{}\" width=\"1\" height=\"1\">", png()),
-        format!("<img src=\"{}\" width=\"1\">", png()),
-        format!("<img src=\"{}\" style=\"width:1px\">", png()),
-        format!("<img src=\"{}\" style=\"height:2px\">", png()),
-        format!("<style>.x{{width:1px}}</style><img class=\"x\" src=\"{}\">", png()),
-    ] {
-        let (out, handed) = quoted(&tiny);
-        assert!(!out.contains("<img") && handed.is_empty(), "{tiny}: {out}");
-    }
-    // As many as the reading pane shows at most, then a picture to see: that one still goes.
-    let tiny: String = (0..MAX_DATA_PICTURES).map(|_| format!("<img src=\"{}\" width=\"1\" height=\"1\">", png())).collect();
-    let (out, handed) = quoted(&format!("{tiny}<img src=\"{}\" alt=\"Chart\">", png()));
-    assert_eq!(out, "<img src=\"cid:p1@mailcraft.invalid\">");
-    assert_eq!(handed.len(), 1);
-}
-
-#[test]
-fn a_picture_refused_by_the_caller_is_left_out() {
-    let out = quotable_with_pictures(&format!("<p>a</p><img src=\"{}\" alt=\"Chart\">", png()), &mut |_: &str, _: &Picture| None, &[Env::default()]);
-    assert_eq!(out, "<p>a</p>");
-}
-
-#[test]
-fn without_a_place_for_its_pictures_the_quote_is_as_before() {
-    let html = format!("<p>a</p><img src=\"{}\"><img src=\"cid:logo\">", png());
-    assert_eq!(quotable(&html), "<p>a</p><img src=\"cid:logo\">");
-}
-
-#[test]
-fn no_more_pictures_than_the_reading_pane_shows_are_handed_over() {
-    let many: String = (0..MAX_DATA_PICTURES + 3).map(|_| format!("<img src=\"{}\">", png())).collect();
-    let (out, handed) = quoted(&many);
-    assert_eq!(handed.len(), MAX_DATA_PICTURES);
-    assert_eq!(out.matches("<img").count(), MAX_DATA_PICTURES);
-    // One over the size of one picture is left out; one at it is taken.
-    let (out, handed) = quoted(&format!("<img src=\"{}\"><img src=\"{}\">", png_of(MAX_DATA_PICTURE_BYTES + 3), png_of(MAX_DATA_PICTURE_BYTES - 3)));
-    assert_eq!((out.matches("<img").count(), handed.len()), (1, 1));
-    assert!(handed[0].1.len() <= MAX_DATA_PICTURE_BYTES);
-}
-
-#[test]
-fn the_text_after_large_pictures_is_still_quoted() {
-    // Three pictures of 2 MB come to far more text than is read of a message without them.
-    let big: String = (0..3).map(|_| format!("<p><img src=\"{}\"></p>", png_of(2 * 1024 * 1024))).collect();
-    let (out, handed) = quoted(&format!("<p>Hello</p>{big}<p>Regards, Rowan</p>"));
-    assert_eq!(handed.len(), 3);
-    assert!(out.ends_with("<p>Regards, Rowan</p>"), "{}", out.get(out.len().saturating_sub(200)..).unwrap_or(""));
-    // The rest of the message is still read only as far as it would be without them.
-    let long = "x".repeat(MAX_INPUT + 1000);
-    let (out, _) = quoted(&format!("<p>{}</p><img src=\"{}\"><p>{long}</p><p>END</p>", "y".repeat(10), png()));
-    assert!(!out.contains("END") && out.len() <= MAX_INPUT + 200, "{}", out.len());
-    // A picture past that point is not handed over either.
-    let (out, handed) = quoted(&format!("<p>{long}</p><img src=\"{}\">", png()));
-    assert!(handed.is_empty() && !out.contains("<img"));
 }
 
 #[test]

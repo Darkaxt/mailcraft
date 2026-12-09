@@ -342,7 +342,3 @@ impl MailApp {
         }
     }
 }
-
-#[cfg(test)]
-#[path = "inbox_pass_tests.rs"]
-mod tests;

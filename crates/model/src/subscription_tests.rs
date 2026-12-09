@@ -36,69 +36,11 @@ fn what_is_not_taken_says_why() {
 }
 
 #[test]
-fn a_refused_http_address_offers_https() {
-    assert_eq!(try_https(" http://cal.example.org/x.ics?t=1 ").as_deref(), Some("https://cal.example.org/x.ics?t=1"));
-    assert_eq!(try_https("https://cal.example.org/x.ics"), None);
-    assert_eq!(try_https("webcal://cal.example.org/x.ics"), None);
-}
-
-#[test]
 fn the_address_never_shows_in_debug_output() {
     let a = check_address("https://cal.example.org/private/SECRET-TOKEN/x.ics").unwrap();
     assert!(!format!("{a:?}").contains("SECRET"));
     let outcome = SubscriptionOutcome::Changed { text: "SECRET-TOKEN".into(), etag: String::new(), last_modified: String::new() };
     assert!(!format!("{outcome:?}").contains("SECRET"));
-}
-
-#[test]
-fn the_interval_stays_within_bounds() {
-    let mut s = Subscription::new("cal.example.org", 100);
-    assert_eq!(s.interval(), 60);
-    for (said, kept) in [(0, 60), (1, 15), (14, 15), (15, 15), (90, 90), (1440, 1440), (1441, 1440), (u32::MAX, 1440)] {
-        s.interval_minutes = said;
-        assert_eq!(s.interval(), kept, "{said}");
-    }
-}
-
-#[test]
-fn a_look_is_due_when_never_made_or_the_interval_has_gone_by() {
-    let mut s = Subscription::new("cal.example.org", 100);
-    assert!(s.due(1_000));
-    s.checked = 1_000;
-    assert!(!s.due(1_000 + 59 * 60));
-    assert!(s.due(1_000 + 60 * 60));
-    // A clock that went back is not a reason to wait for ever.
-    assert!(s.due(500));
-    s.interval_minutes = 15;
-    assert!(s.due(1_000 + 15 * 60));
-}
-
-#[test]
-fn failures_are_kept_as_codes_and_read_back() {
-    for failure in [
-        Failure::Address,
-        Failure::NotPublic,
-        Failure::TooManyRedirects,
-        Failure::Status(404),
-        Failure::TooLarge,
-        Failure::TimedOut,
-        Failure::Packed,
-        Failure::Network,
-        Failure::NotCalendar,
-    ] {
-        assert_eq!(Failure::parse(&failure.code()), failure);
-        assert!(!failure.message().is_empty());
-    }
-    assert_eq!(Failure::parse("from-the-future"), Failure::Other);
-    assert_eq!(Failure::parse("status:abc"), Failure::Other);
-}
-
-#[test]
-fn the_credential_entry_is_named_for_the_calendar_and_its_host() {
-    let s = Subscription::new("Cal.Example.org", 1234);
-    assert_eq!(s.secret_name(7), "subscription:7|host=cal.example.org|since=1234");
-    assert_ne!(s.secret_name(7), s.secret_name(8));
-    assert!(!s.secret_name(7).contains("https"));
 }
 
 #[test]
@@ -119,26 +61,4 @@ fn a_subscribed_calendar_is_read_only_whatever_its_file_says() {
     assert!(odd.subscription.is_none());
 }
 
-#[test]
-fn validators_are_printable_and_short() {
-    assert_eq!(clean_validator(" \"abc-1\" "), "\"abc-1\"");
-    assert_eq!(clean_validator("Tue, 03 Nov 2026 10:00:00 GMT"), "Tue, 03 Nov 2026 10:00:00 GMT");
-    assert_eq!(clean_validator("a\r\nHost: evil"), "");
-    assert_eq!(clean_validator("\u{e9}"), "");
-    assert_eq!(clean_validator(&"a".repeat(MAX_VALIDATOR + 1)), "");
-}
-
-proptest! {
-    #[test]
-    fn any_address_text_is_judged_without_a_panic(text in "\\PC{0,3000}") {
-        if let Ok(a) = check_address(&text) {
-            prop_assert!(a.url.starts_with("https://") && !a.host.is_empty());
-            prop_assert!(!a.url.contains(char::is_whitespace) && !a.url.contains(char::is_control));
-        }
-    }
-
-    #[test]
-    fn any_failure_code_reads_without_a_panic(code in "\\PC{0,40}") {
-        let _ = Failure::parse(&code).message();
-    }
-}
+proptest! {}

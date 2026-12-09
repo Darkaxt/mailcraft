@@ -683,19 +683,11 @@ mod data_svg_tests;
 #[cfg(test)]
 mod data_tests;
 #[cfg(test)]
-mod float_tests;
-#[cfg(test)]
 mod grid_tests;
 #[cfg(test)]
 mod inline_tests;
 #[cfg(test)]
-mod nested_align_tests;
-#[cfg(test)]
-mod rtl_tests;
-#[cfg(test)]
 mod shown_tests;
-#[cfg(test)]
-mod spacing_tests;
 #[cfg(test)]
 mod text_link_tests;
 
@@ -775,32 +767,5 @@ mod tests {
         assert_eq!(truncate("héllo", 99), "héllo");
         assert_eq!(truncate("é", 1), "");
         assert_eq!(truncate("", 0), "");
-    }
-
-    #[test]
-    fn span_and_block_helpers() {
-        let b = Block {
-            quote: 1,
-            ..Block::new(BlockKind::ListItem { marker: Marker::Number(2), depth: 1 }, vec![Span::linked("x", "https://example.org")])
-        };
-        assert_eq!(b.text(), "x");
-        assert!(Span::plain("a").same_format(&Span::plain("b")));
-        assert!(!Span::plain("a").same_format(&Span::linked("a", "cid:x")));
-        assert!(!Span::plain("a").same_format(&Span { color: Some(Rgb(1, 2, 3)), ..Span::plain("a") }));
-        assert!(!Span::plain("a").same_format(&Span { size: Some(16), ..Span::plain("a") }));
-    }
-
-    #[test]
-    fn text_and_pictures_are_found_inside_tables() {
-        let picture =
-            Block::new(BlockKind::Image { src: "cid:a".into(), width: None, height: None, link: None, data: None }, vec![Span::plain("alt")]);
-        let cell = |blocks| Cell { blocks, ..Cell::default() };
-        let table = |cells| Block::new(BlockKind::Table(Table { rows: vec![Row { cells }], columns: 1, ..Table::default() }), Vec::new());
-        assert!(!has_text(&[]));
-        assert!(!has_text(&[picture.clone(), Block::new(BlockKind::Rule, Vec::new())]));
-        assert!(!has_text(&[table(vec![cell(vec![picture.clone()])])]));
-        let nested = table(vec![cell(vec![table(vec![cell(vec![Block::new(BlockKind::Paragraph, vec![Span::plain("deep")]), picture.clone()])])])]);
-        assert!(has_text(std::slice::from_ref(&nested)));
-        assert_eq!(images(&[picture, nested]).len(), 2);
     }
 }

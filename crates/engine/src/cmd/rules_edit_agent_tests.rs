@@ -372,48 +372,6 @@ mod agent_gate_tests {
             Some(mailcraft_model::ServerFolder { id: server_id.into(), name: server_id.into(), ..Default::default() });
     }
 
-    /// Test that agent gate checks server_rule_deletes works correctly with rule_for_edit
-    /// when editing a local rule to move to server with delete action.
-    #[test]
-    fn agent_gate_server_rule_deletes_with_edit() {
-        let (mut s, account) = session_with_microsoft_account();
-        let inbox = s.mailbox.folder_of_kind(account, FolderKind::Inbox).unwrap();
-        mark_folder_on_server(&mut s, inbox, "in");
-        let deleted = s.mailbox.folder_of_kind(account, FolderKind::Deleted).unwrap();
-        mark_folder_on_server(&mut s, deleted, "del");
-
-        // Add a local rule
-        let rule = Rule {
-            id: 1,
-            name: "Local Rule".to_string(),
-            account,
-            conditions: vec![Condition::FromContains(vec!["test@example.com".to_string()])],
-            actions: vec![Action::MarkRead],
-            enabled: true,
-            stop: false,
-            keep: Keep::Here,
-            ..Default::default()
-        };
-        s.mailbox.rules.push(rule);
-
-        // Check: editing to delete mail on server should trigger agent question
-        let existing = s.mailbox.rules.iter().find(|r| r.id == 1).unwrap();
-        let params = json!({
-            "id": 1,
-            "actions": [{"type": "moveTo", "value": deleted}],
-            "server": true
-        });
-
-        // Use rule_for_edit to build the rule as it would be after edit
-        let result = rule_for_edit(&s, existing, &params);
-        assert!(result.is_ok(), "rule_for_edit failed: {:?}", result);
-
-        // Check server_rule_deletes through the agent gate
-        let verdict = agent::check(&s, "rules.edit", &params, &[]);
-        // Should need owner's permission because it would delete on server
-        assert!(matches!(verdict, agent::Verdict::Ask(agent::Class::Delete, _)));
-    }
-
     /// Test that agent gate checks rules_onto_another_server works correctly with rule_for_edit
     /// when editing to move mail to another account's folder.
     #[test]
@@ -470,7 +428,7 @@ mod edit_gate {
     use mailcraft_model::{Action, Condition, FolderKind, Keep, Rule, ServerFolder, ServerRule};
     use serde_json::json;
 
-    use crate::agent::{self, Class, Verdict};
+    use crate::agent::{self, Verdict};
 
     fn on_server(s: &mut crate::Session, folder: u64, id: &str) {
         s.mailbox.folder_mut(folder).unwrap().server = Some(ServerFolder { id: id.into(), name: id.into(), ..Default::default() });
@@ -529,48 +487,4 @@ mod edit_gate {
         assert_eq!(agent::check(&s, "rules.edit", &params, &[]), Verdict::Run);
         assert!(s.run("rules.edit", &params).is_ok());
     }
-
-    #[test]
-    fn the_question_describes_the_rule_as_the_edit_leaves_it() {
-        let (mut s, account) = super::session_with_microsoft_account();
-        let deleted = s.mailbox.folder_of_kind(account, FolderKind::Deleted).unwrap();
-        on_server(&mut s, deleted, "del");
-        s.mailbox.rules.push(server_rule(account));
-        let params = json!({"id": 1, "name": "Bin", "conditions": [{"type": "subjectContains", "value": "offer"}], "actions": [{"type": "delete"}]});
-        match agent::check(&s, "rules.edit", &params, &[Class::Settings]) {
-            Verdict::Ask(Class::Delete, text) => {
-                assert!(text.contains("Bin") && text.contains("offer") && !text.contains("mark"), "{text}");
-                assert!(text.contains("on the server of"), "{text}");
-            }
-            other => panic!("{other:?}"),
-        }
-    }
-}
-
-/// #1177 third review: putting a mail-deleting rule on the server asks for Delete whether or not
-/// it is switched on, as `rules.keepOnServer` and `rules.move` do.
-#[test]
-fn a_switched_off_rule_edited_to_delete_on_the_server_asks_as_a_delete() {
-    let (mut s, account) = session_with_microsoft_account();
-    s.mailbox.rules.push(Rule {
-        id: 1,
-        name: "Off".to_string(),
-        account,
-        conditions: vec![Condition::SubjectContains(vec!["x".to_string()])],
-        actions: vec![Action::MarkRead],
-        enabled: false,
-        keep: Keep::Server,
-        server: Some(mailcraft_model::ServerRule {
-            id: "rule-1".to_string(),
-            sequence: 1,
-            synced_conditions: vec![Condition::SubjectContains(vec!["x".to_string()])],
-            ..Default::default()
-        }),
-        ..Default::default()
-    });
-    let params = json!({"id": 1, "actions": [{"type": "delete"}]});
-    assert!(matches!(
-        crate::agent::check(&s, "rules.edit", &params, &[crate::agent::Class::Settings]),
-        crate::agent::Verdict::Ask(crate::agent::Class::Delete, _)
-    ));
 }

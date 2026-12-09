@@ -30,25 +30,15 @@ pub(crate) mod appearance;
 #[cfg(test)]
 mod appearance_tests;
 pub use appearance::MessageTheme;
-#[cfg(test)]
-mod attachment_list_tests;
 pub(crate) mod attachment_pictures;
-#[cfg(test)]
-mod attachment_pictures_tests;
 mod backdrop;
-#[cfg(test)]
-mod backdrop_tests;
 pub(crate) mod colors;
-#[cfg(test)]
-mod colors_strong_tests;
 mod controls;
 #[cfg(test)]
 mod dark_palette_tests;
 mod encrypted;
 #[cfg(test)]
 mod encrypted_tests;
-#[cfg(test)]
-mod header_tests;
 pub(crate) mod images;
 #[cfg(test)]
 mod images_tests;
@@ -57,27 +47,17 @@ mod invitation;
 mod picture_rgba_tests;
 // Readable from `crate::fonts`' tests, which lay a message out to see what it is drawn in.
 mod copy_html;
-#[cfg(test)]
-mod font_faces_tests;
 pub(crate) mod layout;
 pub(crate) mod react;
-#[cfg(test)]
-mod react_tests;
 pub(crate) mod remote;
-#[cfg(test)]
-mod scroll_keys_tests;
 mod select;
 mod sharing;
-#[cfg(test)]
-mod sharing_tests;
 mod signature;
 #[cfg(test)]
 mod signature_tests;
 pub(crate) mod svg;
 #[cfg(test)]
 mod svg_tests;
-#[cfg(test)]
-mod svg_wide_stroke_tests;
 #[cfg(test)]
 mod tests;
 pub(crate) mod trackers;

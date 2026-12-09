@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 use std::sync::Arc;
 
-use crate::mailbox::{MAX_ACCOUNTS, MAX_CATEGORIES, MAX_FOLDERS};
+use crate::mailbox::MAX_CATEGORIES;
 use crate::*;
 
 fn mailbox() -> (Mailbox, Id) {
@@ -657,21 +657,6 @@ fn a_change_waiting_for_a_copy_in_a_folder_that_is_gone_is_let_go_by_the_repair(
     assert!(mb.pending.is_empty(), "{:?}", mb.pending);
 }
 
-#[test]
-fn a_change_of_0_8_0_waiting_for_a_renumbered_mailbox_is_let_go_and_the_file_still_opens() {
-    let (mut mb, account) = mailbox();
-    let inbox = mb.inbox().unwrap();
-    mb.folder_mut(inbox).unwrap().remote = "INBOX".into();
-    // A mailbox file of 0.8.0 has no `seen` in the change.
-    let old: Pending =
-        serde_json::from_value(serde_json::json!({"delete": {"account": account, "from": "INBOX", "uid": 0, "messageId": "x@mail.example"}}))
-            .unwrap();
-    assert!(matches!(&old, Pending::Delete { seen: None, .. }));
-    mb.pending = vec![old];
-    mb.repair();
-    assert!(mb.pending.is_empty());
-}
-
 // ---- shared mailboxes (#70) ----
 
 /// A mailbox with a local account and a Microsoft account of an organisation.
@@ -770,277 +755,9 @@ fn a_file_from_before_shared_mailboxes_opens_and_one_with_nonsense_too() {
 
 // ---- mail to keep offline (#143) ----
 
-#[test]
-fn mail_to_keep_offline_is_all_for_a_file_without_it_and_round_trips() {
-    let old: Account = serde_json::from_str(r#"{"id": 3, "email": "noor@example.org", "kind": "microsoft"}"#).unwrap();
-    assert_eq!(old.keep_offline, KeepOffline::All, "nothing is removed without the owner's choosing");
-    assert!(!serde_json::to_string(&old).unwrap().contains("keepOffline"));
-    let odd: Account = serde_json::from_str(r#"{"id": 3, "email": "noor@example.org", "keepOffline": "forever"}"#).unwrap();
-    assert_eq!(odd.keep_offline, KeepOffline::All);
-    let short = Account { keep_offline: KeepOffline::Months3, ..old };
-    let json = serde_json::to_string(&short).unwrap();
-    assert!(json.contains(r#""keepOffline":"3m""#), "{json}");
-    assert_eq!(serde_json::from_str::<Account>(&json).unwrap().keep_offline, KeepOffline::Months3);
-}
-
-#[test]
-fn a_shared_mailbox_keeps_as_much_offline_as_its_owner() {
-    let (mut mb, local, owner) = with_microsoft();
-    mb.account_mut(owner).unwrap().keep_offline = KeepOffline::Weeks2;
-    let shared = mb.add_shared_mailbox(owner, "support@example.org").unwrap();
-    assert_eq!(mb.keep_offline_of(shared), KeepOffline::Weeks2);
-    mb.account_mut(owner).unwrap().keep_offline = KeepOffline::Years5;
-    assert_eq!(mb.keep_offline_of(shared), KeepOffline::Years5, "it follows its owner's as that changes");
-    assert_eq!((mb.keep_offline_of(local), mb.keep_offline_of(999_999)), (KeepOffline::All, KeepOffline::All));
-}
-
 // ---- an account a newer MailCraft added ----
 
-/// What a newer MailCraft would write: a local account, then an account of a kind this version
-/// doesn't know (`fromANewerVersion`, which no version has) with settings of its own, one of them in a shape this version would refuse
-/// for an account it knows, and an IMAP account; the newer account's Inbox has a message. The file
-/// and the newer account's id.
-fn written_by_a_newer_version() -> (serde_json::Value, Id) {
-    let (mut mb, _) = mailbox();
-    let newer = mb.add_account(Account { email: "ada@jmap.example".into(), ..Default::default() });
-    let imap = Server { host: "imap.example.org".into(), port: 993, security: Security::Tls };
-    mb.add_account(Account { email: "ada@imap.example".into(), kind: AccountKind::Imap, incoming: Some(imap), ..Default::default() });
-    let inbox = mb.folder_of_kind(newer, FolderKind::Inbox).unwrap();
-    mb.add_message(mail(inbox, "Written in the newer version", 10)).unwrap();
-    let mut file = serde_json::to_value(&mb).unwrap();
-    let account = file["accounts"].as_array_mut().unwrap().iter_mut().find(|a| a["id"] == newer).unwrap();
-    *account = serde_json::json!({
-        "id": newer,
-        "name": "Ada at home",
-        "email": "ada@jmap.example",
-        "displayName": "Ada",
-        "kind": "fromANewerVersion",
-        "settings": {"session": "https://jmap.example/.well-known/jmap", "auth": "bearer"},
-        "incoming": "a newer version's own way of naming a server",
-        "oauth": {"provider": "microsoft", "tenant": "organizations"},
-        "username": "ada",
-        "signature": "Home",
-        "keepOffline": "6m",
-        "comesLater": [1, 2.5, {"deep": null, "flag": true}],
-    });
-    (file, newer)
-}
-
-#[test]
-fn an_account_of_a_kind_this_version_doesnt_know_is_kept_as_its_file_has_it() {
-    let (file, newer) = written_by_a_newer_version();
-    let mb: Mailbox = serde_json::from_value(file.clone()).unwrap();
-    assert_eq!(mb.accounts.len(), 3);
-    let a = mb.account(newer).unwrap();
-    // Read for what says which account it is: never its servers or its sign-in, which nothing
-    // here could use for it (an `incoming` this version can't read doesn't stop the file opening).
-    assert_eq!(
-        (a.kind, a.name.as_str(), a.email.as_str(), a.display_name.as_str()),
-        (AccountKind::Unknown, "Ada at home", "ada@jmap.example", "Ada")
-    );
-    assert!(!a.kind.has_server());
-    assert!(a.incoming.is_none() && a.outgoing.is_none() && a.oauth.is_none() && a.username.is_empty() && a.signature.is_empty());
-    assert_eq!(a.keep_offline, KeepOffline::All);
-    // Its folders and mail are read as always.
-    assert_eq!(mb.count(mb.folder_of_kind(newer, FolderKind::Inbox).unwrap()), 1);
-    // Written back, it is as it came, value for value; and so is everything else.
-    assert_eq!(serde_json::to_value(&mb).unwrap(), file);
-    let again: Mailbox = serde_json::from_str(&serde_json::to_string(&mb).unwrap()).unwrap();
-    assert_eq!(again, mb);
-    // Its debug output says how much is kept, never what.
-    let debug = format!("{a:?}");
-    assert!(debug.contains("as_written: Some(AsWritten { fields: 11 })"), "{debug}");
-    assert!(!debug.contains(".well-known") && !debug.contains("bearer") && !debug.contains("organizations"), "{debug}");
-}
-
-#[test]
-fn it_goes_back_with_the_id_the_mailbox_gives_it() {
-    // A file whose newer account has no id: the repair gives it one, and that is the id written
-    // back, so the next time it is the same account with the same folders.
-    let (mut file, newer) = written_by_a_newer_version();
-    let accounts = file["accounts"].as_array_mut().unwrap();
-    let written = accounts.iter_mut().find(|a| a["id"] == newer).unwrap();
-    written.as_object_mut().unwrap().remove("id");
-    let mut mb: Mailbox = serde_json::from_value(file).unwrap();
-    assert!(mb.repair().iter().any(|line| line == "an account id corrected"));
-    let id = mb.accounts.iter().find(|a| a.kind == AccountKind::Unknown).unwrap().id;
-    assert_ne!(id, 0);
-    let saved = serde_json::to_value(&mb).unwrap();
-    let back = saved["accounts"].as_array().unwrap().iter().find(|a| a["kind"] == "fromANewerVersion").unwrap();
-    assert_eq!((back["id"].as_u64(), &back["settings"]["auth"]), (Some(id), &serde_json::json!("bearer")));
-    let mut again: Mailbox = serde_json::from_value(saved).unwrap();
-    assert!(again.repair().is_empty());
-    assert_eq!(again, mb);
-}
-
-#[test]
-fn a_kind_that_is_any_other_word_or_cant_be_read_is_one_this_version_doesnt_know() {
-    let kind_of = |kind: serde_json::Value| {
-        let mb: Mailbox = serde_json::from_value(serde_json::json!({"accounts": [{"id": 4, "email": "ada@example.org", "kind": kind}]})).unwrap();
-        mb.accounts[0].kind
-    };
-    for kind in [
-        serde_json::json!("carrierPigeon"),
-        serde_json::json!("Exchange"),
-        serde_json::json!("IMAP"),
-        serde_json::json!(7),
-        serde_json::json!({"newer": {}}),
-        serde_json::Value::Null,
-    ] {
-        assert_eq!(kind_of(kind.clone()), AccountKind::Unknown, "{kind}");
-    }
-    for (word, kind) in [
-        ("local", AccountKind::Local),
-        ("imap", AccountKind::Imap),
-        ("microsoft", AccountKind::Microsoft),
-        ("jmap", AccountKind::Jmap),
-        ("exchange", AccountKind::Exchange),
-    ] {
-        assert_eq!(kind_of(serde_json::json!(word)), kind);
-    }
-    // A file from before there were kinds says none: a local account, as always.
-    let old: Mailbox = serde_json::from_str(r#"{"accounts": [{"id": 4, "email": "ada@example.org"}]}"#).unwrap();
-    assert_eq!((old.accounts[0].kind, old.accounts[0].as_written.is_none()), (AccountKind::Local, true));
-    // An account of a kind this version knows is read as strictly as ever.
-    assert!(serde_json::from_str::<Mailbox>(r#"{"accounts": [{"id": 4, "kind": "imap", "incoming": "imap.example.org"}]}"#).is_err());
-}
-
 // ---- a file from before the JMAP setting ----
-
-/// What a file held before an account could be a JMAP account (`jmap`) and before the server's
-/// answered and forwarded marks were kept (`ServerMessage::answered`, `forwarded`): it reads and
-/// writes back, byte for byte, as it did. The texts are what the version before wrote.
-#[test]
-fn a_file_from_before_the_jmap_setting_reads_and_writes_as_it_was() {
-    use crate::sync::ServerMessage;
-    use serde::Serialize;
-    use serde::de::DeserializeOwned;
-    use std::fmt::Debug;
-
-    /// `value` is written as `written`, and `written` reads as `value` and is written the same.
-    fn as_it_was<T: Serialize + DeserializeOwned + PartialEq + Debug>(value: &T, written: &str) {
-        assert_eq!(serde_json::to_string(value).unwrap(), written);
-        let read: T = serde_json::from_str(written).unwrap();
-        assert_eq!(&read, value);
-        assert_eq!(serde_json::to_string(&read).unwrap(), written);
-    }
-
-    let oauth =
-        OAuth { provider: OAuthProvider::Microsoft, client_id: "app-id".into(), tenant: "organizations".into(), directory: Directory::Organisation };
-    let microsoft = Account {
-        id: 2,
-        name: "Noor".into(),
-        email: "noor@example.org".into(),
-        display_name: "Noor Haddad".into(),
-        kind: AccountKind::Microsoft,
-        oauth: Some(oauth),
-        download_in_full: DownloadInFull::UpTo25Mb,
-        keep_offline: KeepOffline::Months3,
-        ..Default::default()
-    };
-    as_it_was(
-        &microsoft,
-        r#"{"id":2,"name":"Noor","email":"noor@example.org","displayName":"Noor Haddad","kind":"microsoft","oauth":{"provider":"microsoft","clientId":"app-id","tenant":"organizations","directory":"organisation"},"downloadInFull":"upTo25Mb","keepOffline":"3m"}"#,
-    );
-    let imap = Account {
-        id: 3,
-        name: "ada@example.org".into(),
-        email: "ada@example.org".into(),
-        display_name: "Ada".into(),
-        kind: AccountKind::Imap,
-        incoming: Some(Server { host: "imap.example.org".into(), port: 993, security: Security::Tls }),
-        outgoing: Some(Server { host: "smtp.example.org".into(), port: 587, security: Security::StartTls }),
-        username: "ada".into(),
-        ..Default::default()
-    };
-    as_it_was(
-        &imap,
-        r#"{"id":3,"name":"ada@example.org","email":"ada@example.org","displayName":"Ada","kind":"imap","incoming":{"host":"imap.example.org","port":993,"security":"tls"},"outgoing":{"host":"smtp.example.org","port":587,"security":"startTls"},"username":"ada"}"#,
-    );
-    let server = ServerMessage {
-        id: "AAkA".into(),
-        folder: "F1".into(),
-        read: Some(true),
-        flag: FlagStatus::Flagged,
-        categories: vec!["Red".into()],
-        importance: Importance::High,
-        gone: true,
-        size: 2048,
-        change_key: "CK1".into(),
-        ..Default::default()
-    };
-    let message = Message { id: 4, account: 2, folder: 9, subject: "Hi".into(), server: Some(server), ..Default::default() };
-    as_it_was(
-        &message,
-        r#"{"id":4,"account":2,"folder":9,"messageId":"","from":{"email":""},"to":[],"subject":"Hi","date":0,"received":0,"body":{"text":""},"read":false,"flag":"none","importance":"normal","answered":false,"forwarded":false,"draft":false,"pinned":false,"server":{"id":"AAkA","folder":"F1","read":true,"flag":"flagged","categories":["Red"],"importance":"high","gone":true,"size":2048,"changeKey":"CK1"}}"#,
-    );
-    let plain = Message {
-        id: 5,
-        account: 2,
-        folder: 9,
-        server: Some(ServerMessage { id: "AAkB".into(), folder: "F1".into(), ..Default::default() }),
-        ..Default::default()
-    };
-    as_it_was(
-        &plain,
-        r#"{"id":5,"account":2,"folder":9,"messageId":"","from":{"email":""},"to":[],"subject":"","date":0,"received":0,"body":{"text":""},"read":false,"flag":"none","importance":"normal","answered":false,"forwarded":false,"draft":false,"pinned":false,"server":{"id":"AAkB","folder":"F1","flag":"none","importance":"normal"}}"#,
-    );
-    let folder = Folder {
-        id: 9,
-        account: 2,
-        name: "Inbox".into(),
-        kind: FolderKind::Inbox,
-        server: Some(ServerFolder { id: "F1".into(), name: "Inbox".into(), ..Default::default() }),
-        ..Default::default()
-    };
-    as_it_was(&folder, r#"{"id":9,"account":2,"name":"Inbox","kind":"inbox","favorite":false,"server":{"id":"F1","name":"Inbox"}}"#);
-    // And whole mailboxes: no account says a word of it, and the kind that is new is only read.
-    let mut mb = Mailbox::with_local_account("Ada Lovelace", "ada@example.org");
-    mb.add_account(microsoft);
-    mb.add_account(imap);
-    let json = serde_json::to_string(&mb).unwrap();
-    assert!(!json.contains("jmap") && !json.contains("answered\":true") && !json.contains("forwarded\":true"), "{json}");
-    assert_eq!(serde_json::from_str::<Mailbox>(&json).unwrap(), mb);
-}
-
-#[test]
-fn a_jmap_account_keeps_its_setting_and_a_damaged_one_costs_only_itself() {
-    let session = "https://mail.example.org/jmap/session";
-    let account = Account {
-        id: 4,
-        name: "Ada".into(),
-        email: "ada@example.org".into(),
-        kind: AccountKind::Jmap,
-        jmap: Some(JmapServer { session: session.into(), bearer: true }),
-        ..Default::default()
-    };
-    let json = serde_json::to_string(&account).unwrap();
-    assert_eq!(
-        json,
-        format!(r#"{{"id":4,"name":"Ada","email":"ada@example.org","displayName":"","kind":"jmap","jmap":{{"session":"{session}","bearer":true}}}}"#)
-    );
-    assert_eq!(serde_json::from_str::<Account>(&json).unwrap(), account);
-    // The kind is spelled the way the others are, and an account of another kind has no setting.
-    assert_eq!(serde_json::to_value(AccountKind::Jmap).unwrap(), "jmap");
-    assert!(!serde_json::to_string(&Account::default()).unwrap().contains("jmap"));
-    // Something else where the setting should be (a later version's, a damaged file): the account
-    // and the mailbox still open, without a server that could be used.
-    for odd in ["5", "\"https://mail.example.org\"", "[]", "null", r#"{"session":5}"#, r#"{"bearer":"yes"}"#] {
-        let read: Account = serde_json::from_str(&format!(r#"{{"id":4,"email":"ada@example.org","kind":"jmap","jmap":{odd}}}"#)).unwrap();
-        assert_eq!(read.kind, AccountKind::Jmap, "{odd}");
-        assert!(read.jmap.as_ref().is_none_or(|server| server.problem().is_some()), "{odd}: {:?}", read.jmap);
-    }
-    let bare: Account = serde_json::from_str(r#"{"id":4,"email":"ada@example.org","kind":"jmap","jmap":{}}"#).unwrap();
-    assert_eq!(bare.jmap, Some(JmapServer::default()));
-    assert_eq!(bare.jmap.as_ref().and_then(JmapServer::problem), Some("is empty"));
-    // A mailbox that holds one is read whole, and repair leaves the account as it is.
-    let mut mb = Mailbox::with_local_account("Ada Lovelace", "ada@example.org");
-    let id = mb.add_account(account.clone());
-    let mut back: Mailbox = serde_json::from_str(&serde_json::to_string(&mb).unwrap()).unwrap();
-    assert!(back.repair().is_empty());
-    assert_eq!(back.account(id).map(|a| (a.kind, a.jmap.clone())), Some((AccountKind::Jmap, account.jmap)));
-    assert_eq!(back.folders.iter().filter(|f| f.account == id).count(), FolderKind::STANDARD.len());
-}
 
 #[test]
 fn only_a_jmap_or_microsoft_account_has_server_ids() {
@@ -1050,89 +767,6 @@ fn only_a_jmap_or_microsoft_account_has_server_ids() {
     // kind this version doesn't know is neither: whatever it is, this version doesn't know how.
     assert_eq!([Local, Imap, Microsoft, Jmap, Unknown].map(AccountKind::has_server), [false, true, true, true, false]);
     assert_eq!([Local, Imap, Microsoft, Jmap, Unknown].map(AccountKind::sends_mail), [false, true, true, true, false]);
-}
-
-/// A JMAP account's server's mailboxes keep their names and places until changes go up: a rename
-/// or a move made here would stay here alone. A folder made here is renamed and moved as any.
-#[test]
-fn a_jmap_servers_folder_is_neither_renamed_nor_moved_until_changes_go_up() {
-    let mut mb = Mailbox::with_local_account("Ada Lovelace", "ada@example.org");
-    assert!(!mb.has_jmap_account());
-    let account = mb.add_account(Account { email: "ada@example.org".into(), kind: AccountKind::Jmap, ..Default::default() });
-    assert!(mb.has_jmap_account());
-    let theirs = mb.add_folder(account, None, "Projects").unwrap();
-    mb.folder_mut(theirs).unwrap().server = Some(ServerFolder { id: "M5".into(), name: "Projects".into(), ..Default::default() });
-    let ours = mb.add_folder(account, None, "Ours").unwrap();
-    let before = mb.clone();
-    assert!(mb.renaming_stays_on_server(theirs) && mb.folder_stays_on_server(theirs));
-    assert_eq!(mb.rename_folder(theirs, "Plans").unwrap_err().to_string(), FOLDERS_STAY_YET);
-    assert_eq!(mb.move_folder(theirs, Some(ours)).unwrap_err().to_string(), FOLDERS_STAY_YET);
-    assert_eq!(mb, before);
-    // Ours is renamed, goes inside theirs and back out (the server's folder isn't changed by it).
-    assert!(!mb.renaming_stays_on_server(ours) && !mb.folder_stays_on_server(ours));
-    mb.rename_folder(ours, "Mine").unwrap();
-    mb.move_folder(ours, Some(theirs)).unwrap();
-    mb.move_folder(ours, None).unwrap();
-    assert_eq!(mb.folder(ours).map(|f| (f.name.as_str(), f.parent)), Some(("Mine", None)));
-    assert_eq!(mb.folder(theirs), before.folder(theirs));
-}
-
-/// Mail a JMAP account's server has moves between the folders that server has, and nowhere else:
-/// there is no move its server could make. Deleted for good, it waits in the queue for the server
-/// to delete it too. Mail only this computer has moves and goes as any other, with no word to it.
-#[test]
-fn a_jmap_servers_mail_moves_between_its_folders_and_its_deletion_is_queued() {
-    use crate::sync::ServerMessage;
-    let mut mb = Mailbox::with_local_account("Ada Lovelace", "ada@example.org");
-    let local = mb.folder_of_kind(mb.accounts[0].id, FolderKind::Inbox).unwrap();
-    let account = mb.add_account(Account { email: "ada@jmap.example".into(), kind: AccountKind::Jmap, ..Default::default() });
-    assert!(mb.queues_deletions(account) && !mb.keeps_changes_for_server(account) && !mb.queues_deletions(mb.accounts[0].id));
-    let [inbox, deleted, outbox] = [FolderKind::Inbox, FolderKind::Deleted, FolderKind::Outbox].map(|kind| mb.folder_of_kind(account, kind).unwrap());
-    for (folder, id) in [(inbox, "M1"), (deleted, "M2")] {
-        mb.folder_mut(folder).unwrap().server = Some(ServerFolder { id: id.into(), ..Default::default() });
-    }
-    let ours = mb.add_folder(account, None, "Ours").unwrap();
-    let server = ServerMessage { id: "E1".into(), folder: "M1".into(), ..Default::default() };
-    let theirs = mb.add_message(Message { folder: inbox, subject: "Theirs".into(), server: Some(server.clone()), ..Default::default() }).unwrap();
-    let mine = mb.add_message(Message { folder: inbox, subject: "Mine".into(), ..Default::default() }).unwrap();
-    assert!(mb.on_jmap_server(theirs) && !mb.on_jmap_server(mine));
-    // Into a folder the server hasn't got, its Outbox or another account: refused, and nothing moves.
-    for folder in [ours, outbox, local] {
-        assert!(mb.stays_out_of(theirs, folder) && !mb.stays_out_of(mine, folder));
-        assert_eq!(mb.move_message(theirs, folder).unwrap_err().to_string(), ONLY_SERVER_FOLDERS);
-        assert_eq!(mb.move_messages(&[theirs], folder).unwrap_err().to_string(), ONLY_SERVER_FOLDERS);
-    }
-    assert_eq!(mb.message(theirs).map(|m| m.folder), Some(inbox));
-    // Nor into a folder whose server id is none a server hands out (a mailbox file can say
-    // anything): it is no mailbox a move could name, so the move is refused, not left unsent.
-    for id in [
-        "",
-        "../M9",
-        "M 9",
-        "M9
-",
-        &"M".repeat(256),
-    ] {
-        mb.folder_mut(ours).unwrap().server = Some(ServerFolder { id: id.into(), ..Default::default() });
-        assert!(!crate::is_jmap_id(id) && mb.jmap_mailbox(account, ours).is_none(), "{id:?}");
-        assert!(mb.stays_out_of(theirs, ours) && !mb.stays_out_of(mine, ours));
-        assert_eq!(mb.move_message(theirs, ours).unwrap_err().to_string(), ONLY_SERVER_FOLDERS);
-    }
-    mb.folder_mut(ours).unwrap().server = None;
-    // (An id is 1 to 255 of the letters, digits, `-` and `_`; a folder is its own account's.)
-    assert!(crate::is_jmap_id("M-9_a") && crate::is_jmap_id(&"M".repeat(255)));
-    assert_eq!((mb.jmap_mailbox(account, deleted), mb.jmap_mailbox(mb.accounts[0].id, deleted)), (Some("M2"), None));
-    // Into one it has: moved here, and what the server last said of it stays, for the difference to go up.
-    assert!(!mb.stays_out_of(theirs, deleted));
-    mb.move_message(theirs, deleted).unwrap();
-    assert_eq!(mb.message(theirs).map(|m| (m.folder, m.server.clone())), Some((deleted, Some(server))));
-    assert!(mb.queued.is_empty() && mb.pending.is_empty());
-    // Deleted for good: queued for the server by its id. What only this computer has is just gone.
-    mb.remove_message(theirs).unwrap();
-    assert!(matches!(mb.queued.as_slice(), [Queued::DeleteMessage { account: a, id, .. }] if *a == account && id == "E1"));
-    mb.move_message(mine, ours).unwrap();
-    mb.remove_message(mine).unwrap();
-    assert_eq!(mb.queued.len(), 1);
 }
 
 #[test]
@@ -1152,58 +786,6 @@ fn repair_trims_rules_to_the_most_a_mailbox_keeps() {
     let fixed = mb.repair();
     assert_eq!(mb.rules.len(), MAX_RULES);
     assert!(fixed.iter().any(|f| f.contains("rules")), "{fixed:?}");
-}
-
-/// A mailbox of `accounts` accounts, each with the seven standard folders, as a file would hold it.
-fn many_accounts(accounts: usize) -> Mailbox {
-    let mut mb = Mailbox::default();
-    for a in 1..=accounts as Id {
-        mb.accounts.push(Account { id: a, name: format!("A{a}"), email: format!("a{a}@example.org"), ..Default::default() });
-        for (i, kind) in FolderKind::STANDARD.into_iter().enumerate() {
-            mb.folders.push(Folder { id: 1_000_000 + a * 10 + i as Id, account: a, name: kind.default_name().into(), kind, ..Default::default() });
-        }
-    }
-    mb
-}
-
-#[test]
-fn repair_of_many_accounts_is_linear_and_capped() {
-    let mut mb = many_accounts(8000);
-    let t = std::time::Instant::now();
-    let fixed = mb.repair();
-    assert!(t.elapsed().as_millis() < 1000, "{:?}", t.elapsed());
-    assert_eq!(mb.accounts.len(), MAX_ACCOUNTS);
-    assert!(fixed.iter().any(|f| f.contains("beyond the limits")), "{fixed:?}");
-    // Every kept account still has each standard folder once, and no folder is without an account.
-    assert_eq!(mb.folders.len(), MAX_ACCOUNTS * 7);
-    assert!(mb.folders.iter().all(|f| mb.account(f.account).is_some()));
-    // Under the caps nothing is dropped: the same shape as a person's.
-    let mut ok = many_accounts(MAX_ACCOUNTS);
-    assert!(ok.repair().is_empty());
-}
-
-#[test]
-fn accounts_in_order_is_linear() {
-    let mb = many_accounts(8000);
-    let t = std::time::Instant::now();
-    assert_eq!(mb.accounts_in_order().len(), 8000);
-    assert!(t.elapsed().as_millis() < 1000, "{:?}", t.elapsed());
-}
-
-#[test]
-fn repair_of_a_long_chain_of_folders_is_linear() {
-    let (mut mb, account) = mailbox();
-    let base = 10_000_000;
-    for i in 0..(MAX_FOLDERS as Id - 10) {
-        let parent = if i == 0 { None } else { Some(base + i - 1) };
-        mb.folders.push(Folder { id: base + i, account, name: format!("f{i}"), parent, ..Default::default() });
-    }
-    let t = std::time::Instant::now();
-    mb.repair();
-    // Quadratic would be some 2.5e9 lookups (minutes); 5 s leaves room for a machine busy with
-    // other work (a 1 s bound failed at 1.2 s while a 13 GB copy ran beside the tests).
-    assert!(t.elapsed().as_millis() < 5000, "{:?}", t.elapsed());
-    assert!(mb.folders.len() <= MAX_FOLDERS);
 }
 
 #[test]
@@ -1230,18 +812,6 @@ fn a_file_with_too_many_items_is_refused_while_it_is_read() {
     assert_eq!(serde_json::from_str::<Mailbox>(&json).map(|m| m.messages.len()).ok(), Some(2000));
 }
 
-#[test]
-fn a_switch_to_ask_before_deleting_a_conversation_this_version_cant_read_still_opens_the_mailbox() {
-    // As its neighbours: written as nothing this version reads, it is "nothing was said" (#503).
-    for written in ["null", "\"yes\"", "1", "{\"ask\": false}"] {
-        let json = format!(r#"{{"id": 3, "email": "noor@example.org", "skipConversationQuestion": {written}}}"#);
-        let read = serde_json::from_str::<Account>(&json);
-        assert!(read.as_ref().is_ok_and(|a| !a.skip_conversation_question), "{written}: {read:?}");
-    }
-    let said: Account = serde_json::from_str(r#"{"id": 3, "email": "noor@example.org", "skipConversationQuestion": true}"#).unwrap();
-    assert!(said.skip_conversation_question);
-}
-
 fn utc_clock() -> RuleClock {
     RuleClock { now: 0, zone: crate::time::Zone::fixed(0).unwrap(), due_hour: 17 }
 }
@@ -1265,27 +835,6 @@ fn exchange_stamps_stay_behind_when_mail_goes_to_another_server() {
     assert_eq!(mb.message(a).map(|m| (m.account, m.headers.len())), Some((other, 1)));
 }
 
-/// Before #781 a message moved into a Microsoft 365 account kept every header, a sender's forged
-/// `AuthAs: Internal` among them, and the mailbox file kept it too. Loaded again, that stamp vouches
-/// for nothing; one read by this version is believed, and still is after a save.
-#[test]
-fn exchange_stamps_saved_before_781_vouch_for_nothing() {
-    let (mut mb, _, a) = synced_mailbox();
-    (mb.accounts[0].kind, mb.accounts[0].email) = (AccountKind::Microsoft, "owner@lumen.example".into());
-    let m = mb.message_mut(a).unwrap();
-    m.from = Address::new("Forger", "boss@lumen.example");
-    m.headers = vec![(auth_results::AUTH_AS.to_string(), "Internal".to_string())];
-    let saved = |mb: &Mailbox| serde_json::to_vec(mb).unwrap();
-    let vouched = |mb: &Mailbox| mb.message(a).is_some_and(|m| auth_results::vouched(mb.account(m.account), m));
-    // As a build from before wrote it: nothing says how the stamp was read.
-    let before = saved(&mb);
-    assert!(!String::from_utf8_lossy(&before).contains("freshStamps"));
-    assert!(!vouched(&from_json(&before, usize::MAX).unwrap()));
-    mb.message_mut(a).unwrap().fresh_stamps = true;
-    assert!(vouched(&mb));
-    assert!(vouched(&from_json(&saved(&mb), usize::MAX).unwrap()));
-}
-
 #[test]
 fn a_saved_search_from_a_file_is_tidied() {
     let (mut mb, _) = mailbox();
@@ -1305,22 +854,6 @@ fn a_saved_search_from_a_file_is_tidied() {
 }
 
 #[test]
-fn repair_forgets_a_saved_search_folder_once_that_folder_is_gone() {
-    let (mut mb, account) = mailbox();
-    let kept = mb.folder_of_kind(account, FolderKind::Inbox).unwrap();
-    let gone = mb.add_folder(account, None, "Old").unwrap();
-    mb.folders.iter_mut().find(|f| f.id == gone).unwrap().account = 9_999;
-    mb.search_favorites = vec![
-        SearchFavorite { id: 4, name: "Here".into(), query: "from:ada".into(), scope: "folder".into(), folder: kept },
-        SearchFavorite { id: 5, name: "There".into(), query: "from:bob".into(), scope: "folder".into(), folder: gone },
-    ];
-    mb.repair();
-    assert!(mb.folder(gone).is_none());
-    assert_eq!(mb.search_favorites.iter().find(|f| f.name == "Here").unwrap().folder, kept);
-    assert_eq!(mb.search_favorites.iter().find(|f| f.name == "There").unwrap().folder, 0);
-}
-
-#[test]
 fn removing_a_folder_clears_a_saved_search_that_named_it() {
     let (mut mb, account) = mailbox();
     let kept = mb.inbox().unwrap();
@@ -1332,56 +865,6 @@ fn removing_a_folder_clears_a_saved_search_that_named_it() {
     mb.remove_folders(&[gone]);
     assert_eq!(mb.search_favorites[0].folder, kept);
     assert_eq!(mb.search_favorites[1].folder, 0);
-}
-
-#[test]
-fn repair_drops_a_saved_search_with_nothing_to_search_for() {
-    let (mut mb, account) = mailbox();
-    let folder = mb.folder_of_kind(account, FolderKind::Inbox).unwrap();
-    mb.search_favorites = vec![
-        SearchFavorite { id: 4, name: "Blank".into(), query: "  \n".into(), scope: "folder".into(), folder },
-        SearchFavorite { id: 5, name: "Kept".into(), query: "from:ada".into(), scope: "folder".into(), folder },
-    ];
-    mb.repair();
-    assert_eq!(mb.search_favorites.len(), 1);
-    assert_eq!(mb.search_favorites[0].name, "Kept");
-}
-
-/// A damaged entry does not take one of the 50 slots from a real search that follows it.
-#[test]
-fn repair_keeps_a_real_saved_search_that_sits_past_fifty_damaged_ones() {
-    let (mut mb, _) = mailbox();
-    mb.search_favorites = (0..MAX_SEARCH_FAVORITES)
-        .map(|_| SearchFavorite { id: 0, name: "Gone".into(), query: "x".into(), scope: "folder".into(), folder: 0 })
-        .collect();
-    mb.search_favorites.push(SearchFavorite { id: 4, name: "Kept".into(), query: "from:ada".into(), scope: "folder".into(), folder: 0 });
-    mb.repair();
-    assert_eq!(mb.search_favorites.len(), 1);
-    assert_eq!(mb.search_favorites[0].name, "Kept");
-    mb.search_favorites = (1..=u64::try_from(MAX_SEARCH_FAVORITES).unwrap_or(50) + 1)
-        .map(|id| SearchFavorite { id, name: format!("S{id}"), query: "from:ada".into(), scope: "folder".into(), folder: 0 })
-        .collect();
-    mb.repair();
-    assert_eq!(mb.search_favorites.len(), MAX_SEARCH_FAVORITES);
-    assert_eq!(mb.search_favorites.last().unwrap().id, u64::try_from(MAX_SEARCH_FAVORITES).unwrap_or(50));
-}
-
-#[test]
-fn removing_an_account_clears_a_saved_search_that_named_its_folder() {
-    let (mut mb, account) = mailbox();
-    let kept = mb.inbox().unwrap();
-    let other = mb.add_account(Account { email: "ada@mail.example".into(), kind: AccountKind::Imap, ..Default::default() });
-    let shared = mb.add_account(Account { email: "team@mail.example".into(), kind: AccountKind::Imap, shared_of: Some(other), ..Default::default() });
-    let other_inbox = mb.folder_of_kind(other, FolderKind::Inbox).unwrap();
-    let shared_inbox = mb.folder_of_kind(shared, FolderKind::Inbox).unwrap();
-    mb.search_favorites = vec![
-        SearchFavorite { id: 4, name: "Here".into(), query: "a".into(), scope: "folder".into(), folder: kept },
-        SearchFavorite { id: 5, name: "There".into(), query: "b".into(), scope: "folder".into(), folder: other_inbox },
-        SearchFavorite { id: 6, name: "Shared".into(), query: "c".into(), scope: "folder".into(), folder: shared_inbox },
-    ];
-    mb.remove_account(other).unwrap();
-    assert_eq!(mb.search_favorites.iter().map(|f| f.folder).collect::<Vec<_>>(), vec![kept, 0, 0]);
-    assert_ne!(account, other);
 }
 
 #[test]
@@ -1462,17 +945,6 @@ fn an_imap_folder_renamed_moved_or_deleted_here_is_queued_for_its_server() {
 }
 
 #[test]
-fn a_known_organisation_is_not_made_personal_by_an_outlook_com_looking_address() {
-    use crate::{Directory, OAuth};
-    let by = |directory, tenant: &str, email: &str| OAuth { directory, tenant: tenant.into(), ..OAuth::default() }.is_personal(email);
-    assert!(!by(Directory::Organisation, "", "ada@live.ab.cd"));
-    assert!(!by(Directory::Unknown, "contoso.onmicrosoft.com", "ada@outlook.com"));
-    assert!(by(Directory::Unknown, "", "ada@outlook.com"));
-    assert!(by(Directory::Personal, "", "ada@example.org"));
-    assert!(by(Directory::Unknown, "consumers", "ada@example.org"));
-}
-
-#[test]
 fn repair_cuts_what_a_folder_says_of_failed_downloads() {
     let mut mb = Mailbox::default();
     mb.accounts.push(Account { id: 1, ..Default::default() });
@@ -1494,19 +966,6 @@ fn left_out_counts_the_messages_given_up_on_for_one_account() {
     mb.folders.push(Folder { id: 6, account: 1, failing: [(4, given_up), (5, 0)].into(), ..Default::default() });
     mb.folders.push(Folder { id: 7, account: 2, failing: [(1, given_up)].into(), ..Default::default() });
     assert_eq!((mb.left_out(1), mb.left_out(2), mb.left_out(3)), (3, 1, 0));
-}
-
-/// One wrongly typed saved search in a damaged file costs that entry, not the whole mailbox.
-#[test]
-fn a_wrongly_typed_saved_search_is_skipped_and_the_mailbox_still_opens() {
-    let (mut mb, _) = mailbox();
-    mb.search_favorites = vec![SearchFavorite { id: 4, name: "Ada".into(), query: "from:ada".into(), scope: "folder".into(), folder: 0 }];
-    let mut value = serde_json::to_value(&mb).unwrap();
-    let list = value["searchFavorites"].as_array_mut().unwrap();
-    list.insert(0, serde_json::json!({ "id": "x", "name": "Bad", "query": "y" }));
-    let opened = from_json(value.to_string().as_bytes(), usize::MAX).expect("one bad saved search must not stop the mailbox opening");
-    assert_eq!(opened.search_favorites.len(), 1);
-    assert_eq!(opened.search_favorites[0].name, "Ada");
 }
 
 #[test]

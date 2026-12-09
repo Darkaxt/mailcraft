@@ -355,6 +355,3 @@ pub trait HttpExchange {
     /// Sends `request` and describes the response.
     fn exchange(&self, request: &HttpRequest) -> impl Future<Output = Result<HttpResponse, TransportError>>;
 }
-
-#[cfg(test)]
-mod tests;

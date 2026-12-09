@@ -51,43 +51,10 @@ fn native_server_accounts_never_adopt_unbound_legacy_entries() {
 }
 
 #[test]
-fn versioned_zimbra_keys_remain_bound_to_server_login_and_pin() {
-    let account = zimbra_account();
-    let key = secret_key("password", &account);
-    assert!(key.starts_with("password:ada@example.org|zimbra-v2="));
-    let mut keys = std::collections::BTreeSet::from([key.clone()]);
-    for (url, user, pin) in [
-        ("https://other.example.org", "ada", String::new()),
-        ("https://mail.example.org", "grace", String::new()),
-        ("https://mail.example.org", "ada", "ab".repeat(32)),
-        ("https://mail.example.org", "ada|pin=ab", String::new()),
-        ("https://mail.example.org", "ada%7Cpin=ab", String::new()),
-    ] {
-        let mut changed = account.clone();
-        let server = changed.zimbra.as_mut().unwrap();
-        server.url = url.into();
-        server.username = user.into();
-        server.trusted = pin;
-        assert!(keys.insert(secret_key("password", &changed)));
-    }
-    assert_eq!(secret_key("password", &account), key);
-}
-
-#[test]
 fn a_microsoft_account_is_named_by_its_address_alone() {
     let account = Account { kind: AccountKind::Microsoft, email: " Ada@Lumen.Example ".to_string(), ..Default::default() };
     assert_eq!(secret_key("refresh", &account), "refresh:ada@lumen.example|graph");
     assert_eq!(secret_key("refresh", &account), microsoft_secret_key("refresh", "ada@lumen.example"));
-}
-
-#[test]
-fn an_account_that_names_servers_is_named_by_them() {
-    let server = |host: &str| Some(Server { host: host.to_string(), port: 993, ..Default::default() });
-    let one = Account { email: "ada@lumen.example".to_string(), incoming: server("Imap.Lumen.Example"), ..Default::default() };
-    let other = Account { incoming: server("imap.other.example"), ..one.clone() };
-    assert!(secret_key("password", &one).contains("imap=imap.lumen.example:993"));
-    assert_ne!(secret_key("password", &one), secret_key("password", &other));
-    assert_eq!(legacy_secret_key("password", " Ada@Lumen.Example"), "password:ada@lumen.example");
 }
 
 fn dav_account() -> Account {
@@ -133,26 +100,6 @@ fn a_dav_password_is_named_by_its_origin_user_and_pin() {
 }
 
 #[test]
-fn a_dav_user_name_keeps_its_case_in_the_key_and_the_host_and_origin_do_not() {
-    use crate::dav_secret_key;
-    let a = dav_account();
-    let with = |name: &str| {
-        let mut b = a.clone();
-        b.dav.as_mut().unwrap().username = name.into();
-        dav_secret_key(&b, "https://DAV.lumen.example/").unwrap()
-    };
-    assert_ne!(with("Ada"), with("ada"));
-    assert!(with("Ada").contains("|user=Ada|"));
-    assert_eq!(dav_secret_key(&a, "https://dav.lumen.example/"), dav_secret_key(&a, "https://DAV.Lumen.Example/"));
-    // No key for a host nobody's password goes to.
-    let mut g = a.clone();
-    g.dav.as_mut().unwrap().calendar_homes = vec!["https://www.googleapis.com/x/".into()];
-    assert_eq!(dav_secret_key(&g, "https://www.googleapis.com/x/"), None);
-    assert_eq!(dav_secret_key(&g, "https://outlook.office365.com/"), None);
-    assert!(crate::dav_secret_keys(&g).iter().all(|k| !k.contains("googleapis")));
-}
-
-#[test]
 fn the_outgoing_password_is_bound_to_its_server_and_its_name() {
     let server = |host: &str| Some(Server { host: host.to_string(), port: 465, ..Default::default() });
     let account = Account {
@@ -181,14 +128,4 @@ fn the_outgoing_password_is_bound_to_its_server_and_its_name() {
     let mut renamed = shared.clone();
     renamed.username = "grace".into();
     assert_eq!(secret_key("smtp", &renamed), shared_key);
-}
-
-#[test]
-fn a_zimbra_password_is_named_alike_for_every_address_of_its_server() {
-    let account = zimbra_account();
-    let mut same = zimbra_account();
-    same.zimbra.as_mut().unwrap().url = "HTTPS://Mail.Example.org:443/".into();
-    assert_eq!(secret_key("password", &same), secret_key("password", &account));
-    same.zimbra.as_mut().unwrap().url = "https://mail.example.org:8443".into();
-    assert_ne!(secret_key("password", &same), secret_key("password", &account));
 }

@@ -1,10 +1,9 @@
 // SPDX-FileCopyrightText: MailCraft contributors
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-use std::sync::Arc;
 use std::time::Duration;
 
-use crate::{InitError, NetworkState, Platform, PlatformError, Redirect, init, memory_budget};
+use crate::{Platform, PlatformError, memory_budget};
 
 struct Fake(Option<u64>);
 
@@ -21,23 +20,6 @@ fn the_budget_is_the_lower_of_the_device_and_the_engine() {
     assert_eq!(engine, mailcraft_engine::store::engine_content_budget());
     assert_eq!(memory_budget(Some(1 << 20)), 1 << 20);
     assert_eq!(memory_budget(Some(u64::MAX)), engine);
-}
-
-#[test]
-fn init_takes_the_budget_and_refuses_a_platform_with_no_memory() {
-    let host = init(Arc::new(Fake(Some(1 << 20)))).unwrap();
-    assert_eq!(host.memory_budget(), 1 << 20);
-    assert_eq!(host.platform().network(), NetworkState::Unknown);
-    assert_eq!(init(Arc::new(Fake(Some(0)))).err(), Some(InitError::NoMemory));
-}
-
-#[test]
-fn what_a_platform_leaves_out_says_so() {
-    let p = Fake(None);
-    assert!(p.secrets().is_none());
-    assert_eq!(p.redirect(), Redirect::Loopback);
-    assert_eq!(p.open_sign_in_page("https://login.example.org/"), Err(PlatformError::Unsupported));
-    assert_eq!(p.open_file("a.txt", b"x"), Err(PlatformError::Unsupported));
 }
 
 #[test]

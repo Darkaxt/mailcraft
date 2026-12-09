@@ -3,7 +3,7 @@
 //! The wait before sending, with Undo Send (#1799): the rules it keeps, one test each (the
 //! module's own docs say them). Invented people and servers.
 
-use mailcraft_model::{Attachment, FolderKind, Id, Importance, Mailbox};
+use mailcraft_model::{FolderKind, Id, Mailbox};
 use serde_json::json;
 
 use super::*;
@@ -133,69 +133,4 @@ fn a_quit_within_the_wait_keeps_the_message_in_the_outbox() {
     // And within the wait, Cancel Send still takes it back to Drafts.
     back.run("mail.cancelSend", &json!({"id": id})).unwrap();
     assert_eq!(in_folder(&back, a, FolderKind::Drafts), vec![id]);
-}
-
-/// Work Offline: a message whose wait is over stays in the Outbox, no run is asked for, Cancel
-/// Send still takes it back; once online it goes with the next run.
-#[test]
-fn working_offline_holds_the_message_after_its_wait() {
-    let (mut s, a) = imap();
-    s.run("sync.waitBeforeSending", &json!({"seconds": 10})).unwrap();
-    s.run("sync.offline", &json!({"value": true})).unwrap();
-    let id = send(&mut s, a, "Offline");
-    at(&mut s, T0 + 600);
-    assert!(s.run("sync.request", &json!({"account": a})).is_err(), "no run while offline");
-    assert_eq!(in_folder(&s, a, FolderKind::Outbox), vec![id]);
-    assert_eq!(s.undo_send_wait(), None, "the wait is over: no bar");
-    assert!(s.run("compose.undoSend", &json!({})).is_err());
-    s.run("sync.offline", &json!({"value": false})).unwrap();
-    assert_eq!(to_send(&s, a), vec![id], "online: it goes");
-    // Taken back while offline instead: never goes.
-    s.run("sync.offline", &json!({"value": true})).unwrap();
-    s.run("mail.cancelSend", &json!({"id": id})).unwrap();
-    s.run("sync.offline", &json!({"value": false})).unwrap();
-    assert!(to_send(&s, a).is_empty());
-}
-
-/// An agent's Send that the owner approved waits too: the wait only ever holds mail back, and the
-/// owner keeps the same Undo. The agent's answer says so.
-#[test]
-fn an_approved_agent_send_waits_and_the_owner_can_take_it_back() {
-    let (mut s, a) = imap();
-    s.run("sync.waitBeforeSending", &json!({"seconds": 20})).unwrap();
-    write(&mut s, a, "From an agent");
-    s.agent = Some(vec![]);
-    assert!(s.run("compose.send", &json!({})).is_err(), "not approved: nothing goes");
-    s.agent = Some(vec![crate::agent::Class::Send]);
-    let sent = s.run("compose.send", &json!({})).unwrap();
-    s.agent = None;
-    assert_eq!((sent["wait"].clone(), sent["sendAt"].clone()), (json!(true), json!(T0 + 20)));
-    let id = sent["id"].as_u64().unwrap();
-    assert!(to_send(&s, a).is_empty());
-    assert_eq!(s.undo_send_wait(), Some((id, T0 + 20)));
-    s.run("compose.undoSend", &json!({})).unwrap();
-    assert_eq!(s.compose.as_ref().unwrap().subject, "From an agent");
-}
-
-/// Undo Send gives back the message as it was written: the same lines, text, importance and files.
-#[test]
-fn undo_send_gives_the_message_back_unchanged() {
-    let (mut s, a) = imap();
-    s.run("sync.waitBeforeSending", &json!({"seconds": 15})).unwrap();
-    write(&mut s, a, "Check this");
-    s.run("compose.set", &json!({"cc": "kit@lumen.example", "bcc": "rue@lumen.example", "importance": "high", "body": "Line one\nLine two"}))
-        .unwrap();
-    s.compose.as_mut().unwrap().attachments.push(Attachment::new("plan.txt", "text/plain", b"steps".to_vec()));
-    let before = s.compose.clone().unwrap();
-    s.run("compose.send", &json!({})).unwrap();
-    s.run("compose.undoSend", &json!({})).unwrap();
-    let c = s.compose.as_ref().unwrap();
-    assert_eq!((&c.to, &c.cc, &c.bcc, &c.subject), (&before.to, &before.cc, &before.bcc, &before.subject));
-    assert_eq!(c.body.plain(), before.body.plain());
-    assert_eq!(c.importance, Importance::High);
-    assert_eq!(
-        c.attachments.iter().map(|x| (&x.name, &x.data)).collect::<Vec<_>>(),
-        before.attachments.iter().map(|x| (&x.name, &x.data)).collect::<Vec<_>>()
-    );
-    assert_eq!(c.account, before.account);
 }

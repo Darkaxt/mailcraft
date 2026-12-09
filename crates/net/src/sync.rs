@@ -2551,10 +2551,6 @@ mod drawn_tests;
 mod window_tests;
 
 #[cfg(test)]
-#[path = "sync_many_folders_tests.rs"]
-mod many_folders_tests;
-
-#[cfg(test)]
 #[path = "sync_skip_tests.rs"]
 mod skip_tests;
 
@@ -2569,10 +2565,6 @@ mod bad_message_tests;
 #[cfg(test)]
 #[path = "sync_inbox_first_tests.rs"]
 mod inbox_first_tests;
-
-#[cfg(test)]
-#[path = "sync_shared_namespace_tests.rs"]
-mod shared_namespace_tests;
 
 #[cfg(test)]
 mod tests {

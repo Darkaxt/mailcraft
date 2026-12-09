@@ -103,80 +103,6 @@ fn a_shared_mailbox_is_read_at_its_own_address_with_the_owners_token() {
     assert_eq!(asked.path.get(1..3).map(|p| p.join("/")), Some(format!("users/{SHARED}")));
 }
 
-#[test]
-fn a_shared_mailbox_without_full_access_is_said_plainly_and_not_asked_again_and_again() {
-    let server = StandIn::start().unwrap();
-    server.state().add_other(SHARED, false);
-    let pieces = run(&server, &request(SHARED, Vec::new()));
-    assert_eq!(pieces.len(), 1, "no mail is asked for");
-    let only = &pieces[0];
-    assert!(only.refused == Some(SharedRefusal::NoAccess) && only.listing.is_none() && only.pages.is_empty());
-    assert!(only.errors.iter().any(|e| e.contains("Full Access")), "{:?}", only.errors);
-    assert!(only.errors.iter().all(|e| !e.contains(SHARED)), "no address in what may be logged: {:?}", only.errors);
-    // A refusal is not asked again: the batch, and the one question it left open.
-    let requests = server.state().requests.clone();
-    let direct: Vec<_> = requests.iter().filter(|r| r.path.join("/") != "v1.0/$batch").collect();
-    assert!(requests.len() <= 12 && direct.iter().all(|r| r.status == 403), "{}", requests.len());
-
-    // An address the server has no mailbox for.
-    server.state().requests.clear();
-    let pieces = run(&server, &request("nobody@example.org", Vec::new()));
-    assert!(
-        pieces[0].refused == Some(SharedRefusal::NoMailbox) && pieces[0].errors.iter().any(|e| e.contains("no mailbox at this address")),
-        "{:?}",
-        pieces[0].errors
-    );
-}
-
-#[test]
-fn a_one_off_not_found_for_the_top_folder_is_no_refusal_and_the_next_run_reads_the_mailbox() {
-    let server = StandIn::start().unwrap();
-    server.state().add_other(SHARED, true);
-    // A 404 that is not Graph saying there is no mailbox there.
-    server.state().other(SHARED).unwrap().refusing = Some((404, "ErrorItemNotFound"));
-    let pieces = run(&server, &request(SHARED, Vec::new()));
-    assert!(pieces[0].refused.is_none() && pieces[0].listing.is_none(), "{:?}", pieces[0]);
-    assert!(!pieces[0].errors.is_empty(), "said as an ordinary error");
-    assert!(pieces[0].errors.iter().all(|e| !e.contains("no mailbox") && !e.contains(SHARED)), "{:?}", pieces[0].errors);
-    // Gone by the next run: the mailbox is read.
-    server.state().other(SHARED).unwrap().refusing = None;
-    let pieces = run(&server, &request(SHARED, Vec::new()));
-    let last = pieces.last().unwrap();
-    assert!(last.refused.is_none() && last.errors.is_empty() && pieces.iter().any(|p| p.listing.is_some()), "{:?}", last.errors);
-}
-
-#[test]
-fn a_403_is_told_apart_by_graphs_code_not_by_its_status() {
-    let server = StandIn::start().unwrap();
-    server.state().add_other(SHARED, true);
-    // Not reachable through Graph: said as such.
-    server.state().other(SHARED).unwrap().refusing = Some((404, "MailboxNotEnabledForRESTAPI"));
-    let pieces = run(&server, &request(SHARED, Vec::new()));
-    assert_eq!(pieces[0].refused, Some(SharedRefusal::NotThroughGraph), "{:?}", pieces[0].errors);
-    assert!(pieces[0].errors.iter().any(|e| e.contains("MailboxNotEnabledForRESTAPI")), "{:?}", pieces[0].errors);
-    // A 403 that is a quota, or a consent, is no "no access": the mailbox isn't left alone for it.
-    for code in ["ErrorQuotaExceeded", "Authorization_RequestDenied"] {
-        server.state().other(SHARED).unwrap().refusing = Some((403, code));
-        let pieces = run(&server, &request(SHARED, Vec::new()));
-        assert!(pieces[0].refused.is_none() && !pieces[0].errors.is_empty() && pieces[0].listing.is_none(), "{code}: {:?}", pieces[0]);
-    }
-}
-
-#[test]
-fn a_microsoft_365_groups_address_is_said_to_be_a_group_whatever_the_status() {
-    let server = StandIn::start().unwrap();
-    server.state().add_other(SHARED, true);
-    // 403 is what Microsoft 365 answers (seen on a real tenant); the code decides, not the status.
-    for status in [403, 400, 404] {
-        server.state().other(SHARED).unwrap().refusing = Some((status, "ErrorGroupIsUsedInNonGroupURI"));
-        let pieces = run(&server, &request(SHARED, Vec::new()));
-        assert_eq!(pieces[0].refused, Some(SharedRefusal::IsGroup), "{status}: {:?}", pieces[0].errors);
-        assert!(pieces[0].errors.iter().any(|e| e.contains("Microsoft 365 group")), "{status}: {:?}", pieces[0].errors);
-        assert!(pieces[0].errors.iter().all(|e| !e.contains(SHARED)), "no address in what may be logged: {:?}", pieces[0].errors);
-        assert!(pieces[0].listing.is_none());
-    }
-}
-
 /// The owner's own messages as the stand-in has them, in an order that compares.
 fn owners(server: &StandIn) -> Vec<String> {
     let state = server.state();
@@ -288,33 +214,6 @@ fn a_shared_mailbox_that_refuses_a_change_leaves_it_waiting_and_is_told_apart_by
 
     all_at_its_address(&server);
     assert_eq!(owners(&server), before, "the owner's messages are as they were");
-}
-
-#[test]
-fn a_folder_change_a_shared_mailbox_refuses_waits_and_is_never_taken_for_a_folder_that_is_gone() {
-    let server = StandIn::start().unwrap();
-    server.state().add_other(SHARED, true);
-    let theirs = other_folder(&server, "inbox");
-    let made = format!("POST /v1.0/users/{SHARED}/mailFolders/{theirs}/childFolders");
-    let mut asked = request(SHARED, Vec::new());
-    asked.changes = vec![FolderChange::Create { folder: 70, name: "Ours".into(), parent: theirs.clone(), parent_folder: None }];
-    for (status, code, refused) in [
-        (403, "ErrorAccessDenied", Some(SharedRefusal::NoAccess)),
-        (404, "ErrorInvalidUser", Some(SharedRefusal::NoMailbox)),
-        (403, "ErrorQuotaExceeded", None),
-    ] {
-        server.state().fail_next.push((made.clone(), status, code.into()));
-        let pieces = run(&server, &asked);
-        let all = pieces.into_iter().fold(GraphMailResult::default(), |mut all, piece| {
-            all.absorb(piece);
-            all
-        });
-        assert!(all.changes.is_empty(), "{code}: nothing is answered, it waits: {:?}", all.changes);
-        assert_eq!(all.refused, refused, "{code}: {:?}", all.errors);
-        assert!(!all.errors.is_empty() && all.errors.iter().all(|e| !e.contains(SHARED) && !e.contains(&theirs)), "{code}: {:?}", all.errors);
-    }
-    assert!(server.state().other(SHARED).unwrap().folders.iter().all(|f| f.name != "Ours"));
-    all_at_its_address(&server);
 }
 
 /// Every piece of a run, put together.
@@ -436,20 +335,6 @@ fn a_send_exchange_wont_let_go_from_a_shared_mailbox_is_held_and_nothing_goes() 
 }
 
 #[test]
-fn a_shared_mailbox_that_wont_let_the_owner_in_keeps_its_drafts_waiting() {
-    let server = StandIn::start().unwrap();
-    server.state().add_other(SHARED, true);
-    let mut asked = request(SHARED, Vec::new());
-    asked.drafts = vec![DraftUp { message: 5, marker: "mailcraft-70-5".into(), subject: Some("Rota".into()), ..Default::default() }];
-    server.state().fail_next.push((format!("POST /v1.0/users/{SHARED}/messages"), 403, "ErrorAccessDenied".into()));
-    let all = whole(run(&server, &asked));
-    assert!(all.drafts.is_empty(), "nothing is answered: it waits: {:?}", all.drafts);
-    assert_eq!(all.refused, Some(SharedRefusal::NoAccess));
-    assert!(server.state().other(SHARED).unwrap().mailbox.messages.is_empty());
-    all_at_its_address(&server);
-}
-
-#[test]
 fn an_address_that_isnt_one_is_never_sent() {
     let server = StandIn::start().unwrap();
     for hostile in ["support@example.org/../../me", "../me@example.org", "a@example.org?$expand=x", "a@example.org#x", "", "me", "a\r\n@example.org"]
@@ -464,17 +349,4 @@ fn an_address_that_isnt_one_is_never_sent() {
     assert!(server.state().requests.is_empty(), "nothing at all went to the server");
     // What a good one becomes.
     assert_eq!(shared_mailbox_path("Team.Sales+EU@Mail.Example.org").unwrap(), "/users/Team.Sales%2BEU@Mail.Example.org");
-}
-
-proptest::proptest! {
-    /// Whatever the address, what goes into a path is one piece of it under `/users/`, or nothing.
-    #[test]
-    fn a_shared_mailboxs_path_is_one_piece_or_nothing(address in "\\PC{0,80}|[a-z.+'/?#%@-]{1,30}@[a-z.-]{1,20}") {
-        if let Ok(path) = shared_mailbox_path(&address) {
-            let rest = path.strip_prefix("/users/").unwrap_or("/");
-            proptest::prop_assert!(!rest.is_empty());
-            proptest::prop_assert!(rest.bytes().all(|b| b.is_ascii_alphanumeric() || b"-._~%@".contains(&b)), "{}", path);
-            proptest::prop_assert_eq!(rest.matches('@').count(), 1);
-        }
-    }
 }

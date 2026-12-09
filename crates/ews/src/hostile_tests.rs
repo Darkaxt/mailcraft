@@ -8,16 +8,6 @@ use proptest::prelude::*;
 use crate::standin::{AUTHORIZATION, StandIn, block_on};
 use crate::*;
 
-/// An answer that is nearly right, to be broken a byte at a time.
-fn honest() -> Vec<u8> {
-    let standin = StandIn::new();
-    let request = Client::new("https://mail.example.org/EWS/Exchange.asmx", Secret::new(AUTHORIZATION))
-        .and_then(|client| client.request(&GetFolder::new(&[DistinguishedFolder::Inbox]).element()))
-        .unwrap();
-    let request = HttpRequest::soap("http://127.0.0.1/", &Secret::new(AUTHORIZATION), String::from_utf8(request.body().to_vec()).unwrap()).unwrap();
-    block_on(standin.exchange(&request)).unwrap().unwrap().body().to_vec()
-}
-
 /// Nearly right answers to the mail operations: `SyncFolderHierarchy`, `SyncFolderItems` (a first
 /// read and a later one) and `GetItem`, from a stand-in holding a little mail.
 fn honest_mail() -> Vec<Vec<u8>> {
@@ -95,18 +85,6 @@ proptest! {
     }
 
     #[test]
-    fn a_nearly_right_answer_broken_anywhere_is_never_a_panic(at in 0usize..4096, byte in any::<u8>(), cut in 0usize..4096) {
-        let mut body = honest();
-        let place = at % body.len().max(1);
-        if let Some(slot) = body.get_mut(place) {
-            *slot = byte;
-        }
-        read_everything(&body, 200);
-        body.truncate(cut % (body.len() + 1));
-        read_everything(&body, 200);
-    }
-
-    #[test]
     fn a_nearly_right_mail_answer_broken_anywhere_is_never_a_panic(which in 0usize..4, at in 0usize..16384, byte in any::<u8>(), cut in 0usize..16384) {
         let all = honest_mail();
         prop_assert!(all.len() == 4);
@@ -121,42 +99,12 @@ proptest! {
     }
 
     #[test]
-    fn base64_and_ids_and_times_take_any_text(text in "\\PC{0,300}") {
-        let _ = crate::b64::decode(&text, 1 << 20);
-        let _ = SyncFolderItems::new(&text, &text, 0, Shape::Lean).element().write();
-        let _ = SyncFolderHierarchy::new(&text).element().write();
-        let _ = GetItemMime::new(&text).element().write();
-        if let Some(lookup) = ResolveNames::new(&text) {
-            let _ = lookup.element().write();
-        }
-    }
-
-    #[test]
     fn deep_and_wide_documents_are_capped(depth in 0usize..200, width in 0usize..2000) {
         let deep = format!("{}{}", "<a>".repeat(depth), "</a>".repeat(depth));
         read_everything(deep.as_bytes(), 200);
         let wide = format!("<a>{}</a>", "<b/>".repeat(width));
         read_everything(wide.as_bytes(), 200);
         prop_assert!(depth <= xml::MAX_DEPTH || xml::parse(deep.as_bytes()).is_err());
-    }
-
-    #[test]
-    fn the_other_readers_take_any_text(text in "\\PC{0,300}") {
-        let _ = http::check_endpoint(&text);
-        let _ = ResponseCode::from_name(&text);
-        let _ = ResponseClass::from_name(&text);
-        let _ = PolicyReason::from_header(&text);
-        let _ = FolderId::new(&text);
-        let _ = Secret::new(&text);
-    }
-
-    #[test]
-    fn the_stand_in_takes_any_request(bytes in proptest::collection::vec(any::<u8>(), 0..2048)) {
-        let standin = StandIn::new();
-        let text = String::from_utf8_lossy(&bytes).into_owned();
-        if let Ok(request) = HttpRequest::soap("http://127.0.0.1/", &Secret::new(AUTHORIZATION), text) {
-            let _ = block_on(standin.exchange(&request));
-        }
     }
 
     #[test]

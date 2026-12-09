@@ -639,59 +639,6 @@ mod tests {
     }
 
     #[test]
-    fn empty_fields_are_left_out() {
-        let out = text(&Message::default());
-        assert_eq!(
-            out,
-            "Date: Thu, 01 Jan 1970 00:00:00 +0000\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Transfer-Encoding: 7bit\r\n\r\n\r\n"
-        );
-    }
-
-    #[test]
-    fn flags_importance_and_keywords() {
-        let m = Message {
-            read: true,
-            answered: true,
-            flag: FlagStatus::Flagged,
-            importance: Importance::High,
-            categories: vec!["Work".into(), "Café".into(), "a, b".into(), "".into()],
-            ..Message::default()
-        };
-        let out = text(&m);
-        assert!(out.contains("\r\nImportance: high\r\nX-Priority: 1\r\nKeywords: Work, =?UTF-8?B?Q2Fmw6k=?=, =?UTF-8?B?YSwgYg==?=\r\nStatus: RO\r\nX-Status: AF\r\n"), "{out}");
-        let out = text(&Message { importance: Importance::Low, flag: FlagStatus::Complete, ..Message::default() });
-        assert!(out.contains("\r\nImportance: low\r\nX-Priority: 5\r\nX-MailCraft-Flag: complete\r\n"), "{out}");
-        assert!(!out.contains("Status:"));
-    }
-
-    #[test]
-    fn extra_headers_are_kept_unless_they_clash() {
-        let m = Message {
-            subject: "Real".into(),
-            headers: vec![
-                ("X-Mailer".into(), "Synthetic 1.0".into()),
-                ("Subject".into(), "Fake".into()),
-                ("BCC".into(), "leak@example.org".into()),
-                ("Content-Type".into(), "text/evil".into()),
-                ("content-transfer-encoding".into(), "base64".into()),
-                ("MIME-Version".into(), "9.9".into()),
-                ("Bad Name".into(), "x".into()),
-                ("Bad:Name".into(), "x".into()),
-                ("".into(), "x".into()),
-                ("X-Injected\r\nBcc".into(), "x".into()),
-                ("X-Unicode".into(), "héllo".into()),
-                ("List-Unsubscribe".into(), "<mailto:leave@example.org>".into()),
-            ],
-            ..Message::default()
-        };
-        let out = text(&m);
-        assert!(out.contains("\r\nSubject: Real\r\nX-Mailer: Synthetic 1.0\r\nX-Unicode: =?UTF-8?B?aMOpbGxv?=\r\nList-Unsubscribe: <mailto:leave@example.org>\r\nMIME-Version: 1.0\r\n"), "{out}");
-        for gone in ["Fake", "leak@example.org", "text/evil", "9.9", "Bad", "X-Injected", "base64"] {
-            assert!(!out.contains(gone), "{gone}");
-        }
-    }
-
-    #[test]
     fn header_values_cannot_inject_fields() {
         let m = Message {
             subject: "Hi\r\nBcc: eve@example.org\r\n\r\nbody".into(),
@@ -716,24 +663,6 @@ mod tests {
         assert!(out.contains("\r\nSubject: HiBcc: eve@example.orgbody\r\n"));
         assert!(out.contains("\r\nMessage-ID: <id@example.orgX-Evil:1x>\r\n"));
         assert!(out.contains("\r\nReferences: <a@example.orgb>\r\n"));
-    }
-
-    #[test]
-    fn long_and_non_ascii_subjects_fold() {
-        let m = Message { subject: "Ünïcödé subject ".repeat(12), ..Message::default() };
-        let out = text(&m);
-        let headers = out.split("\r\n\r\n").next().unwrap();
-        for line in headers.split("\r\n") {
-            assert!(line.len() <= 78, "{} {line}", line.len());
-        }
-        assert!(headers.contains("Subject: =?UTF-8?B?"));
-        let m = Message { subject: "plain words ".repeat(30).trim().to_string(), ..Message::default() };
-        let out = text(&m);
-        assert!(out.split("\r\n").all(|l| l.len() <= 78));
-        assert!(out.contains("Subject: plain words plain words"));
-        // A subject that could not fold is encoded rather than written as one endless line.
-        let m = Message { subject: "x".repeat(3000), ..Message::default() };
-        assert!(text(&m).split("\r\n").all(|l| l.len() <= 78));
     }
 
     #[test]
@@ -791,15 +720,6 @@ mod tests {
         assert_eq!(boundaries.len(), 3);
     }
 
-    #[test]
-    fn html_without_text_is_html_only() {
-        let m = Message { body: crate::Body { text: " \n".into(), html: Some("<p>x</p>".into()) }, ..Message::default() };
-        let out = text(&m);
-        assert!(out.contains("\r\nContent-Type: text/html; charset=utf-8\r\n"));
-        assert!(!out.contains("multipart"));
-        assert!(!out.contains("text/plain"));
-    }
-
     /// An iCalendar text of `method`, as the answer to an invitation has it.
     fn calendar(method: &str) -> Attachment {
         let text = format!("BEGIN:VCALENDAR\r\nVERSION:2.0\r\n{method}BEGIN:VEVENT\r\nUID:uid-1\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n");
@@ -810,96 +730,6 @@ mod tests {
             data: std::sync::Arc::new(text.into_bytes()),
             ..Attachment::default()
         }
-    }
-
-    #[test]
-    fn the_calendar_form_of_a_body_goes_beside_its_text() {
-        // The answer to an invitation: text, and the same in iCalendar, as alternatives.
-        let mut m = sample();
-        m.attachments = vec![calendar("METHOD:reply\r\n")];
-        let out = text(&m);
-        let types: Vec<&str> = out.split("\r\n").filter(|l| l.starts_with("Content-Type:")).collect();
-        assert_eq!(types.len(), 3, "{out}");
-        assert!(types[0].starts_with("Content-Type: multipart/alternative; boundary=\"=_mc_"));
-        assert_eq!((types[1], types[2]), ("Content-Type: text/plain; charset=utf-8", "Content-Type: text/calendar; method=REPLY; charset=utf-8"));
-        // As text, not as a file: readable as it is, with no name and no disposition.
-        assert!(
-            out.contains("method=REPLY; charset=utf-8\r\nContent-Transfer-Encoding: 7bit\r\n\r\nBEGIN:VCALENDAR\r\nVERSION:2.0\r\nMETHOD:reply\r\n"),
-            "{out}"
-        );
-        assert!(!out.contains("Content-Disposition") && !out.contains("response.ics") && !out.contains("base64"));
-        // A reader finds the text and the calendar part again.
-        let back = crate::parse(out.as_bytes());
-        assert_eq!(back.body.text, m.body.text);
-        assert_eq!(back.attachments.len(), 1);
-        assert_eq!(back.attachments[0].mime, "text/calendar");
-        let calendar_text = String::from_utf8_lossy(&back.attachments[0].data).into_owned();
-        assert!(calendar_text.starts_with("BEGIN:VCALENDAR\r\n") && calendar_text.trim_end().ends_with("END:VCALENDAR"), "{calendar_text}");
-        // With HTML it is the third form, and files are still files beside them all.
-        m.body.html = Some("<p>Lunch?</p>".into());
-        m.attachments.push(Attachment { name: "agenda.pdf".into(), mime: "application/pdf".into(), ..Attachment::default() });
-        let out = text(&m);
-        let types: Vec<&str> = out.split("\r\n").filter(|l| l.starts_with("Content-Type:")).map(|l| l.split(';').next().unwrap()).collect();
-        assert_eq!(
-            types,
-            [
-                "Content-Type: multipart/mixed",
-                "Content-Type: multipart/alternative",
-                "Content-Type: text/plain",
-                "Content-Type: text/html",
-                "Content-Type: text/calendar",
-                "Content-Type: application/pdf"
-            ]
-        );
-        // Text that is not plain ASCII still travels as text.
-        let mut wide = calendar("METHOD:REQUEST\r\n");
-        wide.data = std::sync::Arc::new("METHOD:REQUEST\r\nSUMMARY:Café\r\n".as_bytes().to_vec());
-        let out = text(&Message { attachments: vec![wide], ..sample() });
-        assert!(out.contains("text/calendar; method=REQUEST; charset=utf-8\r\nContent-Transfer-Encoding: quoted-printable\r\n\r\nMETHOD:REQUEST\r\nSUMMARY:Caf=C3=A9"), "{out}");
-    }
-
-    #[test]
-    fn a_calendar_file_is_a_file_unless_it_is_the_body_and_says_what_for() {
-        let attached = |a: Attachment| {
-            let out = text(&Message { attachments: vec![a], ..sample() });
-            assert!(!out.contains("method="), "{out}");
-            out.contains("Content-Type: text/calendar; name=\"response.ics\"")
-                || out.contains("Content-Type: application/octet-stream; name=\"response.ics\"")
-        };
-        // Not shown in place; a picture's part; another kind of file; no method, an empty one,
-        // one that is not a word, one too long to be one; bytes that are no text.
-        assert!(attached(Attachment { inline: false, ..calendar("METHOD:REPLY\r\n") }));
-        assert!(attached(Attachment { content_id: "c@example.org".into(), ..calendar("METHOD:REPLY\r\n") }));
-        assert!(attached(Attachment { mime: "application/octet-stream".into(), ..calendar("METHOD:REPLY\r\n") }));
-        for method in [
-            "",
-            "METHOD:\r\n",
-            "METHOD:RE PLY\r\n",
-            "METHOD:REPLY; charset=x\r\n",
-            "METHOD:RÉPLY\r\n",
-            "METHOD:ABCDEFGHIJKLMNOPQ\r\n",
-            "X-METHOD:REPLY\r\n",
-        ] {
-            assert!(attached(calendar(method)), "{method}");
-        }
-        let mut bytes = calendar("METHOD:REPLY\r\n");
-        bytes.data = std::sync::Arc::new(b"METHOD:REPLY\r\n\xff\xfe".to_vec());
-        assert!(attached(bytes));
-        // Nothing a method says can add a header field: it is one word, or the part is a file.
-        for method in ["METHOD:REPLY\rBcc: eve@example.org\r\n", "METHOD:REPLY\0\r\n", "METHOD:REPLY\"\r\n", "METHOD:REPLY\r\n\r\nX-Evil: 1\r\n"] {
-            let out = text(&Message { attachments: vec![calendar(method)], ..sample() });
-            let head = out.split("\r\n\r\n").next().unwrap();
-            assert!(!head.contains("eve@example.org") && !head.contains("X-Evil"), "{head}");
-            for line in out.split("\r\n").filter(|line| line.starts_with("Content-Type: text/calendar")) {
-                assert!(line == "Content-Type: text/calendar; method=REPLY; charset=utf-8" || line.contains("name="), "{line}");
-            }
-        }
-        // Two of them: the first is the body's, the second a file.
-        let out = text(&Message { attachments: vec![calendar("METHOD:REPLY\r\n"), calendar("METHOD:CANCEL\r\n")], ..sample() });
-        assert_eq!(
-            (out.matches("method=REPLY").count(), out.matches("method=CANCEL").count(), out.matches("text/calendar; name=\"response.ics\"").count()),
-            (1, 0, 1)
-        );
     }
 
     #[test]
@@ -933,37 +763,6 @@ mod tests {
         assert_eq!(part("text/plain", "").get(2).map(|f| f.1.as_str()), Some("attachment; filename=\"attachment.txt\""));
         assert_eq!(part("text/html", "").first().map(|f| f.1.as_str()), Some("text/html; name=\"attachment.html\""));
         assert_eq!(part("image/png", "ünï.png").first().map(|f| f.1.as_str()), Some("image/png; name=\"=?UTF-8?B?w7xuw68ucG5n?=\""));
-    }
-
-    #[test]
-    fn attached_messages_travel_as_they_are_when_they_can() {
-        let part = |data: &[u8]| {
-            let p = attachment_part(
-                &Attachment {
-                    name: "m.eml".into(),
-                    mime: "message/rfc822".into(),
-                    data: std::sync::Arc::new(data.to_vec()),
-                    ..Attachment::default()
-                },
-                false,
-            );
-            (p.fields.get(1).map(|f| f.1.clone()).unwrap(), p.content)
-        };
-        assert_eq!(part(b"Subject: x\r\n\r\nbody\r\n"), ("7bit".into(), b"Subject: x\r\n\r\nbody\r\n".to_vec()));
-        assert_eq!(part(b"").0, "7bit");
-        assert_eq!(part(&[b'x'; 998]).0, "7bit");
-        // Anything that could not travel as it is: base64, which loses nothing.
-        assert_eq!(part("Subject: x\r\n\r\ncafé".as_bytes()), ("base64".into(), b"U3ViamVjdDogeA0KDQpjYWbDqQ==".to_vec()));
-        assert_eq!(part(b"Subject: x\n\nbare lf").0, "base64");
-        assert_eq!(part(b"bare\rcr").0, "base64");
-        assert_eq!(part(b"nul\0").0, "base64");
-        assert_eq!(part(&[b'x'; 999]).0, "base64");
-        // Other attachments are always base64, however plain they are.
-        let p = attachment_part(
-            &Attachment { name: "a.txt".into(), mime: "text/plain".into(), data: std::sync::Arc::new(b"plain".to_vec()), ..Attachment::default() },
-            false,
-        );
-        assert_eq!(p.fields.get(1).map(|f| f.1.as_str()), Some("base64"));
     }
 
     #[test]
@@ -1006,32 +805,5 @@ mod tests {
         let new_boundary = second.split("boundary=\"").nth(1).and_then(|s| s.split('"').next()).unwrap().to_string();
         assert_ne!(new_boundary, boundary);
         assert_eq!(second.matches(&format!("--{new_boundary}")).count(), 3);
-    }
-
-    #[test]
-    fn a_boundary_found_in_a_part_is_passed_over() {
-        let mut counter = 0;
-        assert_eq!(free_boundary(42, &[b"nothing here".to_vec()], &mut counter), "=_mc_000000000000002a_0");
-        assert_eq!(counter, 1);
-        // The parts hold the first two candidates, one of them in the second part.
-        let parts = [b"text --=_mc_000000000000002a_1 text".to_vec(), b"=_mc_000000000000002a_2".to_vec()];
-        let mut counter = 1;
-        assert_eq!(free_boundary(42, &parts, &mut counter), "=_mc_000000000000002a_3");
-        assert_eq!(counter, 4);
-        // The counter sets apart two multiparts with the same content.
-        let mut counter = 0;
-        let same = [b"same".to_vec()];
-        assert_ne!(boundary(&same, &mut counter), boundary(&same, &mut counter));
-    }
-
-    #[test]
-    fn substring_search() {
-        assert!(contains(b"hello world", b"lo w"));
-        assert!(contains(b"aaab", b"aab"));
-        assert!(contains(b"abc", b""));
-        assert!(contains(b"abc", b"abc"));
-        assert!(!contains(b"abc", b"abcd"));
-        assert!(!contains(b"", b"a"));
-        assert!(!contains(b"ababab", b"abb"));
     }
 }

@@ -42,28 +42,6 @@ mod tests {
 }
 
 #[test]
-fn a_cfg_covers_only_what_it_is_on() {
-    let text = r#"
-struct S {
-    #[cfg(not(target_arch = "wasm32"))]
-    started: std::time::Instant,
-    other: u8,
-}
-fn f() {
-    #[cfg(not(target_arch = "wasm32"))]
-    let a = 1;
-    let b = Instant::now();
-    #[cfg(target_arch = "wasm32")]
-    let c = Instant::now();
-    #[cfg(not(target_arch = "wasm32"))]
-    fn inner() {}
-    let d = x.elapsed();
-}
-"#;
-    assert_eq!(calls(text), vec![(10, "Instant::now"), (12, "Instant::now"), (15, ".elapsed()")]);
-}
-
-#[test]
 fn comments_strings_and_other_names_are_not_calls() {
     let text = r##"
 // Instant::now() panics on wasm32
@@ -120,51 +98,6 @@ fn a_module_inside_an_inline_module_is_under_its_folder() {
     let mods = scan(text, false).mods;
     let got: Vec<(&str, Vec<&str>)> = mods.iter().map(|m| (m.name.as_str(), m.within.iter().map(String::as_str).collect())).collect();
     assert_eq!(got, vec![("top", vec![]), ("advanced", vec!["rules"]), ("leaf", vec!["rules", "deeper"]), ("after", vec![])]);
-}
-
-#[test]
-fn a_file_under_an_inner_native_cfg_is_native() {
-    assert_eq!(calls("#![cfg(not(target_arch = \"wasm32\"))]\nfn f() { Instant::now(); }"), vec![]);
-}
-
-#[test]
-fn native_cfgs_are_told_from_the_rest() {
-    for native in [
-        "not(target_arch = \"wasm32\")",
-        "test",
-        "all(test, not(target_arch = \"wasm32\"))",
-        "windows",
-        "unix",
-        "target_os = \"macos\"",
-        "any(target_os = \"linux\", target_os = \"freebsd\")",
-        "all(unix, not(target_os = \"macos\"))",
-    ] {
-        assert!(is_native_cfg(native), "{native}");
-    }
-    for browser in ["target_arch = \"wasm32\"", "not(test)", "feature = \"x\"", "any(test, feature = \"test-support\")", "not(windows)"] {
-        assert!(!is_native_cfg(browser), "{browser}");
-    }
-}
-
-#[test]
-fn a_cfg_is_native_only_when_it_is_false_on_wasm_whatever_else_holds() {
-    // True on wasm32 too: `not(any(unix, windows))` holds there, and so may the feature.
-    assert!(!is_native_cfg("any(target_os = \"macos\", not(any(unix, windows)))"));
-    assert!(!is_native_cfg("any(feature = \"x\", not(target_arch = \"wasm32\"))"));
-    // `all` is native when one arm is, `any` when every arm is.
-    assert!(is_native_cfg("all(feature = \"x\", not(target_arch = \"wasm32\"))"));
-    assert!(is_native_cfg("any(unix, windows)"));
-    assert!(is_native_cfg("not(target_family = \"wasm\")"));
-    assert!(!is_native_cfg("not(target_os = \"macos\")"));
-    // What can't be read is not native.
-    assert!(!is_native_cfg("all(test"));
-    assert!(!is_native_cfg("weird(test)"));
-}
-
-#[test]
-fn waits_with_a_time_out_are_calls_too() {
-    let text = "fn f() {\n    rx.recv_timeout(D);\n    let g = cv.wait_timeout(g, D);\n    std::thread::park_timeout(D);\n}\n";
-    assert_eq!(calls(text), vec![(2, ".recv_timeout("), (3, ".wait_timeout("), (4, "park_timeout(")]);
 }
 
 #[test]

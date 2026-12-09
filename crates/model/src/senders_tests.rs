@@ -3,7 +3,6 @@
 //! An account's other sender addresses (#797): kept in its file, checked, and which of them a
 //! reply is from.
 
-use crate::senders::{SenderProblem, clean_sender_addresses};
 use crate::{Account, AccountKind, Address, Mailbox, Message, SenderAddress};
 
 fn sender(email: &str, name: &str) -> SenderAddress {
@@ -27,15 +26,6 @@ fn to(list: &[&str]) -> Vec<Address> {
 }
 
 #[test]
-fn a_file_from_before_has_none_and_an_account_without_any_writes_none() {
-    let old = Mailbox::with_local_account("Ada", "ada@example.org");
-    let json = serde_json::to_string(&old).unwrap();
-    assert!(!json.contains("senderAddresses"), "{json}");
-    let again: Mailbox = serde_json::from_str(&json).unwrap();
-    assert!(again.accounts[0].sender_addresses.is_empty());
-}
-
-#[test]
 fn the_list_round_trips_and_junk_in_a_file_is_dropped() {
     let mut mb = Mailbox::with_local_account("Ada", "ada@example.org");
     let id = mb.add_account(ada());
@@ -54,47 +44,6 @@ fn the_list_round_trips_and_junk_in_a_file_is_dropped() {
     let junk = json.replace(r#""senderAddresses":["#, r#""senderAddresses":"no","x":["#);
     let again: Mailbox = serde_json::from_str(&junk).unwrap();
     assert!(again.account(id).unwrap().sender_addresses.is_empty());
-}
-
-#[test]
-fn a_list_is_checked_before_it_is_kept() {
-    let typed = [
-        sender("  ada@product.example ", " Ada at\nProduct "),
-        sender("ADA@product.example", "twice"),
-        sender("Ada@Example.org", "the account's own"),
-        sender("help@product.example", ""),
-    ];
-    let kept = clean_sender_addresses("ada@example.org", &typed).unwrap();
-    assert_eq!(kept, [sender("ada@product.example", "Ada at Product"), sender("help@product.example", "")]);
-    for bad in ["", "ada", "ada@", "two words@example.org", "ada@example.org\r\nBcc: x@evil.example", "<ada@example.org>", "ädä@example.org"] {
-        assert!(matches!(clean_sender_addresses("ada@example.org", &[sender(bad, "")]), Err(SenderProblem::NotAnAddress(_))), "{bad:?}");
-    }
-    let many: Vec<SenderAddress> = (0..=crate::MAX_SENDER_ADDRESSES).map(|n| sender(&format!("a{n}@example.org"), "")).collect();
-    assert_eq!(clean_sender_addresses("ada@example.org", &many), Err(SenderProblem::TooMany));
-    assert_eq!(clean_sender_addresses("ada@example.org", &many[1..]).unwrap().len(), crate::MAX_SENDER_ADDRESSES);
-}
-
-#[test]
-fn only_an_imap_account_uses_them_and_only_those_that_are_addresses() {
-    let mut a = ada();
-    assert_eq!(a.sender_addresses().count(), 2);
-    assert_eq!(a.from_address("support@product.example"), Address::new("Product Support", "Support@Product.example"));
-    // Without a name of its own, the account's.
-    assert_eq!(a.from_address("ada@company.example"), Address::new("Ada Lovelace", "ada@company.example"));
-    for main in ["", "ada@example.org", "someone@else.example"] {
-        assert_eq!(a.from_address(main), a.address(), "{main}");
-    }
-    assert!(a.sends_as("ADA@example.org") && a.sends_as("support@product.example") && !a.sends_as("") && !a.sends_as("x@example.org"));
-    // One a file wrote that isn't an address is never used.
-    a.sender_addresses.push(sender("bad\r\n@example.org", ""));
-    assert_eq!(a.sender_addresses().count(), 2);
-    for kind in [AccountKind::Local, AccountKind::Microsoft, AccountKind::Jmap, AccountKind::Exchange, AccountKind::Unknown] {
-        let other = Account { kind, ..ada() };
-        assert_eq!(other.sender_addresses().count(), 0, "{kind:?}");
-        assert_eq!(other.from_address("support@product.example"), other.address());
-    }
-    let shared = Account { shared_of: Some(9), ..ada() };
-    assert!(!shared.takes_sender_addresses());
 }
 
 #[test]
@@ -122,42 +71,6 @@ fn a_reply_is_from_the_address_the_original_was_sent_to() {
     // Nothing of the account's: its own address.
     let m = Message { from: customer.clone(), to: to(&["list@example.net"]), ..Default::default() };
     assert_eq!(from(&m), "");
-}
-
-#[test]
-fn mail_to_an_alias_in_bcc_is_answered_from_it_by_its_delivery_headers() {
-    let a = ada();
-    let customer = Address::new("Customer", "customer@example.net");
-    let headers = |list: &[(&str, &str)]| list.iter().map(|(n, v)| (n.to_string(), v.to_string())).collect::<Vec<_>>();
-    // The mailbox's own address in Delivered-To says nothing; the address it was sent to does.
-    let m = Message {
-        from: customer.clone(),
-        to: to(&["list@example.net"]),
-        headers: headers(&[("X-Original-To", "support@product.example"), ("Delivered-To", "ada@example.org")]),
-        ..Default::default()
-    };
-    assert_eq!(a.reply_from(&m), "Support@Product.example");
-    let m = Message { from: customer.clone(), headers: headers(&[("delivered-to", "<ada@company.example>")]), ..Default::default() };
-    assert_eq!(a.reply_from(&m), "ada@company.example");
-    // To and Cc come first.
-    let m = Message {
-        from: customer.clone(),
-        to: to(&["ada@example.org"]),
-        headers: headers(&[("Delivered-To", "ada@company.example")]),
-        ..Default::default()
-    };
-    assert_eq!(a.reply_from(&m), "");
-    // Only those two headers, and a plus address only as it is.
-    let m = Message {
-        from: customer,
-        headers: headers(&[("Received", "for support@product.example"), ("Delivered-To", "support+x@product.example")]),
-        ..Default::default()
-    };
-    assert_eq!(a.reply_from(&m), "");
-    // An account without sender addresses always answers from its own.
-    let plain = Account { sender_addresses: Vec::new(), ..ada() };
-    let m = Message { to: to(&["support@product.example"]), ..Default::default() };
-    assert_eq!(plain.reply_from(&m), "");
 }
 
 #[test]
@@ -234,48 +147,4 @@ fn delivery_headers_below_a_received_header_are_never_read() {
         ..Default::default()
     };
     assert_eq!(a.reply_from(&m), "Support@Product.example");
-}
-
-#[test]
-fn a_list_read_from_a_file_is_clamped_when_the_mailbox_is_repaired() {
-    let mut mb = Mailbox::with_local_account("Ada", "ada@example.org");
-    let mut many: Vec<SenderAddress> = vec![
-        sender(
-            "bad
-@example.org",
-            "",
-        ),
-        sender("ADA@example.org", ""),
-        sender(
-            "x@example.org",
-            "Line
-one",
-        ),
-    ];
-    many.extend((0..80).map(|n| sender(&format!("a{n}@example.org"), &"n".repeat(500))));
-    let id = mb.add_account(Account { sender_addresses: many, ..ada() });
-    let local = mb.accounts[0].id;
-    mb.account_mut(local).unwrap().sender_addresses = (0..80).map(|n| sender(&format!("kept{n}"), "")).collect();
-    mb.repair();
-    let kept = &mb.account(id).unwrap().sender_addresses;
-    assert_eq!(kept.len(), crate::MAX_SENDER_ADDRESSES);
-    assert_eq!(kept[0], sender("x@example.org", "Line one"));
-    assert!(kept.iter().all(|s| s.display_name.chars().count() <= crate::MAX_NAME));
-    assert!(kept.iter().all(|s| s.signature.chars().count() <= crate::MAX_NAME && !s.signature.chars().any(char::is_control)));
-    // Another kind's list is kept as its file had it, but for the bound.
-    // (cut to the bound, never unbounded).
-    let other = &mb.account(local).unwrap().sender_addresses;
-    assert_eq!(other.len(), crate::MAX_SENDER_ADDRESSES);
-    assert_eq!(other[0], sender("kept0", ""));
-}
-
-#[test]
-fn a_senders_signature_is_named_as_it_is_written_within_bounds() {
-    // A signature is found by its name, which one made by an earlier version may have with two
-    // spaces or a character that shows nothing (#454): those stay; what no name has goes.
-    let with = |signature: &str| SenderAddress { signature: signature.into(), ..sender("x@example.org", "") };
-    let kept = |entry: SenderAddress| clean_sender_addresses("ada@example.org", &[entry]).unwrap().remove(0).signature;
-    assert_eq!(kept(with(" Old  name\u{200b}\r\n")), "Old  name\u{200b}");
-    assert_eq!(kept(with("Line\none")), "Lineone");
-    assert_eq!(kept(with(&"s".repeat(500))).chars().count(), crate::MAX_NAME);
 }

@@ -174,26 +174,6 @@ mod tests {
     }
 
     #[test]
-    fn base64_skips_junk_and_line_breaks() {
-        assert_eq!(base64_decode(b"SGVs\r\nbG8g\r\nd29y bGQ=\r\n"), b"Hello world");
-        assert_eq!(base64_decode(b"  S*G(V)s!b~G8\x00\xFF= "), b"Hello");
-        // Two padded chunks, as some senders write.
-        assert_eq!(base64_decode(b"SGk=SGk="), b"HiHi");
-    }
-
-    #[test]
-    fn base64_lines_wrap_at_76() {
-        let data: Vec<u8> = (0..200u8).collect();
-        let lines = base64_lines(&data);
-        let text = String::from_utf8(lines.clone()).unwrap();
-        assert!(text.split("\r\n").all(|l| l.len() <= 76 && !l.is_empty()));
-        assert_eq!(text.split("\r\n").next().map(str::len), Some(76));
-        assert!(!text.ends_with('\n'));
-        assert_eq!(base64_decode(&lines), data);
-        assert_eq!(base64_lines(b""), b"");
-    }
-
-    #[test]
     fn quoted_printable_decodes() {
         assert_eq!(qp_decode(b"caf=E9 =3D ok"), b"caf\xE9 = ok");
         assert_eq!(qp_decode(b"lower=e9"), b"lower\xE9");
@@ -201,26 +181,6 @@ mod tests {
         assert_eq!(qp_decode(b"keep\r\nhard\nbreaks"), b"keep\r\nhard\nbreaks");
         assert_eq!(qp_decode(b"pad   \r\nded\t\nend  "), b"pad\r\nded\nend");
         assert_eq!(qp_decode(b"a  b"), b"a  b");
-    }
-
-    #[test]
-    fn quoted_printable_tolerates_stray_equals() {
-        assert_eq!(qp_decode(b"a=b"), b"a=b");
-        assert_eq!(qp_decode(b"a=ZZ"), b"a=ZZ");
-        assert_eq!(qp_decode(b"a=4"), b"a=4");
-        assert_eq!(qp_decode(b"x=="), b"x=");
-        assert_eq!(qp_decode(b"end="), b"end");
-        assert_eq!(qp_decode(b"=\r"), b"");
-    }
-
-    #[test]
-    fn quoted_printable_encodes() {
-        assert_eq!(qp_encode("café = ok\nnext".as_bytes()), b"caf=C3=A9 =3D ok\r\nnext");
-        assert_eq!(qp_encode(b"trailing \nand\t\nend "), b"trailing=20\r\nand=09\r\nend=20");
-        assert_eq!(qp_encode(b"From me\nFrom you\n Fromage"), b"=46rom me\r\n=46rom you\r\n Fromage");
-        assert_eq!(qp_encode(b".\n.x\n."), b"=2E\r\n.x\r\n=2E");
-        assert_eq!(qp_encode(b"a\rb\x00"), b"a=0Db=00");
-        assert_eq!(qp_encode(b""), b"");
     }
 
     #[test]

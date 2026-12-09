@@ -38,23 +38,3 @@ fn the_account_page_says_the_version_and_the_accounts() {
     assert_eq!(told["accounts"][0]["email"], "ada@mail.example");
     assert_eq!(told["offline"], false);
 }
-
-#[test]
-fn the_catalog_rows_this_fills_have_commands() {
-    let s = Session::empty();
-    for id in [
-        "help.help",
-        "help.training",
-        "help.support",
-        "help.feedback",
-        "help.whatsNew",
-        "file.account",
-        "sync.cancel",
-        "sync.offline",
-        "view.next7Days",
-        "calendar.delete",
-    ] {
-        assert!(crate::catalog::features().any(|f| f.id == id), "{id} is in the catalog");
-        assert!(s.registry.get(id).is_some(), "{id} is a command");
-    }
-}

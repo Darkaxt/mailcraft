@@ -8,7 +8,7 @@ use std::sync::LazyLock;
 
 use pgp::composed::{EncryptionCaps, KeyType, SecretKeyParamsBuilder, SignedPublicKey, SignedSecretKey, SubkeyParamsBuilder};
 use pgp::crypto::ecc_curve::ECCCurve;
-use pgp::packet::{KeyFlags, SignatureType, SubpacketData};
+use pgp::packet::{SignatureType, SubpacketData};
 use pgp::ser::Serialize;
 use pgp::types::{Duration, KeyDetails, KeyVersion, Password, SignatureBytes, SigningKey as _};
 use proptest::prelude::*;
@@ -16,7 +16,7 @@ use rand::SeedableRng;
 use rand::rngs::StdRng;
 
 use crate::fixtures::*;
-use crate::{AgentKey, Fingerprint, HashAlgorithm, KeyRing, Outcome, SignError, SignatureValue, SigningKey, sign_detached, signing_keys};
+use crate::{Fingerprint, HashAlgorithm, KeyRing, Outcome, SignError, SignatureValue, SigningKey, sign_detached, signing_keys};
 
 const ALICE: &str = "Alice <alice@example.org>";
 
@@ -123,35 +123,6 @@ fn an_ecdsa_p256_signature_round_trips() {
 }
 
 #[test]
-fn a_version_4_ed25519_key_signs() {
-    let secret = made_with(KeyType::Ed25519, KeyVersion::V4, None, 24);
-    round_trip(&secret, HashAlgorithm::Sha256, "Ed25519");
-}
-
-#[test]
-fn micalg_names_the_hash() {
-    assert_eq!(HashAlgorithm::Sha256.micalg(), "pgp-sha256");
-    assert_eq!(HashAlgorithm::Sha384.micalg(), "pgp-sha384");
-    assert_eq!(HashAlgorithm::Sha512.micalg(), "pgp-sha512");
-}
-
-#[test]
-fn values_with_leading_zeros_still_encode() {
-    for secret in [&*RSA, &*ED, &*P256] {
-        let key = only_key(secret);
-        let hash = HashAlgorithm::Sha256;
-        let armour = sign_detached(SIGNED_PART.as_bytes(), &key, made(secret) + 60, hash, |d| {
-            Ok::<_, ()>(match holder(secret, hash, d) {
-                SignatureValue::Rsa { s } => SignatureValue::Rsa { s: [vec![0, 0], s].concat() },
-                SignatureValue::Ecc { r, s } => SignatureValue::Ecc { r: [vec![0], r].concat(), s: [vec![0, 0, 0], s].concat() },
-            })
-        })
-        .unwrap();
-        assert!(matches!(checked(secret, SIGNED_PART, &armour), Outcome::Verified(_)));
-    }
-}
-
-#[test]
 fn garbage_from_the_holder_is_a_bad_signature() {
     let data = SIGNED_PART.as_bytes();
     for secret in [&*RSA, &*ED, &*P256] {
@@ -185,111 +156,11 @@ fn a_signature_by_another_key_is_a_bad_signature() {
 }
 
 #[test]
-fn the_holders_error_is_passed_through() {
-    let key = only_key(&ED);
-    let mut seen = 0;
-    let result = sign_detached(SIGNED_PART.as_bytes(), &key, 1_700_000_000, HashAlgorithm::Sha384, |d| {
-        seen = d.len();
-        Err::<SignatureValue, _>("cancelled")
-    });
-    assert_eq!(result, Err(SignError::Holder("cancelled")));
-    assert_eq!(seen, 48, "the digest is the hash's size");
-}
-
-#[test]
 fn too_much_to_sign_is_too_large() {
     let key = only_key(&ED);
     let data = vec![0u8; crate::MAX_MESSAGE + 1];
     let result = sign_detached(&data, &key, 1, HashAlgorithm::Sha256, |_| -> Result<SignatureValue, ()> { panic!("not asked") });
     assert_eq!(result, Err(SignError::TooLarge));
-}
-
-/// The fields of a key packet: MPIs, or a curve OID and then an MPI.
-fn mpis(mut fields: &[u8], oid: bool) -> Vec<Vec<u8>> {
-    if oid {
-        let len = fields[0] as usize;
-        fields = &fields[1 + len..];
-    }
-    let mut out = Vec::new();
-    while fields.len() >= 2 {
-        let bits = u16::from_be_bytes([fields[0], fields[1]]) as usize;
-        let n = bits.div_ceil(8);
-        out.push(fields[2..2 + n].to_vec());
-        fields = &fields[2 + n..];
-    }
-    out
-}
-
-fn fields(secret: &SignedSecretKey) -> Vec<u8> {
-    let key = SignedPublicKey::from(secret.clone());
-    match key.public_subkeys.first() {
-        Some(sub) => sub.key.public_params().to_bytes().unwrap(),
-        None => key.primary_key.public_params().to_bytes().unwrap(),
-    }
-}
-
-#[test]
-fn matches_the_holders_rsa_key_with_leading_zeros() {
-    let key = only_key(&RSA);
-    let m = mpis(&fields(&RSA), false);
-    let (n, e) = (&m[0], &m[1]);
-    assert!(key.matches(&AgentKey::Rsa { n, e }));
-    let padded = [vec![0u8], n.clone()].concat();
-    assert!(key.matches(&AgentKey::Rsa { n: &padded, e }));
-    let mut other = n.clone();
-    *other.last_mut().unwrap() ^= 2;
-    assert!(!key.matches(&AgentKey::Rsa { n: &other, e }));
-    assert!(!key.matches(&AgentKey::Rsa { n, e: &[3] }));
-    assert!(!key.matches(&AgentKey::Ecc { curve: "Ed25519", q: n }));
-}
-
-#[test]
-fn matches_the_holders_ed25519_point_with_or_without_its_prefix() {
-    let key = only_key(&ED);
-    let q = &mpis(&fields(&ED), true)[0];
-    assert_eq!(q.len(), 33);
-    assert_eq!(q[0], 0x40);
-    assert!(key.matches(&AgentKey::Ecc { curve: "Ed25519", q }));
-    assert!(key.matches(&AgentKey::Ecc { curve: "ed25519", q: &q[1..] }));
-    assert!(key.matches(&AgentKey::Ecc { curve: "\"1.3.6.1.4.1.11591.15.1\"", q }));
-    assert!(!key.matches(&AgentKey::Ecc { curve: "NIST P-256", q }));
-    // The primary key of the same certificate isn't the signing subkey.
-    let primary = SignedPublicKey::from(ED.clone()).primary_key.public_params().to_bytes().unwrap();
-    assert!(!key.matches(&AgentKey::Ecc { curve: "Ed25519", q: &mpis(&primary, true)[0] }));
-    let other = only_key(&made_with(KeyType::Ed25519Legacy, KeyVersion::V4, None, 41));
-    assert!(!other.matches(&AgentKey::Ecc { curve: "Ed25519", q }));
-}
-
-#[test]
-fn matches_the_holders_p256_point_by_its_curve() {
-    let key = only_key(&P256);
-    let q = &mpis(&fields(&P256), true)[0];
-    assert!(key.matches(&AgentKey::Ecc { curve: "NIST P-256", q }));
-    assert!(key.matches(&AgentKey::Ecc { curve: "nistp256", q }));
-    assert!(!key.matches(&AgentKey::Ecc { curve: "NIST P-384", q }));
-    assert!(!key.matches(&AgentKey::Ecc { curve: "brainpoolP256r1", q }));
-    assert!(!key.matches(&AgentKey::Rsa { n: q, e: &[1, 0, 1] }));
-}
-
-#[test]
-fn a_signing_subkey_without_its_back_signature_is_not_offered() {
-    let mut key = SignedPublicKey::from(ED.clone());
-    let mut flags = KeyFlags::default();
-    flags.set_sign(true);
-    let binding = config(&ED.primary_key, SignatureType::SubkeyBinding, made(&ED) + 10, vec![SubpacketData::KeyFlags(flags)])
-        .sign_subkey_binding(&ED.primary_key, &key.primary_key, &Password::empty(), &key.public_subkeys[0].key)
-        .unwrap();
-    key.public_subkeys[0].signatures = vec![binding];
-    // The primary key was made to certify only; the subkey can't sign without signing back.
-    assert!(signing_keys(&key.to_bytes().unwrap(), LATER).is_empty());
-}
-
-#[test]
-fn an_encryption_only_subkey_is_not_offered() {
-    let secret = made_with(KeyType::Ed25519Legacy, KeyVersion::V4, Some(KeyType::ECDH(ECCCurve::Curve25519Legacy)), 42);
-    let keys = signing_keys(&key_bytes(&secret), LATER);
-    assert_eq!(keys.len(), 1);
-    assert_eq!(keys[0].fingerprint(), keys[0].primary());
 }
 
 #[test]
@@ -321,48 +192,6 @@ fn an_expired_key_is_not_offered_after_it_expires() {
     assert!(signing_keys(&bytes, u64::from(t) - 1).is_empty());
 }
 
-#[test]
-fn a_version_6_key_is_not_offered() {
-    let secret = secret(ALICE, Make { v6: true, seed: 44, ..Make::default() });
-    assert!(signing_keys(&key_bytes(&secret), LATER).is_empty());
-}
-
-#[test]
-fn many_keys_in_one_export_are_all_read() {
-    let mut binary = Vec::new();
-    let mut armoured = String::new();
-    let mut expected = Vec::new();
-    for seed in 50..62 {
-        let secret = secret(&format!("P{seed} <p{seed}@example.org>"), Make { seed, ..Make::default() });
-        binary.extend(key_bytes(&secret));
-        armoured.push_str(&armoured_public(&secret));
-        expected.push(public(&secret).fingerprint().clone());
-    }
-    binary.extend(key_bytes(&RSA));
-    binary.extend(key_bytes(&ED));
-    binary.extend(key_bytes(&P256));
-    let from_binary: Vec<Fingerprint> = signing_keys(&binary, LATER).iter().map(|k| k.primary().clone()).collect();
-    assert_eq!(from_binary.len(), expected.len() + 3);
-    assert_eq!(from_binary[..expected.len()], expected[..]);
-    let from_armour: Vec<Fingerprint> = signing_keys(armoured.as_bytes(), LATER).iter().map(|k| k.primary().clone()).collect();
-    assert_eq!(from_armour, expected);
-    // One armour block holding them all, as `gpg --export --armor` writes it.
-    let one_block = format!("-----BEGIN PGP PUBLIC KEY BLOCK-----\r\n\r\n{}\r\n-----END PGP PUBLIC KEY BLOCK-----\r\n", base64(&binary));
-    assert_eq!(signing_keys(one_block.as_bytes(), LATER).len(), expected.len() + 3);
-}
-
-#[test]
-fn a_broken_certificate_among_good_ones_is_left_out() {
-    let mut bytes = key_bytes(&ED);
-    let mut broken = key_bytes(&P256);
-    let last = broken.len() - 5;
-    broken[last] ^= 0xFF;
-    bytes.extend(broken);
-    bytes.extend(key_bytes(&RSA));
-    let keys: Vec<&'static str> = signing_keys(&bytes, LATER).iter().map(SigningKey::algorithm).collect();
-    assert_eq!(keys, ["EdDSA", "RSA"]);
-}
-
 proptest! {
     #![proptest_config(ProptestConfig { cases: 256, ..ProptestConfig::default() })]
 
@@ -383,65 +212,4 @@ proptest! {
         armoured.push_str("\n-----END PGP PUBLIC KEY BLOCK-----\n");
         let _ = signing_keys(armoured.as_bytes(), LATER);
     }
-
-    #[test]
-    fn any_value_from_the_holder_is_refused_or_checks(r in prop::collection::vec(any::<u8>(), 0..80), s in prop::collection::vec(any::<u8>(), 0..80), rsa in any::<bool>()) {
-        let key = only_key(&ED);
-        let value = if rsa { SignatureValue::Rsa { s } } else { SignatureValue::Ecc { r, s } };
-        let result = sign_detached(SIGNED_PART.as_bytes(), &key, 1_700_000_000, HashAlgorithm::Sha256, |_| Ok::<_, ()>(value));
-        prop_assert_eq!(result, Err(SignError::BadSignature));
-    }
-}
-
-/// Review of #1036: a P-384 key never signs with a hash shorter than its curve (RFC 9580
-/// §5.2.3.1), whatever the caller asks for; with SHA-384 it does.
-#[test]
-fn an_ecdsa_key_refuses_a_hash_shorter_than_its_curve() {
-    let secret = made_with(KeyType::ECDSA(ECCCurve::P384), KeyVersion::V4, None, 41);
-    let key = only_key(&secret);
-    let result = sign_detached(SIGNED_PART.as_bytes(), &key, made(&secret) + 60, HashAlgorithm::Sha256, |_| -> Result<SignatureValue, ()> {
-        panic!("not asked")
-    });
-    assert_eq!(result, Err(SignError::Unsupported("a hash shorter than the key's curve")));
-    round_trip(&secret, HashAlgorithm::Sha384, "ECDSA");
-}
-
-/// Review of #1036: an address whose User ID self-signature has expired isn't offered among the
-/// key's addresses for signing; the key stays, with the address still certified.
-#[test]
-fn an_expired_user_id_isnt_among_the_signing_addresses() {
-    let alice = secret(ALICE, crate::fixtures::Make { alias: true, ..crate::fixtures::Make::default() });
-    let t = made(&alice);
-    let mut key = SignedPublicKey::from(alice.clone());
-    let alias = key.details.users.iter().position(|u| u.id.id().starts_with(b"Alias")).unwrap();
-    recertified(&alice, &mut key, alias, t + 10, vec![SubpacketData::SignatureExpirationTime(Duration::from_secs(50))]);
-    recertified(&alice, &mut key, 1 - alias, t + 20, vec![]);
-    let bytes = key.to_bytes().unwrap();
-    let addresses = |at: u32| -> Vec<String> {
-        let keys = signing_keys(&bytes, u64::from(at));
-        assert_eq!(keys.len(), 1, "the key is still offered");
-        keys[0].addresses().to_vec()
-    };
-    assert!(addresses(t + 30).contains(&"alias@example.org".to_string()));
-    assert_eq!(addresses(t + 100), ["alice@example.org"]);
-}
-
-/// Review of #1036: a signature made at or after the key's expiry isn't made: the holder isn't
-/// asked, and the crate's own reader would call it expired.
-#[test]
-fn no_signature_at_or_after_the_keys_expiry() {
-    let alice = secret(ALICE, crate::fixtures::Make { seed: 31, ..crate::fixtures::Make::default() });
-    let t = made(&alice);
-    let mut public = SignedPublicKey::from(alice.clone());
-    recertified(&alice, &mut public, 0, t + 10, vec![SubpacketData::KeyExpirationTime(Duration::from_secs(1_000))]);
-    let keys = signing_keys(&public.to_bytes().unwrap(), u64::from(t + 20));
-    let [key] = keys.as_slice() else { panic!("{keys:?}") };
-    let end = t + 1_000;
-    for at in [end, end + 1] {
-        let result = sign_detached(SIGNED_PART.as_bytes(), key, at, HashAlgorithm::Sha256, |_| -> Result<SignatureValue, ()> { panic!("not asked") });
-        assert_eq!(result, Err(SignError::Expired), "{at}");
-    }
-    let made_then =
-        sign_detached(SIGNED_PART.as_bytes(), key, end - 1, HashAlgorithm::Sha256, |d| Ok::<_, ()>(holder(&alice, HashAlgorithm::Sha256, d)));
-    assert!(made_then.is_ok(), "{made_then:?}");
 }

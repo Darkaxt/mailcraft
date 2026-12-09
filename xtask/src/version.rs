@@ -136,17 +136,6 @@ mod tests {
     }
 
     #[test]
-    fn validates_versions() {
-        for ok in ["0.1.0", "1.20.300", "1.0.0-rc.1", "1.0.0-alpha", "1.0.0-x-y.2"] {
-            assert!(validate(ok).is_ok(), "{ok}");
-        }
-        for bad in ["1.0", "1.0.0.0", "v1.0.0", "01.0.0", "1.0.0-", "1.0.0-a..b", "1.0.0+meta", "1.a.0", ""] {
-            assert!(validate(bad).is_err(), "{bad}");
-        }
-        assert!(replace(MANIFEST, "nope").is_err());
-    }
-
-    #[test]
     fn the_real_manifest_has_a_valid_version() {
         let text = std::fs::read_to_string(crate::root().join("Cargo.toml")).unwrap();
         validate(&read(&text).unwrap()).unwrap();

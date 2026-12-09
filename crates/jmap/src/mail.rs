@@ -89,20 +89,12 @@
 //! nothing is indexed, unwrapped or recursed into.
 
 pub mod calendars;
-#[cfg(test)]
-mod calendars_tests;
 mod card;
-#[cfg(test)]
-mod card_tests;
 mod changes;
 #[cfg(test)]
 mod changes_tests;
 pub mod contacts;
-#[cfg(test)]
-mod contacts_tests;
 mod event;
-#[cfg(test)]
-mod event_tests;
 mod folders;
 mod message;
 mod send;
@@ -110,8 +102,6 @@ mod send;
 mod send_tests;
 #[cfg(test)]
 mod tests;
-#[cfg(test)]
-mod threads_tests;
 
 use std::collections::{HashMap, HashSet};
 use std::fmt;

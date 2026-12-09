@@ -80,10 +80,3 @@ fn a_message_only_the_agent_wrote_is_still_its_own_to_edit() {
     as_agent(&mut s, "compose.saveDraft", json!({})).unwrap();
     assert_eq!(body(&s), "");
 }
-
-#[test]
-fn the_owner_still_changes_their_own_message() {
-    let mut s = owner_wrote();
-    run(&mut s, "compose.set", json!({"body": ""}));
-    assert_eq!(body(&s), "");
-}

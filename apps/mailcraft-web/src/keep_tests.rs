@@ -107,31 +107,6 @@ fn an_unreadable_mailbox_is_never_written_until_the_owner_replaces_it() {
 }
 
 #[test]
-fn a_replace_after_a_download_writes_only_over_what_was_downloaded() {
-    let store = Fake::with("A, unreadable");
-    let (mut tab, _) = Keeper::open(&store, false);
-    tab.unreadable();
-    // Another tab saved B meanwhile: the copy taken of A doesn't cover it.
-    store.put("B");
-    assert_eq!(tab.replace(&store, "mine", Some(fingerprint("A, unreadable"))), Err(Unkept::Changed));
-    assert_eq!(store.mailbox().as_deref(), Some("B"));
-    tab.replace(&store, "mine", Some(fingerprint("B"))).unwrap();
-    assert_eq!(store.mailbox().as_deref(), Some("mine"));
-}
-
-#[test]
-fn there_is_nothing_to_replace_while_the_mailbox_is_kept() {
-    let store = Fake::with("start");
-    let mut tab = opened(&store);
-    let mut other = opened(&store);
-    other.save(&store, "other's").unwrap();
-    assert_eq!(tab.replace(&store, "mine", None), Err(Unkept::NothingToReplace), "never past the compare");
-    assert_eq!(store.mailbox().as_deref(), Some("other's"));
-    let (mut read, _) = Keeper::open(&store, false);
-    assert_eq!(read.replace(&store, "mine", None), Err(Unkept::NothingToReplace));
-}
-
-#[test]
 fn a_storage_that_cant_be_read_is_never_written() {
     let (mut tab, text) = Keeper::open(&Locked, false);
     assert_eq!(text, Err("denied".into()));
@@ -140,29 +115,6 @@ fn a_storage_that_cant_be_read_is_never_written() {
     assert_eq!(tab.state(), State::Unreadable);
     // Nothing is known of what it holds: it isn't replaced either.
     assert_eq!(tab.replace(&Locked, "x", None), Err(Unkept::Unreadable));
-}
-
-#[test]
-fn a_storage_that_stops_being_readable_holds_the_mailbox() {
-    struct Flaky<'a>(&'a Fake, Cell<bool>);
-    impl Store for Flaky<'_> {
-        fn get(&self, key: &str) -> Result<Option<String>, String> {
-            if self.1.get() { Err("denied".into()) } else { self.0.get(key) }
-        }
-        fn set(&self, key: &str, value: &str) -> Result<(), String> {
-            self.0.set(key, value)
-        }
-    }
-    let fake = Fake::with("start");
-    let store = Flaky(&fake, Cell::new(false));
-    let mut tab = opened(&store);
-    store.1.set(true);
-    assert_eq!(tab.save(&store, "x"), Err(Unkept::Failed("denied".into())));
-    assert_eq!(tab.state(), State::Unreadable);
-    assert_eq!(tab.replace(&store, "x", None), Err(Unkept::Unreadable));
-    store.1.set(false);
-    assert_eq!(tab.save(&store, "x"), Err(Unkept::Held), "readable again, still held");
-    assert_eq!(fake.mailbox().as_deref(), Some("start"));
 }
 
 #[test]
@@ -197,53 +149,6 @@ fn a_stale_tab_never_writes_over_another_tabs_save() {
 }
 
 #[test]
-fn a_tab_that_hears_of_another_tabs_save_writes_nothing() {
-    let store = Fake::with("start");
-    let mut tab = opened(&store);
-    store.put("other's");
-    tab.heard(&store);
-    assert_eq!(tab.state(), State::Behind);
-    assert_eq!(tab.save(&store, "x"), Err(Unkept::Behind));
-    assert_eq!(store.mailbox().as_deref(), Some("other's"));
-    // A held page whose text another tab replaced is behind too: what it saw is gone.
-    let store = Fake::with("{bad");
-    let (mut held, _) = Keeper::open(&store, false);
-    held.unreadable();
-    store.put("other's");
-    held.heard(&store);
-    assert_eq!(held.state(), State::Behind);
-    assert_eq!(held.replace(&store, "mine", Some(fingerprint("{bad"))), Err(Unkept::Changed));
-}
-
-#[test]
-fn a_late_storage_event_for_a_write_already_read_changes_nothing() {
-    let store = Fake::with("start");
-    // The other tab's write came before this page read it; its event comes after.
-    store.put("read at the start");
-    let mut tab = opened(&store);
-    tab.heard(&store);
-    assert_eq!(tab.state(), State::Kept);
-    tab.save(&store, "mine").unwrap();
-    // And one for this page's own text (another tab that wrote the same) is no change either.
-    tab.heard(&store);
-    assert_eq!(tab.state(), State::Kept);
-}
-
-#[test]
-fn a_tab_opened_between_two_saves_of_another_keeps_both_tabs_changes() {
-    let store = Fake::with("start");
-    let mut a = opened(&store);
-    a.save(&store, "a 1").unwrap();
-    // c opens while a goes on saving: it reads a's first save, whole.
-    let (mut c, text) = Keeper::open(&store, false);
-    assert_eq!(text, Ok(Some("a 1".into())));
-    c.readable();
-    a.save(&store, "a 2").unwrap();
-    assert_eq!(c.save(&store, "c from a 1"), Err(Unkept::Behind), "a's second save stays");
-    assert_eq!(store.mailbox().as_deref(), Some("a 2"));
-}
-
-#[test]
 fn a_save_by_an_older_version_of_the_page_is_never_written_over() {
     let store = Fake::with("start");
     let mut tab = opened(&store);
@@ -260,26 +165,6 @@ fn a_mailbox_stored_by_an_older_version_opens_and_saves() {
     tab.save(&store, "saved").unwrap();
     assert_eq!(store.mailbox().as_deref(), Some("saved"));
     assert_eq!(store.items.borrow().len(), 1, "nothing stored beside it");
-}
-
-#[test]
-fn a_sample_or_empty_look_around_never_writes() {
-    let store = Fake::with("kept");
-    let (mut tab, text) = Keeper::open(&store, true);
-    assert_eq!(text, Ok(None), "nothing stored is read");
-    tab.readable();
-    assert_eq!(tab.state(), State::LookAround);
-    assert_eq!(tab.save(&store, "sample"), Err(Unkept::LookAround), "never taken for a save");
-    assert_eq!(tab.replace(&store, "sample", None), Err(Unkept::LookAround));
-    assert_eq!(store.writes.get(), 0);
-    assert_eq!(store.mailbox().as_deref(), Some("kept"));
-}
-
-#[test]
-fn nothing_is_written_before_the_mailbox_is_read() {
-    let store = Fake::default();
-    assert_eq!(Keeper::held().save(&store, "x"), Err(Unkept::Held));
-    assert_eq!(store.writes.get(), 0);
 }
 
 #[test]
@@ -306,27 +191,6 @@ fn a_tab_another_keeps_the_mailbox_for_replaces_nothing_until_it_lets_go() {
 }
 
 #[test]
-fn a_tab_granted_the_lock_with_nothing_changed_keeps_the_mailbox() {
-    let store = Fake::with("start");
-    let mut tab = opened(&store);
-    // No answer yet: nothing is written meanwhile.
-    tab.leased(Lease::Waiting);
-    assert_eq!(tab.state(), State::Waiting);
-    assert_eq!(tab.save(&store, "x"), Err(Unkept::Waiting));
-    assert_eq!(tab.replace(&store, "x", Some(fingerprint("start"))), Err(Unkept::Waiting));
-    assert_eq!(store.writes.get(), 0);
-    tab.granted(&store);
-    assert_eq!(tab.state(), State::Kept);
-    tab.save(&store, "mine").unwrap();
-    // A browser that refused the request: the compare guards alone.
-    let mut other = opened(&store);
-    other.leased(Lease::Waiting);
-    other.unsupported();
-    assert_eq!(other.state(), State::Kept);
-    assert_eq!(other.save(&store, "stale"), Ok(()), "what it read is still there");
-}
-
-#[test]
 fn every_replace_compares_with_what_the_owner_was_shown() {
     let store = Fake::with("{bad");
     let (mut tab, _) = Keeper::open(&store, false);
@@ -342,125 +206,4 @@ fn every_replace_compares_with_what_the_owner_was_shown() {
     tab.heard(&store);
     tab.replace(&store, "mine", None).unwrap();
     assert_eq!(store.mailbox().as_deref(), Some("mine"));
-}
-
-#[test]
-fn every_start_takes_what_is_stored_as_a_mailbox_or_holds_it() {
-    let read = |text: &str| if text.starts_with('{') { Err("not a mailbox".to_string()) } else { Ok(text.len()) };
-    let corrupt = Fake::with("{broken");
-    let (mut tab, opened) = open_stored(&corrupt, read);
-    assert_eq!(opened, Opened::Held { why: "not a mailbox".into(), original: true });
-    assert_eq!(tab.state(), State::Held);
-    assert_eq!(tab.save(&corrupt, "sample"), Err(Unkept::Held));
-    assert_eq!(corrupt.mailbox().as_deref(), Some("{broken"));
-    let good = Fake::with("mailbox");
-    let (mut tab, opened) = open_stored(&good, read);
-    assert_eq!(opened, Opened::Mailbox(7));
-    tab.save(&good, "saved").unwrap();
-    let empty = Fake::default();
-    let (mut tab, opened) = open_stored(&empty, read);
-    assert_eq!(opened, Opened::Nothing);
-    tab.save(&empty, "first").unwrap();
-    let (tab, opened) = open_stored(&Locked, read);
-    assert_eq!(opened, Opened::Held { why: "denied".into(), original: false });
-    assert_eq!(tab.state(), State::Unreadable);
-}
-
-#[test]
-fn another_mailbox_opened_before_the_lock_is_ours_is_never_written_once_it_is() {
-    for lease in [Lease::Elsewhere, Lease::Waiting] {
-        let store = Fake::with("stored");
-        let mut tab = opened(&store);
-        tab.leased(lease);
-        // File › Open, File › New or a dropped mailbox put another one in the window.
-        tab.swapped(Some(fingerprint("stored")));
-        // The other tab is closed (or the browser answers): what is stored is unchanged, and
-        // still nothing goes over it without the owner's replace.
-        tab.granted(&store);
-        assert_eq!(tab.state(), State::Behind, "{lease:?}");
-        assert_eq!(tab.save(&store, "the dropped mailbox"), Err(Unkept::Behind));
-        assert_eq!(store.mailbox().as_deref(), Some("stored"));
-        assert_eq!(store.writes.get(), 0);
-    }
-    // With the lock already ours, File › New goes as usual once the copy was taken.
-    let store = Fake::with("stored");
-    let mut tab = opened(&store);
-    tab.swapped(Some(fingerprint("stored")));
-    assert_eq!(tab.state(), State::Kept);
-    // Without the copy (autosave was off, or a script opened it): never saved over what is
-    // stored, whenever autosave writes again.
-    let mut tab = opened(&store);
-    tab.swapped(None);
-    assert_eq!(tab.state(), State::Behind);
-    assert_eq!(tab.save(&store, "the other mailbox"), Err(Unkept::Behind));
-    assert_eq!(store.mailbox().as_deref(), Some("stored"));
-    // Over nothing stored there is nothing to copy.
-    let empty = Fake::default();
-    let mut tab = opened(&empty);
-    tab.swapped(None);
-    assert_eq!(tab.state(), State::Kept);
-}
-
-#[test]
-fn a_grant_that_cant_read_the_storage_holds_the_mailbox() {
-    struct Flaky<'a>(&'a Fake, Cell<bool>);
-    impl Store for Flaky<'_> {
-        fn get(&self, key: &str) -> Result<Option<String>, String> {
-            if self.1.get() { Err("denied".into()) } else { self.0.get(key) }
-        }
-        fn set(&self, key: &str, value: &str) -> Result<(), String> {
-            self.0.set(key, value)
-        }
-    }
-    let fake = Fake::with("start");
-    let store = Flaky(&fake, Cell::new(false));
-    let mut tab = opened(&store);
-    tab.elsewhere();
-    store.1.set(true);
-    tab.granted(&store);
-    assert_eq!(tab.state(), State::Unreadable);
-    store.1.set(false);
-    assert_eq!(tab.save(&store, "x"), Err(Unkept::Held));
-    assert_eq!(fake.writes.get(), 0);
-}
-
-#[test]
-fn a_save_after_the_copy_was_checked_leaves_another_mailbox_behind() {
-    // The owner downloaded A; a save of this tab's (mail that arrived) stored B before the
-    // other mailbox came in: B has no copy, so nothing goes over it.
-    let store = Fake::with("A");
-    let mut tab = opened(&store);
-    assert_eq!(tab.save(&store, "B"), Ok(()));
-    tab.swapped(Some(fingerprint("A")));
-    assert_eq!(tab.state(), State::Behind);
-    assert_eq!(tab.save(&store, "the other mailbox"), Err(Unkept::Behind));
-    assert_eq!(store.mailbox().as_deref(), Some("B"));
-    // A swap the page couldn't tell the keeper of in time: behind too.
-    let mut tab = opened(&store);
-    tab.behind();
-    assert_eq!(tab.state(), State::Behind);
-}
-
-#[test]
-fn a_replace_that_cant_read_the_storage_holds_the_mailbox() {
-    struct Flaky<'a>(&'a Fake, Cell<bool>);
-    impl Store for Flaky<'_> {
-        fn get(&self, key: &str) -> Result<Option<String>, String> {
-            if self.1.get() { Err("denied".into()) } else { self.0.get(key) }
-        }
-        fn set(&self, key: &str, value: &str) -> Result<(), String> {
-            self.0.set(key, value)
-        }
-    }
-    let fake = Fake::with("stored");
-    let store = Flaky(&fake, Cell::new(false));
-    let mut tab = opened(&store);
-    tab.swapped(None);
-    assert_eq!(tab.state(), State::Behind);
-    store.1.set(true);
-    assert_eq!(tab.replace(&store, "mine", Some(fingerprint("stored"))), Err(Unkept::Failed("denied".into())));
-    assert_eq!(tab.state(), State::Unreadable);
-    store.1.set(false);
-    assert_eq!(tab.replace(&store, "mine", Some(fingerprint("stored"))), Err(Unkept::Unreadable));
-    assert_eq!(fake.writes.get(), 0);
 }

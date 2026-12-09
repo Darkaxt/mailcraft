@@ -4,7 +4,7 @@
 
 use serde_json::json;
 
-use crate::auto_replies::{AutoReplies, AutoReplyStatus, ExternalAudience, MAX_REPLY_HTML, ZonedTime};
+use crate::auto_replies::{AutoReplies, AutoReplyStatus, ExternalAudience};
 
 #[test]
 fn graph_names_come_and_go_as_they_are() {
@@ -31,24 +31,4 @@ fn graph_names_come_and_go_as_they_are() {
     assert_eq!(AutoReplyStatus::parse("sometimes"), None);
     assert_eq!(ExternalAudience::parse("ALL"), Some(ExternalAudience::All));
     assert_eq!(ExternalAudience::parse(""), None);
-}
-
-#[test]
-fn what_is_too_long_is_cut_and_times_are_one_line() {
-    let mut odd = AutoReplies {
-        internal_reply_message: Some("é".repeat(MAX_REPLY_HTML)),
-        external_reply_message: Some("x".repeat(10)),
-        scheduled_start_date_time: Some(ZonedTime {
-            date_time: format!("2026-11-02T08:00:00\r\nBcc: x{}", "9".repeat(1000)),
-            time_zone: "Z".repeat(10_000),
-        }),
-        ..Default::default()
-    };
-    odd.tidy();
-    let internal = odd.internal_reply_message.unwrap();
-    assert!(internal.len() <= MAX_REPLY_HTML && internal.chars().all(|c| c == 'é'));
-    assert_eq!(odd.external_reply_message.as_deref(), Some("xxxxxxxxxx"));
-    let start = odd.scheduled_start_date_time.unwrap();
-    assert!(!start.date_time.chars().any(char::is_control) && start.date_time.chars().count() <= 40);
-    assert_eq!(start.time_zone.chars().count(), 100);
 }

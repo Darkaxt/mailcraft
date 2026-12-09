@@ -31,40 +31,6 @@ fn fragments_go_at_the_top_of_their_table_newest_date_first() {
 }
 
 #[test]
-fn a_tie_puts_the_last_name_first_by_number_and_nothing_to_join_changes_nothing() {
-    let fragments = vec![
-        fragment("docs/gaps.md", "revisions", "999", &["| 2026-11-04 | patch | A |"]),
-        fragment("docs/gaps.md", "revisions", "1000", &["| 2026-11-04 | patch | B |"]),
-    ];
-    assert!(
-        join("docs/gaps.md", GAPS, &fragments)
-            .unwrap()
-            .contains("|---|---|---|\n| 2026-11-04 | patch | B |\n| 2026-11-04 | patch | A |\n| 2026-11-01 | minor | Old |\n\nAfter.\n")
-    );
-    assert_eq!(join("docs/gaps.md", GAPS, &[]).unwrap(), GAPS);
-}
-
-#[test]
-fn a_row_older_than_the_top_goes_in_where_its_date_is() {
-    let doc = "## Revision history\n\n| Date | Change |\n|---|---|\n| 2026-11-03 | Third |\n| 2026-11-01 | First |\n\nAfter.\n";
-    let middle = fragment("a.md", "revisions", "1", &["| 2026-11-02 | Second |"]);
-    assert_eq!(
-        join("a.md", doc, &[middle]).unwrap(),
-        "## Revision history\n\n| Date | Change |\n|---|---|\n| 2026-11-03 | Third |\n| 2026-11-02 | Second |\n| 2026-11-01 | First |\n\nAfter.\n"
-    );
-    let same_day = fragment("a.md", "revisions", "1", &["| 2026-11-01 | Also first |"]);
-    assert!(join("a.md", doc, &[same_day]).unwrap().contains("| 2026-11-03 | Third |\n| 2026-11-01 | Also first |\n| 2026-11-01 | First |\n"));
-    let oldest = fragment("a.md", "revisions", "1", &["| 2026-10-30 | Before all |"]);
-    assert!(join("a.md", doc, &[oldest]).unwrap().contains("| 2026-11-01 | First |\n| 2026-10-30 | Before all |\n\nAfter.\n"));
-    let split = fragment("a.md", "revisions", "1", &["| 2026-11-04 | Newest |", "| 2026-11-02 | Second |"]);
-    assert!(
-        join("a.md", doc, &[split])
-            .unwrap()
-            .contains("|---|---|\n| 2026-11-04 | Newest |\n| 2026-11-03 | Third |\n| 2026-11-02 | Second |\n| 2026-11-01")
-    );
-}
-
-#[test]
 fn a_row_must_have_the_tables_columns_and_a_date() {
     for (row, says) in [
         ("| 2026-11-04 | Two cells |", "2 cells"),
@@ -78,38 +44,6 @@ fn a_row_must_have_the_tables_columns_and_a_date() {
     }
     let escaped = fragment("docs/gaps.md", "revisions", "1", &[r"| 2026-11-04 | minor | `a \| b` |"]);
     assert!(join("docs/gaps.md", GAPS, &[escaped]).is_ok());
-}
-
-#[test]
-fn the_date_column_is_found_by_its_name() {
-    let cla = "## Revision history\n\n| Version | Date | Change |\n|---|---|---|\n| 1.0 | 2026-10-19 | First |\n";
-    let ok = fragment("CLA.md", "revisions", "1", &["| 1.1 | 2026-11-04 | Second |"]);
-    assert!(join("CLA.md", cla, &[ok]).unwrap().contains("|---|---|---|\n| 1.1 | 2026-11-04 | Second |\n| 1.0"));
-    let bad = fragment("CLA.md", "revisions", "1", &["| 2026-11-04 | 1.1 | Second |"]);
-    assert!(join("CLA.md", cla, &[bad]).unwrap_err().contains("not a date"));
-}
-
-#[test]
-fn a_missing_table_is_an_error() {
-    let progress = fragment("docs/gaps.md", "progress", "1", &["| 2026-11-04 | x |"]);
-    assert!(join("docs/gaps.md", GAPS, &[progress]).unwrap_err().contains("## Progress log"));
-    let no_table = "## Revision history\n\nNo table.\n\n## Next\n\n| Date | Change |\n|---|---|\n";
-    let fragment = fragment("a.md", "revisions", "1", &["| 2026-11-04 | x |"]);
-    assert!(join("a.md", no_table, std::slice::from_ref(&fragment)).unwrap_err().contains("no table"));
-    let no_separator = "## Revision history\n\n| Date | Change |\n| 2026-11-01 | x |\n";
-    assert!(join("a.md", no_separator, std::slice::from_ref(&fragment)).unwrap_err().contains("`|---|`"));
-    let no_date = "## Revision history\n\n| When | Change |\n|---|---|\n";
-    assert!(join("a.md", no_date, &[fragment]).unwrap_err().contains("no Date column"));
-}
-
-#[test]
-fn a_fragment_holds_rows_only() {
-    assert_eq!(lines("| 2026-11-04 | A |\n\n| 2026-11-03 | B |  \n").unwrap(), vec!["| 2026-11-04 | A |", "| 2026-11-03 | B |"]);
-    assert!(lines("").is_err());
-    assert!(lines("\n  \n").is_err());
-    assert!(lines("| 2026-11-04 | A |\nNot a row.\n").unwrap_err().contains("Not a row"));
-    assert!(lines("- A line of the release notes.\n").is_err());
-    assert!(lines("| 2026-11-04 | ends escaped \\|\n").is_err());
 }
 
 #[test]

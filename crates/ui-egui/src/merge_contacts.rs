@@ -405,7 +405,3 @@ fn summary(c: &Contact) -> String {
     let phones = c.phones.iter().map(|p| p.value.trim()).filter(|p| !p.is_empty()).take(2);
     emails.chain(phones).chain(std::iter::once(c.company.trim()).filter(|s| !s.is_empty())).collect::<Vec<_>>().join(" · ")
 }
-
-#[cfg(test)]
-#[path = "merge_contacts_tests.rs"]
-mod merge_contacts_tests;

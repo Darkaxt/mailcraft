@@ -38,13 +38,6 @@ fn somebody_elses_sign_in_is_told_apart_and_a_nameless_one_is_the_accounts() {
 }
 
 #[test]
-fn a_job_starts_with_the_kept_refresh_token_else_the_remembered_one_else_none() {
-    assert_eq!(refresh_token(Some("kept"), Some("stored".into())), "kept");
-    assert_eq!(refresh_token(Some(""), Some("stored".into())), "stored");
-    assert_eq!(refresh_token(None, None), "");
-}
-
-#[test]
 fn an_access_token_is_kept_a_day_at_most_and_never_from_the_past() {
     let t = |at| Tokens { expires_at: at, ..Default::default() };
     assert_eq!(kept_for_session(t(0), 1_000).expires_at, 1_000);

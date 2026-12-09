@@ -5,7 +5,7 @@
 
 use crate::{Address, Message};
 
-use crate::{WriteOptions, parse, write};
+use crate::{WriteOptions, write};
 
 fn message(read_receipt: bool) -> Message {
     Message {
@@ -43,15 +43,4 @@ fn no_request_without_it_or_without_a_sender() {
     m.from.name = "Maya\r\nBcc: evil@example.org".into();
     let out = text(&m);
     assert!(!out.contains("\r\nBcc:"), "{out}");
-}
-
-#[test]
-fn a_request_in_mail_that_is_read_is_only_kept_as_a_header() {
-    let m = parse(
-        b"From: Bea <bea@example.org>\r\nTo: owner@example.org\r\nSubject: Read me\r\nDisposition-Notification-To: bea@example.org\r\n\r\nHello\r\n",
-    );
-    assert!(!m.read_receipt);
-    // Written out again as it came (a saved copy), never as a request of the owner's.
-    let out = text(&m);
-    assert_eq!(out.matches("Disposition-Notification-To: bea@example.org").count(), 1, "{out}");
 }

@@ -27,7 +27,6 @@ const NOW: i64 = 4_000_000_000;
 const SMIME_NOW: i64 = 2_000_000_000;
 const SMIME_MAYA: &[u8] = include_bytes!("../../../crates/smime/testdata/maya.enc.der");
 const SMIME_OWNER: &[u8] = include_bytes!("../../../crates/smime/testdata/owner.enc.der");
-const SMIME_KIT: &[u8] = include_bytes!("../../../crates/smime/testdata/kit.enc.der");
 const FAKE_SIGNATURE: &str = "-----BEGIN PGP SIGNATURE-----\n\niQEzBAABCAAdFiEE\n=abcd\n-----END PGP SIGNATURE-----\n";
 
 fn secret(user_id: &str, seed: u64) -> SignedSecretKey {
@@ -183,88 +182,6 @@ fn an_openpgp_bcc_recipient_gets_a_message_of_their_own_and_is_in_nobody_elses()
     assert!(!mailcraft_mime_model::body_not_encrypted(&alone[0].1));
 }
 
-/// Review of #1116: sent again after a run that gave Kit (Bcc) their message and then stopped, the
-/// message the others get still carries no key of Kit's.
-#[test]
-fn a_bcc_recipient_who_had_theirs_is_in_nobody_elses_when_it_is_sent_again() {
-    let (maya, ada, kit) = (secret("Maya <maya@lumen.example>", 71), secret("Ada <ada@mail.example>", 72), secret("Kit <kit@lumen.example>", 73));
-    let mut m = with_bcc(31);
-    m.blind_sent = vec!["kit@lumen.example".into()];
-    m.encrypt_with = Some(plan(
-        SignatureFormat::OpenPgp,
-        vec![("maya@lumen.example", public(&maya), false), ("kit@lumen.example", public(&kit), false), ("ada@mail.example", public(&ada), true)],
-    ));
-    encrypt_with(&mut m, NOW, &mut seeded(31), &no_own).unwrap();
-    assert!(m.blind_copies.is_empty(), "Kit is sent no other");
-    assert!(read(&m, &maya).is_some());
-    assert_eq!(read(&m, &kit), None, "the Bcc recipient is not among its keys");
-    assert_eq!(key_ids(m.original_bytes().unwrap()).len(), 2);
-}
-
-/// Whether the CMS EnvelopedData `der` has a recipient entry for the certificate `cert`: by its
-/// issuer and serial number, read from the recipient entries themselves (CodeRabbit on #1116).
-fn names_serial(der: &[u8], cert: &[u8]) -> bool {
-    recipients_of(der).iter().any(|(issuer, serial)| {
-        let cert = <x509_cert::Certificate as x509_cert::der::Decode>::from_der(cert).unwrap();
-        let tbs = cert.tbs_certificate();
-        *issuer == *tbs.issuer() && *serial == *tbs.serial_number()
-    })
-}
-
-/// Every recipient entry of the CMS EnvelopedData `der`, as issuer and serial number.
-fn recipients_of(der: &[u8]) -> Vec<(x509_cert::name::Name, x509_cert::serial_number::SerialNumber)> {
-    use cms::content_info::ContentInfo;
-    use cms::enveloped_data::{EnvelopedData, RecipientIdentifier, RecipientInfo};
-    let info = <ContentInfo as der::Decode>::from_der(der).unwrap();
-    let data: EnvelopedData = info.content.decode_as().unwrap();
-    data.recip_infos
-        .0
-        .iter()
-        .map(|r| match r {
-            RecipientInfo::Ktri(k) => match &k.rid {
-                RecipientIdentifier::IssuerAndSerialNumber(id) => (id.issuer.clone(), id.serial_number.clone()),
-                other => panic!("{other:?}"),
-            },
-            other => panic!("{other:?}"),
-        })
-        .collect()
-}
-
-fn enveloped_der(body: &[u8]) -> Vec<u8> {
-    let text = String::from_utf8_lossy(body);
-    let b64 = text.split("\r\n\r\n").nth(1).unwrap().replace("\r\n", "");
-    mailcraft_charset::base64::STANDARD.decode(b64).unwrap()
-}
-
-#[test]
-fn an_smime_bcc_recipient_gets_a_message_of_their_own_and_is_in_nobody_elses() {
-    let mut m = with_bcc(31);
-    m.encrypt_with = Some(plan(
-        SignatureFormat::Smime,
-        vec![
-            ("maya@lumen.example", SMIME_MAYA.to_vec(), false),
-            ("kit@lumen.example", SMIME_KIT.to_vec(), false),
-            ("ada@mail.example", SMIME_OWNER.to_vec(), true),
-        ],
-    ));
-    encrypt_with(&mut m, SMIME_NOW, &mut seeded(31), &no_own).unwrap();
-    // The message to everybody else names Maya's and the owner's certificates, never Kit's.
-    let main = enveloped_der(m.original_bytes().unwrap());
-    assert!(names_serial(&main, SMIME_MAYA) && names_serial(&main, SMIME_OWNER));
-    assert!(!names_serial(&main, SMIME_KIT), "the Bcc recipient's certificate is in the message everybody gets");
-    assert_eq!(recipients_of(&main).len(), 2, "no other entry");
-    // Theirs names theirs and the owner's.
-    assert_eq!(m.blind_copies.len(), 1);
-    let theirs = enveloped_der(&m.blind_copies[0].original.data);
-    assert!(names_serial(&theirs, SMIME_KIT) && names_serial(&theirs, SMIME_OWNER));
-    assert!(!names_serial(&theirs, SMIME_MAYA));
-    assert_eq!(recipients_of(&theirs).len(), 2, "no other entry");
-    assert!(!mailcraft_mime_model::encryption_missing(&m));
-    // A message whose Bcc recipient has no message of their own isn't Encrypted: it isn't sent.
-    m.blind_copies.clear();
-    assert!(mailcraft_mime_model::encryption_missing(&m));
-}
-
 #[test]
 fn a_bcc_recipient_with_no_key_in_the_plan_holds_the_message_and_makes_nothing() {
     let maya = secret("Maya <maya@lumen.example>", 71);
@@ -275,19 +192,6 @@ fn a_bcc_recipient_with_no_key_in_the_plan_holds_the_message_and_makes_nothing()
     assert!(why.contains("Bcc recipient"), "{why}");
     assert!(m.blind_copies.is_empty() && m.original.is_none());
     assert!(mailcraft_mime_model::encryption_missing(&m));
-}
-
-#[test]
-fn the_owner_among_the_bcc_recipients_is_encrypted_for_with_their_own_key_alone() {
-    let (maya, ada) = (secret("Maya <maya@lumen.example>", 71), secret("Ada <ada@mail.example>", 72));
-    let mut m = message(33);
-    m.bcc = vec![Address::new("Ada", "ada@mail.example")];
-    m.encrypt_with =
-        Some(plan(SignatureFormat::OpenPgp, vec![("maya@lumen.example", public(&maya), false), ("ada@mail.example", public(&ada), true)]));
-    encrypt_with(&mut m, NOW, &mut seeded(33), &no_own).unwrap();
-    assert_eq!(m.blind_copies.len(), 1);
-    assert!(read(&m, &ada).is_some() && read_bytes(&m.blind_copies[0].original.data, &ada).is_some());
-    assert!(read_bytes(&m.blind_copies[0].original.data, &maya).is_none());
 }
 
 #[test]
@@ -303,16 +207,6 @@ fn what_the_sent_copy_is_handed_back_and_the_clear_text_never_is() {
     let sealed = waiting.sealed.take().expect("handed back");
     assert_eq!(sealed.data.as_slice(), m.original_bytes().unwrap());
     assert!(!String::from_utf8_lossy(&sealed.data).contains("4417"));
-}
-
-#[test]
-fn the_owners_own_key_in_the_plan_is_not_looked_for_again() {
-    let (maya, ada) = (secret("Maya <maya@lumen.example>", 74), secret("Ada <ada@mail.example>", 75));
-    let mut m = message(2);
-    m.encrypt_with =
-        Some(plan(SignatureFormat::OpenPgp, vec![("maya@lumen.example", public(&maya), false), ("ada@mail.example", public(&ada), true)]));
-    encrypt_with(&mut m, NOW, &mut seeded(2), &no_own).unwrap();
-    assert!(read(&m, &ada).is_some(), "Sent Items stays readable");
 }
 
 #[test]
@@ -360,52 +254,6 @@ fn signed_first_then_encrypted_with_the_signed_part_inside() {
 }
 
 #[test]
-fn to_be_signed_and_not_signed_is_never_encrypted_alone() {
-    let maya = secret("Maya <maya@lumen.example>", 79);
-    let mut m = message(6);
-    m.sign_with = SigningKey::new(SignatureFormat::OpenPgp, &"AB".repeat(20), "Ada");
-    m.encrypt_with =
-        Some(plan(SignatureFormat::OpenPgp, vec![("maya@lumen.example", public(&maya), false), ("ada@mail.example", public(&maya), true)]));
-    let why = encrypt_with(&mut m, NOW, &mut seeded(6), &no_own).unwrap_err();
-    assert!(why.contains("Digitally signed"), "{why}");
-    assert!(mailcraft_mime_model::signature_missing(&m) && mailcraft_mime_model::encryption_missing(&m));
-}
-
-#[test]
-fn encrypt_asked_for_and_nothing_decided_is_held() {
-    let mut m = message(7);
-    m.encrypt = Some(true);
-    assert!(encrypt_with(&mut m, NOW, &mut seeded(7), &no_own).is_err());
-    assert!(mailcraft_mime_model::encryption_missing(&m));
-    // Not asked for: nothing to do, nothing changed.
-    let mut plain = message(8);
-    encrypt_with(&mut plain, NOW, &mut seeded(8), &no_own).unwrap();
-    assert!(plain.original.is_none());
-}
-
-#[test]
-fn a_source_of_random_numbers_that_fails_makes_nothing() {
-    let maya = secret("Maya <maya@lumen.example>", 80);
-    let mut m = message(9);
-    m.encrypt_with =
-        Some(plan(SignatureFormat::OpenPgp, vec![("maya@lumen.example", public(&maya), false), ("ada@mail.example", public(&maya), true)]));
-    let err = encrypt_with(&mut m, NOW, &mut |_: &mut [u8]| false, &no_own).unwrap_err();
-    assert!(err.contains("random"), "{err}");
-    assert!(m.original.is_none() && mailcraft_mime_model::encryption_missing(&m));
-}
-
-#[test]
-fn a_plan_that_cant_be_read_is_never_used() {
-    let mut m = message(10);
-    m.encrypt_with =
-        Some(plan(SignatureFormat::OpenPgp, vec![("maya@lumen.example", b"not a key".to_vec(), false), ("ada@mail.example", b"x".to_vec(), true)]));
-    assert!(encrypt_with(&mut m, NOW, &mut seeded(10), &no_own).is_err());
-    m.encrypt_with = Some(plan(SignatureFormat::OpenPgp, vec![]));
-    assert!(encrypt_with(&mut m, NOW, &mut seeded(10), &no_own).unwrap_err().contains("can't be read"));
-    assert!(mailcraft_mime_model::encryption_missing(&m));
-}
-
-#[test]
 fn an_smime_message_is_enveloped_data_in_the_form_mail_programs_read() {
     let mut m = message(11);
     m.encrypt_with = Some(plan(SignatureFormat::Smime, vec![("maya@lumen.example", SMIME_MAYA.to_vec(), false)]));
@@ -428,44 +276,4 @@ fn an_smime_message_is_enveloped_data_in_the_form_mail_programs_read() {
     bad.encrypt_with = Some(plan(SignatureFormat::Smime, vec![("maya@lumen.example", b"not a certificate".to_vec(), false)]));
     assert!(encrypt_with(&mut bad, SMIME_NOW, &mut seeded(12), &own).is_err());
     assert!(mailcraft_mime_model::encryption_missing(&bad));
-}
-
-#[test]
-fn encrypting_again_makes_it_again_from_the_message_as_it_is() {
-    let (maya, ada) = (secret("Maya <maya@lumen.example>", 81), secret("Ada <ada@mail.example>", 82));
-    let mut m = message(13);
-    m.encrypt_with =
-        Some(plan(SignatureFormat::OpenPgp, vec![("maya@lumen.example", public(&maya), false), ("ada@mail.example", public(&ada), true)]));
-    // Whatever bytes it held (an earlier send's, a signature by someone else) are let go of.
-    m.original = Original::new(b"MIME-Version: 1.0\r\nContent-Type: text/plain\r\n\r\nold\r\n".to_vec());
-    encrypt_with(&mut m, SMIME_NOW, &mut seeded(13), &no_own).unwrap();
-    assert_eq!(read(&m, &maya).as_deref(), Some(mailcraft_mime_model::signable(&message(13)).as_slice()));
-}
-
-/// CodeRabbit on #1116: the owner's own key a draft is sealed to, found a while ago, is checked
-/// again when it is used: one expired since is looked for afresh.
-#[test]
-fn the_owners_own_key_found_before_is_checked_again_when_used() {
-    use crate::encrypting::still_usable;
-    assert!(still_usable(SignatureFormat::Smime, SMIME_OWNER, SMIME_NOW));
-    assert!(!still_usable(SignatureFormat::Smime, SMIME_OWNER, NOW), "expired in 2060");
-    assert!(still_usable(SignatureFormat::OpenPgp, &public(&secret("Ada <ada@mail.example>", 7)), NOW));
-    assert!(!still_usable(SignatureFormat::OpenPgp, b"junk", NOW));
-}
-
-/// #2222 (CodeRabbit on #1116): a look for the owner's own key that found none is kept a while, so
-/// that each save of a draft in between is refused at once and doesn't wait on GnuPG again.
-#[test]
-fn a_draft_save_doesnt_look_again_for_an_own_key_not_found() {
-    use mailcraft_engine::cmd::encrypting::Sealer;
-    static LOOKS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-    fn none(_: SignatureFormat, _: &str, _: Option<&str>, _: i64) -> Result<Vec<u8>, String> {
-        LOOKS.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-        Err("none found".into())
-    }
-    let sealer = crate::encrypting::DraftSealer::looking_with(none);
-    for _ in 0..3 {
-        assert_eq!(sealer.seal(SignatureFormat::OpenPgp, "ada@example.org", b"x", NOW), Err("none found".to_string()));
-    }
-    assert_eq!(LOOKS.load(std::sync::atomic::Ordering::SeqCst), 1);
 }

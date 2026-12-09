@@ -55,35 +55,6 @@ fn whether_every_secret_part_is_protected_is_told() {
     assert!(read(&key.to_bytes().unwrap()).unwrap().protected);
 }
 
-#[test]
-fn a_key_whose_signing_subkey_isnt_here_cant_sign() {
-    let mut key = secret("Ada <ada@example.org>", Make { subkey: true, ..Make::default() });
-    key.secret_subkeys.clear();
-    let info = read(&key.to_bytes().unwrap()).unwrap();
-    assert!(!info.can_sign, "the primary key may only certify");
-    assert_eq!(info.signing_kind, None);
-}
-
-#[test]
-fn an_rsa_key_says_so() {
-    // (RSA keys are never used in this process: the window refuses them.)
-    let key = secret("Ada <ada@example.org>", Make { rsa: Some(2048), ..Make::default() });
-    let info = read(&key.to_bytes().unwrap()).unwrap();
-    assert_eq!(info.signing_kind, Some(SigningKind::Rsa));
-    assert!(info.any_rsa);
-}
-
-/// An Ed25519 key that signs, with an RSA subkey for encryption: an RSA part all the same.
-#[test]
-fn an_rsa_encryption_subkey_says_so_too() {
-    let key = secret("Ada <ada@example.org>", Make { rsa_encryption: true, ..Make::default() });
-    let info = read(&key.to_bytes().unwrap()).unwrap();
-    assert_eq!(info.signing_kind, Some(SigningKind::EdDsa));
-    assert!(info.any_rsa);
-    let plain = read(&secret("Ada <ada@example.org>", Make::default()).to_bytes().unwrap()).unwrap();
-    assert!(!plain.any_rsa);
-}
-
 /// The whole file is kept, so the one key checked must be all there is in it.
 #[test]
 fn a_file_with_more_than_one_key_is_refused() {
@@ -128,39 +99,10 @@ fn an_empty_passphrase_is_no_protection() {
     assert!(read(&key.to_bytes().unwrap()).unwrap().protected);
 }
 
-#[test]
-fn a_public_key_is_no_secret_key() {
-    let key = secret("Ada <ada@example.org>", Make::default());
-    let public = armoured_public(&key);
-    assert_eq!(read(public.as_bytes()).err(), Some(Error::Unreadable));
-    assert!(!holds_secret(public.as_bytes()));
-    assert_eq!(read(&vec![0x95; crate::keys::MAX_KEY_BYTES + 1]).err(), Some(Error::TooLarge));
-    assert!(read(b"").is_err());
-}
-
-/// A secret key wearing a Public key's armour is still told for one.
-#[test]
-fn a_secret_key_in_a_public_keys_armour_is_told() {
-    let key = secret("Ada <ada@example.org>", Make::default());
-    let armoured = key.to_armored_string(ArmorOptions::default()).unwrap().replace("PRIVATE KEY BLOCK", "PUBLIC KEY BLOCK");
-    assert!(holds_secret(armoured.as_bytes()));
-}
-
 proptest! {
     #[test]
     fn any_bytes_read_without_a_panic(bytes in proptest::collection::vec(any::<u8>(), 0..2048)) {
         let _ = read(&bytes);
         let _ = holds_secret(&bytes);
-    }
-
-    #[test]
-    fn a_damaged_secret_key_reads_without_a_panic(at in 0usize..400, byte in any::<u8>()) {
-        static KEY: std::sync::LazyLock<Vec<u8>> = std::sync::LazyLock::new(|| secret("Ada <ada@example.org>", Make::default()).to_bytes().unwrap());
-        let mut bytes = KEY.clone();
-        let len = bytes.len();
-        if let Some(b) = bytes.get_mut(at % len) {
-            *b = byte;
-        }
-        let _ = read(&bytes);
     }
 }

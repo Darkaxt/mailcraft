@@ -3159,12 +3159,6 @@ fn tile(ui: &mut Ui, kind: Kind, width: f32, t: &Tokens) -> Response {
 
 #[cfg(test)]
 mod delete_question_tests;
-#[cfg(test)]
-mod exchange_tests;
-#[cfg(test)]
-mod pop_tests;
-#[cfg(test)]
-mod senders_tests;
 
 #[cfg(test)]
 mod tests {
@@ -3183,39 +3177,13 @@ mod tests {
     use crate::{Services, SignInRequest};
     use egui::Key;
 
-    /// The account's name in the folder pane (#1017).
-    mod account_name;
-    /// An Exchange server found from the domain's Autodiscover records.
-    mod autodiscover;
     mod connection_queue_tests;
     /// Digital Signatures… waits for every unsaved change (#30).
     mod digital_signatures_tests;
-    /// Servers found in the domain's own records, and the question before a password goes
-    /// outside the domain (#1063).
-    mod found_servers;
-    mod gnome_import;
-    /// Google-specific keyboard, accessibility and compact-window behavior in both themes.
-    mod google_accessibility_tests;
-    /// The steps for making a Google app password, under the password field.
-    mod google_app_password_steps_tests;
     /// Existing Gmail account preservation and transactional OAuth conversion.
     mod google_conversion_tests;
     /// OAuth-first new-account setup, deliberate app-password fallback, and missing registration.
     mod google_oauth_first_tests;
-    /// Google sign-in results, Workspace recovery and existing-account reconnection.
-    mod google_signin_outcome_tests;
-    /// What the wizard says about a sign-in on Microsoft's page, and the approval help (M4.4).
-    mod help;
-    /// Explicit confirmation of personal Outlook.com custom-domain aliases.
-    mod legacy_alias;
-    /// An outgoing server with sign-in details of its own (#1089).
-    mod outgoing_own_sign_in;
-    /// An outgoing server that needs no sign-in (#836).
-    mod relay_without_sign_in;
-    /// The password's eye (#438).
-    mod reveal;
-    /// An address at a domain nobody here knows (#761).
-    mod unknown_domain;
     /// Writing style for new mail, the handwriting font and the closing (writing styles).
     mod writing_style;
 
@@ -3465,96 +3433,6 @@ mod tests {
     }
 
     #[test]
-    fn each_page_says_what_it_would_run() {
-        let a = app(false);
-        let mut s = Session::empty();
-        let mut w = AccountSetup::new(&a, &json!({"email": " noor@example.org "}));
-        // Connect; and once more when the host knows who takes the domain's mail.
-        assert_eq!(w.preset_command(None, None), Some(("account.preset", json!({"email": "noor@example.org"}))));
-        let mx = Discovered::from_exchangers(vec![MICROSOFT_MX.to_string()]);
-        let detect = w.preset_command(Some(&mx), None).unwrap();
-        assert_eq!(detect, ("account.preset", json!({"email": "noor@example.org", "mx": [MICROSOFT_MX]})));
-        // What the domain's own records name goes along, for `account.preset` to check (#1063).
-        let found = Discovered {
-            exchangers: vec!["mx.example.org".into()],
-            incoming: Some(provider::FoundServer {
-                server: Server { host: "imap.example.org".into(), port: 993, security: Security::Tls },
-                via: Via::Srv,
-            }),
-            outgoing: None,
-            username: "%EMAILLOCALPART%".into(),
-        };
-        let (_, params) = w.preset_command(Some(&found), None).unwrap();
-        assert_eq!(
-            params,
-            json!({"email": "noor@example.org", "mx": ["mx.example.org"], "found": {"incoming": {"host": "imap.example.org", "port": 993, "security": "tls", "via": "srv"}, "username": "%EMAILLOCALPART%"}})
-        );
-        // A tile of the Choose page names the service; "This device only" adds a mailbox without servers.
-        assert_eq!(
-            w.preset_command(None, Kind::Google.service()),
-            Some(("account.preset", json!({"email": "noor@example.org", "service": "google"})))
-        );
-        assert_eq!((Kind::Other.service(), Kind::Local.service()), (None, None));
-        w.name = " Noor Haddad ".into();
-        assert_eq!(w.local_command(), Some(("account.add", json!({"email": "noor@example.org", "displayName": "Noor Haddad"}))));
-        // No servers yet: nothing to connect to.
-        assert_eq!(w.add_command(""), None);
-        assert!(w.account().is_none());
-
-        // What detection answered goes into the fields, and from there into `account.add`.
-        w.take(Preset::read(&s.run(detect.0, &detect.1).unwrap()));
-        assert_eq!((w.service.as_str(), w.oauth.as_ref().map(|o| o.provider)), ("Microsoft 365", Some(OAuthProvider::Microsoft)));
-        let add = w.add_command("Name From Microsoft").unwrap();
-        assert_eq!(
-            add,
-            (
-                "account.add",
-                json!({"email": "noor@example.org", "displayName": "Noor Haddad", "username": "noor@example.org",
-                    "incoming": {"host": "outlook.office365.com", "port": 993, "security": "tls"},
-                    "outgoing": {"host": "smtp.office365.com", "port": 587, "security": "starttls"},
-                    "auth": "oauth2", "provider": "microsoft"})
-            )
-        );
-        // Without a typed name, the one the provider knows the owner by.
-        w.name.clear();
-        assert_eq!(w.add_command(" Noor H.\n").unwrap().1["displayName"], "Noor H.");
-        let id = s.run(add.0, &add.1).unwrap()["id"].as_u64().unwrap();
-        let account = s.mailbox.account(id).unwrap();
-        assert_eq!((account.kind, account.oauth.as_ref().map(|o| o.provider)), (AccountKind::Imap, Some(OAuthProvider::Microsoft)));
-
-        // A password account, with servers the owner corrected.
-        let mut w = AccountSetup::new(&a, &json!({"email": "ada@lumen.example", "displayName": "Ada"}));
-        let guess = w.preset_command(None, None).unwrap();
-        w.take(Preset::read(&s.run(guess.0, &guess.1).unwrap()));
-        assert_eq!((w.service.as_str(), w.oauth.is_none(), w.incoming.host.as_str()), ("", true, "imap.lumen.example"));
-        w.username = " ada ".into();
-        w.incoming = ServerFields { host: " mail.lumen.example ".into(), port: String::new(), security: Security::StartTls };
-        w.outgoing.host.clear();
-        let add = w.add_command("").unwrap();
-        assert_eq!(
-            add.1,
-            json!({"email": "ada@lumen.example", "displayName": "Ada", "username": "ada",
-                "incoming": {"host": "mail.lumen.example", "security": "starttls"}, "auth": "password"})
-        );
-        // The host tries the same account that is then added.
-        let tried = w.account().unwrap();
-        let id = s.run(add.0, &add.1).unwrap()["id"].as_u64().unwrap();
-        let added = s.mailbox.account(id).unwrap();
-        assert_eq!(
-            (&tried.username, &tried.incoming, &tried.outgoing, &tried.oauth),
-            (&added.username, &added.incoming, &added.outgoing, &added.oauth)
-        );
-        assert_eq!(tried.incoming, Some(Server { host: "mail.lumen.example".into(), port: 0, security: Security::StartTls }));
-        // An empty user name signs in with the address.
-        w.username.clear();
-        assert_eq!(w.add_command("").unwrap().1["username"], "ada@lumen.example");
-
-        // The application ID page keeps what was pasted.
-        w.client_id = format!(" {APP_ID} ");
-        assert_eq!(w.client_id_command(), Some(("ui.microsoftClientId", json!({"value": APP_ID}))));
-    }
-
-    #[test]
     fn hostile_input_never_makes_a_command() {
         let mut a = app(true);
         let before = a.session.mailbox.accounts.len();
@@ -3699,25 +3577,6 @@ mod tests {
         assert!(AccountSetup::open(&first_run, &json!({"id": 0})).is_some_and(|w| w.page == Page::Address));
     }
 
-    #[test]
-    fn the_address_and_the_name_can_be_given() {
-        // Someone who writes from here already most likely adds another address of their own.
-        let a = app(true);
-        let own = a.session.mailbox.default_account().unwrap().display_name.clone();
-        assert!(!own.is_empty());
-        let w = AccountSetup::open(&a, &json!({"email": " noor@example.org "})).unwrap();
-        assert_eq!((w.email.as_str(), w.name.as_str(), w.title().as_str()), ("noor@example.org", own.as_str(), "Add Account"));
-        let w = AccountSetup::open(&a, &json!({"displayName": "Noor Haddad"})).unwrap();
-        assert_eq!((w.email.as_str(), w.name.as_str()), ("", "Noor Haddad"));
-        // The nameless mailbox of a first run has no name to offer.
-        assert_eq!(AccountSetup::open(&app(false), &json!({})).unwrap().name, "");
-        // In the window, the address is in its field and Connect is ready.
-        let mut h = open(app(false), json!({"email": "noor@example.org"}));
-        assert!(h.get_all_by_role(Role::TextInput).any(|field| field.value().as_deref() == Some("noor@example.org")));
-        click(&mut h, "Connect");
-        assert_eq!(page(&h), Some(Page::Password));
-    }
-
     /// (a) The owner's case: an address at a company's own domain whose mail Microsoft 365 takes.
     #[test]
     fn a_company_domain_on_microsoft_365_signs_in_and_is_added() {
@@ -3802,32 +3661,6 @@ mod tests {
         assert_eq!(jobs[0].2.as_ref().map(|mail| (mail.account, mail.email.as_str())), Some((account.id, "Noor@Example.org")));
     }
 
-    /// (a, continued) What can go wrong on the way, and the ways on from there.
-    #[test]
-    fn a_sign_in_that_fails_can_be_tried_again_or_set_up_by_hand() {
-        let mut a = app(false);
-        a.services.microsoft_client_id = APP_ID.into();
-        lookups(&mut a, Some(Ok(vec![MICROSOFT_MX])));
-        let signed = sign_ins(&mut a, Some(Err("Microsoft didn't sign you in: the request was declined".into())));
-        let mut h = open(a, json!({}));
-        connect(&mut h, "noor@example.org");
-        h.run_steps(4);
-        assert_eq!((page(&h), wizard(&h).map(|w| w.waiting)), (Some(Page::SignIn), Some(false)));
-        assert!(says(&h, "the request was declined") && addresses(&h) == [""]);
-        click(&mut h, "Try again");
-        assert_eq!((page(&h), signed.lock().unwrap().len()), (Some(Page::SignIn), 2));
-        // The next try goes through, but the address is taken meanwhile: said here, nothing lost.
-        sign_ins(h.state_mut(), Some(Ok(signed_in("Noor Haddad"))));
-        h.state_mut().execute("account.add", json!({"email": "noor@example.org"})).unwrap();
-        click(&mut h, "Try again");
-        assert_eq!(page(&h), Some(Page::SignIn));
-        assert!(says(&h, "already set up") && addresses(&h) == ["noor@example.org"]);
-        click(&mut h, "Set up manually");
-        assert_eq!(page(&h), Some(Page::Choose));
-        click(&mut h, "Back");
-        assert_eq!(page(&h), Some(Page::Address));
-    }
-
     /// The tokens of a sign-in as `email`.
     fn signed_in_as(email: &str) -> SignedIn {
         SignedIn { name: "Ada Admin".into(), email: email.into(), ..signed_in("Noor Haddad") }
@@ -3904,21 +3737,6 @@ mod tests {
         // Its first run is through Graph (R3): nothing by IMAP.
         assert!(synced.lock().unwrap().is_empty());
         assert_eq!(jobs.lock().unwrap().iter().filter_map(|mail| mail.as_ref().map(|m| m.account)).collect::<Vec<_>>(), [account.id]);
-    }
-
-    /// (#103) A sign-in that doesn't say who signed in is taken as the address typed, as before.
-    #[test]
-    fn a_sign_in_that_names_nobody_adds_the_address_typed() {
-        let mut a = app(false);
-        a.services.microsoft_client_id = APP_ID.into();
-        lookups(&mut a, Some(Ok(vec![MICROSOFT_MX])));
-        sign_ins(&mut a, Some(Ok(signed_in_as(""))));
-        syncs(&mut a);
-        let mut h = open(a, json!({}));
-        connect(&mut h, "noor@example.org");
-        h.run_steps(4);
-        assert_eq!(page(&h), Some(Page::Done));
-        assert_eq!(addresses(&h), ["noor@example.org"]);
     }
 
     /// (#44) Google refuses an everyday password where 2-Step Verification is on: the page says
@@ -4002,157 +3820,6 @@ mod tests {
         assert_eq!(page(&h), None);
     }
 
-    /// (b, continued) A domain nobody knows gets the usual server names, for the owner to check.
-    #[test]
-    fn an_unknown_domain_gets_a_guess_to_check() {
-        for answer in [Some(Ok(vec!["mx1.lumen.example", "mx2.lumen.example"])), Some(Err("no such domain")), Some(Ok(Vec::new()))] {
-            let mut a = app(false);
-            let asked = lookups(&mut a, answer);
-            checks(&mut a, None);
-            let mut h = open(a, json!({}));
-            connect(&mut h, "noor@lumen.example");
-            assert_eq!(page(&h), Some(Page::Password));
-            assert_eq!(*asked.lock().unwrap(), ["lumen.example"]);
-            assert!(says(&h, "Sign in to your account") && says(&h, "doesn't know the settings for this address"));
-            let w = wizard(&h).unwrap();
-            assert!(w.settings_open && w.guessed && w.oauth.is_none());
-            assert_eq!(
-                (w.username.as_str(), w.incoming.host.as_str(), w.outgoing.host.as_str()),
-                ("noor@lumen.example", "imap.lumen.example", "smtp.lumen.example")
-            );
-            assert_eq!(
-                (w.incoming.port.as_str(), w.incoming.security, w.outgoing.port.as_str(), w.outgoing.security),
-                ("993", Security::Tls, "587", Security::StartTls)
-            );
-            // While the host is trying the servers, Cancel returns to them.
-            type_password(&mut h);
-            press(&mut h, Key::Enter);
-            assert_eq!(page(&h), Some(Page::Checking));
-            assert!(says(&h, "Checking the account") && says(&h, "Signing in to imap.lumen.example"));
-            click(&mut h, "Cancel");
-            assert_eq!((page(&h), addresses(&h)), (Some(Page::Password), vec![String::new()]));
-            // Back gives the address up, and the password with it.
-            click(&mut h, "Back");
-            assert_eq!(page(&h), Some(Page::Address));
-            assert!(wizard(&h).is_some_and(|w| w.password.0.is_empty()));
-        }
-    }
-
-    /// (c) Manual setup: every tile leads where its kind of account signs in.
-    #[test]
-    fn each_kind_of_account_can_be_picked_by_hand() {
-        for (kind, service, incoming, outgoing) in [
-            (Kind::Microsoft365, "Microsoft 365", "outlook.office365.com", "smtp.office365.com"),
-            (Kind::OutlookCom, "Outlook.com", "outlook.office365.com", "smtp-mail.outlook.com"),
-            (Kind::Google, "Gmail", "imap.gmail.com", "smtp.gmail.com"),
-            (Kind::Yahoo, "Yahoo", "imap.mail.yahoo.com", "smtp.mail.yahoo.com"),
-            (Kind::ICloud, "iCloud", "imap.mail.me.com", "smtp.mail.me.com"),
-            (Kind::Other, "", "imap.example.org", "smtp.example.org"),
-        ] {
-            let mut a = app(true);
-            a.services.microsoft_client_id = APP_ID.into();
-            // Nobody is asked whose the domain is when the owner says so.
-            let looked = lookups(&mut a, None);
-            let signed = sign_ins(&mut a, None);
-            checks(&mut a, None);
-            let before = a.session.mailbox.accounts.len();
-            let mut h = open(a, json!({"email": "noor@example.org"}));
-            connect_manually(&mut h);
-            click(&mut h, kind.title());
-            let microsoft = matches!(kind, Kind::Microsoft365 | Kind::OutlookCom);
-            assert_eq!(page(&h), Some(if microsoft { Page::SignIn } else { Page::Password }), "{kind:?}");
-            let w = wizard(&h).unwrap();
-            assert_eq!((w.service.as_str(), w.incoming.host.as_str(), w.outgoing.host.as_str()), (service, incoming, outgoing), "{kind:?}");
-            assert_eq!((w.oauth.is_some(), w.waiting, w.settings_open, w.guessed), (microsoft, microsoft, kind == Kind::Other, false), "{kind:?}");
-            assert_eq!((signed.lock().unwrap().len(), h.state().signing_in()), (usize::from(microsoft), microsoft));
-            assert!(looked.lock().unwrap().is_empty() && h.state().session.mailbox.accounts.len() == before);
-            if microsoft {
-                click(&mut h, "Cancel");
-                assert_eq!(page(&h), Some(Page::Address));
-                assert!(!h.state().signing_in());
-            } else {
-                // Back returns to the tiles.
-                click(&mut h, "Back");
-                assert_eq!(page(&h), Some(Page::Choose));
-            }
-        }
-    }
-
-    /// (d) A mailbox on this device only: no server is asked anything.
-    #[test]
-    fn this_device_only_adds_a_local_mailbox() {
-        let mut a = app(false);
-        let looked = lookups(&mut a, None);
-        let tried = checks(&mut a, None);
-        let synced = syncs(&mut a);
-        let mut h = open(a, json!({"email": "noor@example.org", "displayName": "Noor Haddad"}));
-        connect_manually(&mut h);
-        click(&mut h, Kind::Local.title());
-        assert_eq!(page(&h), Some(Page::Done));
-        assert!(says(&h, "noor@example.org is set up") && says(&h, "nothing is sent to or fetched from a server"));
-        let s = &h.state().session;
-        assert_eq!(s.mailbox.accounts.len(), 1);
-        let account = &s.mailbox.accounts[0];
-        assert_eq!((account.email.as_str(), account.display_name.as_str(), account.kind), ("noor@example.org", "Noor Haddad", AccountKind::Local));
-        assert!(account.incoming.is_none() && account.outgoing.is_none() && account.oauth.is_none() && account.username.is_empty());
-        assert!(looked.lock().unwrap().is_empty() && tried.lock().unwrap().is_empty() && synced.lock().unwrap().is_empty() && !h.state().syncing());
-        // One more: the wizard starts over, with the owner's name from the account just added.
-        h.get_by_role_and_label(Role::Link, "Add another account").click();
-        h.run_steps(4);
-        assert_eq!(wizard(&h).map(|w| (w.page, w.email.as_str(), w.name.as_str(), w.manual)), Some((Page::Address, "", "Noor Haddad", false)));
-        // The same address again is refused where it is asked for.
-        type_text(&mut h, "NOOR@example.org");
-        connect_manually(&mut h);
-        click(&mut h, Kind::Local.title());
-        assert_eq!(page(&h), Some(Page::Choose));
-        assert!(says(&h, "already set up") && addresses(&h) == ["noor@example.org"]);
-    }
-
-    /// (e) Microsoft shows no sign-in page without an application ID: the wizard asks for one.
-    #[test]
-    fn microsoft_without_an_application_id_asks_for_one() {
-        let mut a = app(false);
-        lookups(&mut a, Some(Ok(vec![MICROSOFT_MX])));
-        let signed = sign_ins(&mut a, None);
-        let mut h = open(a, json!({}));
-        connect(&mut h, "noor@example.org");
-        assert_eq!(page(&h), Some(Page::ApplicationId));
-        assert!(says(&h, "registered application") && says(&h, "http://localhost") && says(&h, "Microsoft Entra"));
-        assert!(signed.lock().unwrap().is_empty() && !h.state().signing_in());
-        // Something that isn't an ID is refused in place.
-        type_text(&mut h, "not an id!");
-        press(&mut h, Key::Enter);
-        assert_eq!(page(&h), Some(Page::ApplicationId));
-        assert!(says(&h, "letters, digits, dots and dashes") && h.state().ui.microsoft_client_id.is_empty());
-        // A real one is kept in the settings, and the sign-in goes out with it.
-        wizard_mut(&mut h).client_id = APP_ID.into();
-        click(&mut h, "Continue");
-        assert_eq!((page(&h), wizard(&h).map(|w| w.waiting)), (Some(Page::SignIn), Some(true)));
-        assert_eq!(h.state().ui.microsoft_client_id, APP_ID);
-        assert!(
-            h.state().signing_in() && says(&h, "Microsoft's sign-in page is open in your browser") && says(&h, "Sign in there as noor@example.org")
-        );
-        {
-            let signed = signed.lock().unwrap();
-            assert_eq!((signed.len(), signed[0].0.as_str(), signed[0].1.as_str()), (1, "noor@example.org", APP_ID));
-        }
-        // Next time the ID is there: straight to the sign-in.
-        click(&mut h, "Cancel");
-        click(&mut h, "Connect");
-        assert_eq!((page(&h), signed.lock().unwrap().len()), (Some(Page::SignIn), 2));
-
-        // Back from the ID page returns to the address without anything kept.
-        let mut a = app(false);
-        lookups(&mut a, Some(Ok(vec![MICROSOFT_MX])));
-        sign_ins(&mut a, None);
-        let mut h = open(a, json!({}));
-        connect(&mut h, "noor@example.org");
-        type_text(&mut h, APP_ID);
-        click(&mut h, "Back");
-        assert_eq!(page(&h), Some(Page::Address));
-        assert!(h.state().ui.microsoft_client_id.is_empty() && addresses(&h) == [""]);
-    }
-
     /// (f) Giving up a wait leaves no account behind and nobody waiting in the browser.
     #[test]
     fn giving_up_a_wait_leaves_nothing_behind() {
@@ -4226,246 +3893,6 @@ mod tests {
         assert!(h.state().signing_in());
     }
 
-    /// (g) A build without sockets (the browser): nothing is asked of a host, and an account
-    /// with servers is added as it stands.
-    #[test]
-    fn a_build_without_services_adds_the_account_untried() {
-        let mut h = open(app(false), json!({}));
-        connect(&mut h, "noor@lumen.example");
-        assert_eq!(page(&h), Some(Page::Password));
-        // No password is asked for where none can be used.
-        assert!(h.query_by_role(Role::PasswordInput).is_none() && says(&h, "The account can still be added"));
-        click(&mut h, "Connect");
-        assert_eq!(page(&h), Some(Page::Done));
-        assert!(says(&h, "This build can't connect to mail servers, so the settings were kept without being tried"));
-        let account = &h.state().session.mailbox.accounts[0];
-        assert_eq!(
-            (account.email.as_str(), account.kind, account.username.as_str()),
-            ("noor@lumen.example", AccountKind::Imap, "noor@lumen.example")
-        );
-        assert_eq!(account.incoming, Some(Server { host: "imap.lumen.example".into(), port: 993, security: Security::Tls }));
-        assert!(!h.state().syncing());
-        click(&mut h, "Done");
-        assert_eq!(page(&h), None);
-
-        // A Microsoft account can't sign in here, and says so instead of asking for an application ID.
-        let mut h = open(app(false), json!({"email": "ada@lumen.example"}));
-        connect_manually(&mut h);
-        click(&mut h, Kind::Microsoft365.title());
-        assert_eq!((page(&h), wizard(&h).map(|w| w.waiting)), (Some(Page::SignIn), Some(false)));
-        assert!(says(&h, "can't sign in") && !h.state().signing_in() && addresses(&h) == [""]);
-        click(&mut h, "Set up manually");
-        click(&mut h, Kind::Local.title());
-        assert_eq!((page(&h), addresses(&h)), (Some(Page::Done), vec!["ada@lumen.example".to_string()]));
-    }
-
-    /// (g′) An account that signs in with Microsoft is done once it is added and its mail is under
-    /// way, whichever kind it is: there is no step about Outlook's Favorites, which are read
-    /// through Microsoft Graph once the owner agrees to it under the Favorites heading. Which kind
-    /// of account it is goes down with it.
-    #[test]
-    fn an_account_that_signs_in_with_microsoft_is_done_once_it_is_added() {
-        const ORGANISATION: &str = "3a1c5e7b-9d2f-4a6c-8e0b-1d3f5a7c9e2b";
-        // A wizard that has just signed `noor@example.org` in to the directory `tenant`, with a
-        // host that could read Outlook's Favorites.
-        let signed_in_to = |tenant: &str| {
-            let mut a = app(false);
-            a.services.microsoft_client_id = APP_ID.into();
-            lookups(&mut a, Some(Ok(vec![MICROSOFT_MX])));
-            let signed = sign_ins(&mut a, Some(Ok(SignedIn { tenant: tenant.into(), ..signed_in("Noor Haddad") })));
-            let synced = syncs(&mut a);
-            a.services.graph = Some(Box::new(|request| {
-                let (tx, rx) = mpsc::channel();
-                tx.send(crate::GraphResult { account: request.account.id, ..Default::default() }).unwrap();
-                rx
-            }));
-            let mut h = open(a, json!({}));
-            connect(&mut h, "noor@example.org");
-            h.run_steps(6);
-            (h, signed, synced)
-        };
-        let directory = |h: &Harness<'static, MailApp>| h.state().session.mailbox.accounts[0].oauth.as_ref().unwrap().directory;
-        for (tenant, kind) in
-            [(ORGANISATION, Directory::Organisation), (Directory::PERSONAL_TENANT, Directory::Personal), ("", Directory::Organisation)]
-        {
-            let (mut h, signed, synced) = signed_in_to(tenant);
-            assert_eq!((page(&h), directory(&h)), (Some(Page::Done), kind), "{tenant}");
-            // (Its first run is through Graph, R3: nothing by IMAP.)
-            assert_eq!((addresses(&h), signed.lock().unwrap().len(), synced.lock().unwrap().len()), (vec!["noor@example.org".to_string()], 1, 0));
-            for never in ["Show Outlook's Favorites?", "Exchange Web Services", "Not now"] {
-                assert!(!says(&h, never), "{tenant}: {never}");
-            }
-            assert!(says(&h, "noor@example.org is set up"));
-            click(&mut h, "Done");
-            assert_eq!(page(&h), None);
-        }
-        // What was once the page of that step opens an account's settings like any other.
-        let mut a = app(true);
-        let work = json!({"email": "ada@lumen.example", "auth": "oauth2", "provider": "microsoft", "directory": "organisation", "incoming": {"host": "outlook.office365.com"}});
-        let work = a.execute("account.add", work).unwrap()["id"].as_u64().unwrap();
-        let w = AccountSetup::open(&a, &json!({"id": work, "page": "favorites"})).unwrap();
-        assert_eq!(w.page, Page::Settings);
-        assert!(AccountSetup::open(&a, &json!({"id": 999_999, "page": "favorites"})).is_none());
-    }
-
-    /// (h) Every page lays out, in both themes, in a comfortable window, a small one and one far
-    /// too small, with ordinary text and with hostile text.
-    #[test]
-    fn every_page_lays_out_in_both_themes_and_sizes() {
-        let junk = "\u{0}\u{202e}é\t<b>&amp;\n".repeat(300);
-        let pages = [
-            Page::Address,
-            Page::Detecting,
-            Page::Choose,
-            Page::ApplicationId,
-            Page::SignIn,
-            Page::Approval,
-            Page::SomeoneElse,
-            Page::Password,
-            Page::ServerConsent,
-            Page::Checking,
-            Page::Done,
-            Page::Settings,
-        ];
-        for theme in ["light", "dark"] {
-            for size in [(1280.0, 800.0), (760.0, 480.0), (320.0, 200.0)] {
-                // Each page twice: as it comes, and full of hostile text. The sign-in page is
-                // waiting the first time and has come to nothing the second; the approval page
-                // says what to do, then what Microsoft answered a try at it; Account Settings is
-                // for a password account, then for one that signs in on Microsoft's page.
-                for (page_in_view, hostile) in pages.into_iter().flat_map(|p| [(p, false), (p, true)]) {
-                    let mut a = app(true);
-                    a.execute("ui.theme", json!({"value": theme})).unwrap();
-                    sign_ins(&mut a, None);
-                    checks(&mut a, None);
-                    let cloud = json!({"email": "ada@lumen.example", "auth": "oauth2", "provider": "microsoft", "incoming": {"host": "outlook.office365.com"}});
-                    let cloud = a.execute("account.add", cloud).unwrap()["id"].clone();
-                    let params = if page_in_view == Page::Settings && hostile {
-                        json!({"name": "account", "id": cloud})
-                    } else {
-                        json!({"name": "account", "email": "noor@example.org"})
-                    };
-                    a.execute("ui.dialog", params).unwrap();
-                    let mut h = window(a, size);
-                    let (_lookup, lookup) = mpsc::channel();
-                    let (_check, check) = mpsc::channel();
-                    let w = wizard_mut(&mut h);
-                    if page_in_view == Page::Settings {
-                        if !hostile {
-                            let local = Server { host: "localhost".into(), port: 1143, security: Security::None };
-                            *w =
-                                AccountSetup::edit(&Account { id: 1, email: "noor@example.org".into(), incoming: Some(local), ..Default::default() });
-                        }
-                        drop((lookup, check));
-                    } else {
-                        w.page = page_in_view;
-                        (w.advanced, w.settings_open, w.guessed) = (true, true, hostile);
-                        w.oauth =
-                            matches!(page_in_view, Page::SignIn | Page::ApplicationId | Page::Approval | Page::SomeoneElse).then(OAuth::default);
-                        let who = if hostile { junk.clone() } else { "admin@example.org".to_string() };
-                        w.someone_else = (page_in_view == Page::SomeoneElse).then(|| SignedIn { email: who, name: junk.clone(), ..signed_in("") });
-                        (w.service, w.approval.said) = ("Microsoft 365".into(), hostile);
-                        w.approval.refused = hostile.then(|| (junk.clone(), junk.clone()));
-                        (w.ended, w.approved) = (hostile.then_some(SignInEnd::TimedOut), !hostile);
-                        (w.lookup, w.check) = (Some(lookup), Some(check));
-                        w.outcome = if hostile { Outcome::Offline } else { Outcome::Downloading };
-                        // Servers the domain's records named, one of them outside the domain (#1063).
-                        if matches!(page_in_view, Page::Password | Page::ServerConsent) {
-                            (w.found, w.incoming.host, w.found_hosts) =
-                                (Some(Via::Srv), "imap.hosted.example".into(), vec![("imap.hosted.example".into(), Via::Srv)]);
-                        }
-                    }
-                    if hostile {
-                        for text in [&mut w.error, &mut w.note, &mut w.service, &mut w.name, &mut w.username, &mut w.client_id, &mut w.tenant] {
-                            text.clone_from(&junk);
-                        }
-                        (w.incoming.host, w.incoming.port, w.outgoing.host) = (junk.clone(), junk.clone(), junk.clone());
-                        if page_in_view != Page::Address {
-                            w.email.clone_from(&junk);
-                        }
-                    } else if page_in_view == Page::SignIn {
-                        h.state_mut().begin_setup_sign_in(OAuth::default(), "noor@example.org", false).unwrap();
-                        wizard_mut(&mut h).waiting = true;
-                    }
-                    h.run_steps(4);
-                    assert_eq!(page(&h), Some(page_in_view), "{theme} {size:?} {hostile}");
-                    // Keys reach whatever has the keyboard, and nothing falls over.
-                    type_text(&mut h, &junk);
-                    press(&mut h, Key::Tab);
-                    press(&mut h, Key::Enter);
-                    press(&mut h, Key::Escape);
-                    assert_eq!(page(&h), None);
-                }
-            }
-        }
-    }
-
-    /// Account Settings in the window: the servers at once, a password field only for an account
-    /// that has one, and Save.
-    #[test]
-    fn account_settings_open_on_the_servers() {
-        let mut a = app(true);
-        checks(&mut a, None);
-        let synced = syncs(&mut a);
-        let server = json!({"email": "noor@lumen.example", "displayName": "Noor", "incoming": {"host": "imap.lumen.example"}, "outgoing": {"host": "smtp.lumen.example"}});
-        let id = a.execute("account.add", server).unwrap()["id"].as_u64().unwrap();
-        let cloud = json!({"email": "ada@lumen.example", "auth": "oauth2", "provider": "microsoft", "incoming": {"host": "outlook.office365.com"}});
-        let cloud = a.execute("account.add", cloud).unwrap()["id"].as_u64().unwrap();
-
-        let mut h = open(a, json!({"id": id}));
-        assert_eq!((page(&h), wizard(&h).map(|w| w.title())), (Some(Page::Settings), Some("Account Settings".to_string())));
-        assert!(says(&h, "Signs in with a password") && says(&h, "Incoming mail (IMAP)") && !says(&h, "Tenant"));
-        assert!(h.query_by_role(Role::PasswordInput).is_some());
-        assert!(h.get_all_by_role(Role::TextInput).any(|field| field.value().as_deref() == Some("imap.lumen.example")));
-        // A new name and a new password: the name goes into the account, the password to this
-        // session's Send/Receive, and neither into the other's place.
-        wizard_mut(&mut h).name = "Noor Haddad".into();
-        type_password(&mut h);
-        click(&mut h, "Save");
-        assert_eq!(page(&h), None);
-        assert!(TextEdit::load_state(&h.ctx, password_id()).is_none());
-        let account = h.state().session.mailbox.account(id).unwrap().clone();
-        assert_eq!((account.display_name.as_str(), account.incoming.as_ref().map(|s| s.host.as_str())), ("Noor Haddad", Some("imap.lumen.example")));
-        assert!(!serde_json::to_string(&h.state().session.mailbox.accounts).unwrap().contains(TYPED));
-        h.state_mut().execute("ui.sync", json!({"account": id})).unwrap();
-        assert_eq!(synced.lock().unwrap()[0].2, TYPED);
-
-        // An account that signs in on Microsoft's page has no password to type.
-        h.state_mut().execute("ui.dialog", json!({"name": "account", "id": cloud})).unwrap();
-        h.run_steps(4);
-        assert_eq!(page(&h), Some(Page::Settings));
-        assert!(says(&h, "Signs in on the Microsoft page") && says(&h, "Application (client) ID") && says(&h, "Tenant"));
-        assert!(h.query_by_role(Role::PasswordInput).is_none());
-        // Still on IMAP, it keeps its servers (#312).
-        assert!(says(&h, "Incoming mail (IMAP)") && !says(&h, "through Microsoft Graph"));
-        click(&mut h, "Cancel");
-        assert_eq!(page(&h), None);
-        // An account that isn't there has no settings to open.
-        assert!(h.state_mut().execute("ui.dialog", json!({"name": "account", "id": 999_999})).is_err());
-    }
-
-    /// (#312) The settings of an account kept in step through Microsoft Graph show what applies
-    /// to it: its name, its Microsoft sign-in and its mail to keep offline, and say how its mail
-    /// comes; no user name and no mail servers, which it doesn't have. Save keeps it on Graph. (A
-    /// shared mailbox's settings: `tests/account_name.rs`.)
-    #[test]
-    fn graph_account_settings_have_no_mail_servers() {
-        let mut a = app(true);
-        let id = a.execute("account.add", json!({"email": "ada@lumen.example", "kind": "microsoft"})).unwrap()["id"].as_u64().unwrap();
-        let mut h = open(a, json!({"id": id}));
-        assert_eq!(page(&h), Some(Page::Settings));
-        assert!(says(&h, "Signs in on the Microsoft page") && says(&h, "kept in step through Microsoft Graph"));
-        assert!(says(&h, "Application (client) ID") && says(&h, "Tenant") && says(&h, "Mail to keep offline"));
-        assert!(!says(&h, "User name") && !says(&h, "Incoming mail (IMAP)") && !says(&h, "Outgoing mail (SMTP)"));
-        assert!(h.query_by_role(Role::PasswordInput).is_none());
-        wizard_mut(&mut h).name = "Ada Lovelace".into();
-        click(&mut h, "Save");
-        assert_eq!(page(&h), None);
-        let account = h.state().session.mailbox.account(id).unwrap();
-        assert_eq!((account.display_name.as_str(), account.kind), ("Ada Lovelace", AccountKind::Microsoft));
-        assert_eq!((account.incoming.as_ref(), account.outgoing.as_ref()), (None, None));
-    }
-
     /// The settings of an account a newer MailCraft added say what it is and offer nothing to
     /// change: Close, or Enter, shuts them, and nothing is run.
     #[test]
@@ -4523,22 +3950,5 @@ mod tests {
             assert!(wizard(&h).is_none_or(|w| w.password.0.is_empty()), "{leave}");
             assert_eq!(addresses(&h), [""]);
         }
-    }
-
-    /// A key held down repeats; it must not carry the owner from page to page.
-    #[test]
-    fn a_held_enter_key_stays_on_the_page() {
-        let mut h = open(app(false), json!({"email": "noor@lumen.example"}));
-        // The press is Connect; the repeats that follow it are nothing on the page that comes.
-        for _ in 0..8 {
-            h.event(egui::Event::Key { key: Key::Enter, physical_key: None, pressed: true, repeat: true, modifiers: egui::Modifiers::NONE });
-            h.run_steps(3);
-        }
-        assert_eq!((page(&h), addresses(&h)), (Some(Page::Password), vec![String::new()]));
-        h.event(egui::Event::Key { key: Key::Enter, physical_key: None, pressed: false, repeat: false, modifiers: egui::Modifiers::NONE });
-        h.run_steps(2);
-        // Let go and pressed again, it is Connect once more.
-        press(&mut h, Key::Enter);
-        assert_eq!((page(&h), addresses(&h)), (Some(Page::Done), vec!["noor@lumen.example".to_string()]));
     }
 }

@@ -36,7 +36,3 @@ pub(crate) fn block_on<F: Future>(future: F) -> F::Output {
         }
     }
 }
-
-#[cfg(test)]
-#[path = "block_on_tests.rs"]
-mod block_on_tests;

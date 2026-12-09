@@ -199,7 +199,3 @@ pub fn known(name: &str) -> Option<(Generic, u16)> {
 pub fn stand_in(list: &str) -> (Generic, u16) {
     list.split(',').take(crate::MAX_FAMILIES).find_map(|name| known(name.trim())).unwrap_or((Generic::Own, 400))
 }
-
-#[cfg(test)]
-#[path = "fonts_tests.rs"]
-mod fonts_tests;

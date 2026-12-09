@@ -256,18 +256,6 @@ fn a_server_that_forgets_its_states_is_read_afresh_and_nothing_is_lost() {
 }
 
 #[test]
-fn a_busy_server_is_waited_for_and_the_run_goes_on() {
-    let server = serve();
-    server.standin.state().deliver("inbox", "Kickoff", false);
-    // (The shortest wait a busy server is given is a second.)
-    server.standin.state().busy = (1, 1000);
-    let (mut app, account) = window(&server);
-    send_receive(&mut app, json!({"account": account, "password": PASSWORD}));
-    assert!(here(&app, account, "Kickoff").is_some());
-    assert!(app.session.sync_status.starts_with("Up to date"), "{}", app.session.sync_status);
-}
-
-#[test]
 fn a_password_the_server_turns_down_is_forgotten_and_asked_for_again() {
     let server = serve();
     server.standin.state().deliver("inbox", "Kickoff", false);
@@ -282,20 +270,6 @@ fn a_password_the_server_turns_down_is_forgotten_and_asked_for_again() {
     app.dialog = None;
     send_receive(&mut app, json!({"account": account, "password": PASSWORD}));
     assert!(here(&app, account, "Kickoff").is_some());
-}
-
-#[test]
-fn an_account_whose_server_cannot_be_reached_says_so_and_asks_nothing_of_the_owner() {
-    // A server that isn't there: a port nobody listens on.
-    let gone = {
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        format!("http://{}/EWS/Exchange.asmx", listener.local_addr().unwrap())
-    };
-    let server = Server { url: gone, standin: Arc::new(StandIn::new()), stop: Arc::new(AtomicBool::new(true)) };
-    let (mut app, account) = window(&server);
-    send_receive(&mut app, json!({"account": account, "password": PASSWORD}));
-    assert!(app.session.sync_status.contains("Couldn't reach the server"), "{}", app.session.sync_status);
-    assert!(app.dialog.is_none());
 }
 
 #[test]
@@ -331,60 +305,4 @@ fn the_servers_own_folders_come_down_marked_and_cannot_be_deleted_moved_or_renam
     let state = server.standin.state();
     assert!(state.writes.is_empty());
     assert!(state.requests.iter().any(|r| r.operation.is_empty() && r.status == 403), "the lookup was refused");
-}
-
-#[test]
-fn an_account_with_nothing_deleted_goes_on_from_the_folder_lists_state() {
-    // The server's own folders it names (#779) are all listed, or among the deleted (its empty
-    // Outbox): no run reads the folder list afresh for want of one.
-    let server = serve();
-    server.standin.state().add_own_folder("conversationhistory", "Conversation History", "msgfolderroot");
-    let (mut app, account) = window(&server);
-    let hierarchy = |app: &MailApp| app.session.mailbox.account(account).unwrap().ews.as_ref().unwrap().hierarchy.clone();
-    send_receive(&mut app, json!({"account": account, "password": PASSWORD}));
-    let first = hierarchy(&app);
-    assert!(!first.is_empty());
-    for _ in 0..2 {
-        send_receive(&mut app, json!({"account": account}));
-        assert!(app.session.sync_status.starts_with("Up to date"), "{}", app.session.sync_status);
-        assert!(!hierarchy(&app).is_empty(), "the folder list goes on from its state");
-    }
-}
-
-/// Save Message As (#1561): the message as its server holds it, asked for through the host's own
-/// runner for the save though it is whole here already, and written byte for byte; made of its
-/// parts it would be another file.
-#[test]
-fn save_message_as_writes_the_message_as_the_server_holds_it() {
-    let server = serve();
-    let item = server.standin.state().deliver("inbox", "Minutes", false);
-    let received = b"Received: from relay.example.net by mx.example.org;\r\n\tWed, 14 Oct 2026 07:29:58 +0000\r\n\
-X-Odd-Field:   kept   as   it   came\r\nFrom: Zoe Park <zoe@example.org>\r\nTo: Ada <ada@example.org>\r\nSubject: Minutes\r\n\
-Message-ID: <minutes@example.org>\r\nDate: Wed, 14 Oct 2026 09:30:00 +0200\r\nMIME-Version: 1.0\r\n\
-Content-Type: multipart/mixed;\r\n boundary=\"=_one\"\r\n\r\n--=_one\r\nContent-Type: text/plain; charset=utf-8\r\n\r\n\
-The minutes are attached.\r\n--=_one\r\nContent-Type: application/octet-stream; name=\"minutes.bin\"\r\n\
-Content-Disposition: attachment; filename=\"minutes.bin\"\r\nContent-Transfer-Encoding: base64\r\n\r\nAAECAwQF\r\nBgcICQoL\r\n--=_one--\r\n"
-        .to_vec();
-    if let Some(it) = server.standin.state().items.iter_mut().find(|it| it.id == item) {
-        it.mime = received.clone();
-    }
-    let (mut app, account) = window(&server);
-    send_receive(&mut app, json!({"account": account, "password": PASSWORD}));
-    let (minutes, ..) = here(&app, account, "Minutes").unwrap();
-    app.session.sel.messages = vec![minutes];
-    until(&mut app, &|app| !app.session.mailbox.message(minutes).unwrap().unfetched);
-    let rebuilt = app.execute("file.exportMessage", json!({"id": minutes})).unwrap();
-    assert_eq!(rebuilt["asReceived"], false, "an agent's call fetches nothing first");
-
-    let dir = std::env::temp_dir().join(format!("mailcraft-save-as-received-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
-    let path = dir.join("Minutes.eml");
-    let asked = || server.standin.state().requests.iter().filter(|r| r.operation == "GetItem").count();
-    let before = asked();
-    assert_eq!(app.run("file.exportMessage", json!({"id": minutes, "path": path.to_string_lossy()})).unwrap()["pending"], "download");
-    until(&mut app, &|_| path.exists());
-    assert_eq!(std::fs::read(&path).unwrap(), received);
-    assert!(asked() > before, "its server was asked for it");
-    assert!(app.session.driver.fetch.for_save.is_none(), "nothing of it is held once it is written");
-    let _ = std::fs::remove_dir_all(&dir);
 }

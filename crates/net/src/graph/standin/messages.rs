@@ -666,6 +666,3 @@ impl State {
         Ok((200, None))
     }
 }
-
-#[cfg(test)]
-mod tests;

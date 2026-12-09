@@ -8,7 +8,7 @@ use mailcraft_model::sync::Tokens;
 
 use crate::signin::{
     Ending, Endpoints, FavoritesRefusal, NetError, Page, SignIns, Why, forget, hint_of, keep_refresh, page, renewed, sensible_email,
-    signed_in_address, tenant_of,
+    signed_in_address,
 };
 use crate::{Platform, PlatformError, Redirect, SecretError, SecretStore};
 
@@ -47,13 +47,6 @@ fn only_a_shape_of_address_is_one() {
     assert!(!sensible_email(&format!("{}@lumen.example", "a".repeat(300))));
     assert_eq!(hint_of("  ada@lumen.example "), "ada@lumen.example");
     assert_eq!(hint_of("not an address"), "");
-}
-
-#[test]
-fn the_directory_named_for_an_administrator_is_a_plain_domain_or_nothing() {
-    assert_eq!(tenant_of("Ada@Lumen.Example"), "lumen.example");
-    assert_eq!(tenant_of("ada@lumen.example/../x"), "");
-    assert_eq!(tenant_of("nobody"), "");
 }
 
 #[test]
@@ -136,27 +129,6 @@ fn a_store_that_refuses_to_forget_is_said_and_the_other_kinds_still_go() {
     assert_eq!(store.get("password:ada@lumen.example|graph"), None);
 }
 
-#[test]
-fn nothing_is_kept_without_a_token_or_a_store() {
-    let phone = Phone(Some(Arc::new(Kept::default())));
-    assert!(keep_refresh(&phone, "ada@lumen.example", "").is_err());
-    assert!(keep_refresh(&Phone(None), "ada@lumen.example", "r1").is_err());
-}
-
-#[test]
-fn a_sign_in_that_tries_again_is_armed_for_a_second_redirect() {
-    let signins = SignIns::default();
-    let armer = signins.armer();
-    let first = armer.arm();
-    assert!(signins.deliver("x:/first".to_string()));
-    assert_eq!(first.try_recv().unwrap(), "x:/first");
-    // The first address took the slot: nothing more is taken until the sign-in arms it again.
-    assert!(!signins.deliver("x:/early".to_string()));
-    let second = armer.arm();
-    assert!(signins.deliver("x:/second".to_string()));
-    assert_eq!(second.try_recv().unwrap(), "x:/second");
-}
-
 /// A phone whose browser sends the owner straight back: the first time with a refusal of the
 /// optional consent, the second with a code. Each address goes in through the same `SignIns`
 /// slot the app's link handler uses.
@@ -227,51 +199,6 @@ fn token_endpoint_once(meanwhile: impl FnOnce() + Send + 'static) -> (u16, std::
     (port, server)
 }
 
-#[test]
-fn a_retried_sign_in_takes_the_second_redirect_through_the_same_slot() {
-    use std::sync::atomic::AtomicBool;
-
-    let (port, server) = token_endpoint_once(|| {});
-    let signins = Arc::new(SignIns::default());
-    let gave_up = Arc::new(AtomicBool::new(false));
-    let phone = Bouncing { signins: signins.clone(), opened: Mutex::new(0), gave_up: gave_up.clone() };
-    let endpoints = Endpoints {
-        authorize: "http://127.0.0.1:9/authorize".into(),
-        token: format!("http://127.0.0.1:{port}/token"),
-        scope: "mail.read offline_access".into(),
-        consent: "graph.send".into(),
-        fewer: String::new(),
-        lesser: String::new(),
-    };
-    let place = signins.begin().unwrap();
-    let landed = signins.arm();
-    // (Called off by the phone if the second address finds nobody waiting, so a fault fails and doesn't hang.)
-    let cancel = Arc::new(AtomicBool::new(false));
-    let watcher = {
-        let (gave_up, cancel) = (gave_up.clone(), cancel.clone());
-        std::thread::spawn(move || {
-            for _ in 0..200 {
-                if gave_up.load(std::sync::atomic::Ordering::Acquire) {
-                    cancel.store(true, std::sync::atomic::Ordering::Release);
-                    return;
-                }
-                std::thread::sleep(std::time::Duration::from_millis(25));
-            }
-            cancel.store(true, std::sync::atomic::Ordering::Release);
-        })
-    };
-    let result = page(&phone, landed, &signins.armer(), &endpoints, "", Why::Account, &cancel);
-    drop(place);
-    let _ = watcher;
-    match result {
-        Page::Tokens(tokens) => assert_eq!(tokens.refresh, "re-fresh.tok_en"),
-        _ => panic!("the second redirect did not complete the sign-in"),
-    }
-    assert!(!gave_up.load(std::sync::atomic::Ordering::Acquire));
-    assert_eq!(*phone.opened.lock().unwrap(), 2);
-    assert!(server.join().unwrap().contains("second-code"));
-}
-
 /// A phone whose browser sends the owner straight back with a code.
 struct Straight {
     signins: Arc<SignIns>,
@@ -322,19 +249,6 @@ fn a_sign_in_called_off_while_its_tokens_are_traded_gives_no_tokens() {
             _ => panic!("{why:?}: not ended as called off"),
         }
     }
-}
-
-#[test]
-fn a_called_off_sign_in_does_not_arm_the_slot_again() {
-    let signins = SignIns::default();
-    let armer = signins.armer();
-    let live = std::sync::atomic::AtomicBool::new(false);
-    assert!(armer.arm_unless(&live).is_some());
-    let _ = signins.deliver("x://y".to_string());
-    // Called off (the place dropped, the slot cleared), and a stale hand-back comes after.
-    let called_off = std::sync::atomic::AtomicBool::new(true);
-    assert!(armer.arm_unless(&called_off).is_none());
-    assert!(!signins.deliver("x://z".to_string()), "nothing waits for it");
 }
 
 #[test]

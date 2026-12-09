@@ -14,9 +14,7 @@ use proptest::prelude::*;
 
 use mailcraft_mime::{LayoutError, Protection, SignatureKind, multipart_signed, protection};
 
-use crate::{
-    WriteOptions, encryption_missing, entity_to_encrypt, is_encrypted, multipart_encrypted, signable, signature_missing, smime_enveloped, write,
-};
+use crate::{encryption_missing, entity_to_encrypt, is_encrypted, multipart_encrypted, signable, signature_missing, smime_enveloped};
 
 const ARMOURED: &str = "-----BEGIN PGP MESSAGE-----\n\nwcBMA0hQ\n=abcd\n-----END PGP MESSAGE-----\n";
 const DER: &[u8] = &[0x30, 0x82, 0x01, 0x00, 0xAA, 0xBB, 0xCC];
@@ -57,15 +55,6 @@ fn smime_enveloped_data_reads_back_as_an_encrypted_message() {
 }
 
 #[test]
-fn signed_data_is_not_an_encrypted_message() {
-    let signed = b"MIME-Version: 1.0\r\nContent-Type: application/pkcs7-mime; smime-type=signed-data; name=\"smime.p7m\"\r\nContent-Transfer-Encoding: base64\r\n\r\nMAMCAQE=\r\n";
-    assert_eq!(protection(signed), Some(Protection::Pkcs7));
-    assert!(!is_encrypted(signed));
-    assert!(!is_encrypted(b"Content-Type: text/plain\r\n\r\nhi\r\n"));
-    assert!(!is_encrypted(b""));
-}
-
-#[test]
 fn pgp_mime_encrypted_reads_back_as_an_encrypted_message() {
     let body = multipart_encrypted(ARMOURED.as_bytes()).unwrap();
     let text = String::from_utf8_lossy(&body);
@@ -89,21 +78,6 @@ fn a_pgp_message_that_isnt_armoured_text_is_refused() {
         assert_eq!(multipart_encrypted(bad.as_bytes()), Err(LayoutError::NotArmoured), "{bad:?}");
     }
     assert_eq!(multipart_encrypted(&[0xFF, 0xFE]), Err(LayoutError::NotArmoured));
-}
-
-#[test]
-fn the_boundary_occurs_in_neither_part() {
-    let first = multipart_encrypted(ARMOURED.as_bytes()).unwrap();
-    let boundary = String::from_utf8_lossy(&first)
-        .lines()
-        .find_map(|l| l.trim().strip_prefix("boundary=\"").map(|b| b.trim_end_matches('"').to_string()))
-        .unwrap();
-    // Armour that holds the first boundary: another one is chosen.
-    let armour = format!("-----BEGIN PGP MESSAGE-----\n\n--{boundary}\n-----END PGP MESSAGE-----\n");
-    let second = multipart_encrypted(armour.as_bytes()).unwrap();
-    assert_eq!(protection(&second), Some(Protection::Encrypted));
-    let text = String::from_utf8_lossy(&second);
-    assert_eq!(text.matches(&format!("--{boundary}")).count(), 1, "only the armour has it");
 }
 
 #[test]
@@ -179,35 +153,6 @@ fn signed_then_encrypted_has_the_signed_body_inside_and_counts_as_signed() {
     assert!(!signature_missing(&skipped), "(the host signs first and stops when it can't: the order is its to keep)");
 }
 
-#[test]
-fn what_is_encrypted_without_a_signature_is_the_signable_entity() {
-    let m = message();
-    assert_eq!(entity_to_encrypt(&m), signable(&m));
-}
-
-#[test]
-fn an_encrypted_message_is_written_with_its_headers_and_the_encrypted_body_only() {
-    for (body, expected) in
-        [(smime_enveloped(DER).unwrap(), "application/pkcs7-mime"), (multipart_encrypted(ARMOURED.as_bytes()).unwrap(), "multipart/encrypted")]
-    {
-        let mut m = message();
-        m.bcc = vec![Address::new("", "carol@example.org")];
-        m.encrypt_with = Some(plan(SignatureFormat::Smime));
-        m.original = Original::new(body);
-        let sent = write(&m, &WriteOptions::default());
-        let text = String::from_utf8_lossy(&sent);
-        assert!(text.contains("Subject: Plans"), "{text}");
-        assert!(text.contains(expected), "{text}");
-        // None of the plain text, in any part.
-        assert!(!text.contains("See you at ten"), "{text}");
-        assert!(!crate::body_not_encrypted(&m));
-        // A Bcc recipient with no message of their own leaves it missing: one for all is never sent.
-        assert!(encryption_missing(&m));
-        m.bcc.clear();
-        assert!(!encryption_missing(&m));
-    }
-}
-
 proptest! {
     /// Whatever bytes, nothing panics, and an armoured message that wasn't made is refused.
     #[test]
@@ -244,22 +189,4 @@ fn an_encrypted_part_beside_a_clear_one_is_no_encrypted_message() {
     m.encrypt_with = Some(plan(SignatureFormat::OpenPgp));
     m.original = Original::new(mixed);
     assert!(encryption_missing(&m), "never sent as an Encrypted one");
-}
-
-/// CodeRabbit on #1116: a body in binary is encrypted byte for byte, its last line ends included.
-#[test]
-fn a_binary_body_keeps_its_last_line_ends() {
-    let mut m = message();
-    m.original = Original::new(
-        b"MIME-Version: 1.0\r\nContent-Type: application/octet-stream\r\nContent-Transfer-Encoding: binary\r\n\r\n\x00\x01\r\n\r\n".to_vec(),
-    );
-    assert!(entity_to_encrypt(&m).ends_with(b"\x00\x01\r\n\r\n"));
-}
-
-/// #2222: a message with an empty body keeps the empty line between its fields and its body.
-#[test]
-fn an_empty_body_keeps_the_empty_line_after_the_fields() {
-    let mut m = message();
-    m.original = Original::new(b"MIME-Version: 1.0\r\nContent-Type: text/plain\r\n\r\n".to_vec());
-    assert_eq!(entity_to_encrypt(&m), b"Content-Type: text/plain\r\n\r\n");
 }

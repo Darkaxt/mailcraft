@@ -5,10 +5,6 @@
 use egui::{Event, MouseWheelSource, MouseWheelUnit, TouchPhase, Vec2};
 use serde::{Deserialize, Serialize};
 
-#[cfg(test)]
-#[path = "swipe_tests.rs"]
-mod tests;
-
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Action {

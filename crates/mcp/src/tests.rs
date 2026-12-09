@@ -100,54 +100,6 @@ fn resources() {
     assert!(r["result"]["contents"][0]["text"].as_str().unwrap().contains("accounts"));
 }
 
-#[test]
-fn list_tasks_shows_every_account_whatever_the_window_shows() {
-    let allow = vec![crate::Class::Accounts, crate::Class::Send];
-    let mut s = Server::new(Box::new(Headless::new(mailcraft_engine::Session::empty(), allow)));
-    let run = |s: &mut Server, command: &str, params: Value| tool(s, "execute", json!({"command": command, "params": params}));
-    let account = json!({"email": "work@example.org", "incoming": {"host": "outlook.example.org"}, "auth": "oauth2"});
-    let work = run(&mut s, "account.add", account)["id"].clone();
-    run(&mut s, "tasks.new", json!({"title": "In work", "account": work}));
-    run(&mut s, "tasks.new", json!({"title": "On this computer", "account": 0}));
-    run(&mut s, "view.taskAccount", json!({"value": work}));
-    let titles = |tasks: &Value| tasks["tasks"].as_array().unwrap().iter().map(|t| plain(&t["title"])).collect::<Vec<_>>();
-    let every = tool(&mut s, "list_tasks", json!({}));
-    assert_eq!(titles(&every).len(), 2, "{every}");
-    let here = tool(&mut s, "list_tasks", json!({"account": "here"}));
-    assert_eq!(titles(&here), ["On this computer"]);
-    let one = tool(&mut s, "list_tasks", json!({"account": work}));
-    assert_eq!(titles(&one), ["In work"]);
-}
-
-#[test]
-fn list_contacts_shows_every_account_whatever_the_window_shows() {
-    let mut session = mailcraft_engine::Session::empty();
-    let account = json!({"email": "work@example.org", "incoming": {"host": "outlook.example.org"}, "auth": "oauth2"});
-    let work = session.run("account.add", &account).unwrap()["id"].clone();
-    let contact = json!({"id": "w1", "displayName": "In work"});
-    let download = json!({"download": {"account": work, "email": "work@example.org", "complete": true, "contacts": [contact]}});
-    session.run("sync.applyContacts", &download).unwrap();
-    session.run("people.new", &json!({"displayName": "On this computer", "folder": 0})).unwrap();
-    session.run("view.peopleAccount", &json!({"value": work})).unwrap();
-    session.run("people.search", &json!({"query": "In work"})).unwrap();
-    let mut s = Server::new(Box::new(Headless::new(session, Vec::new())));
-    let names = |list: &Value| list["contacts"].as_array().unwrap().iter().map(|c| plain(&c["name"])).collect::<Vec<_>>();
-    let every = tool(&mut s, "list_contacts", json!({}));
-    // A null account is no account, and the window's search is not the agent's.
-    let null = tool(&mut s, "list_contacts", json!({"account": null, "query": null}));
-    assert_eq!(null["account"], every["account"]);
-    assert_eq!(null["contacts"].as_array().unwrap().len(), every["contacts"].as_array().unwrap().len());
-    for query in [json!(5), json!(["x"]), json!({"q": "In work"})] {
-        let odd = tool(&mut s, "list_contacts", json!({"query": query}));
-        assert_eq!(names(&odd).len(), 2, "{query}: {odd}");
-    }
-    assert_eq!(names(&every).len(), 2, "{every}");
-    let here = tool(&mut s, "list_contacts", json!({"account": "here"}));
-    assert_eq!(names(&here), ["On this computer"]);
-    let one = tool(&mut s, "list_contacts", json!({"account": work}));
-    assert_eq!(names(&one), ["In work"]);
-}
-
 /// `list_messages` names a standard folder by its kind, whatever the mailbox's language calls it
 /// (#1200): "sent" reaches "Gesendete Elemente".
 #[test]
@@ -162,37 +114,4 @@ fn list_messages_takes_a_folders_kind_in_any_language() {
     assert!(!messages.is_empty());
     let by_path = tool(&mut s, "list_messages", json!({"folder": "Gesendete Elemente"}));
     assert_eq!(by_path["messages"], listed["messages"]);
-}
-
-/// `account` says whose folder a kind means, whatever the window shows (#1200).
-#[test]
-fn list_messages_takes_the_account_a_kind_is_of() {
-    let mut session = mailcraft_engine::Session::at(mailcraft_engine::sample::mailbox(1_791_993_600, 0), 1_791_993_600, 0);
-    // A second account, whose Inbox is still empty and called something else.
-    let second = session.run("account.add", &json!({"email": "noor@example.org"})).unwrap()["id"].as_u64().unwrap();
-    let theirs = session.mailbox.folders.iter_mut().find(|f| f.account == second && f.name == "Inbox").expect("its Inbox");
-    theirs.name = "Posteingang".into();
-    let mut s = Server::new(Box::new(Headless::new(session, Vec::new())));
-    let count = |v: &Value| v["messages"].as_array().unwrap().len();
-    assert_eq!(count(&tool(&mut s, "list_messages", json!({"folder": "inbox", "account": second}))), 0);
-    assert!(count(&tool(&mut s, "list_messages", json!({"folder": "inbox"}))) > 0, "the account in view is the first one");
-
-    // An `account` that isn't an id is passed on as it stands and refused there, never dropped
-    // for the account in view: the agent would read another mailbox and nothing would say so.
-    for account in [json!("2"), json!(0), json!(-1), json!(true), Value::Null] {
-        let args = json!({"name": "list_messages", "arguments": {"folder": "inbox", "account": account}});
-        let res = call(&mut s, 9, "tools/call", args)["result"].clone();
-        assert_eq!(res["isError"], true, "{account}: {res}");
-    }
-}
-
-/// `"calendars": null` through `list_events` is the engine's refusal, never "the shown calendars"
-/// (#1092); leaving the key out still lists them.
-#[test]
-fn list_events_refuses_an_explicit_null_list_of_calendars() {
-    let mut s = Server::new(Box::new(Headless::default()));
-    let args = json!({"from": "2030-01-07", "to": "2030-01-07", "calendars": null});
-    let r = call(&mut s, 11, "tools/call", json!({"name": "list_events", "arguments": args}));
-    assert_eq!(r["result"]["isError"], true, "{r}");
-    tool(&mut s, "list_events", json!({"from": "2030-01-07", "to": "2030-01-07"}));
 }

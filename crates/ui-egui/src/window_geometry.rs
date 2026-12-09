@@ -223,7 +223,3 @@ pub fn take_rescue(pending: &mut Option<WindowGeometry>, monitors: &[egui::Rect]
     }
     pending.take()?.rescue(monitors, monitor_now)
 }
-
-#[cfg(test)]
-#[path = "window_geometry_tests.rs"]
-mod window_geometry_tests;

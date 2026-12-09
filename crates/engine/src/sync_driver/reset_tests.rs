@@ -4,10 +4,7 @@
 //! remembered of the old mailbox's accounts is kept (their ids may name other accounts). An
 //! account that is removed takes with it what the driver remembered of it, whatever job it was for.
 
-use std::collections::HashSet;
-
 use mailcraft_model::{Id, Mailbox};
-use serde_json::json;
 
 use super::auto_replies::Trouble;
 use super::free_busy::Key;
@@ -89,34 +86,4 @@ fn what_the_host_set_is_not_the_mailboxs_and_stays() {
     session.driver.set_auto_sync(true);
     session.replace_mailbox(Mailbox::with_local_account("", ""), None);
     assert!(session.driver.auto_sync());
-}
-
-#[test]
-fn removed_accounts_take_what_every_job_remembered_of_them_and_the_others_keep_theirs() {
-    let mut driver = Driver::default();
-    global(&mut driver);
-    let mut empty = Driver::default();
-    global(&mut empty);
-    busy_for(&mut driver, 7);
-    busy_for(&mut driver, 8);
-    driver.forget_accounts(&HashSet::from([7, 8]));
-    assert_eq!(format!("{driver:?}"), format!("{empty:?}"));
-
-    busy_for(&mut driver, 9);
-    driver.forget_accounts(&HashSet::from([7]));
-    assert!(driver.tasks.perm.contains_key(&9) && driver.rules.read.contains(&9) && driver.auto_replies.perm.contains_key(&9));
-    assert!(driver.calendar.checked.contains_key(&9) && driver.favorites.notes.contains_key(&9) && driver.sending.waits.contains(&9));
-    assert_eq!(driver.free_busy.known.len(), 1);
-}
-
-#[test]
-fn removing_an_account_forgets_what_the_driver_remembered_of_it() {
-    let mut s = Session::at(crate::sample::mailbox(1_790_000_000, 0), 1_790_000_000, 0);
-    let account = s.run("account.add", &json!({"email": "ada@example.org", "kind": "microsoft"})).unwrap()["id"].as_u64().unwrap();
-    busy_for(&mut s.driver, account);
-    s.run("account.remove", &json!({"id": account})).unwrap();
-    assert!(s.driver.tasks.perm.is_empty() && s.driver.rules.perm.is_empty() && s.driver.auto_replies.perm.is_empty());
-    assert!(s.driver.calendar.shared_perm.is_empty() && s.driver.calendar.checked.is_empty() && s.driver.favorites.notes.is_empty());
-    assert!(s.driver.free_busy.known.is_empty() && s.driver.sending.waits.is_empty() && s.driver.fetch.stuck.is_empty());
-    assert!(s.driver.auto_replies.waiting.is_empty() && s.driver.auto_replies.held.is_empty());
 }

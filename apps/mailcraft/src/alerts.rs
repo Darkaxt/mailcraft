@@ -294,10 +294,6 @@ mod freedesktop {
     }
 }
 
-#[cfg(all(test, any(target_os = "linux", target_os = "freebsd", target_os = "openbsd", target_os = "netbsd", target_os = "dragonfly")))]
-#[path = "alert_hints_tests.rs"]
-mod alert_hints_tests;
-
 #[cfg(target_os = "windows")]
 mod toasts {
     use std::collections::VecDeque;

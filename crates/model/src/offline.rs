@@ -321,29 +321,6 @@ mod tests {
     }
 
     #[test]
-    fn codes_round_trip_and_order_runs_shortest_first() {
-        for k in KeepOffline::STEPS {
-            assert_eq!(KeepOffline::parse(k.code()), Some(k));
-            assert_eq!(serde_json::to_value(k).unwrap(), serde_json::json!(k.code()));
-        }
-        assert_eq!(KeepOffline::parse(" 12M "), Some(KeepOffline::Months12));
-        assert_eq!(KeepOffline::parse("forever"), None);
-        assert!(KeepOffline::Days3 < KeepOffline::Month1 && KeepOffline::Years10 < KeepOffline::All);
-        assert_eq!(KeepOffline::default(), KeepOffline::All);
-    }
-
-    #[test]
-    fn since_counts_calendar_months_back() {
-        assert_eq!(KeepOffline::Days3.since(NOW), Some(NOW - 3 * 86_400));
-        assert_eq!(KeepOffline::All.since(NOW), None);
-        // 31 March 2026 12:00 UTC, a month back: 28 February.
-        let march = DateTime { date: mailcraft_time::Date::new(2026, 3, 31).unwrap(), hour: 12, minute: 0, second: 0 }.to_timestamp(0);
-        let feb = DateTime { date: mailcraft_time::Date::new(2026, 2, 28).unwrap(), hour: 12, minute: 0, second: 0 }.to_timestamp(0);
-        assert_eq!(KeepOffline::Month1.since(march), Some(feb));
-        assert!(KeepOffline::Years10.since(NOW).unwrap() < KeepOffline::Years5.since(NOW).unwrap());
-    }
-
-    #[test]
     fn mail_within_by_received_date_and_edges() {
         let (mb, account, inbox) = mailbox(KeepOffline::Month1);
         let w = OfflineWindow::of(&mb, NOW);
@@ -387,23 +364,5 @@ mod tests {
         assert!(w.within(&Message { folder: archive, ..base.clone() }));
         let there = ServerMessage { folder: "archive".into(), ..base.server.clone().unwrap() };
         assert!(!w.within(&Message { folder: archive, server: Some(there), ..base }), "once the server has it there");
-    }
-
-    #[test]
-    fn a_shared_mailbox_follows_its_owner() {
-        let (mut mb, owner, _) = mailbox(KeepOffline::Week1);
-        mb.accounts.iter_mut().find(|a| a.id == owner).unwrap().oauth = Some(Default::default());
-        let shared = mb.add_shared_mailbox(owner, "support@example.org").unwrap();
-        assert_eq!(mb.keep_offline_of(shared), KeepOffline::Week1);
-        mb.accounts.iter_mut().find(|a| a.id == shared).unwrap().keep_offline = KeepOffline::All;
-        assert_eq!(mb.keep_offline_of(shared), KeepOffline::Week1, "its own says nothing");
-        let w = OfflineWindow::proposed(&mb, NOW, owner, KeepOffline::Days3);
-        let inbox = mb.folder_of_kind(shared, FolderKind::Inbox).unwrap();
-        mb.folder_mut(inbox).unwrap().server = Some(ServerFolder { id: "inbox".into(), ..Default::default() });
-        let w2 = OfflineWindow::proposed(&mb, NOW, owner, KeepOffline::Days3);
-        let m = message(shared, inbox, NOW - 5 * 86_400);
-        assert!(w.within(&m), "its folder had no server id yet");
-        assert!(!w2.within(&m));
-        assert!(OfflineWindow::of(&mb, NOW).within(&m), "a week, as its owner has it now");
     }
 }

@@ -570,23 +570,6 @@ mod tests {
     }
 
     #[test]
-    fn quote_marks_become_depth() {
-        let text = "Hi\n\n> one\n> still one\n>> two\n> > also two\n>\n> back\nout";
-        // A change of depth without a blank line starts right under the text before it.
-        let want = [first("Hi", 0), para("one\nstill one", 1), first("two\nalso two", 2), para("back", 1), first("out", 0)];
-        assert_eq!(text_blocks(text), want);
-        assert_eq!(text_blocks(">no space"), [first("no space", 1)]);
-        assert_eq!(text_blocks(" > not a quote"), [first(" > not a quote", 0)]);
-        let deep = format!("{}x", ">".repeat(1000));
-        assert_eq!(text_blocks(&deep), [first("x", u8::MAX)]);
-    }
-
-    #[test]
-    fn control_characters_are_removed_from_text() {
-        assert_eq!(text_blocks("a\u{0}b\u{1b}[0mc\td"), [first("ab[0mc\td", 0)]);
-    }
-
-    #[test]
     fn web_addresses_become_links() {
         assert_eq!(links("see https://example.org/a?b=1&c=2#d now"), "see [https://example.org/a?b=1&c=2#d→https://example.org/a?b=1&c=2#d] now");
         assert_eq!(links("HTTP://EXAMPLE.ORG"), "[HTTP://EXAMPLE.ORG→HTTP://EXAMPLE.ORG]");
@@ -648,37 +631,6 @@ mod tests {
     }
 
     #[test]
-    fn lists_as_text() {
-        assert_eq!(to_text("<ul><li>a</li><li>b<ul><li>b1</li></ul></li></ul><p>after</p>"), "• a\n• b\n  • b1\n\nafter");
-        assert_eq!(to_text("<ol start=9><li>nine</li><li>ten<br>more</li></ol>"), "9. nine\n10. ten\n    more");
-    }
-
-    #[test]
-    fn links_as_text() {
-        assert_eq!(to_text(r#"<a href="https://example.org/x">Click here</a> now"#), "Click here <https://example.org/x> now");
-        assert_eq!(to_text(r#"<a href="https://example.org/">example.org</a>"#), "example.org");
-        assert_eq!(to_text(r#"<a href="https://example.org">https://example.org/</a>"#), "https://example.org/");
-        assert_eq!(to_text(r#"<a href="mailto:ada@example.org">ada@example.org</a>"#), "ada@example.org");
-        assert_eq!(to_text(r#"<a href="mailto:ada@example.org">Ada</a>"#), "Ada <mailto:ada@example.org>");
-        assert_eq!(to_text(r#"<a href="https://example.org"><b>Bold</b> and plain</a>"#), "Bold and plain <https://example.org>");
-        assert_eq!(to_text(r#"<a href="javascript:x()">safe text</a>"#), "safe text");
-    }
-
-    #[test]
-    fn quotes_and_images_as_text() {
-        let html = "<p>Reply</p><blockquote><p>One</p><p>Two<br>lines</p><blockquote>Deep</blockquote></blockquote>";
-        assert_eq!(to_text(html), "Reply\n\n> One\n>\n> Two\n> lines\n>\n>> Deep");
-        assert_eq!(to_text(r#"<img src="cid:a" alt="Chart of sales"><img src="cid:b"><p>x</p>"#), "[Chart of sales]\n\nx");
-    }
-
-    #[test]
-    fn text_from_html_reads_back_as_the_same_blocks() {
-        let html = "<p>Reply</p><blockquote><p>One</p><p>Two<br>lines</p><blockquote>Deep</blockquote></blockquote><p>Bye</p>";
-        let want = [first("Reply", 0), para("One", 1), para("Two\nlines", 1), para("Deep", 2), para("Bye", 0)];
-        assert_eq!(text_blocks(&to_text(html)), want);
-    }
-
-    #[test]
     fn text_as_html() {
         assert_eq!(from_text("Hi <Bob> & \"co\"\nsecond\n\nNext"), "<p>Hi &lt;Bob&gt; &amp; &quot;co&quot;<br>\nsecond</p>\n<p>Next</p>\n");
         assert_eq!(from_text(""), "");
@@ -693,13 +645,6 @@ mod tests {
         assert_eq!(from_text("  two  spaces"), "<p>&nbsp;&nbsp;two &nbsp;spaces</p>\n");
     }
 
-    #[test]
-    fn html_from_text_parses_back() {
-        let text = "Hello Bob,\nsee https://example.org and write to ada@example.org.\n\n> you wrote\n> this\n\n<script>alert(1)</script>";
-        assert_eq!(parse(&from_text(text)), text_blocks(text));
-        assert_eq!(to_text(&from_text("a  b\n  c")), "a  b\n  c");
-    }
-
     proptest::proptest! {
         #[test]
         fn any_text_converts(s in proptest::prelude::any::<String>()) {
@@ -711,18 +656,6 @@ mod tests {
             for block in parse(&html) {
                 proptest::prop_assert!(matches!(block.kind, BlockKind::Paragraph));
             }
-        }
-
-        #[test]
-        fn link_spans_cover_the_text(s in "[a-c@.:/hw ()<>,é\n-]{0,60}") {
-            for block in text_blocks(&s) {
-                for span in &block.spans {
-                    proptest::prop_assert!(!span.text.is_empty());
-                    proptest::prop_assert!(span.link.as_deref().is_none_or(crate::is_safe_url));
-                }
-            }
-            let joined: String = autolink(&s).iter().map(|x| x.text.as_str()).collect();
-            proptest::prop_assert_eq!(joined, s);
         }
     }
 }

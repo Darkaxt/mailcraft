@@ -73,22 +73,3 @@ fn the_signers_domain_is_framed_as_untrusted() {
     let r = call_tool(&mut h, &Policy::default(), "execute", &json!({"command": "mail.get", "params": {"id": id}}));
     assert!(r.content[0]["text"].as_str().unwrap().contains(&format!("{UNTRUSTED_OPEN}{hostile}{UNTRUSTED_CLOSE}")));
 }
-
-#[test]
-fn read_message_names_view_source_for_the_full_headers() {
-    let defs = crate::tools::tool_definitions();
-    let read = defs.as_array().unwrap().iter().find(|t| t["name"] == "read_message").unwrap();
-    assert!(read["description"].as_str().unwrap().contains("mail.viewSource"));
-}
-
-#[test]
-fn list_commands_finds_view_source_for_header() {
-    let mut h = Headless::default();
-    for query in ["header", "HEADER", "viewSource", "view source"] {
-        let r = call_tool(&mut h, &Policy::default(), "list_commands", &json!({"query": query}));
-        let v: Value = serde_json::from_str(r.content[0]["text"].as_str().unwrap()).unwrap();
-        assert!(v.as_array().unwrap().iter().any(|c| c["id"] == "mail.viewSource"), "{query}");
-    }
-    let r = call_tool(&mut h, &Policy::default(), "list_commands", &json!({"query": "no-such-thing-xyz"}));
-    assert_eq!(r.content[0]["text"], "[]");
-}

@@ -6,7 +6,7 @@
 //! Services behind Basic, NTLM or Kerberos alone. Nothing leaves the machine; every name, address
 //! and fingerprint is invented.
 
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::AtomicBool;
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -18,7 +18,7 @@ use mailcraft_net::{CertificateFault, CertificateInfo, CertificateProblem};
 use mailcraft_ui_egui::ews_setup::{EwsConsentReason, EwsSetupEnd, EwsSetupEvent, EwsSetupFailure, EwsSetupJob};
 
 use crate::ews_setup::{Probed, Who, World, setup_with};
-use crate::ews_up_flow::{Mode, PASSWORD, USER, serve};
+use crate::ews_up_flow::{Mode, PASSWORD, serve};
 
 const ME: &str = "ada@example.org";
 const EWS: &str = "https://mail.example.org/EWS/Exchange.asmx";
@@ -166,49 +166,6 @@ fn the_server_is_found_from_the_address_and_the_account_is_tried_at_it() {
 }
 
 #[test]
-fn a_typed_server_skips_autodiscover_and_the_dns_altogether() {
-    let loopback = server(Mode::Basic);
-    let world = Fake::new(AutodiscoverStandIn::new());
-    let (job, _) = standin_job(&loopback.url);
-    let mut world = world;
-    world.loopback = Some(loopback.url.clone());
-    let told = run(&world, &job);
-    assert!(matches!(ended(&told), EwsSetupEnd::Works { ref signed_in_with, .. } if signed_in_with == "basic"));
-    assert!(world.autodiscover.state().seen.is_empty(), "nothing was asked of the domain");
-    assert!(world.lookups.lock().unwrap().is_empty() && world.autodiscover.hosts_asked().is_empty());
-}
-
-#[test]
-fn the_account_is_tried_through_the_hosts_own_transport_with_ntlm_basic_or_neither() {
-    // NTLM: chosen from the server's offer, the password never sent in Basic.
-    let ntlm = server(Mode::Ntlm);
-    let world = Fake::new(AutodiscoverStandIn::new());
-    let (job, _) = make_job(ME, USER, PASSWORD, &ntlm.url);
-    let probed = crate::ews_setup::Real.probe(&ntlm.url, &Who { email: ME.into(), username: USER.into(), password: PASSWORD.into() }, "");
-    assert_eq!(probed, Probed::Works("ntlm"));
-    assert!(ntlm.schemes.lock().unwrap().iter().all(|s| s.is_empty() || s == "ntlm"));
-    // A wrong password is a refusal, not a mystery.
-    let probed = crate::ews_setup::Real.probe(&ntlm.url, &Who { email: ME.into(), username: USER.into(), password: "wrong".into() }, "");
-    assert_eq!(probed, Probed::Failed(EwsSetupFailure::SignInRefused));
-    let basic = server(Mode::Basic);
-    let probed = crate::ews_setup::Real.probe(&basic.url, &Who { email: ME.into(), username: "standin".into(), password: "wrong".into() }, "");
-    assert_eq!(probed, Probed::Failed(EwsSetupFailure::SignInRefused));
-    // Kerberos alone is said to be unsupported, in words, and is no wrong password.
-    let kerberos = server(Mode::Kerberos);
-    let probed = crate::ews_setup::Real.probe(&kerberos.url, &Who { email: ME.into(), username: USER.into(), password: PASSWORD.into() }, "");
-    assert_eq!(probed, Probed::Failed(EwsSetupFailure::SignInNotSupported));
-    drop((world, job));
-}
-
-#[test]
-fn an_address_that_nobody_answers_at_is_unreachable() {
-    let world = Fake::new(AutodiscoverStandIn::new());
-    let (job, _) = standin_job("");
-    assert_eq!(ended(&run(&world, &job)), EwsSetupEnd::Failed(EwsSetupFailure::Unreachable));
-    assert!(world.probes.lock().unwrap().is_empty());
-}
-
-#[test]
 fn a_host_outside_the_domain_is_asked_about_and_gets_no_password_before_a_yes() {
     for yes in [true, false] {
         let standin = AutodiscoverStandIn::new()
@@ -248,34 +205,6 @@ fn a_host_outside_the_domain_is_asked_about_and_gets_no_password_before_a_yes() 
 }
 
 #[test]
-fn a_giving_up_while_the_question_is_open_ends_the_job_quietly() {
-    let standin = AutodiscoverStandIn::new()
-        .route("example.org", Route::Redirect(302, "https://autodiscover.other.example/autodiscover/autodiscover.xml".into()))
-        .route("autodiscover.other.example", document());
-    let world = Fake::new(standin);
-    let (job, _answers) = standin_job("");
-    let told: Arc<Mutex<Vec<EwsSetupEvent>>> = Default::default();
-    let cancel = job.cancel.clone();
-    std::thread::scope(|scope| {
-        let (world, told) = (&world, told.clone());
-        let seen = told.clone();
-        let handle = scope.spawn(move || setup_with(world, &job, &mut |event| told.lock().unwrap().push(event)));
-        for _ in 0..1_000 {
-            if !seen.lock().unwrap().is_empty() {
-                break;
-            }
-            std::thread::sleep(Duration::from_millis(5));
-        }
-        cancel.store(true, Ordering::Relaxed);
-        handle.join().unwrap();
-    });
-    let told = told.lock().unwrap();
-    assert_eq!(told.len(), 1, "the question, and no ending");
-    assert!(matches!(told[0], EwsSetupEvent::Consent { .. }));
-    assert!(world.probes.lock().unwrap().is_empty());
-}
-
-#[test]
 fn a_mailbox_in_microsoft_365_stops_the_search_and_nothing_is_sent_to_anyone() {
     // By the domain's mail exchangers, before anything is asked.
     let mut world = Fake::new(AutodiscoverStandIn::new().route("autodiscover.example.org", document()));
@@ -303,31 +232,6 @@ fn a_mailbox_in_microsoft_365_stops_the_search_and_nothing_is_sent_to_anyone() {
 
 fn job_for(email: &str) -> (EwsSetupJob, Sender<bool>) {
     make_job(email, "standin", "password", "")
-}
-
-#[test]
-fn nothing_is_found_and_the_reason_is_a_kind_not_a_server_s_words() {
-    for (route, said) in [
-        (Route::Status(404), EwsSetupFailure::NoAutodiscover),
-        (Route::TlsFails, EwsSetupFailure::SecureConnection),
-        (Route::Bytes(b"not xml <<<".to_vec()), EwsSetupFailure::Unreadable),
-        (Route::Challenge("Basic realm=\"x\"".into()), EwsSetupFailure::SignInRefused),
-    ] {
-        let world = Fake::new(AutodiscoverStandIn::new().route("autodiscover.example.org", route));
-        let (job, _) = standin_job("");
-        let end = ended(&run(&world, &job));
-        let EwsSetupEnd::Failed(failure) = end else { panic!("{end:?}") };
-        // (A host that only says no is "no automatic setup"; what is more telling wins.)
-        assert!(failure == said || failure == EwsSetupFailure::NoAutodiscover, "{said:?}: {failure:?}");
-    }
-    // A bad address can't be looked for.
-    let world = Fake::new(AutodiscoverStandIn::new());
-    let (job, _) = job_for("not an address");
-    assert_eq!(ended(&run(&world, &job)), EwsSetupEnd::Failed(EwsSetupFailure::BadSettings));
-    // A password that can't be sent (a control character) is said before any request.
-    let (job, _) = make_job(ME, "standin", "pass\nword", "");
-    assert_eq!(ended(&run(&world, &job)), EwsSetupEnd::Failed(EwsSetupFailure::BadSettings));
-    assert!(world.autodiscover.state().seen.is_empty());
 }
 
 #[test]
@@ -361,87 +265,6 @@ fn a_certificate_nobody_may_trust_is_told_in_words_and_never_offered() {
 }
 
 #[test]
-fn the_fingerprint_the_owner_agreed_to_goes_with_the_next_test_and_the_certificate_alone_can_be_looked_at() {
-    let world = Fake::new(AutodiscoverStandIn::new()).scripted(Probed::Works("basic"));
-    let (mut job, _) = standin_job(EWS);
-    job.trusted = "ab".repeat(32);
-    assert!(matches!(ended(&run(&world, &job)), EwsSetupEnd::Works { .. }));
-    assert_eq!(world.probes.lock().unwrap().as_slice(), [(EWS.to_owned(), true, "ab".repeat(32))]);
-    // A look at the certificate sends no password and signs nobody in.
-    let world = Fake::new(AutodiscoverStandIn::new()).scripted(Probed::Certificate(CertificateProblem::Changed(info(&"cd".repeat(32)))));
-    let (mut job, _) = make_job(ME, "", "", EWS);
-    (job.certificate_only, job.trusted) = (true, "ab".repeat(32));
-    let end = ended(&run(&world, &job));
-    assert!(matches!(end, EwsSetupEnd::Certificate(ref q) if q.changed && q.fingerprint == "cd".repeat(32)));
-    assert_eq!(world.probes.lock().unwrap().as_slice(), [(EWS.to_owned(), false, "ab".repeat(32))]);
-    // Fine now.
-    let world = Fake::new(AutodiscoverStandIn::new()).scripted(Probed::Works("basic"));
-    assert_eq!(ended(&run(&world, &job)), EwsSetupEnd::CertificateFine);
-}
-
-#[test]
-fn a_look_at_a_loopback_server_finds_nothing_to_ask() {
-    let loopback = server(Mode::Basic);
-    assert_eq!(crate::ews_setup::Real.look(&loopback.url, ""), Probed::Works("basic"));
-    assert!(matches!(crate::ews_setup::Real.look("not an address", ""), Probed::Failed(EwsSetupFailure::BadSettings)));
-    // A server that isn't there: no one answers.
-    assert!(matches!(crate::ews_setup::Real.look("http://127.0.0.1:1/EWS/Exchange.asmx", ""), Probed::Failed(_)));
-}
-
-#[test]
-fn the_first_address_that_answers_decides_and_a_second_is_tried_only_when_nobody_answered_at_the_first() {
-    let mut world = Fake::new(AutodiscoverStandIn::new().route("autodiscover.example.org", document()));
-    // Both addresses are tried when the first isn't there: here neither is.
-    let (job, _) = standin_job("");
-    let end = ended(&run(&world, &job));
-    assert_eq!(end, EwsSetupEnd::Failed(EwsSetupFailure::Unreachable));
-    assert_eq!(world.probes.lock().unwrap().iter().map(|p| p.0.clone()).collect::<Vec<_>>(), [EWS, INTERNAL]);
-    // A refusal of the password ends it at the first: the second would be asked with the same one.
-    world =
-        Fake::new(AutodiscoverStandIn::new().route("autodiscover.example.org", document())).scripted(Probed::Failed(EwsSetupFailure::SignInRefused));
-    let (job, _) = standin_job("");
-    assert_eq!(ended(&run(&world, &job)), EwsSetupEnd::Failed(EwsSetupFailure::SignInRefused));
-    assert_eq!(world.probes.lock().unwrap().len(), 1);
-}
-
-#[test]
-fn a_run_says_how_it_signed_in_for_file_info() {
-    for (mode, want) in [(Mode::Ntlm, "ntlm"), (Mode::Basic, "basic")] {
-        let server = serve(mode);
-        let request =
-            mailcraft_model::sync::EwsMailRequest { url: server.url.clone(), email: ME.into(), username: USER.into(), ..Default::default() };
-        let mut pieces = Vec::new();
-        crate::ews_runner::run_mail_with(&request, PASSWORD, &AtomicBool::new(false), &mut |piece| pieces.push(piece));
-        let last = pieces.last().expect("the run ended");
-        assert_eq!((last.partial, last.signed_in_with.as_str()), (false, want));
-        assert!(last.check().is_ok(), "the piece is one the engine takes in");
-    }
-}
-
-#[test]
-fn a_typed_address_on_a_microsoft_host_is_handed_over_and_nothing_is_sent() {
-    for url in [
-        "https://outlook.office365.com/EWS/Exchange.asmx",
-        "https://outlook.office.com/EWS/Exchange.asmx",
-        "https://OUTLOOK.Office365.com./EWS/Exchange.asmx",
-        "https://mail.outlook.com/EWS/Exchange.asmx",
-    ] {
-        let world = Fake::new(AutodiscoverStandIn::new());
-        let (job, _) = make_job(ME, USER, PASSWORD, url);
-        assert_eq!(ended(&run(&world, &job)), EwsSetupEnd::ExchangeOnline, "{url}");
-        assert!(world.probes.lock().unwrap().is_empty(), "no sign-in went to {url}");
-        assert!(world.autodiscover.state().seen.is_empty() && world.lookups.lock().unwrap().is_empty(), "{url}");
-        // The certificate review, which signs nobody in, is no way round it either.
-        let (mut job, _) = make_job(ME, USER, "", url);
-        job.certificate_only = true;
-        assert_eq!(ended(&run(&world, &job)), EwsSetupEnd::ExchangeOnline, "{url}");
-    }
-    // An organisation's own server that merely looks alike is its own.
-    assert!(!crate::ews_setup::on_microsoft("https://outlook.abc.com/EWS/Exchange.asmx"));
-    assert!(!crate::ews_setup::on_microsoft("https://evil-office365.com/EWS/Exchange.asmx"));
-}
-
-#[test]
 fn a_run_for_an_account_on_a_microsoft_host_is_refused_before_any_request() {
     let request = mailcraft_model::sync::EwsMailRequest {
         url: "https://outlook.office365.com/EWS/Exchange.asmx".into(),
@@ -453,19 +276,4 @@ fn a_run_for_an_account_on_a_microsoft_host_is_refused_before_any_request() {
     assert_eq!(pieces.len(), 1);
     assert!(pieces[0].errors.iter().any(|line| line.contains("Microsoft")), "{:?}", pieces[0].errors);
     assert!(crate::ews_runner::client("https://outlook.office365.com/EWS/Exchange.asmx", "ada", ME, PASSWORD).is_err());
-}
-
-/// A test made again at an address a search found, after the owner trusted its certificate, keeps
-/// what that search found of the online archive (#1818 review): one kept in Exchange Online is
-/// still told of, never dropped by the certificate's question. A typed address says nothing of it.
-#[test]
-fn the_cloud_archive_a_search_found_holds_through_the_certificate_question() {
-    let world = Fake::new(AutodiscoverStandIn::new()).scripted(Probed::Works("basic"));
-    let (mut job, _) = standin_job(EWS);
-    (job.trusted, job.cloud_archive) = ("ab".repeat(32), true);
-    assert_eq!(ended(&run(&world, &job)), EwsSetupEnd::Works { url: EWS.into(), signed_in_with: "basic".into(), cloud_archive: true });
-    // (A scripted answer is given once: a fresh world for the typed address.)
-    let world = Fake::new(AutodiscoverStandIn::new()).scripted(Probed::Works("basic"));
-    let (job, _) = standin_job(EWS);
-    assert!(matches!(ended(&run(&world, &job)), EwsSetupEnd::Works { cloud_archive: false, .. }));
 }

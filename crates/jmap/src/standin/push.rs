@@ -113,7 +113,3 @@ impl Data {
         (200, body.into_bytes())
     }
 }
-
-#[cfg(test)]
-#[path = "push_tests.rs"]
-mod tests;

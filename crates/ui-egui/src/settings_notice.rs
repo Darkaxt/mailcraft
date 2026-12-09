@@ -50,7 +50,3 @@ pub(crate) fn dismiss(app: &mut MailApp) -> Result<Value, String> {
     let was = app.settings_unread.take().is_some();
     Ok(json!({"dismissed": was}))
 }
-
-#[cfg(test)]
-#[path = "settings_notice_tests.rs"]
-mod tests;

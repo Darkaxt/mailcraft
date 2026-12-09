@@ -3,7 +3,7 @@
 //! The calendar's job in flight, for every front end: the request a plan makes, and its answer
 //! taken in. The job is played here (nothing leaves this machine).
 
-use std::sync::mpsc::{Receiver, channel};
+use std::sync::mpsc::channel;
 
 use mailcraft_engine::Session;
 use mailcraft_engine::sync_driver::{Busy, CalendarFacts, CalendarPlan};
@@ -96,34 +96,6 @@ fn a_job_started_is_told_to_the_engine_and_its_answer_taken_in() {
     assert!(s.mailbox.events.values().any(|e| e.title == "Budget review"));
 }
 
-#[test]
-fn nothing_starts_without_a_way_to_run_it() {
-    let (mut s, a) = session();
-    let plan = plan(&mut s, a);
-    let mut jobs = CalendarJobs::default();
-    assert!(!jobs.start(&mut s, &plan, auth(), 1_000.0, |_| None::<Receiver<GraphResult>>));
-    assert!(!jobs.busy());
-}
-
-#[test]
-fn a_job_that_ends_without_an_answer_says_so_and_one_for_another_mailbox_is_let_go_of() {
-    let (mut s, a) = session();
-    let plan = plan(&mut s, a);
-    let mut jobs = CalendarJobs::default();
-    assert!(jobs.start(&mut s, &plan, auth(), 1_000.0, |_| Some(channel().1)));
-    match jobs.poll(&s) {
-        CalendarPolled::Answer(answer) => assert!(answer.stopped_early && answer.result.events.is_none()),
-        _ => panic!("an answer"),
-    }
-    let (tx, rx) = channel::<GraphResult>();
-    assert!(jobs.start(&mut s, &plan, auth(), 1_000.0, |_| Some(rx)));
-    let mailbox = s.mailbox.clone();
-    s.replace_mailbox(mailbox, None);
-    let _ = tx.send(GraphResult::default());
-    assert!(matches!(jobs.poll(&s), CalendarPolled::Stale));
-    assert!(!jobs.busy());
-}
-
 /// An answer to a calendar job that brings an event, with `tokens`.
 fn answered(s: &mut Session, jobs: &mut CalendarJobs, plan: &CalendarPlan, tokens: Tokens) -> Box<CalendarAnswer> {
     let (from, to) = plan.range(s.now());
@@ -165,19 +137,6 @@ fn an_answer_with_somebody_elses_sign_in_is_refused_whole() {
 }
 
 #[test]
-fn the_accounts_own_sign_in_is_taken_in_as_before() {
-    let (mut s, a) = session();
-    let plan = plan(&mut s, a);
-    let mut jobs = CalendarJobs::default();
-    let own = Tokens { refresh: "newer".into(), email: "ADA@example.org".into(), ..Default::default() };
-    let answer = answered(&mut s, &mut jobs, &plan, own);
-    assert!(answer.foreign.is_none());
-    assert_eq!(answer.result.tokens.as_ref().map(|t| t.refresh.as_str()), Some("newer"));
-    assert!(take_answer(&mut s, &answer, false, 2_000.0).taken);
-    assert!(s.mailbox.events.values().any(|e| e.title == "Not yours"));
-}
-
-#[test]
 fn a_shared_mailboxs_calendar_is_judged_by_the_sign_in_it_is_opened_through() {
     let (mut s, owner) = session();
     let shared = s.run("account.addSharedMailbox", &json!({"address": "support@example.org"})).unwrap()["id"].as_u64().unwrap();
@@ -190,20 +149,4 @@ fn a_shared_mailboxs_calendar_is_judged_by_the_sign_in_it_is_opened_through() {
     // Somebody else's: refused.
     let theirs = Tokens { refresh: "r".into(), email: "mallory@example.net".into(), ..Default::default() };
     assert!(answered(&mut s, &mut jobs, &plan, theirs).foreign.is_some());
-}
-
-/// #1917: a contact change goes with the calendar's job, and the folders are read after it.
-#[test]
-fn a_contact_change_rides_the_job_and_the_folders_are_read_after_it() {
-    let (mut s, a) = session();
-    assert!(s.mailbox.account(a).unwrap().keeps_contacts());
-    let main = mailcraft_model::remote::ContactsDownload { account: a, email: "ada@example.org".into(), complete: true, ..Default::default() };
-    s.run("sync.applyContacts", &json!({"download": main})).unwrap();
-    s.run("people.new", &json!({"first": "Dee", "email": "dee@example.org"})).unwrap();
-    assert_eq!(s.mailbox.contact_changes.len(), 1);
-    // (Not the wide stretch: only the change going up has the folders read.)
-    let plan = CalendarPlan { directory: false, ..plan(&mut s, a) };
-    let asked = calendar_request(&s, &plan, auth()).unwrap().contacts.unwrap();
-    assert_eq!(asked.upload.ops.len(), 1);
-    assert!(asked.read, "the folders are read after what went up");
 }

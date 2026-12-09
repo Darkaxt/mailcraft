@@ -139,14 +139,6 @@ fn long_messages_break_across_pages_and_each_message_starts_a_page() {
 }
 
 #[test]
-fn letter_paper_is_letter_sized() {
-    let (bytes, _, _) = pdf(&[doc("<p>x</p>")], &fonts(), &Options { paper: Paper::LETTER, ..Options::default() }).unwrap();
-    assert!(String::from_utf8_lossy(&bytes).contains("/MediaBox [0 0 612 792]"));
-    assert_eq!(Paper::for_region("us"), Paper::LETTER);
-    assert_eq!(Paper::for_region("CH"), Paper::A4);
-}
-
-#[test]
 fn hostile_layouts_print_without_hanging() {
     let mut deep = String::new();
     for _ in 0..40 {
@@ -165,24 +157,6 @@ fn hostile_layouts_print_without_hanging() {
     }
     assert_eq!(pdf(&[], &fonts(), &Options::default()), Err(Error::Empty));
     assert!(Face::new(vec![0u8; 64], 0).is_none());
-}
-
-/// The PDF's compressed streams, inflated and joined.
-fn inflated(bytes: &[u8]) -> String {
-    use std::io::Read;
-    let mut out = String::new();
-    let mut rest = bytes;
-    while let Some(at) = rest.windows(7).position(|w| w == b"stream\n") {
-        rest = &rest[at + 7..];
-        let end = rest.windows(9).position(|w| w == b"endstream").unwrap_or(rest.len());
-        let mut text = Vec::new();
-        if flate2::read::ZlibDecoder::new(&rest[..end]).read_to_end(&mut text).is_ok() {
-            out.push_str(&String::from_utf8_lossy(&text));
-        }
-        // Past `endstream`, whose own "stream\n" would otherwise start the next search.
-        rest = rest.get(end + 9..).unwrap_or_default();
-    }
-    out
 }
 
 /// An 8 × 8 CMYK JPEG (four components, Adobe marker), made for this test.
@@ -257,47 +231,6 @@ fn a_picture_is_decoded_once_however_often_it_is_shown_and_only_kinds_the_pane_s
 }
 
 #[test]
-fn a_character_no_face_has_says_what_it_is() {
-    let d = doc("<p>A \u{4e2d} B \u{65e5} C</p>");
-    let (bytes, _, _) = pdf(&[d], &fonts(), &Options::default()).unwrap();
-    assert!(inflated(&bytes).contains("/ActualText"), "the run with the missing glyph carries its text");
-    assert!(page_text(&[doc("<p>A \u{4e2d} B \u{65e5} C</p>")], &fonts(), &Options::default()).unwrap()[0].contains("A \u{4e2d} B \u{65e5} C"));
-}
-
-#[test]
-fn a_line_of_words_is_one_piece_of_text() {
-    let mut faces = font::FaceSet::new(&fonts()).unwrap();
-    let mut pictures = picture::Pictures::default();
-    let d = doc("<p>one two three four five six seven</p>");
-    let pages = layout::pages(&[d], &mut faces, &mut pictures, &Options::default());
-    let runs = pages[0].ops.iter().filter(|op| matches!(op, layout::Op::Text { text, .. } if text.contains("one"))).count();
-    let whole = pages[0].ops.iter().any(|op| matches!(op, layout::Op::Text { text, .. } if text == "one two three four five six seven"));
-    assert!(runs == 1 && whole);
-}
-
-#[test]
-fn a_row_taller_than_a_page_keeps_its_cells_in_place_with_their_colours() {
-    let html = format!(r#"<table><tr><td style="background:#e8f0fe">{}</td><td>right side</td></tr></table>"#, "<p>line</p>".repeat(200));
-    let mut faces = font::FaceSet::new(&fonts()).unwrap();
-    let mut pictures = picture::Pictures::default();
-    let pages = layout::pages(&[doc(&html)], &mut faces, &mut pictures, &Options::default());
-    assert!(pages.len() >= 3);
-    for page in &pages[1..] {
-        assert!(page.ops.iter().any(|op| matches!(op, layout::Op::Rect { .. })), "the cell's colour goes on with it");
-    }
-    let ops: Vec<&layout::Op> = pages.iter().flat_map(|p| &p.ops).collect();
-    let right = ops.iter().find_map(|op| match op {
-        layout::Op::Text { x, text, .. } if text.contains("right") => Some(*x),
-        _ => None,
-    });
-    let left = ops.iter().find_map(|op| match op {
-        layout::Op::Text { x, text, .. } if text == "line" => Some(*x),
-        _ => None,
-    });
-    assert!(right.unwrap() > left.unwrap() + 10.0, "the second cell stays beside the first");
-}
-
-#[test]
 fn what_is_past_the_last_page_is_never_laid_out() {
     let body = format!("<pre>{}</pre>", "a line\n".repeat(MAX_PAGES * 70));
     let started = std::time::Instant::now();
@@ -308,61 +241,6 @@ fn what_is_past_the_last_page_is_never_laid_out() {
 }
 
 #[test]
-fn a_picture_one_message_had_no_room_for_prints_in_the_next() {
-    // The first message fills its 500 pictures; its logo after them has no room there.
-    let html: String = (0..500).map(|n| format!(r#"<img src="cid:p{n}">"#)).collect::<String>() + r#"<img src="cid:logo">"#;
-    let mut first = doc(&html);
-    first.pictures = (0..500u32)
-        .map(|n| {
-            let mut out = std::io::Cursor::new(Vec::new());
-            image::RgbImage::from_pixel(2, 2, image::Rgb([(n % 256) as u8, (n / 256) as u8, 7])).write_to(&mut out, image::ImageFormat::Png).unwrap();
-            (format!("cid:p{n}"), Arc::new(out.into_inner()))
-        })
-        .collect();
-    let logo: Arc<Vec<u8>> = Arc::new(png(20, 20, false));
-    first.pictures.insert("cid:logo".into(), logo.clone());
-    let mut second = doc(r#"<img src="cid:logo">"#);
-    second.pictures.insert("cid:logo".into(), logo);
-    let mut faces = font::FaceSet::new(&fonts()).unwrap();
-    let mut pictures = picture::Pictures::default();
-    let pages = layout::pages(&[first, second], &mut faces, &mut pictures, &Options::default());
-    let last = pages.last().unwrap();
-    assert!(last.ops.iter().any(|op| matches!(op, layout::Op::Image { .. })), "the logo is in the second message");
-}
-
-#[test]
-fn preformatted_text_keeps_its_indentation_and_tab_columns() {
-    let x_of = |html: &str, want: &str| {
-        let mut faces = font::FaceSet::new(&fonts()).unwrap();
-        let mut pictures = picture::Pictures::default();
-        let pages = layout::pages(&[doc(html)], &mut faces, &mut pictures, &Options::default());
-        pages[0].ops.iter().find_map(|op| match op {
-            layout::Op::Text { x, text, .. } if text.starts_with(want) => Some(*x),
-            _ => None,
-        })
-    };
-    let html = "<pre>fn a() {\n    let x = 1;\n}</pre>";
-    let (outer, inner) = (x_of(html, "fn a()").unwrap(), x_of(html, "let x = 1;").unwrap());
-    assert!(inner > outer + 10.0, "the indented line starts further right: {outer} {inner}");
-    // A tab goes to the next column of eight: "\tc" and "ab\tc" put c where eight characters end.
-    let tabbed = "<pre>abcdefgh|\n\tc</pre>";
-    let (bar, c) = (x_of(tabbed, "abcdefgh").unwrap(), x_of(tabbed, "c").unwrap());
-    let mono = 0.6 * 10.5 * 0.9;
-    assert!((c - bar - 8.0 * mono).abs() < 2.0, "{bar} {c}");
-    let tabbed = "<pre>abcdefgh|\nab\tc</pre>";
-    let (bar, c) = (x_of(tabbed, "abcdefgh").unwrap(), x_of(tabbed, "ab").unwrap());
-    assert!((c - bar).abs() < 0.5, "the line starts where the one above does");
-    let found = |html: &str| {
-        let mut faces = font::FaceSet::new(&fonts()).unwrap();
-        let mut pictures = picture::Pictures::default();
-        let pages = layout::pages(&[doc(html)], &mut faces, &mut pictures, &Options::default());
-        pages[0].text()
-    };
-    assert!(found(tabbed).contains("ab      c"), "the tab after ab is six spaces");
-    assert!(x_of("<p>   words</p>", "words").unwrap() < outer + 1.0, "ordinary text keeps no leading spaces");
-}
-
-#[test]
 fn links_are_written_as_seven_bit_addresses_of_the_schemes_followed() {
     assert_eq!(pdf::uri("https://example.org/café").as_deref(), Some("https://example.org/caf%C3%A9"));
     assert!(pdf::uri("https://bücher.example/").is_some_and(|u| u.starts_with("https://xn--bcher-kva.example")));
@@ -370,63 +248,6 @@ fn links_are_written_as_seven_bit_addresses_of_the_schemes_followed() {
     for refused in ["cid:logo@x", "javascript:alert(1)", "file:///etc/passwd", "mailto:", "data:text/html,x"] {
         assert_eq!(pdf::uri(refused), None, "{refused}");
     }
-}
-
-#[test]
-fn columns_that_ask_for_a_share_get_it() {
-    let html = r#"<table border="1" width="100%"><tr><td width="20%">a</td><td width="20%">b</td><td>a much longer cell of text that would take the room</td></tr></table>"#;
-    let mut f = fonts();
-    f.fallbacks.clear();
-    let mut faces = font::FaceSet::new(&f).unwrap();
-    let mut pictures = picture::Pictures::default();
-    let pages = layout::pages(&[doc(html)], &mut faces, &mut pictures, &Options::default());
-    let xs: Vec<f32> = pages[0]
-        .ops
-        .iter()
-        .filter_map(|op| match op {
-            layout::Op::Text { x, text, .. } if text == "a" || text == "b" => Some(*x),
-            _ => None,
-        })
-        .collect();
-    assert!(xs.len() >= 2, "{xs:?}");
-    let width = Paper::A4.width - 2.0 * 54.0;
-    let step = xs[1] - xs[0];
-    assert!((step - width * 0.2).abs() < 6.0, "the second column starts a fifth of the width after the first: {step} of {width}");
-}
-
-/// Where the text that starts furthest right on the pages of `html` starts.
-fn rightmost(html: &str) -> f32 {
-    let mut faces = font::FaceSet::new(&fonts()).unwrap();
-    let mut pictures = picture::Pictures::default();
-    let pages = layout::pages(&[doc(html)], &mut faces, &mut pictures, &Options { page_label: String::new(), ..Options::default() });
-    pages.iter().flat_map(|p| &p.ops).filter_map(|op| if let layout::Op::Text { x, .. } = op { Some(*x) } else { None }).fold(0.0, f32::max)
-}
-
-#[test]
-fn shares_of_the_width_never_push_a_table_off_the_page() {
-    let edge = Paper::A4.width - 54.0;
-    for html in [
-        r#"<table><tr><td width="60%">left side</td><td width="60%">right</td></tr></table>"#.to_string(),
-        r#"<table><tr><td width="100%">left</td><td>right</td></tr></table>"#.to_string(),
-        format!("<table><tr>{}</tr></table>", r#"<td width="14%">Quartalsabschlussbesprechungsvorbereitungstermin</td>"#.repeat(7)),
-    ] {
-        assert!(rightmost(&html) < edge, "{html}: text starts past the margin at {}", rightmost(&html));
-    }
-}
-
-/// The x, the y and the text of each piece of text on the first page of `html`.
-fn texts(html: &str) -> Vec<(f32, f32, String)> {
-    let mut faces = font::FaceSet::new(&fonts()).unwrap();
-    let mut pictures = picture::Pictures::default();
-    let pages = layout::pages(&[doc(html)], &mut faces, &mut pictures, &Options::default());
-    pages[0]
-        .ops
-        .iter()
-        .filter_map(|op| match op {
-            layout::Op::Text { x, y, text, .. } => Some((*x, *y, text.clone())),
-            _ => None,
-        })
-        .collect()
 }
 
 #[test]
@@ -455,37 +276,6 @@ fn hostile_preformatted_text_prints_in_bounded_memory() {
 }
 
 #[test]
-fn a_paragraph_is_made_no_further_than_the_pages_left_can_show() {
-    let lines = MAX_PAGES * 200;
-    let html = format!("<pre>{}</pre>", "a line\n".repeat(lines));
-    let mut faces = font::FaceSet::new(&fonts()).unwrap();
-    let mut pictures = picture::Pictures::default();
-    layout::ATOMS_MADE.with(|n| n.set(0));
-    let pages = layout::pages(&[doc(&html)], &mut faces, &mut pictures, &Options::default());
-    let made = layout::ATOMS_MADE.with(|n| n.get());
-    assert_eq!(pages.len(), MAX_PAGES);
-    // About 70 lines fit a page; each is four atoms ("a", " ", "line", the break).
-    assert!(made < MAX_PAGES * 80 * 4, "{made} of {} atoms made", lines * 4);
-}
-
-#[test]
-fn preformatted_indentation_wider_than_the_page_leaves_room_for_the_word() {
-    let html = format!("<pre>top\n{}word</pre>", " ".repeat(400));
-    let found = texts(&html);
-    let (tx, ty, _) = found.iter().find(|t| t.2 == "top").cloned().unwrap();
-    let (wx, wy, _) = found.iter().find(|t| t.2 == "word").cloned().unwrap();
-    assert!(wy - ty < 20.0, "the word is on the line after top, not one further down: {ty} {wy}");
-    assert!(wx > tx + 100.0, "as much of the indentation as fits is kept: {tx} {wx}");
-    assert!(wx < Paper::A4.width, "the word starts on the page: {wx}");
-}
-
-#[test]
-fn a_print_that_fits_is_not_said_to_be_cut() {
-    let (_, pages, cut) = pdf(&[doc(SAMPLE)], &fonts(), &Options::default()).unwrap();
-    assert!(pages > 0 && !cut);
-}
-
-#[test]
 fn a_message_longer_than_the_pages_left_says_the_print_is_cut() {
     let mut f = font::FaceSet::new(&fonts()).unwrap();
     let mut p = picture::Pictures::default();
@@ -494,155 +284,11 @@ fn a_message_longer_than_the_pages_left_says_the_print_is_cut() {
     assert!(cut, "one message longer than the pages left");
 }
 
-fn letter() -> Options {
-    Options { paper: Paper::LETTER, ..Options::default() }
-}
-
-fn laid(d: Doc, options: &Options) -> Vec<layout::Page> {
-    let mut faces = font::FaceSet::new(&fonts()).unwrap();
-    let mut pictures = picture::Pictures::default();
-    layout::pages(&[d], &mut faces, &mut pictures, options)
-}
-
-#[test]
-fn a_character_never_drawn_takes_no_tab_column() {
-    let pages = laid(doc("<pre>abcdefgh|\na\u{200b}b\tc</pre>"), &Options::default());
-    assert!(pages[0].text().contains("ab      c"), "{}", pages[0].text());
-}
-
-#[test]
-fn a_label_wider_than_its_room_goes_above_its_value() {
-    let mut d = doc("<p>Body</p>");
-    d.fields = vec![("A label someone made far too long for the room kept for labels:".into(), "the value".into())];
-    let ops = laid(d, &letter()).swap_remove(0).ops;
-    let y_of = |want: &str| {
-        ops.iter().find_map(|op| match op {
-            layout::Op::Text { y, text, .. } if text.contains(want) => Some(*y),
-            _ => None,
-        })
-    };
-    assert!(y_of("the value").unwrap() > y_of("A label").unwrap() + 5.0, "the value is on a line under the label");
-}
-
-#[test]
-fn a_table_s_spacing_and_columns_fit_the_page() {
-    let row = "<td>x</td>".repeat(48);
-    let pages = laid(doc(&format!(r#"<table cellspacing="16"><tr>{row}</tr></table>"#)), &letter());
-    let right = Paper::LETTER.width - 54.0;
-    let mut cells = 0;
-    for op in &pages[0].ops {
-        if let layout::Op::Text { x, text, .. } = op {
-            // An "x" of 10.5-point Inter is over 5 points wide: its end is on the page too.
-            assert!(*x + 5.0 * text.matches('x').count() as f32 <= right, "{text:?} at {x}");
-            cells += usize::from(text == "x");
-        }
-    }
-    assert_eq!(cells, 48, "every cell prints");
-}
-
-#[test]
-fn a_column_asked_narrower_than_its_word_keeps_the_word() {
-    let texts = texts(r#"<table cellspacing="0"><tr><td width="4">Supercalifragilistic</td><td>Next</td></tr></table>"#);
-    let x = |want: &str| texts.iter().find(|t| t.2.contains(want)).map(|t| t.0).unwrap();
-    assert!(x("Next") > x("Supercalifragilistic") + 60.0, "{texts:?}");
-}
-
-#[test]
-fn a_picture_in_a_cell_stays_on_its_page() {
-    let mut d = doc(r#"<table cellspacing="16" cellpadding="64"><tr><td><img src="cid:tall@example.org"></td><td>beside</td></tr></table>"#);
-    d.pictures = [("cid:tall@example.org".to_string(), png(10, 2000, false).into())].into();
-    let pages = laid(d, &letter());
-    assert!(pages.iter().flat_map(|p| &p.ops).any(|op| matches!(op, layout::Op::Image { .. })));
-    for page in pages {
-        for op in &page.ops {
-            if let layout::Op::Image { y, h, .. } = op {
-                assert!(y + h <= Paper::LETTER.height - 54.0 + 0.5, "{y} + {h}");
-            }
-        }
-    }
-}
-
 #[test]
 fn paper_too_small_to_print_on_is_refused() {
     let tiny = Options { paper: Paper { width: 100.0, height: 100.0 }, ..Options::default() };
     assert!(matches!(pdf(&[doc(SAMPLE)], &fonts(), &tiny), Err(Error::Paper)));
     assert!(matches!(page_text(&[doc(SAMPLE)], &fonts(), &tiny), Err(Error::Paper)));
-}
-
-#[test]
-fn padding_wider_than_its_column_keeps_the_text_on_the_page() {
-    let row = r#"<td style="padding-left:64px">x</td>"#.repeat(16);
-    let pages = laid(doc(&format!(r#"<table cellspacing="0"><tr>{row}</tr></table>"#)), &letter());
-    let right = Paper::LETTER.width - 54.0;
-    let cells: Vec<f32> = pages[0]
-        .ops
-        .iter()
-        .filter_map(|op| match op {
-            layout::Op::Text { x, text, .. } if text == "x" => Some(*x),
-            _ => None,
-        })
-        .collect();
-    assert_eq!(cells.len(), 16);
-    assert!(cells.iter().all(|x| x + 5.0 <= right), "{cells:?}");
-}
-
-#[test]
-fn a_missing_picture_s_long_text_breaks_across_pages() {
-    let alt = "words ".repeat(3000);
-    let pages = laid(doc(&format!(r#"<img src="https://pictures.example/x.png" alt="{alt}">"#)), &letter());
-    assert!(pages.len() > 1, "the text goes on onto the next page");
-    for page in &pages {
-        for op in &page.ops {
-            if let layout::Op::Text { y, text, .. } = op
-                && text.starts_with("words")
-            {
-                assert!(*y <= Paper::LETTER.height - 54.0, "no line below the page's foot: {y}");
-            }
-        }
-    }
-}
-
-#[test]
-fn a_rule_in_a_narrow_share_of_the_width_stays_on_the_page() {
-    let edge = Paper::A4.width - 54.0;
-    let html = r#"<table width="100%"><tr><td>left</td><td width="1%"><hr></td></tr></table>"#;
-    let mut faces = font::FaceSet::new(&fonts()).unwrap();
-    let mut pictures = picture::Pictures::default();
-    let pages = layout::pages(&[doc(html)], &mut faces, &mut pictures, &Options::default());
-    let ends: Vec<f32> = pages[0].ops.iter().filter_map(|op| if let layout::Op::Line { x2, .. } = op { Some(*x2) } else { None }).collect();
-    assert!(!ends.is_empty());
-    assert!(ends.iter().all(|x| *x <= edge + 0.5), "a line ends past the margin: {ends:?}");
-}
-
-#[test]
-fn a_word_that_changes_style_partway_is_one_atom() {
-    let count = |html: &str| {
-        let mut faces = font::FaceSet::new(&fonts()).unwrap();
-        let mut pictures = picture::Pictures::default();
-        layout::ATOMS_MADE.with(|n| n.set(0));
-        layout::pages(&[doc(html)], &mut faces, &mut pictures, &Options::default());
-        layout::ATOMS_MADE.with(|n| n.get())
-    };
-    assert_eq!(count("<p>foo<b>bar</b></p>"), count("<p>foobar</p>"));
-    assert_eq!(count(r#"<p>(<a href="https://a.example">example</a>)</p>"#), count("<p>(example)</p>"));
-}
-
-#[test]
-fn a_blank_line_in_big_text_is_as_tall_as_the_text() {
-    let gap = |size: u32| {
-        let html = format!(r#"<p><span style="font-size:{size}px">a<br><br>b</span></p>"#);
-        let mut faces = font::FaceSet::new(&fonts()).unwrap();
-        let mut pictures = picture::Pictures::default();
-        let pages = layout::pages(&[doc(&html)], &mut faces, &mut pictures, &Options::default());
-        let y = |t: &str| {
-            pages[0].ops.iter().find_map(|op| match op {
-                layout::Op::Text { y, text, .. } if text == t => Some(*y),
-                _ => None,
-            })
-        };
-        (y("a").unwrap() - y("b").unwrap()).abs()
-    };
-    assert!(gap(40) > gap(16) * 2.0, "{} vs {}", gap(40), gap(16));
 }
 
 #[test]

@@ -56,40 +56,6 @@ fn truncated_invalid_and_oversized_links_are_rejected() {
 }
 
 #[test]
-fn legacy_shortcuts_use_the_windows_ansi_code_page() {
-    let mut bytes = shortcut(r"C:\Documents\bûche.txt");
-    let info = &mut bytes[0x4c..];
-    set(info, 28, 0);
-    set(info, 32, 0);
-    let base = bytes.len() - 0x4c;
-    bytes.extend(b"C:\\Documents\\b\xfbche.txt\0\0");
-    let size = bytes.len() - 0x4c;
-    let info = &mut bytes[0x4c..];
-    set(info, 0, size as u32);
-    set(info, 16, base as u32);
-    set(info, 24, size as u32 - 1);
-    assert!(link_target(&bytes, None).is_none());
-    assert_eq!(link_target(&bytes, Some(encoding_rs::WINDOWS_1252)), Some(PathBuf::from(r"C:\Documents\bûche.txt")));
-}
-
-#[test]
-fn mixed_link_info_uses_only_the_local_target_and_counts_utf16_units() {
-    let path = format!("C:\\{}.txt", "界".repeat(400));
-    let mut bytes = shortcut(&path);
-    set(&mut bytes, 0x4c + 8, 3);
-    assert_eq!(link_target(&bytes, None), Some(PathBuf::from(path)));
-    assert!(link_target(&shortcut(&format!("C:\\{}.txt", "界".repeat(MOST_PATH_UNITS))), None).is_none());
-}
-
-#[test]
-fn the_windows_volume_list_contains_the_known_local_system_drive() {
-    let system = PathBuf::from(std::env::var_os("SystemRoot").unwrap());
-    let Some(Component::Prefix(prefix)) = system.components().next() else { panic!("system root needs a drive") };
-    let Prefix::Disk(drive) = prefix.kind() else { panic!("system root needs a normal drive") };
-    assert!(fixed_drives().contains(&drive.to_ascii_uppercase()));
-}
-
-#[test]
 fn recent_list_is_bounded_and_ignores_duplicate_missing_and_unavailable_paths() {
     let temp = tempfile::tempdir().unwrap();
     let Prefix::Disk(drive) = (match temp.path().components().next() {

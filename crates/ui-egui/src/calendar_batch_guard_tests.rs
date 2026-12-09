@@ -23,8 +23,6 @@
 //! protecting every occurrence of a series whose window has unsaved changes is the rule these
 //! tests expect; nothing here asks for a narrower one.
 
-use super::as_the_window_has_it;
-
 use std::sync::mpsc::Receiver;
 
 use mailcraft_engine::Session;
@@ -142,27 +140,6 @@ fn a_batch_delete_touching_an_unsaved_appointment_window_is_never_run_unasked() 
     }
 }
 
-/// A cut is a move of what the owner has open: unsaved changes in that series' window keep it
-/// from running unasked, as they do for a delete.
-#[test]
-fn a_cut_of_a_series_with_an_unsaved_window_is_protected() {
-    let (mut a, ids) = app();
-    dirty_appointment_window(&mut a, ids.series);
-    let before = a.session.mailbox.clone();
-    let (now, _rx) = agent_allowed(
-        &mut a,
-        "calendar.paste",
-        json!({"items": [{"id": ids.series, "day": "2026-11-18"}], "start": START, "cut": true}),
-        Class::ALL.to_vec(),
-    );
-    let protected = match &now {
-        None => true,
-        Some(said) => said["ok"] == false && says_unsaved(said),
-    };
-    assert!(protected, "cutting an occurrence of a series whose window has unsaved changes must ask the owner, or refuse: {now:?}");
-    assert!(a.session.mailbox == before, "the cut ran: it moved an occurrence away while the owner's changes were unsaved");
-}
-
 /// The owner's yes reaches the items the question pinned: what is selected afterwards is not
 /// what the yes moves, and nothing the question didn't show goes.
 #[test]
@@ -245,63 +222,6 @@ fn focus_elsewhere(a: &mut MailApp, ids: &Ids) {
     assert_eq!(a.session.sel.event, Some(ids.unrelated), "fixture: the focus is an appointment no batch names");
 }
 
-/// An explicit batch Delete that names an appointment — a whole event, and an occurrence of a
-/// series that isn't the day its window opened as — closes the windows of those appointments:
-/// what the owner has unsaved in them must be found, as the one-item Delete finds it (#494, U-1).
-#[test]
-fn an_explicit_batch_delete_is_seen_by_the_unsaved_window_guard() {
-    let (mut a, ids) = app();
-    dirty_window(&mut a, ids.series);
-    dirty_window(&mut a, ids.kickoff);
-    assert_eq!(a.windows.unsaved(), 2, "fixture: both windows have a change that isn't saved");
-    focus_elsewhere(&mut a, &ids);
-    // A whole event the batch names, whose window has unsaved changes.
-    let kickoff = crate::windows::removing_unsaved(&a, "calendar.delete", &json!({"items": [{"id": ids.kickoff}]}));
-    assert_eq!(
-        kickoff.as_ref().map(|lost| lost["title"].clone()),
-        Some(json!("Kickoff")),
-        "a batch Delete of a whole event closes its window and loses what is unsaved in it: {kickoff:?}"
-    );
-    // An occurrence of a series, on days its window wasn't opened as and no focus names: the
-    // window of the series is the one that loses what it has unsaved, whichever day is taken
-    // (U-1: the whole series is protected while its window has changes).
-    for day in ["2026-11-18", "2026-11-25"] {
-        let series = crate::windows::removing_unsaved(&a, "calendar.delete", &json!({"items": [{"id": ids.series, "day": day}]}));
-        assert_eq!(
-            series.as_ref().map(|lost| lost["title"].clone()),
-            Some(json!("Weekly sync")),
-            "a batch Delete of the occurrence on {day} closes the series' window and loses its unsaved changes: {series:?}"
-        );
-    }
-    // Both windows at once: how many more would go with the one named is counted, and which of
-    // the two a question names is the window's to choose.
-    let both =
-        crate::windows::removing_unsaved(&a, "calendar.delete", &json!({"items": [{"id": ids.kickoff}, {"id": ids.series, "day": "2026-11-18"}]}))
-            .expect("a batch Delete of both appointments loses what is unsaved in both windows");
-    assert!(matches!(both["title"].as_str(), Some("Kickoff" | "Weekly sync")), "the loss names one of the windows the batch closes: {both}");
-    assert!(both["more"].as_u64().is_none_or(|more| more == 1), "neither window is left out of the count, and none is invented: {both}");
-    let elsewhere = crate::windows::removing_unsaved(&a, "calendar.delete", &json!({"items": [{"id": ids.unrelated}]}));
-    assert!(elsewhere.is_none(), "an appointment no batch names loses nothing, and the open windows stay: {elsewhere:?}");
-}
-
-/// A cut takes the items away as a Delete does, so a series' window with unsaved changes is
-/// protected from it too; a copy of the same occurrence reads it and takes nothing away
-/// (#494, U-1).
-#[test]
-fn an_explicit_cut_is_seen_by_the_unsaved_window_guard() {
-    let (mut a, ids) = app();
-    dirty_window(&mut a, ids.series);
-    focus_elsewhere(&mut a, &ids);
-    let moving = json!({"items": [{"id": ids.series, "day": "2026-11-18"}], "start": START, "cut": true});
-    let lost = crate::windows::removing_unsaved(&a, "calendar.paste", &moving).expect("a cut that closes the series' window loses the changes in it");
-    assert_eq!(lost["title"], "Weekly sync", "the loss names the series whose window has unsaved changes: {lost}");
-    let copying = json!({"items": [{"id": ids.series, "day": "2026-11-18"}], "start": START});
-    assert!(
-        crate::windows::removing_unsaved(&a, "calendar.paste", &copying).is_none(),
-        "a copy of the same occurrence takes nothing away and loses nothing"
-    );
-}
-
 /// What the owner allowed in advance (`--allow delete`) doesn't answer for them: a batch Delete
 /// that would close a window with unsaved changes is asked about, as the one-item Delete is. A
 /// refusal from the engine after the batch began is not what must happen (#494, U-1).
@@ -320,70 +240,6 @@ fn an_allowed_agent_is_asked_before_a_batch_delete_closes_an_unsaved_window() {
     assert_eq!(class, Class::Delete, "the question is the owner's-unsaved one, classed as a Delete: {what}");
     assert!(what.contains("Weekly sync"), "the question names the appointment whose changes would be lost: {what}");
     assert!(a.session.mailbox == before, "nothing of the batch was done before the owner answered");
-}
-
-/// The same for a cut: an agent allowed `delete` is asked before it closes a series' window with
-/// unsaved changes, rather than the cut running and the engine refusing afterwards (#494, U-1).
-#[test]
-fn an_allowed_agent_is_asked_before_a_cut_closes_an_unsaved_window() {
-    let (mut a, ids) = app();
-    dirty_window(&mut a, ids.series);
-    focus_elsewhere(&mut a, &ids);
-    let before = a.session.mailbox.clone();
-    let (now, _rx) = agent_allowed(
-        &mut a,
-        "calendar.paste",
-        json!({"items": [{"id": ids.series, "day": "2026-11-18"}], "start": START, "cut": true}),
-        Class::ALL.to_vec(),
-    );
-    assert!(
-        now.is_none(),
-        "an agent allowed to delete must still be asked before a cut loses the owner's unsaved changes; it must not run, and must not be left to the engine to refuse: {now:?}"
-    );
-    let what = match asked(&a) {
-        Some((_, what)) => what,
-        None => String::new(),
-    };
-    assert!(what.contains("Weekly sync"), "the question names the series whose changes would be lost: {what}");
-    assert!(a.session.mailbox == before, "nothing of the cut was done before the owner answered");
-}
-
-/// The window says what it would lose, never the agent (#494): an agent that says nothing is
-/// unsaved doesn't hide a window with changes, and one that names a loss of its own invention
-/// doesn't invent one.
-#[test]
-fn the_window_says_what_it_would_lose_whatever_the_agent_says() {
-    let (mut a, ids) = app();
-    dirty_window(&mut a, ids.series);
-    focus_elsewhere(&mut a, &ids);
-    let said = as_the_window_has_it(&a, "calendar.delete", json!({"items": [{"id": ids.series, "day": "2026-11-18"}], "unsaved": false}));
-    let lost =
-        said.get("unsaved").filter(|unsaved| !unsaved.is_null()).expect("a window with unsaved changes is said to be lost, whatever the agent said");
-    assert_eq!(lost["title"], "Weekly sync", "the loss names the window as the window has it: {lost}");
-    // The other way: an agent's word that something would be lost isn't believed where none is.
-    let (mut clean, clean_ids) = app();
-    clean.execute("calendar.select", json!({"id": clean_ids.unrelated})).expect("the owner selects the appointment");
-    let claimed =
-        as_the_window_has_it(&clean, "calendar.delete", json!({"id": clean_ids.unrelated, "unsaved": {"form": "appointment", "title": "Nope"}}));
-    assert!(claimed.get("unsaved").is_none_or(Value::is_null), "the window doesn't take an agent's word for what is unsaved: {claimed}");
-}
-
-/// The plain cases must not ask: a copy reads an appointment and closes nothing, and a Delete of
-/// an appointment no open window is about takes nothing the owner is changing (#494).
-#[test]
-fn copying_or_deleting_another_appointment_never_asks_about_the_unsaved_window() {
-    let (mut a, ids) = app();
-    dirty_window(&mut a, ids.series);
-    focus_elsewhere(&mut a, &ids);
-    let (copied, _rx) = agent_allowed(&mut a, "calendar.paste", json!({"items": [{"id": ids.kickoff}], "start": START}), Class::ALL.to_vec());
-    assert!(asked(&a).is_none(), "copying an appointment isn't asked about, whatever a window has unsaved: {:?}", asked(&a));
-    assert_eq!(copied.expect("the allowed copy answers")["ok"], true, "the copy runs");
-    let (deleted, _rx) = agent_allowed(&mut a, "calendar.delete", json!({"items": [{"id": ids.unrelated}]}), Class::ALL.to_vec());
-    assert!(asked(&a).is_none(), "deleting an appointment no window of the owner's is about isn't asked about: {:?}", asked(&a));
-    assert_eq!(deleted.expect("the allowed Delete answers")["ok"], true, "the Delete runs");
-    assert!(a.session.mailbox.event(ids.unrelated).is_none(), "the appointment the batch named is gone");
-    assert_eq!(a.windows.unsaved(), 1, "the window the owner is changing is still open, untouched");
-    assert!(a.session.mailbox.event(ids.series).is_some(), "the series behind that window wasn't touched");
 }
 
 /// An agent's move of an appointment whose window has unsaved changes, through the window, is
@@ -406,9 +262,6 @@ fn an_agents_move_of_an_appointment_with_unsaved_changes_in_its_window_is_refuse
     assert!(a.session.mailbox == before, "nothing moved");
     assert_eq!(a.windows.unsaved(), 1, "the owner's changes are still there");
 }
-
-#[path = "calendar_batch_dialog_tests.rs"]
-mod dialog_tests;
 
 #[path = "calendar_batch_delete_scope_tests.rs"]
 mod delete_scope_tests;

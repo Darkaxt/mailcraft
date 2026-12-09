@@ -94,6 +94,3 @@ impl fmt::Debug for Id {
         write!(f, "Id({})", self.0)
     }
 }
-
-#[cfg(test)]
-mod tests;

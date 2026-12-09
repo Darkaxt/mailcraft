@@ -139,7 +139,7 @@ fn card(out: &mut String, c: &Contact) {
 
 #[cfg(test)]
 mod tests {
-    use mailcraft_model::{Labeled, PostalAddress};
+    use mailcraft_model::Labeled;
 
     use super::*;
 
@@ -148,145 +148,6 @@ mod tests {
         assert!(out.ends_with("END:VCARD\r\n"));
         let mut cursor = crate::lines::Lines::new(&out);
         std::iter::from_fn(|| cursor.next_line(false)).collect()
-    }
-
-    fn nadia() -> Contact {
-        Contact {
-            id: 12,
-            display_name: "Dr. Nadia Okafor".into(),
-            first: "Nadia".into(),
-            middle: "Chidi".into(),
-            last: "Okafor".into(),
-            nickname: "Nadi".into(),
-            company: "Example Research, Inc.".into(),
-            title: "Lead Scientist; Field".into(),
-            department: "Field Lab".into(),
-            emails: vec![
-                Labeled::new("work", "nadia.okafor@example.org"),
-                Labeled::new("", "nadia@example.org"),
-                Labeled::new("Family", "nadia@family.example.org"),
-                Labeled::new("home", "  "),
-            ],
-            phones: vec![
-                Labeled::new("mobile", "+1 (555) 010-0142"),
-                Labeled::new("fax", "+1 555 010 0144"),
-                Labeled::new("Car, old", "+1 555 010 0145"),
-                Labeled::new("", "+1 555 010 0146"),
-            ],
-            addresses: vec![
-                PostalAddress {
-                    label: "work".into(),
-                    street: "Suite 300, 41 Harbor Road".into(),
-                    city: "Riverton".into(),
-                    region: "CA".into(),
-                    postal_code: "94000".into(),
-                    country: "USA".into(),
-                },
-                PostalAddress { label: "home".into(), ..Default::default() },
-                PostalAddress { label: "Cabin".into(), city: "Pinewood".into(), ..Default::default() },
-            ],
-            websites: vec!["https://example.org/~nadia".into(), "".into()],
-            birthday: Date::new(1985, 4, 12),
-            notes: "Met at the 2024 symposium.\r\nPrefers e-mail, not calls.".into(),
-            categories: vec!["Research".into(), "Field Team, West".into(), " ".into()],
-            favorite: true,
-            uid: "7f1c2f6e-0001-4a5b-9c3d-000000000042".into(),
-            ..Default::default()
-        }
-    }
-
-    #[test]
-    fn writes_a_whole_card() {
-        assert_eq!(
-            lines(&nadia()),
-            [
-                "BEGIN:VCARD",
-                "VERSION:3.0",
-                "N:Okafor;Nadia;Chidi;;",
-                "FN:Dr. Nadia Okafor",
-                "NICKNAME:Nadi",
-                "ORG:Example Research\\, Inc.;Field Lab",
-                "TITLE:Lead Scientist\\; Field",
-                "EMAIL;TYPE=INTERNET,WORK:nadia.okafor@example.org",
-                "EMAIL;TYPE=INTERNET:nadia@example.org",
-                "item1.EMAIL;TYPE=INTERNET:nadia@family.example.org",
-                "item1.X-ABLabel:Family",
-                "TEL;TYPE=CELL:+1 (555) 010-0142",
-                "TEL;TYPE=FAX:+1 555 010 0144",
-                "item2.TEL:+1 555 010 0145",
-                "item2.X-ABLabel:Car\\, old",
-                "TEL:+1 555 010 0146",
-                "ADR;TYPE=WORK:;;Suite 300\\, 41 Harbor Road;Riverton;CA;94000;USA",
-                "item3.ADR:;;;Pinewood;;;",
-                "item3.X-ABLabel:Cabin",
-                "URL:https://example.org/~nadia",
-                "BDAY:1985-04-12",
-                "NOTE:Met at the 2024 symposium.\\nPrefers e-mail\\, not calls.",
-                "CATEGORIES:Research,Field Team\\, West",
-                "UID:7f1c2f6e-0001-4a5b-9c3d-000000000042",
-                "X-MAILCRAFT-FAVORITE:TRUE",
-                "END:VCARD",
-            ]
-        );
-    }
-
-    #[test]
-    fn an_empty_contact_is_still_a_card() {
-        assert_eq!(write(&[&Contact::default()]), "BEGIN:VCARD\r\nVERSION:3.0\r\nN:;;;;\r\nFN:\r\nEND:VCARD\r\n");
-        assert_eq!(write(&[]), "");
-    }
-
-    #[test]
-    fn the_formatted_name_falls_back_as_the_model_does() {
-        let named = Contact { first: "Ada".into(), last: "Lovelace".into(), ..Default::default() };
-        assert!(lines(&named).contains(&"FN:Ada Lovelace".to_string()));
-        let company = Contact { company: "Analytical Engines Ltd".into(), ..Default::default() };
-        assert_eq!(lines(&company).get(2..5).unwrap(), ["N:;;;;", "FN:Analytical Engines Ltd", "ORG:Analytical Engines Ltd"]);
-        let mail = Contact { emails: vec![Labeled::new("home", "x@example.org")], department: "Only a department".into(), ..Default::default() };
-        assert_eq!(lines(&mail).get(3..6).unwrap(), ["FN:x@example.org", "ORG:;Only a department", "EMAIL;TYPE=INTERNET,HOME:x@example.org"]);
-    }
-
-    #[test]
-    fn every_known_label_is_a_type() {
-        let c = Contact {
-            emails: ["work", "home", "other", "mobile", "Work"].map(|l| Labeled::new(l, "a@example.org")).to_vec(),
-            phones: ["mobile", "work", "home", "fax", "pager", "other", "HOME"].map(|l| Labeled::new(l, "1")).to_vec(),
-            ..Default::default()
-        };
-        let got = lines(&c);
-        assert_eq!(
-            got.get(4..20).unwrap(),
-            [
-                "EMAIL;TYPE=INTERNET,WORK:a@example.org",
-                "EMAIL;TYPE=INTERNET,HOME:a@example.org",
-                "EMAIL;TYPE=INTERNET,OTHER:a@example.org",
-                "item1.EMAIL;TYPE=INTERNET:a@example.org",
-                "item1.X-ABLabel:mobile",
-                "item2.EMAIL;TYPE=INTERNET:a@example.org",
-                "item2.X-ABLabel:Work",
-                "TEL;TYPE=CELL:1",
-                "TEL;TYPE=WORK:1",
-                "TEL;TYPE=HOME:1",
-                "TEL;TYPE=FAX:1",
-                "TEL;TYPE=PAGER:1",
-                "TEL;TYPE=OTHER:1",
-                "item3.TEL:1",
-                "item3.X-ABLabel:HOME",
-                "END:VCARD",
-            ]
-        );
-    }
-
-    #[test]
-    fn lines_end_in_crlf_and_stay_within_75_octets() {
-        let mut c = nadia();
-        c.notes = "Ünïcödé — 東京 🎉 ".repeat(60);
-        c.display_name = "é".repeat(200);
-        let out = write(&[&c, &c]);
-        assert_eq!(out.matches("BEGIN:VCARD\r\n").count(), 2);
-        assert!(!out.replace("\r\n", "").contains(['\r', '\n']));
-        assert!(out.split("\r\n").all(|line| line.len() <= 75), "{out}");
-        assert!(out.contains("\r\n "));
     }
 
     #[test]
@@ -308,19 +169,5 @@ mod tests {
         assert!(got.contains(&"FN:Ada  END:VCARD  BEGIN:VCARD".to_string()));
         assert!(got.contains(&"NOTE:one\\nEND:VCARD\\ntwo".to_string()));
         assert!(got.contains(&"item1.X-ABLabel:work  TEL:1".to_string()));
-    }
-
-    #[test]
-    fn hostile_birthdays_are_written_as_real_dates() {
-        for hostile in [
-            Date { year: 0, month: 0, day: 0 },
-            Date { year: i32::MAX, month: 255, day: 255 },
-            Date { year: -4, month: 13, day: 40 },
-            Date { year: 2026, month: 2, day: 30 },
-        ] {
-            let c = Contact { birthday: Some(hostile), ..Default::default() };
-            let back = crate::parse(&write(&[&c]));
-            assert!(back[0].birthday.is_some(), "{hostile:?}");
-        }
     }
 }

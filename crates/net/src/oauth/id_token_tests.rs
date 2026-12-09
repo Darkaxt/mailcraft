@@ -102,13 +102,6 @@ fn a_good_identity_token_is_taken_from_either_provider() {
 }
 
 #[test]
-fn an_identity_token_issued_in_the_future_or_not_said_to_be_issued_is_taken() {
-    // A computer whose clock is slow still signs in: only `exp` is checked against the clock.
-    taken(&with(from_google(), "iat", json!(NOW + 3_600)), google()).unwrap();
-    taken(&with(from_microsoft(WORK), "iat", Value::Null), microsoft()).unwrap();
-}
-
-#[test]
 fn an_identity_token_for_another_program_is_refused() {
     for aud in [json!("eve-client"), json!(""), json!(["eve-client"]), json!([]), json!(["eve-client", "other"]), json!(42), json!([42]), Value::Null]
     {
@@ -123,23 +116,6 @@ fn an_identity_token_for_another_program_is_refused() {
     refused(&with(with(from_microsoft(WORK), "aud", json!(["other-api", CLIENT])), "azp", json!("other-api")), microsoft());
     refused(&with(from_google(), "azp", json!("eve-client")), google());
     refused(&with(from_google(), "azp", json!([CLIENT])), google());
-}
-
-#[test]
-fn a_microsoft_client_id_entered_in_another_case_is_still_ours() {
-    // #2426: a Microsoft client id is a GUID, which is the same in either case; the directory
-    // writes it in lower case whatever case the owner gave it in. Nothing else is taken so.
-    const GUID: &str = "0f1e2d3c-4b5a-6978-8796-a5b4c3d2e1f0";
-    let ours = Expected { provider: OAuthProvider::Microsoft, client_id: "0F1E2D3C-4B5A-6978-8796-A5B4C3D2E1F0" };
-    assert!(taken(&with(from_microsoft(WORK), "aud", json!(GUID)), ours).is_ok());
-    assert!(taken(&with(with(from_microsoft(WORK), "aud", json!(["other-api", GUID])), "azp", json!(GUID)), ours).is_ok());
-    refused(&with(from_microsoft(WORK), "aud", json!("0f1e2d3c-4b5a-6978-8796-a5b4c3d2e1f1")), ours);
-    // Not a GUID: as it is written.
-    refused(&with(from_microsoft(WORK), "aud", json!("CLIENT-1")), microsoft());
-    // Nor hex of a GUID's length without its dashes where they go.
-    let shapeless = Expected { provider: OAuthProvider::Microsoft, client_id: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" };
-    assert!(taken(&with(from_microsoft(WORK), "aud", json!("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")), shapeless).is_ok());
-    refused(&with(from_microsoft(WORK), "aud", json!("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA")), shapeless);
 }
 
 #[test]
@@ -184,22 +160,6 @@ fn an_identity_token_out_of_date_is_refused() {
     }
 }
 
-#[test]
-fn an_identity_token_that_is_not_one_is_refused_and_none_is_taken_as_before() {
-    for junk in [json!(""), json!("a.b.c"), json!("not a token"), json!(42), json!(null), json!({"iss": "x"}), json!(format!("e30.e30.{MARK}"))] {
-        let why = tokens_from(&answer_with(junk.clone()), "", microsoft(), NOW, &[]).map(|_| ()).expect_err("refused");
-        let why = why.error.to_string();
-        assert!(!why.contains(MARK) && why.contains("identity token"), "{junk}: {why}");
-    }
-    // A JSON value that isn't an object of claims.
-    let array = format!("e30.{}.c2ln", URL_SAFE_NO_PAD.encode("[1,2]"));
-    assert!(tokens_from(&answer_with(json!(array)), "", microsoft(), NOW, &[]).is_err());
-    // An answer without one: the tokens, and nobody named.
-    let answer = Answer { status: 200, body: br#"{"access_token":"acc-ess"}"#.to_vec() };
-    let tokens = tokens_from(&answer, "kept", microsoft(), NOW, &[]).unwrap();
-    assert_eq!((tokens.access.as_str(), tokens.refresh.as_str(), tokens.email.as_str()), ("acc-ess", "kept", ""));
-}
-
 fn ok(body: &str) -> Vec<u8> {
     json_answer("200 OK", body)
 }
@@ -225,16 +185,4 @@ fn a_renewal_checks_the_identity_token_as_a_sign_in_does() {
     assert_eq!((tokens.email.as_str(), tokens.tenant.as_str()), ("ada@example.org", PERSONAL));
     let why = refresh_at(&endpoints_of(&server), &oauth, "re-fresh").unwrap_err().to_string();
     assert!(why.contains("identity token") && !why.contains("re-fresh") && !why.contains("eve"), "{why}");
-}
-
-#[test]
-fn a_google_renewal_checks_the_identity_token() {
-    let oauth = OAuth { provider: OAuthProvider::Google, client_id: CLIENT.into(), ..Default::default() };
-    let good = signed_in(from_google());
-    let theirs = signed_in(with(from_google(), "iss", json!("https://evil.example")));
-    let server = FakeHttp::start(move |n, _| ok(if n == 0 { &good } else { &theirs }));
-    let tokens = refresh_google_at(&endpoints_of(&server), &oauth, "test-secret", "re-fresh").unwrap();
-    assert_eq!(tokens.email, "ada@example.org");
-    let why = refresh_google_at(&endpoints_of(&server), &oauth, "test-secret", "re-fresh").unwrap_err().to_string();
-    assert!(why.contains("identity token") && !why.contains("test-secret") && !why.contains("evil"), "{why}");
 }

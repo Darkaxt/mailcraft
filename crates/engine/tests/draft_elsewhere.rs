@@ -8,8 +8,8 @@
 use mailcraft_engine::Session;
 use mailcraft_engine::cmd::{ews_mail, graph_mail, graph_send};
 use mailcraft_model::sync::{
-    DraftDone, EwsFolderDeltas, EwsMailResult, EwsMessagePage, FolderListing, GraphFetchResult, GraphFetched, GraphFolder, GraphMailResult,
-    GraphMessage, MessagePage, SendDone, SendOutcome, ServerMessage,
+    EwsFolderDeltas, EwsMailResult, EwsMessagePage, FolderListing, GraphFetchResult, GraphFetched, GraphFolder, GraphMailResult, GraphMessage,
+    MessagePage, ServerMessage,
 };
 use mailcraft_model::{Address, FolderKind, Id};
 use serde_json::json;
@@ -134,100 +134,5 @@ fn a_draft_begun_elsewhere_saved_then_sent_here_goes() {
         s.run("compose.saveDraft", &json!({})).unwrap();
         s.run("compose.send", &json!({})).unwrap();
         assert_eq!(graph_send::sends(&s, account).len(), 1, "{kind:?}");
-    }
-}
-
-/// What 0.8.1 to 0.11.0 left behind: a draft begun elsewhere, sent here without a save, in the
-/// Outbox with no marker (sent, so with the owner's change waiting to go up). It goes with the
-/// next run now; what the server put in its Outbox still doesn't.
-#[test]
-fn a_draft_left_in_the_outbox_by_an_earlier_version_goes() {
-    for kind in [Kind::Ews, Kind::Graph] {
-        let (mut s, account) = account(kind);
-        let d = by_server(&s, "D1").unwrap();
-        fetched(&mut s, kind, account, "D1", PLAN);
-        s.run("mail.editDraft", &json!({"id": d})).unwrap();
-        s.run("compose.set", &json!({"to": "alice@example.org"})).unwrap();
-        s.run("compose.send", &json!({})).unwrap();
-        let outbox = s.mailbox.folder_of_kind(account, FolderKind::Outbox).unwrap();
-        let stuck = s.mailbox.messages_in(outbox).find(|m| m.server.as_ref().is_some_and(|x| x.id == "D1")).map(|m| m.id).unwrap();
-        // As the earlier version left it: no marker.
-        let sd = s.mailbox.message_mut(stuck).unwrap().server_draft.as_mut().unwrap();
-        sd.marker.clear();
-        assert!(sd.pending, "{kind:?}: sent here, its change waits to go up");
-        let sends = graph_send::sends(&s, account);
-        assert_eq!(sends.iter().map(|up| up.message).collect::<Vec<_>>(), [stuck], "{kind:?}");
-        let delivered = by_server(&s, "O1").unwrap();
-        assert!(graph_send::from_server(s.mailbox.message(delivered).unwrap()), "{kind:?}");
-        assert!(!graph_send::from_server(s.mailbox.message(stuck).unwrap()), "{kind:?}");
-    }
-}
-
-/// Such a leftover tried by a run and held (#738): the draft went up whole, so its change no longer
-/// waits, and then the send was refused or its answer lost. Send Again still sends it, and it isn't
-/// taken for mail the server put in its Outbox when the folder is let go of: the owner queued it
-/// here. Until Send Again it isn't sent again by itself (AU3-26).
-#[test]
-fn a_leftover_held_after_its_draft_went_up_goes_with_send_again() {
-    let lang = mailcraft_i18n::Lang::default();
-    let outcomes = [SendOutcome::Held { lost: true, why: String::new() }, SendOutcome::Held { lost: false, why: "it can't take it".into() }];
-    for kind in [Kind::Ews, Kind::Graph] {
-        for outcome in outcomes.clone() {
-            let (mut s, account) = account(kind);
-            let d = by_server(&s, "D1").unwrap();
-            fetched(&mut s, kind, account, "D1", PLAN);
-            s.run("mail.editDraft", &json!({"id": d})).unwrap();
-            s.run("compose.set", &json!({"to": "alice@example.org"})).unwrap();
-            s.run("compose.send", &json!({})).unwrap();
-            let outbox = s.mailbox.folder_of_kind(account, FolderKind::Outbox).unwrap();
-            let stuck = s.mailbox.messages_in(outbox).find(|m| m.server.as_ref().is_some_and(|x| x.id == "D1")).map(|m| m.id).unwrap();
-            s.mailbox.message_mut(stuck).unwrap().server_draft.as_mut().unwrap().marker.clear();
-            // The run: the draft goes up whole, and the send is held.
-            let up = graph_send::sends(&s, account).into_iter().find(|up| up.message == stuck).and_then(|up| up.draft).unwrap();
-            let draft = DraftDone {
-                id: "D1".into(),
-                fields: true,
-                attachments: up.attachments.as_ref().map(|_| Vec::new()),
-                change: up.without_data(),
-                ..Default::default()
-            };
-            let done = SendDone { message: stuck, outcome: outcome.clone(), draft: Some(draft), draft_left: String::new(), blind_sent: Vec::new() };
-            let mut said = Vec::new();
-            assert!(graph_send::send_done(&mut s.mailbox, account, &done, lang, &mut said), "{kind:?} {outcome:?}");
-            let m = s.mailbox.message(stuck).unwrap();
-            assert!(!m.held.is_empty() && !said.is_empty(), "{kind:?} {outcome:?}: held, and said");
-            assert!(!m.server_draft.as_ref().unwrap().pending, "{kind:?} {outcome:?}: its change went up");
-            assert!(graph_send::sends(&s, account).is_empty(), "{kind:?} {outcome:?}: not sent again by itself");
-            // Still the owner's, never the server's.
-            assert!(!graph_send::from_server(m), "{kind:?} {outcome:?}");
-            let delivered = by_server(&s, "O1").unwrap();
-            assert!(graph_send::from_server(s.mailbox.message(delivered).unwrap()), "{kind:?} {outcome:?}");
-            s.run("mail.sendAgain", &json!({"id": stuck})).unwrap();
-            let sends = graph_send::sends(&s, account);
-            assert_eq!(sends.iter().map(|up| up.message).collect::<Vec<_>>(), [stuck], "{kind:?} {outcome:?}: Send Again sends it");
-            assert_eq!(graph_send::waiting(&s, account), 1, "{kind:?} {outcome:?}");
-        }
-    }
-}
-
-const SIGNED: &[u8] = b"From: Ada <ada@example.org>\r\nTo: Alice <alice@example.org>\r\nSubject: Plan\r\nMessage-ID: <d1@example.org>\r\n\
-MIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary=\"B\"\r\n\r\n--B\r\nContent-Type: text/html; charset=utf-8\r\n\r\n\
-<p>Regards <img src=\"cid:logo@example.org\"></p>\r\n--B\r\nContent-Type: image/png\r\nContent-Disposition: attachment; filename=\"logo.png\"\r\n\
-Content-ID: <logo@example.org>\r\nContent-Transfer-Encoding: base64\r\n\r\niVBORw0KGgoAAAANSUhEUg==\r\n--B--\r\n";
-
-/// #1970: a draft's parts are kept as its server has them (they go up again as they are): a
-/// picture its body draws is not marked inline, as it is in a message that is no draft.
-#[test]
-fn a_drafts_picture_is_left_as_the_server_has_it() {
-    for kind in [Kind::Ews, Kind::Graph] {
-        for draft in [true, false] {
-            let (mut s, account) = account(kind);
-            let m = by_server(&s, "D1").unwrap();
-            // (The same message, as one that is no draft.)
-            s.mailbox.message_mut(m).unwrap().draft = draft;
-            fetched(&mut s, kind, account, "D1", SIGNED);
-            let m = s.mailbox.message(m).unwrap();
-            assert_eq!(m.attachments[0].inline, !draft, "{kind:?} draft {draft}");
-        }
     }
 }

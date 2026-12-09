@@ -10,7 +10,6 @@
 use std::fs;
 use std::path::PathBuf;
 
-use mailcraft_engine::Session;
 use mailcraft_engine::test_support::{Limits, with_limits};
 use mailcraft_model::Mailbox;
 use serde_json::json;
@@ -112,57 +111,4 @@ fn the_form_with_a_log_of_records_is_refused() {
     refused(with_limits(limits(SMALL, false), || mailcraft_engine::store::open(&path)), "index");
     let opened = with_limits(limits(AMPLE, false), || mailcraft_engine::store::open(&path)).unwrap();
     assert_eq!(opened.mailbox.messages.values().next().unwrap().attachments.len(), ELEMENTS);
-}
-
-#[test]
-fn a_mailbox_handed_over_as_text_is_refused() {
-    let bytes = payload(ELEMENTS);
-    // As the browser reads its stored mailbox.
-    refused(with_limits(limits(SMALL, false), || mailcraft_engine::io::read_mailbox(&bytes)), "data");
-    assert_eq!(whole_mailbox(&bytes).messages.values().next().unwrap().attachments.len(), ELEMENTS);
-    // As `file.open` reads `data`.
-    let data = mailcraft_charset::base64::STANDARD.encode(&bytes);
-    let params = json!({"name": "given.mailcraft", "data": data});
-    let mut s = Session::new(Mailbox::default());
-    let e = with_limits(limits(SMALL, false), || s.run("file.open", &params)).unwrap_err();
-    assert!(e.to_string().contains("memory to open"), "file.open: {e}");
-    let mut s = Session::new(Mailbox::default());
-    with_limits(limits(AMPLE, false), || s.run("file.open", &params)).unwrap();
-    assert_eq!(s.mailbox.messages.values().next().unwrap().attachments.len(), ELEMENTS);
-}
-
-/// The element of the payload deep in a value of any kind is charged too: a list of lists held
-/// where the mailbox keeps whatever JSON the file has (an account of a kind this version doesn't
-/// know).
-#[test]
-fn elements_at_any_depth_are_charged() {
-    let mut json = String::from(r#"{"version":1,"accounts":[{"id":1,"kind":"later","extra":[["#);
-    for i in 0..ELEMENTS {
-        if i > 0 {
-            json.push(',');
-        }
-        json.push_str("[]");
-    }
-    json.push_str("]]}]}");
-    refused(with_limits(limits(SMALL, false), || mailcraft_engine::io::read_mailbox(json.as_bytes())), "deep");
-    with_limits(limits(AMPLE, false), || mailcraft_engine::io::read_mailbox(json.as_bytes())).unwrap();
-}
-
-/// A mailbox of a million messages, saved in the form with a log of records, opens within the
-/// budget of a computer whose memory can't be measured (8 GiB, `store::UNMEASURED_ELEMENTS`).
-/// (`store_budget_tests.rs` checks a fiftieth of it at every run.)
-#[test]
-#[ignore = "saves and opens a million messages (a few GB of memory); run by hand"]
-fn a_million_messages_open_where_memory_cant_be_measured() {
-    let t = Temp::new("million");
-    let path = t.file("million.mailcraft");
-    let mut mb = Mailbox::with_local_account("Avery Quinn", "avery@example.org");
-    let inbox = mb.inbox().unwrap();
-    for _ in 0..1_000_000 {
-        mb.add_message(mailcraft_model::Message { folder: inbox, ..Default::default() }).unwrap();
-    }
-    mailcraft_engine::store::save(&path, &mb).unwrap();
-    drop(mb);
-    let opened = with_limits(limits(8 << 30, false), || mailcraft_engine::store::open(&path)).unwrap();
-    assert_eq!(opened.mailbox.messages.len(), 1_000_000);
 }

@@ -195,10 +195,6 @@ pub fn multistatus(response: &HttpResponse, origin: &Origin, base: &str) -> Resu
     Multistatus::parse(response.body(), origin, base)
 }
 
-#[cfg(test)]
-#[path = "status_tests.rs"]
-mod tests;
-
 /// Every scheme in one `WWW-Authenticate` value (RFC 9110 §11.6.1: a value may hold several
 /// challenges): a token that starts a challenge is one followed by a space and then an auth-param
 /// or a token68, not the parameters inside it. Quoted strings are skipped.

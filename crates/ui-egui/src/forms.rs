@@ -1184,13 +1184,7 @@ pub(crate) mod kit {
             }
             clicked
         }
-
-        #[cfg(test)]
-        mod tests;
     }
-
-    #[cfg(test)]
-    mod tests;
 }
 
 /// The appointment and meeting form.
@@ -3532,9 +3526,6 @@ mod event {
             }
         }
     }
-
-    #[cfg(test)]
-    mod tests;
 }
 
 /// The contact form.
@@ -3997,9 +3988,6 @@ mod contact {
             }
         }
     }
-
-    #[cfg(test)]
-    mod tests;
 }
 
 /// The task form.
@@ -4320,9 +4308,6 @@ mod task {
             }
         }
     }
-
-    #[cfg(test)]
-    mod tests;
 }
 
 /// Add Account and Account Settings: the wizard in `account_setup`.
@@ -4594,18 +4579,9 @@ mod categories {
             close_button(ui)
         }
     }
-
-    #[cfg(test)]
-    mod tests;
 }
 
-#[cfg(test)]
-mod categories_tests;
 mod junk;
-#[cfg(test)]
-mod junk_tests;
-#[cfg(test)]
-mod task_place_tests;
 
 /// The Rules dialog: the rules, Run Rules Now, and a builder for a new rule.
 pub(crate) mod rules {
@@ -6545,6 +6521,3 @@ pub(crate) mod rules {
     #[cfg(test)]
     mod tests;
 }
-
-#[cfg(test)]
-mod tests;

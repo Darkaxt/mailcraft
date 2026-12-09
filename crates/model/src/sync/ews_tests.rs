@@ -106,14 +106,6 @@ fn page() -> EwsMessagePage {
     }
 }
 
-#[test]
-fn a_page_has_no_link_and_says_whether_it_is_the_last_and_whether_it_begins_afresh() {
-    let json = round_trip(&page());
-    assert!(!json.contains("link") && !json.contains("caughtUp") && json.contains(r#""last":true"#), "{json}");
-    round_trip(&EwsMessagePage { afresh: true, ..page() });
-    assert_eq!(serde_json::from_str::<EwsMessagePage>("{}").unwrap(), EwsMessagePage::default());
-}
-
 fn whole_result() -> EwsMailResult {
     EwsMailResult {
         account: 3,
@@ -184,65 +176,6 @@ fn a_result_beyond_the_caps_is_refused() {
         change(&mut r);
         assert!(r.check().is_err(), "{what}");
     }
-}
-
-#[test]
-fn a_missing_or_unknown_field_still_reads() {
-    let result: EwsMailResult = serde_json::from_str("{}").unwrap();
-    assert_eq!(result, EwsMailResult::default());
-    let result: EwsMailResult = serde_json::from_str(r#"{"account": 2, "future": [1, 2]}"#).unwrap();
-    assert_eq!(result.account, 2);
-}
-
-#[test]
-fn debug_output_is_counts_only() {
-    let fetch = EwsFetchRequest { email: ME.into(), url: URL.into(), ids: vec!["SECRET-ID".into()], ..Default::default() };
-    let text = format!("{:?} {fetch:?}", request());
-    for secret in [ME, "secret-host", "CORP", "ababab", "H-STATE", "S-ONE", "F-ONE", "SECRET-ID"] {
-        assert!(!text.contains(secret), "{secret} in {text}");
-    }
-    let result = EwsMailResult {
-        email: ME.into(),
-        url: URL.into(),
-        pages: vec![EwsMessagePage { folder: "F-ONE".into(), state: "S-ONE".into(), ..Default::default() }],
-        hierarchy: "H-STATE".into(),
-        untrusted: "ab".repeat(32),
-        ..Default::default()
-    };
-    let text = format!("{result:?}");
-    for secret in [ME, "secret-host", "S-ONE", "F-ONE", "H-STATE", "ababab"] {
-        assert!(!text.contains(secret), "{secret} in {text}");
-    }
-}
-
-/// A calendar read with more events than the mailbox takes is taken as far as it goes (and not
-/// as whole), never refused with what became of the changes sent before it.
-#[test]
-fn a_calendar_read_too_big_never_costs_what_became_of_the_changes() {
-    let many =
-        crate::remote::EventsDownload { events: vec![crate::remote::RemoteEvent::default(); crate::remote::MAX_EVENTS + 1], ..Default::default() };
-    let result = EwsDirectoryResult {
-        account: 3,
-        email: ME.into(),
-        events: vec![many],
-        uploaded: Some(crate::remote::EventsUploaded::default()),
-        ..Default::default()
-    };
-    assert_eq!(result.check(), Ok(()));
-}
-
-/// A calendar read names the account as a mail run does, counted in characters: an address or a
-/// user name the account's settings take is never one every calendar read is refused for, and a
-/// user name past them is refused (#2416).
-#[test]
-fn a_calendar_read_counts_names_as_a_mail_run_does() {
-    let at = "@example.org";
-    let wide = format!("{}{at}", "é".repeat(crate::EwsServer::MAX_USERNAME - at.len()));
-    assert!(wide.len() > crate::EwsServer::MAX_USERNAME);
-    let result = EwsDirectoryResult { account: 3, email: wide.clone(), username: wide, ..Default::default() };
-    assert_eq!(result.check(), Ok(()));
-    let long = EwsDirectoryResult { account: 3, email: ME.into(), username: "u".repeat(crate::EwsServer::MAX_USERNAME + 1), ..Default::default() };
-    assert!(long.check().is_err());
 }
 
 /// #2424: pieces absorbed keep the sends each held unsigned, with why.

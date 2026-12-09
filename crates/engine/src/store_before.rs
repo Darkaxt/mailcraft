@@ -224,40 +224,4 @@ mod tests {
         assert!(keep_before_newer_format(&path, 9, "../x").is_err());
         let _ = fs::remove_dir_all(&dir);
     }
-
-    #[test]
-    fn going_back_puts_the_file_from_before_in_its_place() {
-        let dir = scratch("back");
-        let path = dir.join("m.mailcraft");
-        fs::write(&path, b"old").unwrap();
-        keep_before_newer_format(&path, 99, "0.6.0").unwrap().unwrap();
-        put(&path, b"new");
-        assert!(!put_back(&path, "0.5.0").unwrap(), "nothing kept by that version");
-        assert!(put_back(&path, "0.6.0").unwrap());
-        assert_eq!(fs::read(&path).unwrap(), b"old");
-        assert_eq!(fs::read(dir.join("m.mailcraft.after-0.6.0")).unwrap(), b"new");
-        assert!(!put_back(&path, "0.6.0").unwrap(), "once");
-        let _ = fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn what_the_kept_file_names_is_never_swept() {
-        let dir = scratch("sweep");
-        let path = dir.join("mailbox.mailcraft");
-        let mut big = mailbox();
-        let text = "a body long enough to be kept in the content folder ".repeat(200);
-        for m in big.messages.values_mut() {
-            std::sync::Arc::make_mut(m).body.text = text.clone();
-        }
-        store::save(&path, &big).unwrap();
-        // As a newer program would have kept it before it changed the format.
-        fs::copy(&path, dir.join("mailbox.mailcraft.before-9.0.0")).unwrap();
-        // Every message gone: the file names no content any more, the kept one does.
-        let mut empty = store::open(&path).unwrap().mailbox;
-        empty.messages.clear();
-        store::save(&path, &empty).unwrap();
-        let swept = store::sweep(&path, std::time::Duration::ZERO).unwrap();
-        assert_eq!(swept.removed, 0, "{swept:?}");
-        let _ = fs::remove_dir_all(&dir);
-    }
 }

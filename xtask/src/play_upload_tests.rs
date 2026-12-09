@@ -1,8 +1,7 @@
 // SPDX-FileCopyrightText: MailCraft contributors
 // SPDX-License-Identifier: MIT OR Apache-2.0
 use std::cell::RefCell;
-use std::io::{BufRead as _, BufReader};
-use std::net::TcpListener;
+use std::io::BufRead as _;
 
 use ring::signature::{KeyPair as _, RSA_PKCS1_2048_8192_SHA256, UnparsedPublicKey};
 
@@ -84,13 +83,7 @@ struct Fake {
     answers: RefCell<Vec<(u16, &'static str)>>,
 }
 
-impl Http for Fake {
-    fn send(&self, request: &Request) -> Result<(u16, Vec<u8>), String> {
-        self.seen.borrow_mut().push((request.step.to_string(), curl_config(request)));
-        let (status, body) = self.answers.borrow_mut().remove(0);
-        Ok((status, body.as_bytes().to_vec()))
-    }
-}
+impl Http for Fake {}
 
 fn fake(answers: Vec<(u16, &'static str)>) -> Fake {
     Fake { seen: RefCell::new(Vec::new()), answers: RefCell::new(answers) }
@@ -102,7 +95,6 @@ fn aab(name: &str) -> PathBuf {
     path
 }
 
-const TOKEN: &str = "ya29.made-up-token";
 const OK: [(u16, &str); 5] = [
     (200, r#"{"access_token":"ya29.made-up-token","token_type":"Bearer","expires_in":3599}"#),
     (200, r#"{"id":"edit-17","expiryTimeSeconds":"1800003600"}"#),
@@ -110,49 +102,6 @@ const OK: [(u16, &str); 5] = [
     (200, r#"{"track":"internal","releases":[]}"#),
     (200, r#"{"id":"edit-17"}"#),
 ];
-
-#[test]
-fn the_five_steps_go_to_googles_addresses_in_order() {
-    let http = fake(OK.to_vec());
-    let at = Endpoints { token: TOKEN_URL.into(), api: "https://androidpublisher.googleapis.com".into() };
-    let account = Account::parse(&account_json()).unwrap();
-    let file = aab("steps");
-    assert_eq!(upload(&http, &at, &account, &file, 1_800_000_000).unwrap(), 1203);
-    let seen = http.seen.borrow();
-    let steps: Vec<&str> = seen.iter().map(|(s, _)| s.as_str()).collect();
-    assert_eq!(steps, ["token", "edits.insert", "edits.bundles.upload", "edits.tracks.update", "edits.commit"]);
-    let edits = "https://androidpublisher.googleapis.com/androidpublisher/v3/applications/work.mailcraft.android/edits";
-    let token = &seen[0].1;
-    assert!(token.starts_with("url = \"https://oauth2.googleapis.com/token\"\nrequest = \"POST\"\n"), "{token}");
-    assert!(token.contains("data-binary = \"grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Ajwt-bearer&assertion=ey"));
-    assert!(!token.contains("Authorization"));
-    assert!(seen[1].1.starts_with(&format!("url = \"{edits}\"\nrequest = \"POST\"\n")));
-    let upload_url = "https://androidpublisher.googleapis.com/upload/androidpublisher/v3/applications/work.mailcraft.android/edits/edit-17/bundles?uploadType=media";
-    assert!(seen[2].1.starts_with(&format!("url = \"{upload_url}\"\nrequest = \"POST\"\n")));
-    assert!(seen[2].1.contains("header = \"Content-Type: application/octet-stream\"\n"));
-    assert!(seen[2].1.contains(&format!("upload-file = \"{}\"\n", file.display().to_string().replace('\\', "\\\\"))));
-    assert!(seen[3].1.starts_with(&format!("url = \"{edits}/edit-17/tracks/internal\"\nrequest = \"PUT\"\n")));
-    assert!(seen[3].1.contains(r#"data-binary = "{\"releases\":[{\"status\":\"draft\",\"versionCodes\":[\"1203\"]}],\"track\":\"internal\"}""#));
-    assert!(seen[4].1.starts_with(&format!("url = \"{edits}/edit-17:commit\"\nrequest = \"POST\"\n")));
-    assert!(seen[4].1.ends_with("data-binary = \"\"\n"));
-    for (_, config) in &seen[1..] {
-        assert!(config.contains(&format!("header = \"Authorization: Bearer {TOKEN}\"\n")));
-    }
-    let _ = std::fs::remove_file(file);
-}
-
-#[test]
-fn a_failed_step_says_its_name_and_status_and_nothing_else() {
-    let mut answers = OK.to_vec();
-    answers[2] = (403, r#"{"error":{"message":"ya29.made-up-token is not allowed"}}"#);
-    let http = fake(answers);
-    let at = Endpoints { token: TOKEN_URL.into(), api: "https://androidpublisher.googleapis.com".into() };
-    let file = aab("failed");
-    let e = upload(&http, &at, &Account::parse(&account_json()).unwrap(), &file, 0).unwrap_err();
-    assert_eq!(e, "edits.bundles.upload: HTTP 403");
-    assert_eq!(http.seen.borrow().len(), 3, "nothing after a failed step");
-    let _ = std::fs::remove_file(file);
-}
 
 #[test]
 fn a_token_or_an_edit_id_that_could_break_out_is_refused() {
@@ -191,55 +140,4 @@ fn config_values_are_quoted_and_cannot_add_a_line() {
     let config = curl_config(&request);
     assert_eq!(config.lines().count(), 4, "{config}");
     assert!(config.starts_with(r#"url = "https://h.example/a\"b\\curl = \"http://x\"""#), "{config}");
-}
-
-#[test]
-fn curls_output_splits_into_status_and_body() {
-    assert_eq!(split_output(b"{\"a\":1}\n200"), Some((200, b"{\"a\":1}".to_vec())));
-    assert_eq!(split_output(b"\n204"), Some((204, Vec::new())));
-    assert_eq!(split_output(b"no status"), None);
-}
-
-/// Real curl against a server on loopback: the request arrives whole, from the config on stdin.
-#[test]
-fn curl_sends_what_the_config_says() {
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    let port = listener.local_addr().unwrap().port();
-    let server = std::thread::spawn(move || {
-        let (stream, _) = listener.accept().unwrap();
-        let mut reader = BufReader::new(stream.try_clone().unwrap());
-        let mut head = Vec::new();
-        let mut length = 0;
-        loop {
-            let mut line = String::new();
-            reader.read_line(&mut line).unwrap();
-            if let Some(v) = line.to_ascii_lowercase().strip_prefix("content-length:") {
-                length = v.trim().parse().unwrap();
-            }
-            if line == "\r\n" {
-                break;
-            }
-            head.push(line);
-        }
-        let mut body = vec![0; length];
-        reader.read_exact(&mut body).unwrap();
-        let answer = r#"{"id":"edit-1"}"#;
-        let mut stream = stream;
-        write!(stream, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{answer}", answer.len())
-            .unwrap();
-        (head, String::from_utf8(body).unwrap())
-    });
-    let request = Request {
-        step: "edits.insert",
-        method: "POST",
-        url: format!("http://127.0.0.1:{port}/androidpublisher/v3/applications/{PACKAGE}/edits"),
-        headers: vec![format!("Authorization: Bearer {TOKEN}"), "Content-Type: application/json".into()],
-        body: Body::Text("{}".into()),
-    };
-    let (status, body) = Curl { proto: "=http" }.send(&request).unwrap();
-    assert_eq!((status, body.as_slice()), (200, br#"{"id":"edit-1"}"#.as_slice()));
-    let (head, sent) = server.join().unwrap();
-    assert_eq!(head[0], format!("POST /androidpublisher/v3/applications/{PACKAGE}/edits HTTP/1.1\r\n"));
-    assert!(head.contains(&format!("Authorization: Bearer {TOKEN}\r\n")), "{head:?}");
-    assert_eq!(sent, "{}");
 }

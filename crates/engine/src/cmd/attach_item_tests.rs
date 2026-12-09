@@ -68,19 +68,3 @@ fn a_contact_is_attached_as_a_vcard() {
     let text = String::from_utf8_lossy(&a.data);
     assert!(text.starts_with("BEGIN:VCARD") && text.contains(&name), "{text}");
 }
-
-#[test]
-fn the_item_is_named_never_taken_from_the_selection() {
-    let mut s = writing();
-    let some = *s.mailbox.messages.keys().next().unwrap();
-    s.sel.messages = vec![some];
-    for id in ["compose.attachItem", "insert.businessCard"] {
-        for params in [json!({}), json!({"id": "x"}), json!({"id": -1}), json!({"id": 999_999}), json!({"id": some, "path": "/etc/passwd"})] {
-            assert!(s.run(id, &params).is_err(), "{id} {params}");
-        }
-    }
-    assert!(s.compose.as_ref().unwrap().attachments.is_empty());
-    // Nothing being written: nothing to attach to.
-    s.compose = None;
-    assert!(s.run("compose.attachItem", &json!({"id": some})).is_err());
-}

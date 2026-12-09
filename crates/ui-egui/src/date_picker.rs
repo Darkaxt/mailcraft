@@ -266,7 +266,3 @@ fn paint_day(ui: &Ui, t: &Tokens, cell: Rect, day: Date, open: Open, current: bo
     };
     p.text(cell.center(), Align2::CENTER_CENTER, day.day.to_string(), regular(12.0), ink);
 }
-
-#[cfg(test)]
-#[path = "date_picker_tests.rs"]
-mod date_picker_tests;

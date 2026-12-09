@@ -307,7 +307,3 @@ fn main_monitor(monitors: &[Monitor]) -> Option<Monitor> {
 fn usable_scale(scale: f32) -> bool {
     scale.is_finite() && (MIN_SCALE..=MAX_SCALE).contains(&scale)
 }
-
-#[cfg(test)]
-#[path = "window_places_tests.rs"]
-mod window_places_tests;

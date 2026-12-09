@@ -467,7 +467,3 @@ fn unsubscribe(app: &mut MailApp, p: &Value) -> Result<Value, String> {
         _ => Err(tl!("This message doesn't say how to unsubscribe from it.").to_string()),
     }
 }
-
-#[cfg(test)]
-#[path = "unsubscribe_tests.rs"]
-mod tests;

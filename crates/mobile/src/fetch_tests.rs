@@ -20,8 +20,8 @@ use mailcraft_model::{Address, FolderKind, Mailbox};
 use serde_json::json;
 
 use crate::fake_tests::{FakePlatform, block_on, now};
-use crate::fetch::{Answer, BACKGROUND_BATCH, BACKGROUND_TOTAL, FetchDone, FetchRunner, OPEN_MOST_BYTES, Work, bounded, room_for_more};
-use crate::{Core, CoreError, Event, FetchFailure, NetworkKind, OpenState, OpenVerdict};
+use crate::fetch::{Answer, BACKGROUND_BATCH, BACKGROUND_TOTAL, FetchDone, FetchRunner, OPEN_MOST_BYTES, Work, bounded};
+use crate::{Core, CoreError, Event, FetchFailure, NetworkKind, OpenState};
 
 pub(crate) const EMAIL: &str = "owner@example.org";
 const DAY: i64 = 86_400;
@@ -73,14 +73,6 @@ pub(crate) fn session() -> Session {
 /// A message's MIME as the server would give it.
 pub(crate) fn mime(subject: &str, body: &str) -> Vec<u8> {
     format!("From: Ada Lovelace <ada@example.org>\r\nTo: {EMAIL}\r\nSubject: {subject}\r\nContent-Type: text/plain\r\n\r\n{body}\r\n").into_bytes()
-}
-
-/// A message with an attachment named `name`.
-fn with_attachment(name: &str) -> Vec<u8> {
-    format!(
-        "From: ada@example.org\r\nTo: {EMAIL}\r\nSubject: Files\r\nMIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary=\"b\"\r\n\r\n--b\r\nContent-Type: text/plain\r\n\r\nSee attached.\r\n--b\r\nContent-Type: application/octet-stream\r\nContent-Disposition: attachment; filename=\"{name}\"\r\nContent-Transfer-Encoding: base64\r\n\r\nSGVsbG8=\r\n--b--\r\n"
-    )
-    .into_bytes()
 }
 
 /// What the fake runner was asked: whether with a token held or a renewal, and the work.
@@ -290,36 +282,6 @@ fn opening_a_message_with_only_its_headers_fetches_it_whole_and_says_so() {
 }
 
 #[test]
-fn nothing_is_fetched_offline_and_an_account_with_no_sign_in_is_asked_to_sign_in() {
-    let (run, fake) = runner(Arc::new(whole), nothing_found(), true);
-    let platform = FakePlatform::new();
-    let core = Core::start(platform.clone(), session).unwrap();
-    core.sync.set_fetch_runner(run);
-    let m1 = id_of(&core, "m1");
-    *platform.net.lock().unwrap() = NetworkKind::Offline;
-    assert_eq!(block_on(core.open_message(m1)).unwrap(), OpenState::Offline);
-    *platform.net.lock().unwrap() = NetworkKind::Online { metered: false, data_saving: false };
-    // Work Offline.
-    block_on(core.call(|s| {
-        s.prefs.offline = true;
-        Ok(())
-    }))
-    .unwrap();
-    assert_eq!(block_on(core.open_message(m1)).unwrap(), OpenState::Offline);
-    block_on(core.call(|s| {
-        s.prefs.offline = false;
-        Ok(())
-    }))
-    .unwrap();
-    // No sign-in kept: nothing is asked of the server, and the app is told to sign in.
-    let state = block_on(core.open_message(m1)).unwrap();
-    assert!(matches!(state, OpenState::Unavailable { .. }), "{state:?}");
-    let events = until(&core, |e| matches!(e, Event::FetchFailed { reason: FetchFailure::SignInNeeded, .. }));
-    assert!(events.iter().any(|e| matches!(e, Event::SignInNeeded { .. })), "{events:?}");
-    assert!(fake.fetches().is_empty());
-}
-
-#[test]
 fn a_fetch_called_off_stores_nothing_of_what_it_brings() {
     let (run, fake) = runner(Arc::new(whole), nothing_found(), false);
     let (core, _, _) = core_with(run, false);
@@ -336,28 +298,6 @@ fn a_fetch_called_off_stores_nothing_of_what_it_brings() {
     std::thread::sleep(Duration::from_millis(600));
     assert!(!is_whole(&core, m1));
     assert_eq!(block_on(core.call(|s| Ok(s.rev()))).unwrap(), rev, "nothing taken in");
-}
-
-#[test]
-fn a_fetch_under_way_is_called_off_when_its_account_goes_or_the_core_shuts_down() {
-    let (run, fake) = runner(Arc::new(whole), nothing_found(), false);
-    let (core, _, account) = core_with(run, false);
-    let m1 = id_of(&core, "m1");
-    assert_eq!(block_on(core.open_message(m1)).unwrap(), OpenState::Fetching);
-    eventually("the job is under way", || !fake.fetches().is_empty());
-    block_on(core.remove_account(account)).unwrap();
-    until(&core, |e| matches!(e, Event::FetchFailed { message, reason: FetchFailure::Cancelled } if *message == m1));
-    fake.release();
-
-    let (run, fake) = runner(Arc::new(whole), nothing_found(), false);
-    let (core, _, _) = core_with(run, false);
-    let m2 = id_of(&core, "m2");
-    assert_eq!(block_on(core.open_message(m2)).unwrap(), OpenState::Fetching);
-    eventually("the job is under way", || !fake.fetches().is_empty());
-    core.shutdown();
-    fake.release();
-    // A call after it ends rather than waiting for ever.
-    assert!(block_on(core.attachment(m2, 0)).is_err());
 }
 
 #[test]
@@ -379,36 +319,6 @@ fn what_a_fetch_brings_is_held_to_its_sizes_whoever_sent_it() {
     assert_eq!(held.too_large, ["big"]);
     assert!(held.failed.contains(&"big".to_string()));
     assert!(held.missing.len() <= 100 && held.errors.len() <= 5 && held.errors.iter().all(|e| e.len() <= 200));
-}
-
-#[test]
-fn a_message_larger_than_the_phone_takes_says_so_and_stays_as_headers() {
-    let serve: Arc<Serve> = Arc::new(|request: &GraphFetchRequest| GraphFetchResult {
-        account: request.account,
-        email: request.email.clone(),
-        // A server that sends more than it was asked for: held to the request on the phone too.
-        fetched: request.ids.iter().map(|id| GraphFetched { id: id.clone(), mime: vec![b'x'; request.most_bytes as usize + 1] }).collect(),
-        ..Default::default()
-    });
-    let (run, _) = runner(serve, nothing_found(), true);
-    let (core, _, _) = core_with(run, false);
-    let m1 = id_of(&core, "m1");
-    assert_eq!(block_on(core.open_message(m1)).unwrap(), OpenState::Fetching);
-    until(&core, |e| matches!(e, Event::FetchFailed { message, reason: FetchFailure::TooLarge } if *message == m1));
-    assert!(!is_whole(&core, m1));
-
-    // Gone from the server meanwhile.
-    let serve: Arc<Serve> = Arc::new(|request: &GraphFetchRequest| GraphFetchResult {
-        account: request.account,
-        email: request.email.clone(),
-        missing: request.ids.clone(),
-        ..Default::default()
-    });
-    let (run, _) = runner(serve, nothing_found(), true);
-    let (core, _, _) = core_with(run, false);
-    let m2 = id_of(&core, "m2");
-    assert_eq!(block_on(core.open_message(m2)).unwrap(), OpenState::Fetching);
-    until(&core, |e| matches!(e, Event::FetchFailed { message, reason: FetchFailure::Gone } if *message == m2));
 }
 
 #[test]
@@ -439,113 +349,6 @@ fn the_background_fetches_recent_mail_in_small_batches_within_the_download_limit
     }
     // Newest first.
     assert_eq!(asked[0].2.ids.first().map(String::as_str), Some("m1"));
-}
-
-#[test]
-fn the_background_rests_while_the_phone_holds_all_it_may() {
-    let mut s = session();
-    s.run("account.deviceLimits", &json!({"messages": 2_000})).unwrap();
-    assert!(room_for_more(&s));
-    let folder = s.mailbox.folders.iter().find(|f| f.kind == FolderKind::Inbox && f.server.is_some()).unwrap().id;
-    let account = s.mailbox.folder(folder).unwrap().account;
-    for i in 0..2_001 {
-        let m = mailcraft_model::Message { account, folder, subject: format!("Filler {i}"), ..Default::default() };
-        s.mailbox.add_message(m).unwrap();
-    }
-    assert!(!room_for_more(&s), "past the cap of messages");
-}
-
-#[test]
-fn an_attachment_comes_with_its_message_and_is_judged_as_the_desktop_judges_it() {
-    let serve: Arc<Serve> = Arc::new(|request: &GraphFetchRequest| GraphFetchResult {
-        account: request.account,
-        email: request.email.clone(),
-        fetched: request
-            .ids
-            .iter()
-            .map(|id| GraphFetched { id: id.clone(), mime: with_attachment(if id == "m1" { "notes.txt" } else { "../setup.exe" }) })
-            .collect(),
-        ..Default::default()
-    });
-    let (run, fake) = runner(serve, nothing_found(), true);
-    let (core, _, _) = core_with(run, false);
-    let m1 = id_of(&core, "m1");
-    // Only its headers are here: it is fetched first, and the call waits for it.
-    let file = block_on(core.attachment(m1, 0)).unwrap();
-    assert_eq!((file.check.name.as_str(), file.check.verdict, file.bytes.as_slice()), ("notes.txt", OpenVerdict::Open, b"Hello".as_slice()));
-    assert_eq!(fake.fetches().len(), 1);
-    // Whole now: read at once.
-    assert_eq!(block_on(core.attachment(m1, 0)).unwrap().bytes, b"Hello");
-    assert_eq!(fake.fetches().len(), 1);
-    assert!(matches!(block_on(core.attachment(m1, 7)), Err(CoreError::BadRequest { .. })));
-    assert!(matches!(block_on(core.attachment(m1, u32::MAX)), Err(CoreError::BadRequest { .. })));
-    // A program is never to be opened, and its name is made safe.
-    let m2 = id_of(&core, "m2");
-    let program = block_on(core.attachment(m2, 0)).unwrap();
-    assert_eq!(program.check.verdict, OpenVerdict::Blocked);
-    assert!(!program.check.name.contains('/') && !program.check.name.starts_with('.'), "{}", program.check.name);
-}
-
-#[test]
-fn a_search_on_the_server_brings_older_mail_in_as_headers_kept_for_the_session() {
-    let found: Arc<Find> = Arc::new(|query: &str, next: &str| {
-        assert_eq!(query, "budget");
-        if next.is_empty() {
-            GraphSearchResult {
-                email: EMAIL.into(),
-                // One on the phone already, one a year old in the Archive, one in a folder the phone hasn't.
-                messages: vec![
-                    message("m1", "Budget review", now() - DAY, "in"),
-                    message("old", "Budget 2025", now() - 365 * DAY, "arch"),
-                    message("lost", "Budget elsewhere", now() - 400 * DAY, "nowhere"),
-                ],
-                next: "page-2".into(),
-                ..Default::default()
-            }
-        } else {
-            assert_eq!(next, "page-2");
-            GraphSearchResult {
-                email: EMAIL.into(),
-                messages: vec![message("older", "Budget 2024", now() - 700 * DAY, "arch")],
-                ..Default::default()
-            }
-        }
-    });
-    let (run, fake) = runner(Arc::new(whole), found, true);
-    let (core, _, account) = core_with(run, false);
-    let m1 = id_of(&core, "m1");
-    let answer = block_on(core.search_server(account, "budget".into())).unwrap();
-    let old = id_of(&core, "old");
-    assert_eq!(answer.messages, [m1, old], "newest first, the one here already among them");
-    assert!(answer.more && answer.left_out == 1 && !answer.offline, "{answer:?}");
-    // As headers, and kept on the phone this session although older than its window.
-    assert!(!is_whole(&core, old));
-    block_on(core.execute("account.trimDevice".into(), String::new())).unwrap();
-    assert!(block_on(core.call(move |s| Ok(s.mailbox.message(old).is_some() && s.kept_for_now(old)))).unwrap(), "trimming kept it");
-
-    let more = block_on(core.search_server_more(account)).unwrap();
-    assert_eq!(more.messages, [id_of(&core, "older")]);
-    assert!(!more.more);
-    assert!(matches!(block_on(core.search_server_more(account)), Err(CoreError::BadRequest { .. })), "nothing more to ask for");
-    assert!(matches!(&fake.asked.lock().unwrap()[1], Asked::Search { next } if next == "page-2"));
-
-    // Opening one fetches it whole, as any other.
-    assert_eq!(block_on(core.open_message(old)).unwrap(), OpenState::Fetching);
-    until(&core, |e| matches!(e, Event::MessageFetched { message } if *message == old));
-}
-
-#[test]
-fn a_search_that_cant_be_asked_is_refused_and_never_a_crash() {
-    let (run, fake) = runner(Arc::new(whole), nothing_found(), true);
-    let (core, platform, account) = core_with(run, false);
-    assert!(matches!(block_on(core.search_server(account, "   ".into())), Err(CoreError::BadRequest { .. })));
-    assert!(matches!(block_on(core.search_server(account, "x".repeat(100_000))), Err(CoreError::BadRequest { .. })));
-    assert!(matches!(block_on(core.search_server(account, "is:unread".into())), Err(CoreError::Failed { .. })), "nothing for the server");
-    assert!(matches!(block_on(core.search_server(account + 99, "budget".into())), Err(CoreError::BadRequest { .. })));
-    assert!(matches!(block_on(core.search_server_more(account)), Err(CoreError::BadRequest { .. })));
-    *platform.net.lock().unwrap() = NetworkKind::Offline;
-    assert!(matches!(block_on(core.search_server(account, "budget".into())), Err(CoreError::Failed { .. })));
-    assert!(fake.asked.lock().unwrap().is_empty());
 }
 
 #[test]

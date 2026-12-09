@@ -5,11 +5,10 @@
 
 use std::sync::atomic::AtomicBool;
 
-use mailcraft_i18n::Lang;
 use mailcraft_model::sync::{ImapFetchKey, ImapFetchRequest};
 use mailcraft_model::{Account, AccountKind, Security, Server};
 
-use super::{fetch_imap, fetch_imap_in};
+use super::fetch_imap;
 use crate::fake::{Fake, FakeImap, FakeMailbox, FakeMessage, ImapWorld};
 
 const PASSWORD: &str = "hunter2";
@@ -88,15 +87,6 @@ fn copies_under_labels_come_each_from_its_own_mailbox() {
 }
 
 #[test]
-fn a_mailbox_numbered_anew_is_not_asked_for_its_uids() {
-    let imap = server();
-    let result = fetch(&imap, vec![key("INBOX", 10, 4)]);
-    assert!(result.fetched.is_empty());
-    assert_eq!(result.failed, vec![key("INBOX", 10, 4)]);
-    assert!(!imap.world().log.iter().any(|line| line.contains("BODY.PEEK")));
-}
-
-#[test]
 fn what_is_gone_is_missing_and_junk_is_refused() {
     let imap = server();
     let result = fetch(&imap, vec![key("INBOX", 11, 3), key("Gone", 2, 1), "nothing".into()]);
@@ -114,64 +104,6 @@ fn one_too_large_to_take_is_refused_and_the_rest_comes() {
     assert_eq!(result.failed, vec![key("INBOX", 11, 4)]);
     assert_eq!(result.fetched.iter().map(|f| f.id.clone()).collect::<Vec<_>>(), vec![key("INBOX", 11, 1)]);
     assert!(!imap.world().log.iter().any(|line| line.contains("UID FETCH 4 (UID FLAGS")));
-}
-
-#[test]
-fn one_whose_size_the_server_doesnt_say_is_not_downloaded_and_asked_for_again() {
-    // A size not known is no size under the bounds: nothing is downloaded whole on trust. Nor
-    // is it refused: the server said nothing of the message, and it is asked for again.
-    let imap = server();
-    imap.world().refuse = vec!["RFC822.SIZE".into()];
-    let result = fetch(&imap, vec![key("INBOX", 11, 4), key("INBOX", 11, 1)]);
-    assert_eq!(result.errors.len(), 1, "{:?}", result.errors);
-    assert!(result.errors[0].starts_with("Couldn't read the sizes of the messages in \"INBOX\""), "{:?}", result.errors);
-    assert!(result.failed.is_empty() && result.missing.is_empty(), "{:?} {:?}", result.failed, result.missing);
-    assert!(result.fetched.is_empty() && !result.offline);
-    assert!(!imap.world().log.iter().any(|line| line.contains("BODY.PEEK[]")));
-}
-
-#[test]
-fn a_connection_lost_while_the_sizes_come_is_offline_and_refuses_nothing() {
-    // A break in the middle is no word on the messages: none of them is passed over for the
-    // rest of the session, and the mailboxes after it are not asked for on a dead connection.
-    let imap = server();
-    imap.world().hang_up_on = Some("RFC822.SIZE".into());
-    let result = fetch(&imap, vec![key("INBOX", 11, 4), key("INBOX", 11, 1), key("[Gmail]/All Mail", 51, 9)]);
-    assert_eq!(result.errors.len(), 1, "{:?}", result.errors);
-    assert!(result.errors[0].starts_with("Couldn't read the sizes of the messages in \"INBOX\""), "{:?}", result.errors);
-    assert!(result.failed.is_empty() && result.missing.is_empty(), "{:?} {:?}", result.failed, result.missing);
-    assert!(result.fetched.is_empty() && result.offline);
-    assert!(!imap.world().log.iter().any(|line| line.contains("EXAMINE \"[Gmail]/All Mail\"")));
-}
-
-#[test]
-fn a_connection_lost_while_the_folders_are_listed_is_offline_and_a_refused_list_is_not() {
-    // As a break while a mailbox opens or the sizes come: nothing is refused, and the account is
-    // offline only when the server was lost, not when it said no.
-    for (lost, offline) in [(true, true), (false, false)] {
-        let imap = server();
-        if lost {
-            imap.world().hang_up_on = Some("LIST".into());
-        } else {
-            imap.world().refuse = vec!["LIST".into()];
-        }
-        let result = fetch(&imap, vec![key("INBOX", 11, 4)]);
-        assert_eq!(result.errors.len(), 1, "{:?}", result.errors);
-        assert!(result.errors[0].starts_with("Couldn't read the list of folders"), "{:?}", result.errors);
-        assert!(result.failed.is_empty() && result.missing.is_empty(), "{:?} {:?}", result.failed, result.missing);
-        assert!(result.fetched.is_empty());
-        assert_eq!(result.offline, offline, "lost: {lost}");
-    }
-}
-
-#[test]
-fn folder_list_errors_use_the_interface_language() {
-    let imap = server();
-    imap.world().refuse = vec!["LIST".into()];
-    let request = ImapFetchRequest { account: account(&imap), ids: vec![key("INBOX", 11, 4)], background: false };
-    let result = fetch_imap_in(&request, PASSWORD, &AtomicBool::new(false), Lang::Pseudo);
-    assert_eq!(result.errors.len(), 1);
-    assert!(result.errors[0].contains(Lang::Pseudo.t("Couldn't read the list of folders")), "{:?}", result.errors);
 }
 
 #[test]

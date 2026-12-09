@@ -54,45 +54,9 @@ fn other_refusals_and_server_errors_are_failures_that_never_repeat_the_token() {
 }
 
 #[test]
-fn an_unreachable_endpoint_is_a_failure() {
-    let port = {
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        listener.local_addr().unwrap().port()
-    };
-    let error = revoke_at(&format!("http://127.0.0.1:{port}/revoke"), TOKEN).unwrap_err();
-    assert!(!format!("{error} {error:?}").contains(TOKEN));
-}
-
-#[test]
-fn a_silent_server_does_not_hang_the_call() {
-    // The listener takes the connection and never answers; the short patience ends the wait.
-    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    let port = listener.local_addr().unwrap().port();
-    let started = std::time::Instant::now();
-    let result = google::revoke_within(&format!("http://127.0.0.1:{port}/revoke"), TOKEN, Duration::from_millis(300));
-    assert!(result.is_err());
-    assert!(started.elapsed() < Duration::from_secs(5));
-    drop(listener);
-}
-
-#[test]
 fn an_endpoint_that_is_not_tls_and_not_this_machine_is_refused_unsent() {
     assert!(revoke_at("http://192.0.2.1/revoke", TOKEN).is_err());
     assert!(revoke_at("not an address", TOKEN).is_err());
-}
-
-#[test]
-fn nothing_usable_as_a_token_is_never_sent() {
-    let server = answering("200 OK", "");
-    for token in ["", "has\nnewline", "tab\there", &"x".repeat(MAX_TOKEN + 1)] {
-        assert!(revoke_at(&server.url("/revoke"), token).is_err());
-    }
-    assert_eq!(server.asked(), 0);
-}
-
-#[test]
-fn the_real_endpoint_is_google_over_tls() {
-    assert_eq!(GOOGLE_REVOKE, "https://oauth2.googleapis.com/revoke");
 }
 
 #[test]

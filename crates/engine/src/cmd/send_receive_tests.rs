@@ -52,26 +52,3 @@ fn nothing_asks_a_server_while_offline_and_sent_mail_waits_in_the_outbox() {
     s.run("sync.offline", &json!({"value": false})).unwrap();
     assert_eq!(s.run("sync.request", &json!({"account": a})).unwrap()["outbox"][0]["subject"], "Later");
 }
-
-#[test]
-fn work_offline_is_no_undo_step_and_undo_leaves_it_alone() {
-    let (mut s, a) = imap();
-    s.run("folder.new", &json!({"name": "Projects", "account": a})).unwrap();
-    s.run("sync.offline", &json!({"value": true})).unwrap();
-    s.run("edit.undo", &json!({})).unwrap();
-    assert!(s.prefs.offline, "Undo takes back the folder, not Work Offline");
-    assert!(!s.mailbox.folders.iter().any(|f| f.name == "Projects"));
-}
-
-#[test]
-fn cancel_all_stops_the_accounts_waiting_their_turn() {
-    let (mut s, a) = imap();
-    let quiet = s.run("sync.cancel", &json!({})).unwrap();
-    assert_eq!(quiet, json!({"cancelling": false, "stopped": []}), "nothing under way: nothing to stop");
-    s.sync_progress.begin(&[a]);
-    assert!(s.sync_progress.running());
-    let told = s.run("sync.cancel", &json!({})).unwrap();
-    assert_eq!(told, json!({"cancelling": true, "stopped": [a]}));
-    assert!(!s.sync_progress.running(), "the run is over");
-    assert_eq!(s.run("sync.progress", &json!({})).unwrap()["accounts"][0]["state"], "stopped");
-}

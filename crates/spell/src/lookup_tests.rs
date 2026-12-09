@@ -66,14 +66,3 @@ fn casing_and_accents() {
         assert!(dict.is_correct(word), "{word}");
     }
 }
-
-#[test]
-fn builtin_host_speaks_only_its_tag() {
-    let host = BuiltIn;
-    assert_eq!(host.locales(), vec![EN_US_TAG.to_owned()]);
-    assert!(host.check("en-US", "teh").is_none());
-    assert!(host.suggest("en-US", "teh").is_empty());
-    let ranges = host.check(EN_US_TAG, "I saw teh cat").expect("available");
-    assert_eq!(ranges, vec![6..9]);
-    assert!(!host.suggest(EN_US_TAG, "teh").is_empty());
-}

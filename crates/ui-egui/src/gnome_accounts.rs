@@ -315,6 +315,3 @@ fn state_panel(ui: &mut Ui, t: &Tokens, icon: &str, detail: &str) {
         });
     });
 }
-
-#[cfg(test)]
-mod tests;

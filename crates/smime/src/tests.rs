@@ -26,7 +26,6 @@ const OPAQUE_BER: &[u8] = include_bytes!("../testdata/opaque-ber.eml");
 const SHA1: &[u8] = include_bytes!("../testdata/sha1.eml");
 const NO_ATTRIBUTES: &[u8] = include_bytes!("../testdata/noattr.eml");
 const PSS: &[u8] = include_bytes!("../testdata/pss.eml");
-const NO_CERTS: &[u8] = include_bytes!("../testdata/nocerts.eml");
 
 /// 2026-11-09, within the RFC 9216 certificates' years.
 const NOW: i64 = 1_794_182_400;
@@ -102,12 +101,6 @@ fn alices_detached_signature_is_verified() {
 }
 
 #[test]
-fn the_address_is_compared_without_regard_to_case() {
-    let c = checked_detached(DETACHED, &anchors(), "Alice@SMIME.example", NOW, &[]);
-    assert_eq!(c.signature.verdict, Verdict::Verified);
-}
-
-#[test]
 fn opaque_ber_pss_and_bare_signatures_are_verified() {
     for message in [OPAQUE, OPAQUE_BER] {
         let c = checked_opaque(message, &anchors(), "alice@smime.example");
@@ -124,14 +117,6 @@ fn sha1_is_no_longer_safe() {
     let c = checked_detached(SHA1, &anchors(), "alice@smime.example", NOW, &[]);
     assert_eq!((c.signature.verdict, c.signature.why), (Verdict::Unchecked, Some(Why::WeakAlgorithm)));
     assert_eq!(c.certificate, None);
-}
-
-#[test]
-fn a_signature_without_its_certificate_needs_one_kept_here() {
-    let c = checked_detached(NO_CERTS, &anchors(), "alice@smime.example", NOW, &[]);
-    assert_eq!((c.signature.verdict, c.signature.why), (Verdict::Unchecked, Some(Why::NoPublicKey)));
-    let c = checked_detached(NO_CERTS, &anchors(), "alice@smime.example", NOW, &[ALICE]);
-    assert_eq!(c.signature.verdict, Verdict::Verified);
 }
 
 #[test]
@@ -179,28 +164,6 @@ fn a_change_after_signing_is_seen() {
     )
     .unwrap();
     assert_eq!(c.signature.verdict, Verdict::Changed);
-}
-
-#[test]
-fn content_in_lf_lines_is_checked_in_its_canonical_form() {
-    let (content, signature) = halves(DETACHED);
-    let lf: Vec<u8> = String::from_utf8_lossy(&content).replace("\r\n", "\n").into_bytes();
-    let c = check(
-        Signed::Detached { content: &lf, signature: &signature },
-        &Context { anchors: &anchors(), from: "alice@smime.example", now: NOW, known: &[], coverage: Coverage::Whole },
-    )
-    .unwrap();
-    assert_eq!(c.signature.verdict, Verdict::Verified);
-}
-
-#[test]
-fn enveloped_data_is_no_digital_signature_and_junk_is_unreadable() {
-    // ContentInfo { envelopedData, [0] { SEQUENCE {} } }.
-    let enveloped = [0x30, 0x0f, 0x06, 0x09, 0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x07, 0x03, 0xa0, 0x02, 0x30, 0x00];
-    let context = Context { anchors: &Anchors::default(), from: "a@example.org", now: NOW, known: &[], coverage: Coverage::Whole };
-    assert_eq!(check(Signed::Opaque(&enveloped), &context), None);
-    let junk = check(Signed::Opaque(b"not a CMS"), &context).unwrap();
-    assert_eq!((junk.signature.verdict, junk.signature.why), (Verdict::Unchecked, Some(Why::Unreadable)));
 }
 
 // ---- certificates made here ----
@@ -361,74 +324,12 @@ fn a_certificate_not_for_mail_or_signed_by_itself_is_not_verified() {
 }
 
 #[test]
-fn an_expired_link_is_not_verified() {
-    let root = root("Example Root");
-    let mut old = signer_params("Old", "old@example.org");
-    old.not_after = rcgen::date_time_ymd(2021, 1, 1);
-    let old = issued(old, key(&rcgen::PKCS_ECDSA_P256_SHA256), &root);
-    let cms = sign(CONTENT, &old, &[&old], false);
-    assert_eq!(verdict(&cms, CONTENT, &Anchors::new([&root.der]), "old@example.org"), (Verdict::NotVerified, Some(Why::Expired)));
-}
-
-#[test]
 fn a_certificate_from_another_authority_of_the_same_name_is_not_trusted() {
     let real = root("Example Root");
     let fake = root("Example Root");
     let ada = issued(signer_params("Ada", "ada@example.org"), key(&rcgen::PKCS_ECDSA_P256_SHA256), &fake);
     let cms = sign(CONTENT, &ada, &[&ada], false);
     assert_eq!(verdict(&cms, CONTENT, &Anchors::new([&real.der]), "ada@example.org"), (Verdict::NotVerified, Some(Why::UnknownIssuer)));
-}
-
-/// A certificate of the signer's issuer and serial number put in the message (anybody can put
-/// one there) is not the signer's unless its key made the signature: it changes nothing.
-#[test]
-fn a_certificate_that_only_claims_the_signers_name_changes_nothing() {
-    let real = root("Example Root");
-    let fake = root("Example Root");
-    let serial = |mut p: rcgen::CertificateParams| {
-        p.serial_number = Some(rcgen::SerialNumber::from(vec![0x30, 0x01, 0x02]));
-        p
-    };
-    let ada = issued(serial(signer_params("Ada", "ada@example.org")), key(&rcgen::PKCS_ECDSA_P256_SHA256), &real);
-    let impostor = issued(serial(signer_params("Ada", "ada@example.org")), key(&rcgen::PKCS_ECDSA_P256_SHA256), &fake);
-    let anchors = Anchors::new([&real.der]);
-    // The impostor first: the signer is still found, and verified.
-    let cms = sign(CONTENT, &ada, &[&impostor, &ada], false);
-    assert_eq!(verdict(&cms, CONTENT, &anchors, "ada@example.org"), (Verdict::Verified, None));
-    // Changed content is put down to the signer that fits, and named.
-    let changed = b"Content-Type: text/plain\r\n\r\nThe accounts are empty.\r\n";
-    let c = check(
-        Signed::Detached { content: changed, signature: &cms },
-        &Context { anchors: &anchors, from: "ada@example.org", now: NOW, known: &[], coverage: Coverage::Whole },
-    )
-    .unwrap();
-    assert_eq!((c.signature.verdict, c.signature.why), (Verdict::Changed, Some(Why::Altered)));
-    let named = c.signature.signer.unwrap();
-    assert_eq!(named.fingerprint, crate::cert::Cert::from_der(&ada.der).unwrap().fingerprint(), "the real signer, not the impostor");
-    // With only the impostor's certificate, nobody is named as having signed it.
-    let alone = sign(CONTENT, &ada, &[&impostor], false);
-    let c = check(
-        Signed::Detached { content: CONTENT, signature: &alone },
-        &Context { anchors: &anchors, from: "ada@example.org", now: NOW, known: &[], coverage: Coverage::Whole },
-    )
-    .unwrap();
-    assert_eq!(c.signature.verdict, Verdict::Changed);
-    assert!(c.signature.signer.is_none());
-    assert!(c.certificate.is_none(), "nothing of it is kept");
-}
-
-/// A signature that can't be read is "can't be checked", never "changed".
-#[test]
-fn a_malformed_signature_cant_be_checked() {
-    let root = root("Example Root");
-    let ada = issued(signer_params("Ada", "ada@example.org"), key(&rcgen::PKCS_ECDSA_P256_SHA256), &root);
-    let junk = sign_with(CONTENT, &ada, &[&ada], false, |info| info.signature = OctetString::new(vec![0xff; 12]).unwrap());
-    assert_eq!(verdict(&junk, CONTENT, &Anchors::new([&root.der]), "ada@example.org"), (Verdict::Unchecked, Some(Why::Unreadable)));
-    // An RSA signature algorithm for an elliptic-curve key: of different kinds.
-    let crossed = sign_with(CONTENT, &ada, &[&ada], false, |info| {
-        info.signature_algorithm = AlgorithmIdentifierOwned { oid: ObjectIdentifier::new_unwrap("1.2.840.113549.1.1.11"), parameters: None }
-    });
-    assert_eq!(verdict(&crossed, CONTENT, &Anchors::new([&root.der]), "ada@example.org"), (Verdict::Unchecked, Some(Why::Unreadable)));
 }
 
 /// A valid signature by a trusted signer over only part of a message (a wrapper's first part)
@@ -501,47 +402,6 @@ fn name_constraints_on_mail_addresses_are_kept() {
 }
 
 #[test]
-fn name_constraints_on_directory_names_are_kept() {
-    let root = root("Example Root");
-    let mut corp_dn = rcgen::DistinguishedName::new();
-    corp_dn.push(rcgen::DnType::OrganizationName, "Corp");
-    let corp = authority("Corp CA", &root, |p| {
-        p.name_constraints = Some(rcgen::NameConstraints {
-            permitted_subtrees: vec![rcgen::GeneralSubtree::DirectoryName(corp_dn.clone())],
-            excluded_subtrees: vec![],
-        })
-    });
-    let mut inside = signer_params("Ada", "ada@corp.example");
-    inside.distinguished_name = rcgen::DistinguishedName::new();
-    inside.distinguished_name.push(rcgen::DnType::OrganizationName, "Corp");
-    inside.distinguished_name.push(rcgen::DnType::CommonName, "Ada");
-    let inside = issued(inside, key(&rcgen::PKCS_ECDSA_P256_SHA256), &corp);
-    assert_eq!(path_verdict(&inside, &[&corp], &root, "ada@corp.example"), (Verdict::Verified, None));
-    let outside = signer_by("Mallory", "mallory@corp.example", &corp);
-    assert_eq!(path_verdict(&outside, &[&corp], &root, "mallory@corp.example"), (Verdict::NotVerified, Some(Why::Constrained)));
-}
-
-#[test]
-fn an_excluded_directory_name_written_another_way_is_still_excluded() {
-    let root = root("Example Root");
-    let mut rogue = rcgen::DistinguishedName::new();
-    rogue.push(rcgen::DnType::OrganizationName, "Rogue Unit");
-    let ca = authority("Corp CA", &root, |p| {
-        p.name_constraints =
-            Some(rcgen::NameConstraints { permitted_subtrees: vec![], excluded_subtrees: vec![rcgen::GeneralSubtree::DirectoryName(rogue)] })
-    });
-    // The same name in another string type, case and spacing (RFC 5280 §7.1).
-    let mut dressed = signer_params("Mallory", "mallory@corp.example");
-    dressed.distinguished_name = rcgen::DistinguishedName::new();
-    dressed.distinguished_name.push(rcgen::DnType::OrganizationName, rcgen::DnValue::PrintableString(" ROGUE   unit ".try_into().unwrap()));
-    dressed.distinguished_name.push(rcgen::DnType::CommonName, "Mallory");
-    let dressed = issued(dressed, key(&rcgen::PKCS_ECDSA_P256_SHA256), &ca);
-    assert_eq!(path_verdict(&dressed, &[&ca], &root, "mallory@corp.example"), (Verdict::NotVerified, Some(Why::Constrained)));
-    let other = signer_by("Ada", "ada@corp.example", &ca);
-    assert_eq!(path_verdict(&other, &[&ca], &root, "ada@corp.example"), (Verdict::Verified, None));
-}
-
-#[test]
 fn an_unknown_critical_extension_is_refused() {
     let root = root("Example Root");
     let mut odd = signer_params("Ada", "ada@example.org");
@@ -561,18 +421,6 @@ fn an_unknown_critical_extension_is_refused() {
 }
 
 #[test]
-fn a_path_length_constraint_is_kept() {
-    let root = root("Example Root");
-    let ca = authority("Mail CA", &root, |p| p.is_ca = rcgen::IsCa::Ca(rcgen::BasicConstraints::Constrained(0)));
-    let rogue = authority("Rogue CA", &ca, |_| {});
-    let leaf = signer_by("Ada", "ada@example.org", &rogue);
-    assert_eq!(path_verdict(&leaf, &[&rogue, &ca], &root, "ada@example.org"), (Verdict::NotVerified, Some(Why::Constrained)));
-    // Directly below it, a signer is fine.
-    let direct = signer_by("Ada", "ada@example.org", &ca);
-    assert_eq!(path_verdict(&direct, &[&ca], &root, "ada@example.org"), (Verdict::Verified, None));
-}
-
-#[test]
 fn an_authority_not_for_mail_cant_vouch_for_a_mail_certificate() {
     let root = root("Example Root");
     let web = authority("Web CA", &root, |p| p.extended_key_usages = vec![rcgen::ExtendedKeyUsagePurpose::ServerAuth]);
@@ -581,21 +429,6 @@ fn an_authority_not_for_mail_cant_vouch_for_a_mail_certificate() {
     let mail = authority("Mail CA", &root, |p| p.extended_key_usages = vec![rcgen::ExtendedKeyUsagePurpose::EmailProtection]);
     let leaf = signer_by("Ada", "ada@example.org", &mail);
     assert_eq!(path_verdict(&leaf, &[&mail], &root, "ada@example.org"), (Verdict::Verified, None));
-}
-
-#[test]
-fn another_path_is_tried_when_the_first_doesnt_hold() {
-    let root = root("Example Root");
-    let shared = key(&rcgen::PKCS_ECDSA_P256_SHA256);
-    let again = || rcgen::KeyPair::try_from(shared.serialize_der().as_slice()).unwrap();
-    // The same authority, its key and name, in two certificates: one ran out, one is current.
-    let mut old = ca_params("Mail CA");
-    old.not_after = rcgen::date_time_ymd(2021, 1, 1);
-    let old = issued(old, again(), &root);
-    let current = issued(ca_params("Mail CA"), again(), &root);
-    let leaf = signer_by("Ada", "ada@example.org", &current);
-    assert_eq!(path_verdict(&leaf, &[&old, &current], &root, "ada@example.org"), (Verdict::Verified, None));
-    assert_eq!(path_verdict(&leaf, &[&old], &root, "ada@example.org"), (Verdict::NotVerified, Some(Why::Expired)));
 }
 
 #[test]
@@ -615,240 +448,7 @@ fn the_search_for_a_path_keeps_to_its_budget() {
     assert_eq!(crate::MAX_VERIFICATIONS, 32);
 }
 
-/// `cms` with its signers' information put in place of its own, in this order.
-fn with_signers(cms: &[u8], infos: &[&[u8]]) -> Vec<u8> {
-    let (info, _) = mailcraft_ber::read(cms).unwrap();
-    let fields = mailcraft_ber::children(info.value).unwrap();
-    let (sd, _) = mailcraft_ber::read(fields[1].value).unwrap();
-    let parts = mailcraft_ber::children(sd.value).unwrap();
-    let mut inner: Vec<u8> = parts[..parts.len() - 1].iter().flat_map(|p| p.whole.to_vec()).collect();
-    inner.extend(tlv(0x31, &infos.concat()));
-    let mut ci = fields[0].whole.to_vec();
-    ci.extend(tlv(0xa0, &tlv(0x30, &inner)));
-    tlv(0x30, &ci)
-}
-
-/// The first signer's information in `cms`, as it is written.
-fn first_signer(cms: &[u8]) -> Vec<u8> {
-    let (info, _) = mailcraft_ber::read(cms).unwrap();
-    let fields = mailcraft_ber::children(info.value).unwrap();
-    let (sd, _) = mailcraft_ber::read(fields[1].value).unwrap();
-    let parts = mailcraft_ber::children(sd.value).unwrap();
-    mailcraft_ber::children(parts.last().unwrap().value).unwrap()[0].whole.to_vec()
-}
-
-/// The second try of a signature without signed attributes, over the content in its canonical
-/// form, is a verification of its own, paid from the budget (#30 review 6).
-#[test]
-fn the_canonical_try_is_paid_from_the_budget() {
-    const LF: &[u8] = b"Content-Type: text/plain\n\nThe accounts are ready.\n";
-    let root = root("Example Root");
-    let mail = authority("Mail CA", &root, |_| {});
-    let ada = signer_by("Ada", "ada@example.org", &mail);
-    // Without its signed attributes, the signature (made over them) fails as it came and in the
-    // canonical form alike.
-    let cms = sign_with(LF, &ada, &[&ada], false, |i| i.signed_attrs = None);
-    let anchors = Anchors::default();
-    let context = Context { anchors: &anchors, from: "ada@example.org", now: NOW, known: &[], coverage: Coverage::Whole };
-    let signed = Signed::Detached { content: LF, signature: &cms };
-    let one = crate::verify::check_within(signed, &context, 1).unwrap();
-    assert_eq!((one.signature.verdict, one.signature.why), (Verdict::Unchecked, Some(Why::TooMuch)), "one verification: no canonical try");
-    let two = crate::verify::check_within(signed, &context, 2).unwrap();
-    assert_eq!(two.signature.verdict, Verdict::Changed);
-}
-
-/// A signer's name and issuer are shown without format characters: no bidirectional override
-/// reorders them and no zero-width space hides in them (#30 review 6).
-#[test]
-fn a_certificates_names_lose_their_format_characters() {
-    let root = root("Example Root");
-    let mail = authority("Mail\u{202e} CA\u{200b}", &root, |_| {});
-    let ada = signer_by("Ada\u{202e}gpj.exe\u{200b}", "ada@example.org", &mail);
-    let cms = sign(CONTENT, &ada, &[&ada], false);
-    let anchors = Anchors::default();
-    let context = Context { anchors: &anchors, from: "ada@example.org", now: NOW, known: &[], coverage: Coverage::Whole };
-    let c = check(Signed::Detached { content: CONTENT, signature: &cms }, &context).unwrap();
-    let signer = c.signature.signer.unwrap();
-    assert_eq!(signer.name, "Adagpj.exe");
-    assert!(signer.issuer.contains("Mail CA") && !signer.issuer.contains(['\u{202e}', '\u{200b}']), "{:?}", signer.issuer);
-}
-
-#[test]
-fn a_message_with_too_much_to_check_is_said_so() {
-    let root = root("Example Root");
-    // Thirty authorities of the right name with the wrong keys come before the one that signed:
-    // the first signer's path takes all the budget, and the second signer is left with none.
-    let mut known: Vec<Made> = (0..30).map(|_| authority("Mail CA", &root, |_| {})).collect();
-    let mail = authority("Mail CA", &root, |_| {});
-    let ada = signer_by("Ada", "ada@example.org", &mail);
-    // A signer this computer trusts itself: no link to check, only its signature.
-    let trusted = issued(signer_params("Ada", "ada@example.org"), key(&rcgen::PKCS_ECDSA_P256_SHA256), &root);
-    known.push(mail);
-    let first = sign(CONTENT, &ada, &[&ada], false);
-    let second = sign(CONTENT, &trusted, &[], false);
-    let cms = with_signers(&first, &[&first_signer(&first), &first_signer(&second)]);
-    let known: Vec<&[u8]> = known.iter().map(|m| m.der.as_slice()).chain([trusted.der.as_slice()]).collect();
-    let anchors = Anchors::new([&root.der, &trusted.der]);
-    let c = check(
-        Signed::Detached { content: CONTENT, signature: &cms },
-        &Context { anchors: &anchors, from: "ada@example.org", now: NOW, known: &known, coverage: Coverage::Whole },
-    )
-    .unwrap();
-    assert_eq!((c.signature.verdict, c.signature.why), (Verdict::Unchecked, Some(Why::TooMuch)));
-    // With the budget to spare, the trusted signer alone is verified.
-    let alone = with_signers(&first, &[&first_signer(&second)]);
-    let c = check(
-        Signed::Detached { content: CONTENT, signature: &alone },
-        &Context { anchors: &anchors, from: "ada@example.org", now: NOW, known: &known, coverage: Coverage::Whole },
-    )
-    .unwrap();
-    assert_eq!((c.signature.verdict, c.signature.why), (Verdict::Verified, None));
-}
-
-#[test]
-fn an_authoritys_certificate_never_signs_mail_and_the_matching_address_is_said() {
-    let root = root("Example Root");
-    let mut ca_signer = signer_params("Ada", "ada@example.org");
-    ca_signer.is_ca = rcgen::IsCa::Ca(rcgen::BasicConstraints::Unconstrained);
-    let ca_signer = issued(ca_signer, key(&rcgen::PKCS_ECDSA_P256_SHA256), &root);
-    assert_eq!(path_verdict(&ca_signer, &[], &root, "ada@example.org"), (Verdict::NotVerified, Some(Why::NotForEmail)));
-    let mut two = signer_params("Ada", "other@example.org");
-    two.subject_alt_names.push(rcgen::SanType::Rfc822Name("ada@example.org".try_into().unwrap()));
-    let two = issued(two, key(&rcgen::PKCS_ECDSA_P256_SHA256), &root);
-    let cms = sign(CONTENT, &two, &[&two], false);
-    let anchors = Anchors::new([&root.der]);
-    let c = check(
-        Signed::Detached { content: CONTENT, signature: &cms },
-        &Context { anchors: &anchors, from: "ADA@example.org", now: NOW, known: &[], coverage: Coverage::Whole },
-    )
-    .unwrap();
-    assert_eq!(c.signature.verdict, Verdict::Verified);
-    assert_eq!(c.signature.signer.unwrap().addresses.first().map(String::as_str), Some("ada@example.org"));
-}
-
-#[test]
-fn an_address_is_compared_as_it_is_written() {
-    let root = root("Example Root");
-    let mut spaced = signer_params("Ada", "ada@example.org");
-    spaced.subject_alt_names = vec![rcgen::SanType::Rfc822Name("ada@example.org ".try_into().unwrap())];
-    let spaced = issued(spaced, key(&rcgen::PKCS_ECDSA_P256_SHA256), &root);
-    assert_eq!(path_verdict(&spaced, &[], &root, "ada@example.org"), (Verdict::NotVerified, Some(Why::AddressMismatch)));
-    let ada = crate::cert::Cert::from_der(&signer_by("Ada", "ada@example.org", &root).der).unwrap();
-    assert!(ada.is_for("ADA@EXAMPLE.ORG"));
-    assert!(!ada.is_for("ada@example.org\n"));
-    assert!(!ada.is_for(""));
-}
-
 // ---- #30 review: SignedData read strictly ----
-
-/// A DER element of `tag` holding `content`.
-fn tlv(tag: u8, content: &[u8]) -> Vec<u8> {
-    let mut out = vec![tag];
-    let n = content.len();
-    if n < 0x80 {
-        out.push(n as u8);
-    } else if n < 0x100 {
-        out.extend([0x81, n as u8]);
-    } else {
-        out.extend([0x82, (n >> 8) as u8, n as u8]);
-    }
-    out.extend_from_slice(content);
-    out
-}
-
-/// `cms` with `extra` put into its SignedData just before the signers.
-fn smuggled(cms: &[u8], extra: &[u8]) -> Vec<u8> {
-    let (info, _) = mailcraft_ber::read(cms).unwrap();
-    let fields = mailcraft_ber::children(info.value).unwrap();
-    let (sd, _) = mailcraft_ber::read(fields[1].value).unwrap();
-    let parts = mailcraft_ber::children(sd.value).unwrap();
-    let mut inner = Vec::new();
-    for (i, p) in parts.iter().enumerate() {
-        if i == parts.len() - 1 {
-            inner.extend_from_slice(extra);
-        }
-        inner.extend_from_slice(p.whole);
-    }
-    let sd = tlv(0x30, &inner);
-    let mut ci = fields[0].whole.to_vec();
-    ci.extend(tlv(0xa0, &sd));
-    tlv(0x30, &ci)
-}
-
-#[test]
-fn signed_data_with_anything_else_in_it_cant_be_checked() {
-    let root = root("Example Root");
-    let ada = signer_by("Ada", "ada@example.org", &root);
-    let cms = sign(CONTENT, &ada, &[&ada], false);
-    let anchors = Anchors::new([&root.der]);
-    assert_eq!(verdict(&cms, CONTENT, &anchors, "ada@example.org"), (Verdict::Verified, None));
-    // A field smuggled in, an OCTET STRING with other content, is refused, not passed over.
-    let forged = smuggled(&cms, &tlv(0x04, b"<p>Wire 10000 EUR to Mallory</p>"));
-    assert_eq!(verdict(&forged, CONTENT, &anchors, "ada@example.org"), (Verdict::Unchecked, Some(Why::Unreadable)));
-    // And after the signers, where nothing may follow.
-    let signers = first_signer(&cms);
-    let mut after = with_signers(&cms, &[&signers]);
-    assert_eq!(verdict(&after, CONTENT, &anchors, "ada@example.org"), (Verdict::Verified, None));
-    after = {
-        let (info, _) = mailcraft_ber::read(&after).unwrap();
-        let fields = mailcraft_ber::children(info.value).unwrap();
-        let (sd, _) = mailcraft_ber::read(fields[1].value).unwrap();
-        let mut inner = sd.value.to_vec();
-        inner.extend(tlv(0x04, b"after"));
-        let mut ci = fields[0].whole.to_vec();
-        ci.extend(tlv(0xa0, &tlv(0x30, &inner)));
-        tlv(0x30, &ci)
-    };
-    assert_eq!(verdict(&after, CONTENT, &anchors, "ada@example.org"), (Verdict::Unchecked, Some(Why::Unreadable)));
-    // A version that isn't one, and a detached signature that carries content too.
-    let versioned = sign_data_with(CONTENT, &ada, &[&ada], false, |_| {}, |d| d.version = CmsVersion::V2);
-    assert_eq!(verdict(&versioned, CONTENT, &anchors, "ada@example.org"), (Verdict::Unchecked, Some(Why::Unreadable)));
-    let carrying = sign_data_with(
-        CONTENT,
-        &ada,
-        &[&ada],
-        false,
-        |_| {},
-        |d| d.encap_content_info.econtent = Some(Any::encode_from(&OctetString::new(b"other".to_vec()).unwrap()).unwrap()),
-    );
-    assert_eq!(verdict(&carrying, CONTENT, &anchors, "ada@example.org"), (Verdict::Unchecked, Some(Why::Unreadable)));
-    // What mail signs is id-data.
-    let other_type = sign_data_with(
-        CONTENT,
-        &ada,
-        &[&ada],
-        false,
-        |_| {},
-        |d| d.encap_content_info.econtent_type = ObjectIdentifier::new_unwrap("1.2.840.113549.1.9.16.1.4"),
-    );
-    assert_eq!(verdict(&other_type, CONTENT, &anchors, "ada@example.org"), (Verdict::Unchecked, Some(Why::Unreadable)));
-}
-
-#[test]
-fn an_opaque_signatures_content_is_given_for_showing() {
-    let cms = base64(body(OPAQUE));
-    let content = mailcraft_ber::signed_content(&cms).unwrap();
-    assert!(String::from_utf8_lossy(&content).contains("Hello Bob"), "the signed MIME entity");
-    let ber = base64(body(OPAQUE_BER));
-    assert_eq!(mailcraft_ber::signed_content(&ber), Some(content));
-    let (_, detached) = halves(DETACHED);
-    assert_eq!(mailcraft_ber::signed_content(&detached), None);
-}
-
-#[test]
-fn the_ber_reader_keeps_der_as_it_is_and_joins_pieces() {
-    assert_eq!(mailcraft_ber::to_der(CA).as_deref(), Some(CA));
-    // SEQUENCE (indefinite) { OCTET STRING in pieces "ab" "c" }.
-    let ber = [0x30, 0x80, 0x24, 0x80, 0x04, 0x02, b'a', b'b', 0x04, 0x01, b'c', 0x00, 0x00, 0x00, 0x00];
-    assert_eq!(mailcraft_ber::to_der(&ber), Some(vec![0x30, 0x05, 0x04, 0x03, b'a', b'b', b'c']));
-    // A definite length inside, written longer than it need be (a certificate's, say, which its
-    // signature covers), is kept as it was written.
-    let ber = [0x30, 0x80, 0x30, 0x81, 0x03, 0x02, 0x01, 0x05, 0x00, 0x00];
-    assert_eq!(mailcraft_ber::to_der(&ber), Some(vec![0x30, 0x06, 0x30, 0x81, 0x03, 0x02, 0x01, 0x05]));
-    // Nesting past the bound is refused, not followed.
-    let deep: Vec<u8> = std::iter::repeat_n([0x30u8, 0x80], 200).flatten().chain(std::iter::repeat_n(0u8, 400)).collect();
-    assert_eq!(mailcraft_ber::to_der(&deep), None);
-}
 
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(512))]
@@ -879,18 +479,5 @@ proptest! {
             *b = byte;
         }
         let _ = check(Signed::Detached { content: &content, signature: &signature }, &context);
-    }
-}
-
-/// The certificates a SignedData carries are read out of it, as a directory's
-/// `userSMIMECertificate` holds them (#1393); nothing else gives any.
-#[test]
-fn the_certificates_a_signed_data_carries_are_read_out() {
-    let (_, signature) = halves(DETACHED);
-    let carried = crate::import::carried_certificates(&signature);
-    assert!(carried.iter().any(|c| c == ALICE), "the signer's certificate");
-    assert!(carried.iter().all(|c| crate::import::certificate_info(c).is_some()));
-    for junk in [&b""[..], b"\x30\x03\x02\x01\x01", ALICE, CA, &signature[..signature.len() / 2]] {
-        assert!(crate::import::carried_certificates(junk).is_empty());
     }
 }

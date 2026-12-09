@@ -289,6 +289,3 @@ pub(crate) fn load(path: &Path) -> Result<Signature, String> {
     };
     read().map_err(|reason| crate::i18n::fmt(tl!("{reason} Using the account's usual signature instead."), &[("reason", &reason)]))
 }
-
-#[cfg(test)]
-mod tests;

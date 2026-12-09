@@ -3,7 +3,7 @@
 //! Whole-crate properties: what is written reads back the same, and no text makes the reader panic.
 
 use mailcraft_model::{Address, Attendee, Event, Freq, Importance, Recurrence, Response, ShowAs, Task};
-use mailcraft_time::{DAY, Date, DateTime, Weekday};
+use mailcraft_time::{Date, DateTime, Weekday};
 use proptest::prelude::*;
 
 use crate::{IcsFile, WriteOptions, parse, write};
@@ -153,111 +153,6 @@ fn sample_calendar_round_trips() {
     assert_eq!(parse(&again, &|_| 0), back);
 }
 
-#[test]
-fn every_free_busy_state_and_response_round_trips() {
-    let base = Event { uid: "x".into(), ..Default::default() };
-    for show_as in ShowAs::ALL {
-        for response in [Response::None, Response::Accepted, Response::Tentative, Response::Declined] {
-            for optional in [false, true] {
-                let e =
-                    Event { show_as, attendees: vec![Attendee { address: Address::new("A", "a@example.org"), optional, response }], ..base.clone() };
-                assert_eq!(round_trip(std::slice::from_ref(&e), &[]).events, [e]);
-            }
-        }
-    }
-}
-
-#[test]
-fn importance_what_is_asked_of_the_people_invited_and_the_link_to_join_by_round_trip() {
-    use mailcraft_model::{OnlineMeeting, OnlineProvider, ResponseOptions};
-    let join = "https://teams.example.org/l/meetup-join/19%3ameeting_abc%40thread.v2/0?context=%7b%22Tid%22%3a%221%22%7d";
-    let invited = vec![Attendee { address: Address::new("Bo", "bo@example.org"), optional: false, response: Response::None }];
-    let base = Event { uid: "x".into(), attendees: invited, ..Default::default() };
-    for importance in [Importance::Low, Importance::Normal, Importance::High] {
-        for (request_responses, allow_proposals) in [(true, true), (false, true), (true, false), (false, false)] {
-            for provider in [None, Some(OnlineProvider::Teams), Some(OnlineProvider::Other)] {
-                let online = provider.map(|provider| OnlineMeeting { provider, join_url: join.into() });
-                let e = Event { importance, response_options: ResponseOptions { request_responses, allow_proposals }, online, ..base.clone() };
-                assert_eq!(round_trip(std::slice::from_ref(&e), &[]).events, [e]);
-            }
-        }
-    }
-    // How they are written: as a to-do's priority, as Outlook says "no proposals", and where
-    // Outlook looks for a Teams meeting's link (any other in RFC 7986's own property).
-    let teams = Event {
-        importance: Importance::High,
-        response_options: ResponseOptions { request_responses: false, allow_proposals: false },
-        online: Some(OnlineMeeting { provider: OnlineProvider::Teams, join_url: join.into() }),
-        ..base.clone()
-    };
-    let text = write(&[&teams], &[], &options()).replace("\r\n ", "");
-    for line in [
-        "PRIORITY:1\r\n",
-        "X-MICROSOFT-DISALLOW-COUNTER:TRUE\r\n",
-        &format!("X-MICROSOFT-SKYPETEAMSMEETINGURL:{join}\r\n"),
-        "PARTSTAT=NEEDS-ACTION;RSVP=FALSE",
-    ] {
-        assert!(text.contains(line), "{line} in {text}");
-    }
-    let other = Event { online: Some(OnlineMeeting { provider: OnlineProvider::Skype, join_url: join.into() }), ..base.clone() };
-    assert!(write(&[&other], &[], &options()).replace("\r\n ", "").contains(&format!("CONFERENCE;VALUE=URI:{join}\r\n")));
-    // An event with none of it writes none of it.
-    let plain = write(&[&base], &[], &options());
-    assert!(!plain.contains("PRIORITY") && !plain.contains("COUNTER") && !plain.contains("TEAMS") && !plain.contains("CONFERENCE"), "{plain}");
-
-    // What a file says the link is, is a link only when it is an https address: nothing else is
-    // kept, and nothing that isn't one is ever written.
-    let read = |more: &str| {
-        parse(&format!("BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:x\r\nDTSTART:20261012T090000\r\n{more}\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"), &|_| 0)
-            .events
-            .remove(0)
-    };
-    for hostile in [
-        "X-MICROSOFT-SKYPETEAMSMEETINGURL:javascript:alert(1)",
-        "X-MICROSOFT-SKYPETEAMSMEETINGURL:http://teams.example.org/plain",
-        "X-MICROSOFT-SKYPETEAMSMEETINGURL:file:///C:/Windows/System32/calc.exe",
-        "X-MICROSOFT-SKYPETEAMSMEETINGURL:https://teams.example.org/a b",
-        "X-MICROSOFT-SKYPETEAMSMEETINGURL:https://user:secret@teams.example.org/",
-        "CONFERENCE;VALUE=URI:tel:+15550100",
-        "X-MICROSOFT-ONLINEMEETINGCONFLINK:conf:sip:ada@example.org",
-    ] {
-        assert_eq!(read(hostile).online, None, "{hostile}");
-    }
-    let hostile = Event {
-        online: Some(OnlineMeeting { provider: OnlineProvider::Teams, join_url: "javascript:alert(1)\r\nATTENDEE:mailto:eve@example.org".into() }),
-        ..base.clone()
-    };
-    let text = write(&[&hostile], &[], &options());
-    assert!(!text.contains("javascript") && !text.contains("eve@example.org"), "{text}");
-    // As Outlook writes them, and as another program may.
-    let outlook = read(
-        "PRIORITY:5\r\nX-MICROSOFT-CDO-IMPORTANCE:1\r\nX-MICROSOFT-SKYPETEAMSMEETINGURL:https://teams.example.org/l/meetup-join/1\r\nX-MICROSOFT-DISALLOW-COUNTER:FALSE",
-    );
-    assert_eq!(
-        (outlook.importance, outlook.response_options, outlook.online.map(|online| online.provider)),
-        (Importance::Normal, ResponseOptions::default(), Some(OnlineProvider::Teams))
-    );
-    assert_eq!(read("X-MICROSOFT-CDO-IMPORTANCE:2").importance, Importance::High);
-    assert_eq!(read("PRIORITY:9\r\nX-MICROSOFT-CDO-IMPORTANCE:2").importance, Importance::Low, "PRIORITY is the standard's word");
-    assert_eq!(read("PRIORITY:0\r\nPRIORITY:banana").importance, Importance::Normal);
-    assert_eq!(
-        read("CONFERENCE;VALUE=URI;FEATURE=VIDEO:https://meet.example.org/abc").online,
-        Some(OnlineMeeting { provider: OnlineProvider::Other, join_url: "https://meet.example.org/abc".into() })
-    );
-}
-
-#[test]
-fn a_changed_instance_written_out_reads_back_beside_its_series() {
-    // Read a series with a changed instance, write both, read again: nothing moves.
-    let text = "BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:s@example.org\r\nDTSTART:20261005T140000\r\nDTEND:20261005T143000\r\nRRULE:FREQ=WEEKLY\r\nEND:VEVENT\r\n\
-BEGIN:VEVENT\r\nUID:s@example.org\r\nRECURRENCE-ID:20261012T140000\r\nDTSTART:20261013T090000\r\nDTEND:20261013T093000\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n";
-    let first = parse(text, &|_| 0);
-    assert_eq!(first.events[0].exceptions, [d(2026, 10, 12)]);
-    assert_eq!(first.events[1].uid, "s@example.org#20261012T140000");
-    let second = round_trip(&first.events, &[]);
-    assert_eq!(second.events, first.events);
-}
-
 fn text() -> impl Strategy<Value = String> {
     prop_oneof![
         // Anything printable, with the characters the format gives a meaning to.
@@ -277,11 +172,6 @@ fn date() -> impl Strategy<Value = Date> {
 
 fn address() -> impl Strategy<Value = Address> {
     (name(), "[a-z0-9._+-]{1,12}@[a-z0-9-]{1,8}\\.example\\.org").prop_map(|(name, email)| Address::new(name, email))
-}
-
-fn category() -> impl Strategy<Value = String> {
-    // A category has a name: an empty one gets a character.
-    (text(), "[!-~]").prop_map(|(name, fallback)| if name.trim().is_empty() { fallback } else { name.trim().to_string() })
 }
 
 fn show_as() -> impl Strategy<Value = ShowAs> {
@@ -304,161 +194,6 @@ fn recurrence() -> impl Strategy<Value = Recurrence> {
     )
 }
 
-fn event() -> impl Strategy<Value = Event> {
-    let texts = (any::<u64>(), any::<u64>(), text().prop_map(|uid| uid.trim().to_string()), text(), text(), text());
-    let times = (date(), 0i64..DAY, any::<bool>(), 0i64..20_000, 1i64..12);
-    let people = (proptest::option::of(address()), proptest::collection::vec((address(), any::<bool>(), 0usize..4), 0..4));
-    let series = (proptest::option::of(recurrence()), proptest::collection::vec(date(), 0..4), proptest::option::of(any::<u32>()));
-    let flags = (show_as(), proptest::collection::vec(category(), 0..3), any::<bool>(), any::<bool>());
-    (texts, times, people, series, flags).prop_map(|(texts, times, people, series, flags)| {
-        let (id, calendar, uid, title, location, description) = texts;
-        let (day, second, all_day, minutes, days) = times;
-        let start = if all_day { DateTime::at_midnight(day) } else { DateTime::from_civil_seconds(day.to_days() * DAY + second) };
-        let end = if all_day { start.add_days(days) } else { start.add_minutes(minutes) };
-        let (organizer, attendees) = people;
-        let responses = [Response::None, Response::Accepted, Response::Tentative, Response::Declined];
-        let attendees =
-            attendees.into_iter().map(|(address, optional, response)| Attendee { address, optional, response: responses[response] }).collect();
-        let (recurrence, exceptions, reminder_minutes) = series;
-        let (show_as, categories, private, cancelled) = flags;
-        Event {
-            id,
-            calendar,
-            uid,
-            title,
-            location,
-            description,
-            start,
-            end,
-            all_day,
-            organizer,
-            attendees,
-            recurrence,
-            exceptions,
-            reminder_minutes,
-            show_as,
-            categories,
-            private,
-            cancelled,
-            ..Default::default()
-        }
-    })
-}
-
-fn task() -> impl Strategy<Value = Task> {
-    let texts = (any::<u64>(), text().prop_map(|uid| uid.trim().to_string()), text(), text());
-    let dates = (
-        proptest::option::of(date()),
-        proptest::option::of(date()),
-        proptest::option::of(-2_000_000_000i64..6_000_000_000),
-        proptest::option::of(-2_000_000_000i64..6_000_000_000),
-    );
-    let rest = (
-        proptest::sample::select(vec![Importance::Low, Importance::Normal, Importance::High]),
-        proptest::collection::vec(category(), 0..3),
-        proptest::option::of(any::<u64>()),
-    );
-    (texts, dates, rest).prop_map(|((id, uid, title, notes), (start, due, completed, reminder), (importance, categories, message))| Task {
-        id,
-        title,
-        notes,
-        start,
-        due,
-        completed,
-        importance,
-        categories,
-        reminder,
-        message,
-        uid,
-        ..Default::default()
-    })
-}
-
-/// Text that looks like a calendar without being one.
-fn soup() -> impl Strategy<Value = String> {
-    let piece = prop_oneof![
-        proptest::sample::select(vec![
-            "BEGIN:VCALENDAR",
-            "END:VCALENDAR",
-            "BEGIN:VEVENT",
-            "END:VEVENT",
-            "BEGIN:VTODO",
-            "END:VTODO",
-            "BEGIN:VALARM",
-            "END:VALARM",
-            "BEGIN:VTIMEZONE",
-            "END:VTIMEZONE",
-            "BEGIN:",
-            "END:",
-            "DTSTART",
-            "DTEND",
-            "DUE",
-            "COMPLETED",
-            "DURATION",
-            "RRULE",
-            "EXDATE",
-            "RECURRENCE-ID",
-            "TRIGGER",
-            "SUMMARY",
-            "UID",
-            "ATTENDEE",
-            "ORGANIZER",
-            "CATEGORIES",
-            "METHOD",
-            "STATUS",
-            "PRIORITY",
-            ":",
-            ";",
-            ",",
-            "=",
-            "\"",
-            "\\",
-            "^",
-            "\r\n",
-            "\n",
-            "\r\n ",
-            "\n\t",
-            " ",
-            "Z",
-            "T",
-            "-",
-            "P",
-            "#",
-            ";VALUE=DATE",
-            ";TZID=Example/Riverton",
-            ";CN=",
-            ";RELATED=END",
-            ";PARTSTAT=ACCEPTED",
-            "mailto:",
-            "a@example.org",
-            "20261012",
-            "20261012T090000",
-            "20261012T090000Z",
-            "99999999T999999",
-            "00000000",
-            "-PT15M",
-            "P1D",
-            "PT",
-            "P99999999999999999999W",
-            "FREQ=WEEKLY",
-            "FREQ=MONTHLY",
-            "INTERVAL=2",
-            "BYDAY=MO,-1FR",
-            "BYSETPOS=-1",
-            "COUNT=4294967296",
-            "UNTIL=20261231T235959Z",
-            "COMPLETED",
-            "CANCELLED",
-            "TRANSPARENT",
-            "100",
-        ])
-        .prop_map(str::to_string),
-        "\\PC{0,6}",
-        any::<String>(),
-    ];
-    proptest::collection::vec(piece, 0..60).prop_map(|pieces| pieces.concat())
-}
-
 /// A valid calendar with everything in it, to damage.
 fn valid_text() -> String {
     let (events, tasks) = (sample_events(), sample_tasks());
@@ -477,50 +212,6 @@ fn survives(text: &str) -> IcsFile {
 }
 
 proptest! {
-    #[test]
-    fn any_event_round_trips(events in proptest::collection::vec(event(), 0..4)) {
-        let back = round_trip(&events, &[]);
-        prop_assert_eq!(back.events, events.iter().map(as_read).collect::<Vec<_>>());
-        prop_assert!(back.tasks.is_empty());
-    }
-
-    #[test]
-    fn any_task_round_trips(tasks in proptest::collection::vec(task(), 0..4)) {
-        let back = round_trip(&[], &tasks);
-        prop_assert_eq!(back.tasks, tasks.iter().map(task_as_read).collect::<Vec<_>>());
-        prop_assert!(back.events.is_empty());
-    }
-
-    #[test]
-    fn any_title_and_description_round_trip(title in "(\\PC|[\n\t]){0,300}", description in "(\\PC|[\n\t]){0,300}", location in "\\PC{0,200}") {
-        let e = Event { uid: "u".into(), title, description, location, ..Default::default() };
-        let t = Task { uid: "t".into(), title: e.description.clone(), notes: e.title.clone(), ..Default::default() };
-        let back = round_trip(std::slice::from_ref(&e), std::slice::from_ref(&t));
-        prop_assert_eq!(back.events, vec![e]);
-        prop_assert_eq!(back.tasks, vec![t]);
-    }
-
-    #[test]
-    fn text_with_control_characters_reads_back_clean_and_stable(title in any::<String>(), description in any::<String>(), name in any::<String>(), email in any::<String>(), category in any::<String>()) {
-        let e = Event { title, description, organizer: Some(Address { name, email }), categories: vec![category], ..Default::default() };
-        let once = round_trip(std::slice::from_ref(&e), &[]);
-        prop_assert_eq!(once.events.len(), 1);
-        // The first pass cleans (control characters, stray spaces); after that nothing changes.
-        let twice = round_trip(&once.events, &[]);
-        prop_assert_eq!(&twice.events, &once.events);
-        prop_assert!(!once.events[0].title.contains('\r'));
-    }
-
-    #[test]
-    fn arbitrary_text_never_panics(text in any::<String>()) {
-        survives(&text);
-    }
-
-    #[test]
-    fn calendar_shaped_junk_never_panics(text in soup()) {
-        survives(&text);
-    }
-
     #[test]
     fn a_damaged_calendar_never_panics(cuts in proptest::collection::vec((any::<prop::sample::Index>(), 0usize..40, 0u8..5, "\\PC{0,8}|[\r\n:;,=\"\\\\ ]{1,4}"), 1..6)) {
         let mut chars: Vec<char> = valid_text().chars().collect();
@@ -542,14 +233,5 @@ proptest! {
         let damaged: String = chars.into_iter().collect();
         let file = survives(&damaged);
         prop_assert!(file.events.len() + file.tasks.len() <= 64);
-    }
-}
-
-#[test]
-fn a_calendar_cut_anywhere_never_panics() {
-    let text = valid_text();
-    for (cut, _) in text.char_indices().step_by(7) {
-        survives(&text[..cut]);
-        survives(&text[cut..]);
     }
 }

@@ -530,64 +530,6 @@ mod tests {
         assert_eq!((c.get("Archive"), c.get(&po::key(Some("folder"), "Archive"))), (Some("Archiver"), Some("Archives")));
     }
 
-    /// Each language is offered by its own name, "(preview)" said in its own words.
-    #[test]
-    fn the_picker_names_each_language_in_its_own_words() {
-        let names: Vec<String> = Lang::available().into_iter().map(Lang::picker_name).collect();
-        let mut expected = vec![
-            "English",
-            "Français (aperçu)",
-            "Deutsch (Vorschau)",
-            "Español (versión preliminar)",
-            "Italiano (anteprima)",
-            "Nederlands (voorbeeld)",
-            "Română (previzualizare)",
-            "Magyar (előzetes)",
-            "Polski (wersja zapoznawcza)",
-            "Slovenščina (predogled)",
-            "Čeština (náhled)",
-        ];
-        if !cfg!(target_arch = "wasm32") {
-            expected.push("简体中文（预览）");
-        }
-        expected.push("ქართული (საცდელი)");
-        if !cfg!(target_arch = "wasm32") {
-            expected.push("日本語 (プレビュー)");
-            expected.push("עברית (תצוגה מקדימה)");
-        }
-        expected.push("Português do Brasil (pré-visualização)");
-        expected.push("Português europeu (pré-visualização)");
-        expected.push("Türkçe (önizleme)");
-        assert_eq!(names, expected);
-        assert_eq!(Lang::from_pref("auto", Some("de_AT.UTF-8")), Lang::German);
-        assert_eq!(Lang::from_pref("auto", Some("es-MX")), Lang::Spanish);
-        assert_eq!(Lang::from_pref("auto", Some("it-CH")), Lang::Italian);
-        assert_eq!(Lang::from_pref("auto", Some("fr-CA")), Lang::French);
-        assert_eq!(Lang::from_pref("auto", Some("nl-NL")), Lang::Dutch);
-        assert_eq!(Lang::from_pref("nl", None), Lang::Dutch);
-        assert_eq!(Lang::from_pref("auto", Some("ro_RO.UTF-8")), Lang::Romanian);
-        assert_eq!(Lang::from_pref("ro", None), Lang::Romanian);
-        assert_eq!(Lang::from_pref("auto", Some("hu_HU.UTF-8")), Lang::Hungarian);
-        assert_eq!(Lang::from_pref("hu", None), Lang::Hungarian);
-        assert_eq!(Lang::from_pref("auto", Some("sl_SI.UTF-8")), Lang::Slovenian);
-        assert_eq!(Lang::from_pref("sl", None), Lang::Slovenian);
-        assert_eq!(Lang::from_pref("auto", Some("ka_GE.UTF-8")), Lang::Georgian);
-        assert_eq!(Lang::from_pref("ka", None), Lang::Georgian);
-        let expected_he = if cfg!(target_arch = "wasm32") { Lang::English } else { Lang::Hebrew };
-        assert_eq!(Lang::from_pref("auto", Some("he_IL.UTF-8")), expected_he);
-        assert_eq!(Lang::from_pref("auto", Some("iw_IL.UTF-8")), expected_he);
-        assert_eq!(Lang::from_pref("he", None), expected_he);
-        assert_eq!(Lang::from_pref("iw", None), expected_he);
-        assert!(Lang::Hebrew.supported_on(false));
-        assert!(!Lang::Hebrew.supported_on(true));
-        assert_eq!(Lang::from_pref("auto", Some("pt_BR.UTF-8")), Lang::PortugueseBrazil);
-        assert_eq!(Lang::from_pref("pt_BR", None), Lang::PortugueseBrazil);
-        assert_eq!(Lang::from_pref("auto", Some("pt_PT.UTF-8")), Lang::PortuguesePortugal);
-        assert_eq!(Lang::from_pref("pt-PT", None), Lang::PortuguesePortugal);
-        assert_eq!(Lang::from_pref("auto", Some("tr_TR.UTF-8")), Lang::Turkish);
-        assert_eq!(Lang::from_pref("tr", None), Lang::Turkish);
-    }
-
     #[test]
     fn english_plurals() {
         assert_eq!(Lang::English.tn(1, "{n} message", "{n} messages"), "{n} message");

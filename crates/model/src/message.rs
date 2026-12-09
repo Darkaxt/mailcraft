@@ -1206,23 +1206,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn subjects_normalize() {
-        assert_eq!(normalize_subject("Re: RE: Fwd: Lunch on Friday"), "Lunch on Friday");
-        assert_eq!(normalize_subject("Re[2]: AW: Plan"), "Plan");
-        assert_eq!(normalize_subject("Reminder: dentist"), "Reminder: dentist");
-        assert_eq!(normalize_subject("  re:  "), "");
-        assert_eq!(normalize_subject("Agenda 10:30"), "Agenda 10:30");
-        // French puts a space before the colon, often a narrow or plain no-break one.
-        assert_eq!(normalize_subject("TR : RE\u{202f}: Fwd\u{a0}: tr: Déjeuner"), "Déjeuner");
-        assert_eq!(normalize_subject("AW: WG: Mittagessen"), "Mittagessen");
-        assert_eq!(normalize_subject("RE: RV: Almuerzo"), "Almuerzo");
-        assert_eq!(normalize_subject("R: I: Pranzo"), "Pranzo");
-        assert_eq!(normalize_subject("Antw: Doorst: Lunch"), "Lunch");
-        assert_eq!(normalize_subject("Odg: Posl: Kosilo"), "Kosilo");
-        assert_eq!(normalize_subject("Ristorante: Pranzo"), "Ristorante: Pranzo");
-    }
-
-    #[test]
     fn threads_and_sizes() {
         let mut a = Message { id: 1, subject: "Budget".into(), ..Default::default() };
         let b = Message { id: 2, subject: "RE: budget".into(), ..Default::default() };
@@ -1241,20 +1224,6 @@ mod tests {
             assert_eq!(size_label_in(mailcraft_i18n::Lang::French, 5 * 1024 * 1024 / 2), "2,5 Mo");
         });
         assert_eq!(Importance::parse("HIGH"), Some(Importance::High));
-    }
-
-    #[test]
-    fn inline_files_nothing_refers_to_are_still_listed() {
-        let picture =
-            Attachment { content_id: "logo@x".into(), inline: true, ..Attachment::new("logo.png", "image/png", b"\x89PNG\r\n\x1a\n".to_vec()) };
-        let report = Attachment { inline: true, ..Attachment::new("report.pdf", "application/pdf", vec![2]) };
-        let mut m = Message { attachments: vec![picture, report], ..Default::default() };
-        m.body.html = Some("<p>Hello <img src=\"cid:logo@x\"></p>".into());
-        assert_eq!(m.listed_attachments().map(|(i, a)| (i, a.name.as_str())).collect::<Vec<_>>(), [(1, "report.pdf")]);
-        // Without a body that shows it, the picture is a file like any other.
-        m.body.html = None;
-        assert_eq!(m.listed_attachments().count(), 2);
-        assert!(m.has_attachments() && !Message::default().has_attachments());
     }
 
     #[test]

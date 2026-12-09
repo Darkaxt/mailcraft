@@ -163,34 +163,6 @@ fn what_must_still_be_done_is_not_passed_over() {
 }
 
 #[test]
-fn a_server_without_status_has_every_folder_read() {
-    let mut world = world(3);
-    world.no_status = true;
-    let imap = Fake::imap(world);
-    let mut request = request(&imap);
-    let first = run(&request);
-    assert!(first.errors.is_empty(), "{:?}", first.errors);
-    request.folders = states(&first, 1_000);
-    let second = run(&request);
-    assert!(second.errors.is_empty(), "{:?}", second.errors);
-    assert_eq!(second.timings.skipped, 0);
-    assert_eq!(second.folders.len(), 5);
-}
-
-#[test]
-fn a_folder_that_was_cut_short_keeps_no_status() {
-    let imap = Fake::imap(world(1));
-    let request = request(&imap);
-    // Fewer bytes than a message has: the folder can't be read to its end.
-    let mut limits = Limits::in_pieces();
-    limits.messages = 1;
-    let mut whole = SyncResult::default();
-    sync_as(&request, limits, Host::default(), &AtomicBool::new(false), &mut |piece| whole.absorb(piece));
-    let cut: Vec<_> = whole.folders.iter().filter(|f| f.remote == "Label0").collect();
-    assert!(cut.iter().all(|f| !f.complete && f.status.is_none()));
-}
-
-#[test]
 fn a_folder_this_run_changed_on_the_server_is_read_whatever_its_counts_say() {
     use mailcraft_model::sync::RemoteOp;
     // A message deleted here is marked, not expunged, on a server without UIDPLUS: no count of

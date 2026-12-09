@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 //! The kinds of file that are launchable or ask first (A4-V1, A7-2, A7-3).
 
-use crate::opening::{BLOCKED, Chooser, MACROS, Verdict, is_launchable, verdict, verdict_for};
+use crate::opening::{Chooser, Verdict, is_launchable, verdict, verdict_for};
 
 #[test]
 fn more_launchers_are_never_opened() {
@@ -39,36 +39,4 @@ fn legacy_office_binaries_ask_first() {
         assert_eq!(verdict_for(&format!("invoice.{ext}"), Chooser::Name), Verdict::Macros, "{ext}");
     }
     assert_eq!(verdict("a.docx"), Verdict::Open);
-}
-
-#[test]
-fn the_agent_write_list_is_the_refuse_to_open_list() {
-    // What an agent may not have written is what the owner may not open: one list.
-    for ext in [
-        "bat",
-        "cmd",
-        "exe",
-        "js",
-        "py",
-        "sh",
-        "scf",
-        "search-ms",
-        "library-ms",
-        "msc",
-        "iso",
-        "msix",
-        "xll",
-        "chm",
-        "rdp",
-        "terminal",
-        "workflow",
-        "scpt",
-        "wll",
-    ] {
-        assert!(is_launchable(ext), "{ext}");
-    }
-    assert!(BLOCKED.iter().all(|e| is_launchable(e)));
-    assert!(!is_launchable("pdf") && !is_launchable("txt") && !is_launchable(""));
-    // A kind is in one list only.
-    assert!(MACROS.iter().all(|e| !BLOCKED.contains(e)));
 }

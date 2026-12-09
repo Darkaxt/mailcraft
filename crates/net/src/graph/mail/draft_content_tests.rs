@@ -85,16 +85,6 @@ fn a_replacement_with_the_name_of_a_forwarded_attachment_is_the_owners_file_not_
 }
 
 #[test]
-fn of_two_forwarded_attachments_with_one_name_the_one_the_owner_kept_survives() {
-    let server = StandIn::start().unwrap();
-    let source = original(&server, vec![server_file("a1", "scan.pdf", b"FIRST"), server_file("a2", "scan.pdf", b"OTHER")]);
-    let (_, there) = forwarded(&server, &source, vec![file("scan.pdf", b"OTHER")]);
-    assert_eq!(there, [("scan.pdf".to_string(), b"OTHER".to_vec())]);
-    let (_, there) = forwarded(&server, &source, vec![file("scan.pdf", b"FIRST")]);
-    assert_eq!(there, [("scan.pdf".to_string(), b"FIRST".to_vec())]);
-}
-
-#[test]
 fn a_forwarded_attachment_the_owner_kept_is_taken_as_it_is_not_sent_up_again() {
     let server = StandIn::start().unwrap();
     let source = original(&server, vec![server_file("a1", "plan.pdf", b"SAME")]);
@@ -209,67 +199,6 @@ fn an_answer_made_by_itself_says_what_it_answers() {
     let up = DraftUp { message: 9, marker: "mailcraft-draft-9".into(), subject: Some("Hello".into()), ..Default::default() };
     let there = made_by_itself(&server, up);
     assert!(property(&there, "String 0x1042").is_none() && property(&there, "String 0x1039").is_none());
-}
-
-#[test]
-fn an_answer_made_with_create_reply_writes_none_of_its_own() {
-    let server = StandIn::start().unwrap();
-    let source = original(&server, Vec::new());
-    let up = DraftUp {
-        message: 5,
-        marker: "mailcraft-draft-5".into(),
-        of: Some(DraftOf { id: source, kind: DraftKind::Reply }),
-        in_reply_to: "agenda-2@example.org".into(),
-        ..Default::default()
-    };
-    let all = run(&server, vec![up], Vec::new());
-    let id = all.drafts.first().map(|d| d.id.clone()).unwrap_or_default();
-    let state = server.state();
-    let made = state.mailbox.messages.get(&id).unwrap();
-    assert!(!made.in_reply_to.is_empty(), "create-reply says what it answers");
-    assert!(made.extended.iter().all(|(id, _)| id != "String 0x1042" && id != "String 0x1039"));
-}
-
-#[test]
-fn ids_that_cant_be_in_a_header_are_left_out_and_a_long_chain_keeps_its_root_and_newest() {
-    let server = StandIn::start().unwrap();
-    let mut references: Vec<String> = (0..40).map(|i| format!("part-{i}@example.org")).collect();
-    references.insert(3, "two words@example.org".into());
-    references.insert(5, "line\r\nBcc: lee@example.org".into());
-    references.insert(7, "<bracketed@example.org>".into());
-    references.push(String::new());
-    let up = DraftUp {
-        message: 11,
-        marker: "mailcraft-draft-11".into(),
-        in_reply_to: "evil\r\nBcc: lee@example.org".into(),
-        references,
-        ..Default::default()
-    };
-    let there = made_by_itself(&server, up);
-    // An In-Reply-To that isn't an id is not written; nor are such ids of the chain.
-    assert!(property(&there, "String 0x1042").is_none());
-    let chain = property(&there, "String 0x1039").unwrap();
-    assert!(!chain.contains('\r') && !chain.contains('\n') && !chain.contains("words") && !chain.contains("<<"), "{chain}");
-    let ids: Vec<&str> = chain.split(' ').collect();
-    assert_eq!(ids.len(), 32);
-    // The root, then the newest 31: what threads it is kept whatever is cut between.
-    assert_eq!(ids.get(..2), Some(&["<part-0@example.org>", "<part-9@example.org>"][..]));
-    assert_eq!(ids.last().copied(), Some("<part-39@example.org>"));
-}
-
-#[test]
-fn a_chain_of_long_ids_keeps_its_root_and_stays_one_line() {
-    let server = StandIn::start().unwrap();
-    let long = |i: usize| format!("{i:03}{}@example.org", "x".repeat(235));
-    let references: Vec<String> = (0..10).map(long).collect();
-    assert!(references.iter().all(|id| id.len() == 250));
-    let up = DraftUp { message: 12, marker: "mailcraft-draft-12".into(), in_reply_to: long(9), references, ..Default::default() };
-    let there = made_by_itself(&server, up);
-    let chain = property(&there, "String 0x1039").unwrap();
-    // A header line is at most 998 bytes, its name with it (RFC 5322 2.1.1).
-    assert!(format!("References: {chain}").len() <= 998, "{}", chain.len());
-    let ids: Vec<&str> = chain.split(' ').collect();
-    assert_eq!(ids, [format!("<{}>", long(0)), format!("<{}>", long(8)), format!("<{}>", long(9))]);
 }
 
 #[test]

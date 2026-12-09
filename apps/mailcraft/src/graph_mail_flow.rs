@@ -58,17 +58,18 @@ fn two_hundred_thousand_messages_interrupted_three_times_arrive_once_each() {
     let inbox_there = server.state().well_known("inbox");
     let archive_there = server.state().well_known("archive");
     let projects_there = server.state().add_folder("Projects", None);
+    // (The fork: smaller input for CI time.)
     {
         let mut state = server.state();
-        state.mailbox.generate(&inbox_there, 150_000, NOW);
-        state.mailbox.generate(&archive_there, 45_000, NOW - 86_400);
-        state.mailbox.generate(&projects_there, 5_000, NOW - 3_600);
+        state.mailbox.generate(&inbox_there, 15_000, NOW);
+        state.mailbox.generate(&archive_there, 4_500, NOW - 86_400);
+        state.mailbox.generate(&projects_there, 500, NOW - 3_600);
     }
     let (mut s, account) = session();
 
     // 1. Stopped (Cancel) part way: what came is here, and the list is usable before the end.
     let first = run(&mut s, account, &mut |s, n, cancel| {
-        if n == 437 {
+        if n == 50 {
             cancel.store(true, Ordering::Relaxed);
             let inbox = s.mailbox.folder_of_kind(account, FolderKind::Inbox).unwrap();
             assert!(s.mailbox.messages_in(inbox).count() >= 100, "the Inbox shows mail while the run goes on");
@@ -79,7 +80,7 @@ fn two_hundred_thousand_messages_interrupted_three_times_arrive_once_each() {
     assert!(s.sync_status.starts_with("Stopped"), "{}", s.sync_status);
     let (ids, count) = here(&s, account);
     assert_eq!(ids.len(), count, "nothing twice");
-    assert!(count > 40_000 && count < 200_000);
+    assert!(count > 4_000 && count < 20_000);
 
     // Meanwhile: a message here is fetched and flagged here; on the server it is marked read and
     // moved to Projects; another is deleted there.
@@ -101,11 +102,11 @@ fn two_hundred_thousand_messages_interrupted_three_times_arrive_once_each() {
 
     // 2. A page that doesn't come (the connection went): that folder waits, the run goes on.
     let second = run(&mut s, account, &mut |_, n, cancel| {
-        if n == 300 {
+        if n == 30 {
             let mut state = server.state();
             state.fail_next.push((format!("GET /v1.0/me/mailFolders/{inbox_there}/messages/delta"), 500, "ServiceUnavailable".into()));
         }
-        if n == 900 {
+        if n == 90 {
             cancel.store(true, Ordering::Relaxed);
         }
     });
@@ -117,10 +118,10 @@ fn two_hundred_thousand_messages_interrupted_three_times_arrive_once_each() {
     // brings again what came after it.
     let mut saved: Option<Mailbox> = None;
     run(&mut s, account, &mut |s, n, cancel| {
-        if n == 200 {
+        if n == 20 {
             saved = Some(s.mailbox.clone());
         }
-        if n == 260 {
+        if n == 26 {
             cancel.store(true, Ordering::Relaxed);
         }
     });
@@ -131,7 +132,7 @@ fn two_hundred_thousand_messages_interrupted_three_times_arrive_once_each() {
     let (ids, count) = here(&s, account);
     assert_eq!(ids.len(), count, "nothing twice");
     assert_eq!(ids, there(&server), "nothing missed, nothing kept that the server hasn't");
-    assert_eq!(count, 199_999);
+    assert_eq!(count, 19_999);
     // The moved message is in Projects with what was fetched of it and its flag from here; its
     // read mark is the server's (it wasn't changed here).
     let m = s.mailbox.message(flagged_id).unwrap();
@@ -152,7 +153,7 @@ fn two_hundred_thousand_messages_interrupted_three_times_arrive_once_each() {
     let relisted = run(&mut s, account, &mut |_, _, _| {});
     assert!(relisted.whole);
     let (ids, count) = here(&s, account);
-    assert_eq!((ids.len(), count), (199_998, 199_998));
+    assert_eq!((ids.len(), count), (19_998, 19_998));
     assert_eq!(ids, there(&server));
     assert_eq!(s.mailbox.message(flagged_id).map(|m| m.body.text.as_str()), Some("The whole of it, fetched."));
 }

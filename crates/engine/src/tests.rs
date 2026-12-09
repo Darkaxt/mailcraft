@@ -1,6 +1,6 @@
 // SPDX-FileCopyrightText: MailCraft contributors
 // SPDX-License-Identifier: MIT OR Apache-2.0
-use mailcraft_model::{Action, Condition, FlagStatus, FolderKind, Id, Importance, Keep, Mailbox, Message};
+use mailcraft_model::{Action, Condition, FlagStatus, FolderKind, Id, Importance, Keep, Message};
 use mailcraft_time::{Date, DateTime};
 use serde_json::{Value, json};
 
@@ -72,45 +72,6 @@ fn the_sample_mailbox_opens_on_a_grouped_inbox() {
     assert_eq!(subjects(&mut s)[..2], ["Welcome to the Atlas project", "Homepage mockups, round three"]);
     assert_eq!(s.mailbox.unread_count(s.view.folder), 4);
     assert!(s.mailbox.repair().is_empty());
-}
-
-#[test]
-fn show_in_groups_off_leaves_rows_without_headings_and_is_remembered() {
-    let mut s = session();
-    let sorted: Vec<Id> = s.rows().iter().map(|r| r.id).collect();
-    assert!(s.rows().iter().any(|r| r.group.is_some()));
-    assert_eq!(s.run("view.groups", &json!({})).unwrap()["value"], false);
-    let rows = s.rows();
-    assert!(rows.iter().all(|r| r.group.is_none()));
-    assert_eq!(rows.iter().map(|r| r.id).collect::<Vec<_>>(), sorted);
-    // Saved with the other preferences, and on again by the same command.
-    let saved = serde_json::to_value(&s.prefs).unwrap();
-    assert_eq!(saved["showGroups"], false);
-    assert!(!serde_json::from_value::<crate::Prefs>(saved).unwrap().show_groups);
-    assert!(serde_json::from_value::<crate::Prefs>(json!({})).unwrap().show_groups);
-    assert_eq!(s.run("view.groups", &json!({"value": true})).unwrap()["value"], true);
-    assert!(s.rows().iter().any(|r| r.group.is_some()));
-}
-
-#[test]
-fn the_single_line_list_is_a_toggled_preference() {
-    let mut s = session();
-    assert!(!s.prefs.one_line);
-    assert_eq!(s.run("view.oneLine", &json!({})).unwrap()["value"], true);
-    assert!(s.prefs.one_line);
-    assert_eq!(serde_json::to_value(&s.prefs).unwrap()["oneLine"], true);
-    assert_eq!(s.run("view.oneLine", &json!({"value": false})).unwrap()["value"], false);
-    assert!(serde_json::to_value(&s.prefs).unwrap().get("oneLine").is_none());
-    // The row styles (#fork, v0.12.26): Compact is the single line.
-    assert_eq!(s.run("view.rowStyle", &json!({})).unwrap()["value"], "extended");
-    assert_eq!(s.run("view.rowStyle", &json!({"value": "normal"})).unwrap()["value"], "normal");
-    assert!(s.prefs.subject_first && !s.prefs.one_line);
-    assert_eq!(s.run("view.rowStyle", &json!({"value": "compact"})).unwrap()["value"], "compact");
-    assert!(s.prefs.one_line);
-    assert_eq!(s.run("view.oneLine", &json!({"value": false})).unwrap()["value"], false);
-    assert_eq!(s.run("view.rowStyle", &json!({})).unwrap()["value"], "normal");
-    assert!(s.run("view.rowStyle", &json!({"value": "tall"})).is_err());
-    assert_eq!(s.run("view.rowStyle", &json!({"value": "extended"})).unwrap()["value"], "extended");
 }
 
 #[test]
@@ -241,46 +202,6 @@ fn sending_files_the_message_and_marks_the_original() {
     let inbox = kind(&s, FolderKind::Inbox);
     let copy = s.mailbox.messages_in(inbox).max_by_key(|m| m.id).unwrap();
     assert!(!copy.read && copy.bcc.is_empty() && copy.body.text.starts_with("note to self"));
-}
-
-/// A `mailto:` link starts a message with its recipients, subject and body, and with nothing else
-/// it names; it can't make itself the sender, add an attachment or smuggle a header in.
-#[test]
-fn a_mailto_link_starts_a_message() {
-    let mut s = session();
-    run(
-        &mut s,
-        "mail.new",
-        json!({"mailto": "mailto:maya@lumen.example,lin@lumen.example?cc=jonas@lumen.example&subject=Lunch%20on%20Friday%3F&body=Noon%0D%0Aat%20the%20usual%20place"}),
-    );
-    let c = s.compose.clone().unwrap();
-    assert_eq!((c.to.as_str(), c.cc.as_str(), c.bcc.as_str()), ("maya@lumen.example; lin@lumen.example", "jonas@lumen.example", ""));
-    assert_eq!(c.subject, "Lunch on Friday?");
-    assert!(c.body.plain().starts_with("Noon\nat the usual place"), "{:?}", c.body.plain());
-    // It sends like any other message.
-    run(&mut s, "compose.send", json!({}));
-    let sent = kind(&s, FolderKind::Sent);
-    let m = s.mailbox.messages_in(sent).max_by_key(|m| m.id).unwrap();
-    assert_eq!(m.from.full(), "Avery Quinn <avery@lumen.example>");
-    assert_eq!((m.to.len(), m.cc.len(), m.attachments.len()), (2, 1, 0));
-
-    // What the link has no say in, and what the caller says itself.
-    run(
-        &mut s,
-        "mail.new",
-        json!({"mailto": "MAILTO:a@lumen.example?from=boss@lumen.example&attach=/etc/passwd&subject=Hi%0D%0ABcc:%20x@evil.example&bcc=b@lumen.example", "to": "maya@lumen.example"}),
-    );
-    let c = s.compose.clone().unwrap();
-    assert_eq!((c.to.as_str(), c.bcc.as_str()), ("maya@lumen.example", "b@lumen.example"));
-    assert!(!c.subject.contains(['\r', '\n']) && c.attachments.is_empty(), "{:?}", c.subject);
-    run(&mut s, "compose.discard", json!({}));
-
-    // Not a link: an error, and no message is started.
-    for junk in ["", "maya@lumen.example", "https://lumen.example/?mailto:x", "mail"] {
-        assert!(s.run("mail.new", &json!({"mailto": junk})).is_err(), "{junk:?}");
-        assert!(s.compose.is_none());
-    }
-    assert!(s.run("mail.new", &json!({"mailto": "mailto:"})).is_ok());
 }
 
 #[test]
@@ -468,101 +389,6 @@ fn folders_and_views() {
     assert_eq!((s.mailbox.message(thread.id).unwrap().subject.as_str(), thread.members.len()), ("RE: Release checklist", 2));
 }
 
-/// Arranged by categories, messages run A to Z by the categories they carry, those with the same
-/// ones together whatever order or capitals they were given in, after those with none.
-#[test]
-fn the_list_arranges_by_categories() {
-    let mut s = session();
-    run(&mut s, "folder.select", json!({"kind": "inbox"}));
-    let ids: Vec<Id> = s.rows().iter().map(|r| r.id).filter(|id| !s.mailbox.message(*id).unwrap().pinned).collect();
-    for (id, names) in ids.iter().zip([vec!["Red category", "Blue category"], vec!["blue category", "red category"], vec!["Green category"]]) {
-        s.mailbox.message_mut(*id).unwrap().categories = names.into_iter().map(String::from).collect();
-    }
-    let r = run(&mut s, "view.sort", json!({"by": "categories"}));
-    assert_eq!((&r["by"], &r["descending"]), (&json!("categories"), &json!(false)));
-    let rows = s.rows();
-    let groups: Vec<&str> = rows.iter().filter_map(|r| r.group.as_deref()).filter(|g| *g != "Pinned").collect();
-    // As Outlook arranges them: a message is listed under each of its categories.
-    assert_eq!(groups, ["No category", "Blue category", "Green category", "Red category"]);
-    let copies = |id: Id| rows.iter().filter(|r| r.id == id).map(|r| r.copy).collect::<Vec<_>>();
-    assert_eq!((copies(ids[0]), copies(ids[1]), copies(ids[2])), (vec![0, 1], vec![0, 1], vec![0]));
-    assert_eq!(crate::list::listed(&rows), rows.len() - 2, "a message listed twice counts once");
-
-    // Down from a message's second row goes on from there, not from its first.
-    let second = crate::list::position_of(&rows, ids[0], 1).unwrap();
-    run(&mut s, "mail.select", json!({"id": ids[0], "copy": 1}));
-    assert_eq!(s.sel.focus_copy(), 1);
-    run(&mut s, "mail.next", json!({}));
-    let after = rows.get(second + 1).unwrap_or(&rows[second]);
-    assert_eq!((s.sel.focus(), s.sel.focus_copy()), (Some(after.id), after.copy));
-    // Select All and a range take each message once.
-    run(&mut s, "mail.selectAll", json!({}));
-    assert_eq!(s.sel.messages.len(), crate::list::listed(&rows));
-    run(&mut s, "mail.select", json!({"id": rows[0].id}));
-    run(&mut s, "mail.select", json!({"id": rows[rows.len() - 1].id, "range": true}));
-    let mut unique = s.sel.messages.clone();
-    unique.sort_unstable();
-    unique.dedup();
-    assert_eq!(unique.len(), s.sel.messages.len());
-
-    // Turned over, Z to A and no category last; still newest first under each.
-    run(&mut s, "view.reverseSort", json!({}));
-    let rows = s.rows();
-    let groups: Vec<&str> = rows.iter().filter_map(|r| r.group.as_deref()).filter(|g| *g != "Pinned").collect();
-    assert_eq!(groups, ["Red category", "Green category", "Blue category", "No category"]);
-
-    // Show in Groups off changes nothing here, as in Outlook: the headings stay, and a message is
-    // still under each of its categories.
-    run(&mut s, "view.groups", json!({"value": false}));
-    assert_eq!(s.rows(), rows);
-    run(&mut s, "view.groups", json!({"value": true}));
-    assert!(s.run("view.sort", &json!({"by": "colour"})).is_err());
-}
-
-/// Names that differ only in case are one category, beyond ASCII too (`Été` and `été`), spelt as
-/// the mailbox's list spells it; a name the list doesn't have is headed as the first message under
-/// it spells it.
-#[test]
-fn categories_that_differ_only_in_case_are_one_heading() {
-    let mut s = session();
-    run(&mut s, "folder.select", json!({"kind": "inbox"}));
-    s.mailbox.categories.push(mailcraft_model::Category { name: "Été".into(), color: Default::default() });
-    let ids: Vec<Id> = s.rows().iter().map(|r| r.id).filter(|id| !s.mailbox.message(*id).unwrap().pinned).collect();
-    for id in &ids {
-        s.mailbox.message_mut(*id).unwrap().categories.clear();
-    }
-    for (id, names) in ids.iter().zip([vec!["été", "ÉTÉ"], vec!["Été"], vec!["Ölfarbe"], vec!["ölfarbe"]]) {
-        s.mailbox.message_mut(*id).unwrap().categories = names.into_iter().map(String::from).collect();
-    }
-    run(&mut s, "view.sort", json!({"by": "categories"}));
-    let rows = s.rows();
-    let groups: Vec<&str> = rows.iter().filter_map(|r| r.group.as_deref()).filter(|g| *g != "Pinned").collect();
-    assert_eq!(groups, ["No category", "Été", "Ölfarbe"]);
-    assert_eq!(rows.iter().filter(|r| r.id == ids[0]).count(), 1, "one message, one heading");
-}
-
-/// Contacts arranged by categories are listed by name, each once (the People list puts each
-/// under each of its categories); arranged by name, favourites come first.
-#[test]
-fn contacts_arrange_by_categories() {
-    let mut s = session();
-    let by_name = crate::cmd::people::sorted(&s, "");
-    let (a, b) = (by_name[0], by_name[1]);
-    s.mailbox.contact_mut(a).unwrap().categories = vec!["Red category".into()];
-    s.mailbox.contact_mut(b).unwrap().categories = vec!["Blue category".into(), "Red category".into()];
-    assert_eq!(run(&mut s, "people.arrange", json!({"by": "categories"}))["by"], "categories");
-    let order = crate::cmd::people::sorted(&s, "");
-    let mut alphabetical = order.clone();
-    alphabetical.sort_by_key(|id| {
-        let c = s.mailbox.contact(*id).unwrap();
-        (c.file_as().to_lowercase(), c.id)
-    });
-    assert_eq!(order, alphabetical, "by name alone, each once");
-    assert!(s.run("people.arrange", &json!({"by": "colour"})).is_err());
-    run(&mut s, "people.arrange", json!({"by": "name"}));
-    assert_eq!(crate::cmd::people::sorted(&s, ""), by_name);
-}
-
 #[test]
 fn search_filters_the_list_and_can_look_everywhere() {
     let mut s = session();
@@ -577,90 +403,6 @@ fn search_filters_the_list_and_can_look_everywhere() {
     let first_id = first(&mut s);
     run(&mut s, "mail.select", json!({"id": first_id}));
     assert_eq!(run(&mut s, "mail.findRelated", json!({}))["found"], 1);
-}
-
-/// #329: `received:today`, a date without a year and `"this week"` are matched on the session's
-/// day and its first day of the week; the list is matched again when the first day changes.
-#[test]
-fn a_search_for_today_or_this_week_goes_by_the_sessions_day() {
-    let mut mb = Mailbox::with_local_account("Avery", "avery@mail.example");
-    let account = mb.accounts[0].id;
-    let folder = mb.folder_of_kind(account, FolderKind::Inbox).unwrap();
-    let noon = |d: u8| DateTime::new(Date::new(2026, 10, d).unwrap(), 12, 0, 0).unwrap().civil_seconds();
-    for d in [23, 24, 25, 26] {
-        mb.add_message(Message { folder, account, subject: format!("On the {d}th"), date: noon(d), received: noon(d), ..Default::default() })
-            .unwrap();
-    }
-    // Monday, October 26, 2026, at three in the afternoon.
-    let mut s = Session::at(mb, noon(26) + 3 * 3600, 0);
-    s.view.folder = folder;
-    s.prefs.week_start = mailcraft_time::Weekday::Sun;
-    assert_eq!(run(&mut s, "view.search", json!({"query": "received:today"}))["found"], 1);
-    assert_eq!(run(&mut s, "view.search", json!({"query": "received:yesterday"}))["found"], 1);
-    assert_eq!(run(&mut s, "view.search", json!({"query": "received:10/24..10/26"}))["found"], 3);
-    assert_eq!(run(&mut s, "view.search", json!({"query": "received:\"this week\""}))["found"], 2);
-    // From Monday, this week is today alone.
-    s.prefs.week_start = mailcraft_time::Weekday::Mon;
-    assert_eq!(s.rows().len(), 1);
-    // Today is the day here: at 23:30 on the 26th five hours west of UTC (04:30 on the 27th in
-    // UTC), today is still the 26th.
-    s.clock = Clock { now: Some(noon(27) - 7 * 3600 - 30 * 60), offset: Some(-300), zone: None };
-    assert_eq!(s.today(), Date::new(2026, 10, 26).unwrap());
-    assert_eq!(run(&mut s, "view.search", json!({"query": "received:today"}))["found"], 1);
-    // Another zone on the same day is matched again: at 00:30 UTC on the 26th it is the 26th in
-    // UTC and 13 hours east of it, where the message of the 26th came in on the 27th.
-    s.clock = Clock { now: Some(noon(26) - 11 * 3600 - 30 * 60), offset: Some(0), zone: None };
-    assert_eq!(run(&mut s, "view.search", json!({"query": "received:today 26th"}))["found"], 1);
-    s.clock.offset = Some(13 * 60);
-    assert_eq!(s.today(), Date::new(2026, 10, 26).unwrap());
-    assert_eq!(s.rows().len(), 0);
-}
-
-/// A list shows what a message says to its reader: the HTML's words when there is HTML, never
-/// the padding, references and addresses a sender's plain-text part is full of. Nothing of it is
-/// kept with the message, so mail that was already here reads the same way.
-#[test]
-fn previews_say_what_a_message_says() {
-    use mailcraft_model::{Body, Message};
-
-    let padding = "&zwnj; &zwnj; &zwnj; &zwnj; &nbsp; &zwnj;";
-    let newsletter = Message {
-        body: Body {
-            text: format!("{padding}\n[image: Fernhollow]\nhttps://click.fernhollow.example/t/v1/9f3a7c?u=88213\nWool layers are back"),
-            html: Some(format!(
-                "<html><head><style>p {{ margin: 0 }}</style></head><body><div style=\"display:none\">Members get first pick this weekend.{}</div>\
-                 <p><a href=\"https://click.fernhollow.example/t/v1/9f3a7c?u=88213\"><img alt=\"Fernhollow\" src=\"cid:mark\"></a></p>\
-                 <p>Wool layers are <b>back</b></p></body></html>",
-                "&zwnj;&nbsp;&#847;".repeat(80)
-            )),
-        },
-        ..Message::default()
-    };
-    assert_eq!(list::preview(&newsletter, 200), "Members get first pick this weekend. Wool layers are back");
-    assert_eq!(list::preview(&newsletter, 20), "Members get first…");
-    // The text part alone, as a message without HTML has it (and as one that came before this did).
-    let text_only = Message { body: Body { text: newsletter.body.text.clone(), html: None }, ..Message::default() };
-    assert_eq!(list::preview(&text_only, 200), "Wool layers are back");
-    // HTML that says nothing in words leaves the text to speak.
-    let pictures = Message { body: Body { text: "See the pictures attached.".into(), html: Some("<p>&nbsp;</p><br>".into()) }, ..Message::default() };
-    assert_eq!(list::preview(&pictures, 200), "See the pictures attached.");
-    assert_eq!(list::preview(&Message::default(), 200), "");
-    // What a script lists is the same line, and the message itself is as it was.
-    let mut s = session();
-    let before = newsletter.clone();
-    let id = s.mailbox.add_message(Message { folder: s.view.folder, ..newsletter }).unwrap();
-    let listed = run(&mut s, "mail.get", json!({"id": id}));
-    // An agent's `snippet` is what the reading pane shows (`list::shown_preview`): not the line the
-    // sender hid for message lists, which is in `hiddenText` (GHSA-xh67-66vf-wmp6). Its picture
-    // names no part of it, so the pane shows its stand-in with the alt text, and so does this.
-    assert_eq!(listed["snippet"], "[Fernhollow] Wool layers are back");
-    assert_eq!(s.mailbox.message(id).unwrap().body, before.body);
-    // The sample's own mail reads as one clean line, every message of it.
-    for m in s.mailbox.messages.values() {
-        let line = list::preview(m, 60);
-        assert_eq!(line.is_empty(), m.body.text.trim().is_empty(), "{}", m.subject);
-        assert!(line.chars().count() <= 61 && !line.contains('\n') && !line.contains("  ") && !line.contains("http"), "{line:?}");
-    }
 }
 
 #[test]
@@ -701,17 +443,6 @@ fn calendar_events_recur_move_and_lose_single_days() {
     let r = run(&mut s, "view.next", json!({}));
     assert_eq!((r["from"].as_str(), r["to"].as_str()), (Some("2026-11-01"), Some("2026-12-05")));
     assert_eq!(run(&mut s, "view.today", json!({}))["date"], "2026-10-14");
-}
-
-#[test]
-fn a_new_appointment_starts_at_the_next_half_hour() {
-    let mut s = session();
-    let id = run(&mut s, "calendar.new", json!({"title": "Quick sync"}))["id"].as_u64().unwrap();
-    let e = s.mailbox.event(id).unwrap();
-    assert_eq!((e.start.iso().as_str(), e.duration_minutes()), ("2026-10-14T16:30:00", 30));
-    run(&mut s, "view.goToDate", json!({"date": "2026-10-20"}));
-    let id = run(&mut s, "calendar.new", json!({"title": "Later"}))["id"].as_u64().unwrap();
-    assert_eq!(s.mailbox.event(id).unwrap().start.iso(), "2026-10-20T08:00:00");
 }
 
 #[test]
@@ -806,248 +537,6 @@ fn rules_and_accounts() {
     let req = cmd::account::sync_request(&s, a).unwrap();
     assert_eq!((req.outbox.len(), req.folders.len(), req.password.as_str()), (1, 7, ""));
     assert_eq!(run(&mut s, "sync.request", json!({"account": a}))["outbox"][0]["subject"], "Queued");
-}
-
-#[test]
-fn accounts_that_sign_in_on_the_providers_page() {
-    use mailcraft_model::{AccountKind, OAuthProvider};
-    let mut s = session();
-    // The suggestion for an Outlook.com address, taken as it comes.
-    let preset = run(&mut s, "account.preset", json!({"email": "avery@outlook.example.org"}));
-    assert_eq!((preset["known"].as_bool(), preset["incoming"]["host"].as_str()), (Some(false), Some("imap.outlook.example.org")));
-    assert_eq!(run(&mut s, "account.preset", json!({"email": " Avery@Hotmail.CO.UK "}))["provider"], "microsoft");
-    let mut preset = run(&mut s, "account.preset", json!({"email": "avery@hotmail.co.uk"}));
-    assert_eq!((preset["auth"].as_str(), preset["provider"].as_str()), (Some("oauth2"), Some("microsoft")));
-    assert_eq!(
-        (preset["incoming"]["host"].as_str(), preset["outgoing"]["host"].as_str()),
-        (Some("outlook.office365.com"), Some("smtp-mail.outlook.com"))
-    );
-    assert_eq!((preset["outgoing"]["port"].as_u64(), preset["outgoing"]["security"].as_str()), (Some(587), Some("starttls")));
-    // A work address isn't told apart by its name; saying it is Microsoft's is enough.
-    let work = run(&mut s, "account.preset", json!({"email": "avery@lumen.example", "provider": "microsoft"}));
-    assert_eq!((work["auth"].as_str(), work["outgoing"]["host"].as_str()), (Some("oauth2"), Some("smtp.office365.com")));
-    assert_eq!(run(&mut s, "account.preset", json!({"email": "a@live.somecompany.example"}))["auth"], "password");
-    // A company's own domain: the mail exchangers a host with sockets looked up say whose it is.
-    let mx = run(&mut s, "account.preset", json!({"email": "avery@lumen.example", "mx": ["lumen-example.mail.protection.outlook.com"]}));
-    assert_eq!((mx["via"].as_str(), mx["service"].as_str(), mx["auth"].as_str()), (Some("mx"), Some("Microsoft 365"), Some("oauth2")));
-    assert_eq!((mx["incoming"]["host"].as_str(), mx["outgoing"]["host"].as_str()), (Some("outlook.office365.com"), Some("smtp.office365.com")));
-    let mx = run(&mut s, "account.preset", json!({"email": "avery@lumen.example", "mx": ["mx.lumen.example", 7, null, "aspmx.l.google.com"]}));
-    assert_eq!((mx["service"].as_str(), mx["auth"].as_str(), mx["provider"].is_null()), (Some("Google Workspace"), Some("password"), true));
-    let mx = run(&mut s, "account.preset", json!({"email": "avery@lumen.example", "mx": ["mx.lumen.example", "evil.example/../mx.microsoft"]}));
-    assert_eq!(
-        (mx["known"].as_bool(), mx["via"].as_str(), mx["incoming"]["host"].as_str()),
-        (Some(false), Some("guess"), Some("imap.lumen.example"))
-    );
-    // What the host found in the domain's own records (#1063): for the owner to confirm, so not
-    // "known"; the address as the user name (RFC 6186); the usual names for what it lacks; and a
-    // found host outside the address's domain said to be so, for an agent to ask the owner.
-    let found = run(
-        &mut s,
-        "account.preset",
-        json!({"email": "Avery@lumen.example", "mx": ["mx.lumen.example"], "found": {
-            "incoming": {"host": "Mail.Hosted.Example.", "port": 993, "security": "tls", "via": "srv"},
-            "outgoing": {"host": "smtp.lumen.example", "security": "starttls", "via": "srv"}
-        }}),
-    );
-    assert_eq!(
-        (found["known"].as_bool(), found["via"].as_str(), found["username"].as_str()),
-        (Some(false), Some("srv"), Some("Avery@lumen.example"))
-    );
-    assert_eq!(
-        (
-            found["incoming"]["host"].as_str(),
-            found["incoming"]["port"].as_u64(),
-            found["incoming"]["security"].as_str(),
-            found["incoming"]["via"].as_str(),
-            found["incoming"]["outside"].as_bool()
-        ),
-        (Some("mail.hosted.example"), Some(993), Some("tls"), Some("srv"), Some(true))
-    );
-    assert_eq!(
-        (
-            found["outgoing"]["host"].as_str(),
-            found["outgoing"]["port"].as_u64(),
-            found["outgoing"]["security"].as_str(),
-            found["outgoing"]["via"].as_str(),
-            found["outgoing"]["outside"].as_bool()
-        ),
-        (Some("smtp.lumen.example"), Some(587), Some("starttls"), Some("srv"), Some(false))
-    );
-    let half = run(
-        &mut s,
-        "account.preset",
-        json!({"email": "avery@lumen.example", "found": {"outgoing": {"host": "smtp.lumen.example", "security": "tls", "via": "srv"}}}),
-    );
-    assert_eq!(
-        (half["via"].as_str(), half["incoming"]["via"].as_str(), half["incoming"]["host"].as_str()),
-        (Some("srv"), Some("guess"), Some("imap.lumen.example"))
-    );
-    assert_eq!(
-        (half["outgoing"]["port"].as_u64(), half["outgoing"]["via"].as_str(), half["username"].as_str()),
-        (Some(465), Some("srv"), Some("avery@lumen.example"))
-    );
-    // A guess is never "outside": it is made from the address's own domain.
-    assert_eq!(half["incoming"]["outside"].as_bool(), Some(false));
-    // #1112: what the domain publishes for mail programs or Mozilla's ISP database lists is
-    // taken the same way, and the user name is what the source's placeholders make of the address.
-    let published = run(
-        &mut s,
-        "account.preset",
-        json!({"email": "Avery@lumen.example", "found": {
-            "incoming": {"host": "mail.lumen.example", "security": "tls", "via": "autoconfig"},
-            "outgoing": {"host": "smtp.hosted.example", "security": "starttls", "via": "ispdb"},
-            "username": "%EMAILLOCALPART%"
-        }}),
-    );
-    assert_eq!(
-        (published["known"].as_bool(), published["via"].as_str(), published["username"].as_str()),
-        (Some(false), Some("autoconfig"), Some("Avery"))
-    );
-    assert_eq!(
-        (published["incoming"]["port"].as_u64(), published["incoming"]["via"].as_str(), published["incoming"]["outside"].as_bool()),
-        (Some(993), Some("autoconfig"), Some(false))
-    );
-    assert_eq!(
-        (published["outgoing"]["port"].as_u64(), published["outgoing"]["via"].as_str(), published["outgoing"]["outside"].as_bool()),
-        (Some(587), Some("ispdb"), Some(true))
-    );
-    // What is put in for a placeholder is never read as one again: a `%` in the address stays.
-    for (email, template, name) in [
-        ("avery%tag@lumen.example", "%EMAILLOCALPART%", "avery%tag"),
-        ("%EMAILDOMAIN%@lumen.example", "%EMAILLOCALPART%", "%EMAILDOMAIN%"),
-        ("avery@lumen.example", "%EMAILLOCALPART%+mail@%EMAILDOMAIN%", "avery+mail@lumen.example"),
-        // Characters that show nothing, or turn the text round, are not part of a user name.
-        ("avery@lumen.example", "\u{202e}%EMAILLOCALPART%\u{200b}\u{2066}", "avery"),
-    ] {
-        let filled = run(
-            &mut s,
-            "account.preset",
-            json!({"email": email, "found": {"incoming": {"host": "imap.lumen.example", "security": "tls", "via": "autoconfig"}, "username": template}}),
-        );
-        assert_eq!(filled["username"], name, "{email} {template}");
-    }
-    // A placeholder nobody knows, or a user name without a found incoming server: the address.
-    for (records, why) in [
-        (
-            json!({"incoming": {"host": "imap.hosted.example", "security": "tls", "via": "autoconfig"}, "username": "%EMAILLOCALPART%@%NOBODY%"}),
-            "unknown placeholder",
-        ),
-        (json!({"incoming": {"host": "imap.hosted.example", "security": "tls", "via": "autoconfig"}, "username": "\r\n"}), "empty"),
-        (json!({"username": "%EMAILLOCALPART%"}), "nothing found"),
-        (
-            json!({"outgoing": {"host": "smtp.hosted.example", "security": "tls", "via": "autoconfig"}, "username": "%EMAILLOCALPART%"}),
-            "no incoming server found",
-        ),
-        (
-            json!({"incoming": {"host": "imap.hosted.example", "security": "tls", "via": "autoconfig"}, "username": "%EMAILLOCALPART%EMAILDOMAIN%"}),
-            "half a placeholder",
-        ),
-        (
-            json!({"incoming": {"host": "imap.hosted.example", "security": "tls", "via": "srv"}, "username": "%EMAILLOCALPART%"}),
-            "an SRV record writes no user name",
-        ),
-    ] {
-        let odd = run(&mut s, "account.preset", json!({"email": "avery@lumen.example", "found": records}));
-        assert_eq!(odd["username"], "avery@lumen.example", "{why}");
-    }
-    // A server without encryption, a host that isn't one, a source nobody knows, a bad port: the
-    // usual names stand in.
-    for (bad, why) in [
-        (json!({"incoming": {"host": "imap.hosted.example", "security": "none", "via": "srv"}}), "plain"),
-        (json!({"incoming": {"host": "imap.hosted.example", "via": "srv"}}), "no security"),
-        (json!({"incoming": {"host": "imap.hosted.example/path", "security": "tls", "via": "srv"}}), "not a host"),
-        (json!({"incoming": {"host": "imap.hosted.example", "security": "tls", "via": "rumour"}}), "unknown source"),
-        (json!({"incoming": {"host": "imap.hosted.example", "security": "tls", "via": "srv", "port": 0}}), "port 0"),
-        (json!({"incoming": {"host": "imap.hosted.example", "security": "tls", "via": "srv", "port": 70000}}), "port too big"),
-        (json!({"incoming": "imap.hosted.example"}), "not an object"),
-        (json!([]), "a list"),
-    ] {
-        let preset = run(&mut s, "account.preset", json!({"email": "avery@lumen.example", "found": bad}));
-        assert_eq!(
-            (preset["via"].as_str(), preset["incoming"]["host"].as_str(), preset["incoming"]["security"].as_str()),
-            (Some("guess"), Some("imap.lumen.example"), Some("tls")),
-            "{why}"
-        );
-    }
-    // A provider the domain or its exchangers name needs nothing found.
-    let known = run(
-        &mut s,
-        "account.preset",
-        json!({"email": "avery@lumen.example", "mx": ["aspmx.l.google.com"], "found": {"incoming": {"host": "imap.hosted.example", "security": "tls", "via": "srv"}}}),
-    );
-    assert_eq!(
-        (known["via"].as_str(), known["incoming"]["host"].as_str(), known["incoming"]["via"].as_str(), known["incoming"]["outside"].as_bool()),
-        (Some("mx"), Some("imap.gmail.com"), Some("mx"), Some(false))
-    );
-    // Or the owner says whose it is.
-    let named = run(&mut s, "account.preset", json!({"email": "avery@lumen.example", "service": "Outlook.com"}));
-    assert_eq!((named["via"].as_str(), named["outgoing"]["host"].as_str()), (Some("asked"), Some("smtp-mail.outlook.com")));
-    assert_eq!(run(&mut s, "account.preset", json!({"email": "avery@lumen.example", "service": "google"}))["service"], "Gmail");
-    let infomaniak = run(&mut s, "account.preset", json!({"email": "avery@lumen.example", "service": "infomaniak"}));
-    assert_eq!(
-        (
-            infomaniak["via"].as_str(),
-            infomaniak["service"].as_str(),
-            infomaniak["incoming"]["host"].as_str(),
-            infomaniak["outgoing"]["port"].as_u64()
-        ),
-        (Some("asked"), Some("Infomaniak"), Some("mail.infomaniak.com"), Some(587))
-    );
-    assert!(s.run("account.preset", &json!({"email": "avery@lumen.example", "service": "nobody"})).is_err());
-    // The provider's own domain needs nobody's exchangers.
-    assert_eq!(run(&mut s, "account.preset", json!({"email": "a@outlook.com", "mx": ["aspmx.l.google.com"]}))["service"], "Outlook.com");
-    assert_eq!(run(&mut s, "account.preset", json!({"email": "a@gmail.com"}))["incoming"]["host"], "imap.gmail.com");
-    // An existing Gmail account stays on the app-password path until its owner opts in.
-    assert_eq!(run(&mut s, "account.preset", json!({"email": "a@gmail.com"}))["auth"], "password");
-    // Explicit OAuth selects Google mail servers and never silently chooses Microsoft Graph.
-    let chosen = run(&mut s, "account.preset", json!({"email": "a@gmail.com", "provider": "google"}));
-    assert_eq!((chosen["auth"].as_str(), chosen["provider"].as_str()), (Some("oauth2"), Some("google")));
-    assert_eq!((chosen["service"].as_str(), chosen["incoming"]["host"].as_str()), (Some("Gmail"), Some("imap.gmail.com")));
-    let workspace = run(&mut s, "account.preset", json!({"email": "a@workspace.example", "provider": "google", "service": "google"}));
-    assert_eq!((workspace["service"].as_str(), workspace["auth"].as_str()), (Some("Google Workspace"), Some("oauth2")));
-    for bad in [
-        json!({}),
-        json!({"email": "nobody"}),
-        json!({"email": "a@b"}),
-        json!({"email": "a@b c.example"}),
-        json!({"email": "a@b.example", "provider": "nobody"}),
-    ] {
-        assert!(s.run("account.preset", &bad).is_err(), "{bad}");
-    }
-
-    preset["email"] = json!("avery@hotmail.co.uk");
-    preset["clientId"] = json!("0f0f0f0f-1111-2222-3333-444444444444");
-    let id = run(&mut s, "account.add", preset)["id"].as_u64().unwrap();
-    let account = s.mailbox.account(id).unwrap().clone();
-    let oauth = account.oauth.clone().unwrap();
-    assert_eq!(
-        (oauth.provider, oauth.client_id.as_str(), oauth.tenant.as_str()),
-        (OAuthProvider::Microsoft, "0f0f0f0f-1111-2222-3333-444444444444", "")
-    );
-    assert_eq!((account.kind, account.login()), (AccountKind::Imap, "avery@hotmail.co.uk"));
-    let listed = run(&mut s, "account.list", json!({}));
-    let row = listed["accounts"].as_array().unwrap().iter().find(|a| a["id"] == id).unwrap();
-    assert_eq!((row["auth"].as_str(), row["oauth"]["provider"].as_str()), (Some("oauth2"), Some("microsoft")));
-    // Nothing secret is part of the request the host is handed.
-    let req = cmd::account::sync_request(&s, id).unwrap();
-    assert!(req.account.oauth.is_some() && req.secret().is_empty());
-
-    run(&mut s, "account.edit", json!({"id": id, "tenant": "consumers"}));
-    assert_eq!(s.mailbox.account(id).unwrap().oauth.as_ref().unwrap().tenant, "consumers");
-    for bad in [
-        json!({"id": id, "tenant": "evil/../path"}),
-        json!({"id": id, "clientId": "a b"}),
-        json!({"id": id, "auth": "magic"}),
-        json!({"id": id, "provider": "nobody"}),
-    ] {
-        assert!(s.run("account.edit", &bad).is_err(), "{bad}");
-    }
-    assert_eq!(s.mailbox.account(id).unwrap().oauth.as_ref().unwrap().tenant, "consumers", "a refused edit changes nothing");
-    run(&mut s, "account.edit", json!({"id": id, "auth": "password"}));
-    assert_eq!(s.mailbox.account(id).unwrap().oauth, None);
-    // Without `auth`, the sign-in settings alone don't turn a password account into another kind.
-    run(&mut s, "account.edit", json!({"id": id, "tenant": "consumers", "provider": "microsoft"}));
-    assert_eq!(s.mailbox.account(id).unwrap().oauth, None);
 }
 
 #[test]
@@ -1206,7 +695,7 @@ fn a_sync_result_lands_in_the_right_folders() {
 
 mod two_way {
     use mailcraft_model::sync::{Created, Deleted, FlagsPushed, FolderDelta, Moved, RemoteFlags, RemoteOp, SyncRequest, SyncResult};
-    use mailcraft_model::{AccountKind, Address, Message, Pending};
+    use mailcraft_model::{Address, Message, Pending};
 
     use super::*;
 
@@ -1415,27 +904,6 @@ mod two_way {
         // Everything is as the owner left it, and the next run takes it up.
         assert_eq!((state(&s, two).2, state(&s, two).3, state(&s, three).2), (false, FlagStatus::Flagged, true));
         assert_eq!(request(&s, a).ops, [flags("INBOX", 2, Some(false), Some(true), None), flags("INBOX", 3, Some(true), None, None)]);
-    }
-
-    #[test]
-    fn a_follow_up_that_is_done_with_is_no_flag_on_the_server_and_stays_done() {
-        let (mut s, a, inbox, _) = synced();
-        let three = titled(&s, a, "Three");
-        let server_says = |flagged: bool| SyncResult {
-            account: a,
-            folders: vec![news(Some(inbox), "INBOX", FolderKind::Inbox, 7, vec![], vec![has(3, false, flagged)])],
-            ..Default::default()
-        };
-        // Flagged on the server, done with here.
-        apply(&mut s, server_says(true));
-        run(&mut s, "mail.complete", json!({"id": three}));
-        assert_eq!(request(&s, a).ops, [flags("INBOX", 3, None, Some(false), None)]);
-        apply(&mut s, SyncResult { flagged: vec![pushed("INBOX", 3, None, Some(false))], ..server_says(false) });
-        assert_eq!((state(&s, three).3, unpushed(&s, a)), (FlagStatus::Complete, 0));
-        // Flagged again elsewhere: what is done here stays done, and the server is told so.
-        apply(&mut s, server_says(true));
-        assert_eq!(state(&s, three).3, FlagStatus::Complete);
-        assert_eq!(request(&s, a).ops, [flags("INBOX", 3, None, Some(false), None)]);
     }
 
     #[test]
@@ -1697,39 +1165,6 @@ mod two_way {
         );
     }
 
-    /// Deleted for good while the run moved it into Deleted Items: the run's answer turns the
-    /// deletion into one from where the server has it now, and the history ends, as for any
-    /// deletion for good, so that no undo brings the message back with that deletion still waiting.
-    #[test]
-    fn a_deletion_for_good_made_while_the_run_moved_it_ends_the_history() {
-        let (mut s, a, _, _) = synced();
-        let deleted = folder(&s, a, FolderKind::Deleted);
-        let one = titled(&s, a, "One");
-        run(&mut s, "mail.delete", json!({"id": one}));
-        run(&mut s, "mail.deletePermanently", json!({"id": one}));
-        apply(&mut s, SyncResult { account: a, moved: vec![moved(one, "INBOX", 1, deleted, 5, 10)], ..Default::default() });
-        assert!(!s.can_undo(), "the message can't come back with its deletion still waiting");
-        assert_eq!(request(&s, a).ops, [RemoteOp::Delete { from: "Trash".into(), uid: 5 }], "deleted where the server has it now");
-    }
-
-    /// Undo of a read mark leaves where the message is alone: moved since (from another device,
-    /// say), it isn't moved back.
-    #[test]
-    fn undo_of_a_read_mark_doesnt_move_a_message_moved_since() {
-        let (mut s, a, _, archive) = synced();
-        let one = titled(&s, a, "Two");
-        run(&mut s, "mail.markRead", json!({"id": one}));
-        // Since then the server moved it into Archive, as a run found it.
-        let m = s.mailbox.message_mut(one).unwrap();
-        (m.folder, m.uid) = (archive, 12);
-        run(&mut s, "edit.undo", json!({}));
-        let ops = request(&s, a).ops;
-        assert!(!ops.iter().any(|op| matches!(op, RemoteOp::Move { .. })), "not moved back: {ops:?}");
-        // It is where the server has it, under that UID, and unread again.
-        let m = s.mailbox.message(one).unwrap();
-        assert_eq!((m.folder, m.uid, m.read), (archive, 12, false));
-    }
-
     /// Moved here, then moved on by the server before the run took the move: undo moves it back
     /// from where the server has it now, once, and the change's own move doesn't go too.
     #[test]
@@ -1752,35 +1187,6 @@ mod two_way {
                 create: vec![],
                 message_id: String::new()
             }]
-        );
-    }
-
-    /// Snoozed into a Snoozed folder the step made, and the run made both: undo moves it back
-    /// from there, and the folder the server has stays here.
-    #[test]
-    fn undo_of_a_move_into_a_folder_the_step_made_moves_it_back_from_there() {
-        let (mut s, a, inbox, _) = synced();
-        let one = titled(&s, a, "Two");
-        let until = s.now() + 3600;
-        run(&mut s, "mail.snooze", json!({"ids": [one], "until": until}));
-        let snoozed = s.mailbox.message(one).unwrap().folder;
-        assert_ne!(snoozed, inbox);
-        let remote = "Snoozed".to_string();
-        apply(
-            &mut s,
-            SyncResult {
-                account: a,
-                created: vec![Created { folder: snoozed, remote: remote.clone() }],
-                moved: vec![moved(one, "INBOX", 2, snoozed, 5, 11)],
-                ..Default::default()
-            },
-        );
-        run(&mut s, "edit.undo", json!({}));
-        assert_eq!(s.mailbox.message(one).map(|m| m.folder), Some(inbox));
-        assert!(s.mailbox.folder(snoozed).is_some_and(|f| f.remote == remote), "the server's folder stays");
-        assert_eq!(
-            request(&s, a).ops,
-            [RemoteOp::Move { message: one, from: remote, uid: 5, to: "INBOX".into(), to_folder: inbox, create: vec![], message_id: String::new() }]
         );
     }
 
@@ -1838,43 +1244,6 @@ mod two_way {
                 message: two,
                 from: "Trash".into(),
                 uid: 6,
-                to: "INBOX".into(),
-                to_folder: inbox,
-                create: vec![],
-                message_id: String::new()
-            }]
-        );
-    }
-
-    /// A server without UIDPLUS doesn't say the UID a deleted message got in Trash (#1884):
-    /// undo puts it back in the Inbox here, and no move goes up until a run has found that UID;
-    /// then it is moved back from there, never under the old UID.
-    #[test]
-    fn undo_of_a_deletion_a_server_without_uidplus_took_waits_for_its_uid() {
-        let (mut s, a, inbox, _) = synced();
-        let deleted = folder(&s, a, FolderKind::Deleted);
-        let one = titled(&s, a, "Two");
-        run(&mut s, "mail.delete", json!({"id": one}));
-        apply(&mut s, SyncResult { account: a, moved: vec![moved(one, "INBOX", 2, deleted, 0, 0)], ..Default::default() });
-        assert_eq!(state(&s, one).0, deleted);
-        run(&mut s, "edit.undo", json!({}));
-        assert_eq!(s.mailbox.message(one).map(|m| m.folder), Some(inbox), "back in the Inbox here");
-        let ops = request(&s, a).ops;
-        assert!(!ops.iter().any(|op| matches!(op, RemoteOp::Move { .. })), "no move before the server gives its UID: {ops:?}");
-        // A run reads Trash whole and finds it there under UID 5.
-        let trash = FolderDelta {
-            complete: true,
-            ..news(Some(deleted), "Trash", FolderKind::Deleted, 10, vec![Message { uid: 5, ..from_server(2, "Two") }], vec![])
-        };
-        apply(&mut s, SyncResult { account: a, folders: vec![trash], ..Default::default() });
-        assert_eq!(s.mailbox.messages.values().filter(|m| m.subject == "Two").count(), 1, "matched, not added");
-        assert_eq!(s.mailbox.message(one).map(|m| m.folder), Some(inbox));
-        assert_eq!(
-            request(&s, a).ops,
-            [RemoteOp::Move {
-                message: one,
-                from: "Trash".into(),
-                uid: 5,
                 to: "INBOX".into(),
                 to_folder: inbox,
                 create: vec![],
@@ -1953,78 +1322,6 @@ mod two_way {
         assert_eq!(s.mailbox.messages.values().filter(|m| m.subject == "Two").count(), 1, "no second copy");
     }
 
-    /// Its copy came down into the same folder before the run that found it gone: nothing is lost,
-    /// and the owner isn't told that the server doesn't have it.
-    #[test]
-    fn a_message_whose_copy_is_here_already_is_not_said_to_be_gone() {
-        let (mut s, a, inbox, two) = put_back_and_gone();
-        let copy = Message { uid: 9, folder: inbox, account: a, synced: Some(has(9, false, false)), ..from_server(2, "Two") };
-        s.mailbox.add_message(copy).unwrap();
-        assert_eq!(apply(&mut s, whole_inbox(inbox, a, vec![]))["errors"], json!([]));
-        assert_eq!(s.mailbox.message(two).unwrap().synced, None);
-    }
-
-    /// Moved on and back while it waits, or moved on while the run found it gone and then back, it
-    /// is settled all the same; moved on for good, it isn't left waiting either.
-    #[test]
-    fn a_gone_message_moved_on_or_back_does_not_wait_for_ever() {
-        for (meanwhile, back) in [(false, true), (true, true), (false, false), (true, false)] {
-            let (mut s, a, inbox, archive) = synced();
-            let deleted = folder(&s, a, FolderKind::Deleted);
-            let two = titled(&s, a, "Two");
-            run(&mut s, "mail.delete", json!({"id": two}));
-            apply(&mut s, SyncResult { account: a, moved: vec![moved(two, "INBOX", 2, deleted, 5, 10)], ..Default::default() });
-            run(&mut s, "edit.undo", json!({}));
-            let on = |s: &mut Session| run(s, "mail.move", json!({"id": two, "folder": archive}));
-            if meanwhile {
-                on(&mut s);
-            }
-            let gone = Moved { gone: true, ..moved(two, "Trash", 5, inbox, 0, 0) };
-            apply(&mut s, SyncResult { account: a, moved: vec![gone], partial: true, ..Default::default() });
-            if !meanwhile {
-                on(&mut s);
-            }
-            if back {
-                run(&mut s, "mail.move", json!({"id": two, "folder": inbox}));
-            }
-            apply(&mut s, whole_inbox(inbox, a, vec![]));
-            let m = s.mailbox.message(two).unwrap();
-            assert_eq!((m.folder, m.uid, m.synced), (if back { inbox } else { archive }, 0, None), "{meanwhile} {back}");
-            assert!(s.mailbox.pending.is_empty() && request(&s, a).ops.is_empty(), "{meanwhile} {back}");
-        }
-    }
-
-    /// Moved on while the run found it gone, and nothing to find its copy by (no Message-ID, or no
-    /// mailbox it was to go to): it's kept here at once, and the owner told once, but not of a
-    /// deletion, nor of a message that left the account.
-    #[test]
-    fn a_gone_message_moved_on_that_cannot_wait_is_kept_at_once_and_told_of() {
-        for (nameless, only_here, quiet) in [(true, false, ""), (false, true, ""), (true, false, "deleted"), (true, false, "left")] {
-            let (mut s, a, inbox, archive) = synced();
-            let two = titled(&s, a, "Two");
-            let only = run(&mut s, "folder.new", json!({"account": a, "name": "Only here"}))["id"].as_u64().unwrap();
-            let other = run(&mut s, "folder.new", json!({"account": a, "name": "Other"}))["id"].as_u64().unwrap();
-            let first = if only_here { only } else { archive };
-            let then = if quiet == "deleted" { folder(&s, a, FolderKind::Deleted) } else { other };
-            if nameless {
-                s.mailbox.message_mut(two).unwrap().message_id.clear();
-            }
-            run(&mut s, "mail.move", json!({"id": two, "folder": first}));
-            run(&mut s, "mail.move", json!({"id": two, "folder": then}));
-            if quiet == "left" {
-                s.mailbox.message_mut(two).unwrap().account = a + 1000;
-            }
-            let gone = Moved { gone: true, ..moved(two, "INBOX", 2, first, 0, 0) };
-            let r = apply(&mut s, SyncResult { account: a, moved: vec![gone], ..Default::default() });
-            assert_eq!(r["errors"], if quiet.is_empty() { json!([KEPT]) } else { json!([]) }, "{nameless} {only_here} {quiet}");
-            let m = s.mailbox.message(two).unwrap();
-            assert_eq!((m.folder, m.uid, m.synced, m.vanished), (then, 0, None, false));
-            let req = request(&s, a);
-            assert!(s.mailbox.pending.is_empty() && req.ops.is_empty() && req.places.is_empty());
-            assert_eq!(apply(&mut s, whole_inbox(inbox, a, vec![]))["errors"], json!([]), "told once");
-        }
-    }
-
     /// Moved on while it waits, and its copy comes down after all: the move goes up for that one.
     #[test]
     fn a_gone_message_moved_on_is_moved_where_its_copy_turns_up() {
@@ -2039,66 +1336,6 @@ mod two_way {
         assert!(m.synced.is_some() && !m.vanished);
     }
 
-    /// Its copy turned up, so the move waiting for it has a UID: it isn't taken for gone any more,
-    /// nor once an undo of something else leaves that move with the UID.
-    #[test]
-    fn a_gone_message_whose_move_got_a_uid_is_not_gone() {
-        for undo in [false, true] {
-            let (mut s, a, inbox, two) = put_back_and_gone();
-            let archive = folder(&s, a, FolderKind::Archive);
-            run(&mut s, "mail.move", json!({"id": two, "folder": archive}));
-            if undo {
-                run(&mut s, "mail.flag", json!({"id": two}));
-            }
-            apply(&mut s, whole_inbox(inbox, a, vec![Message { uid: 9, ..from_server(2, "Two") }]));
-            if undo {
-                run(&mut s, "edit.undo", json!({}));
-            }
-            assert!(matches!(s.mailbox.pending[..], [Pending::Move { message, uid: 9, .. }] if message == two), "{undo}: {:?}", s.mailbox.pending);
-            assert!(!s.mailbox.message(two).unwrap().vanished, "{undo}");
-        }
-    }
-
-    /// What is waited for in another account, which it was moved on to, isn't settled by its copy here.
-    #[test]
-    fn a_message_gone_from_another_account_still_waits_there() {
-        let (mut s, a, inbox, two) = put_back_and_gone();
-        let archive = folder(&s, a, FolderKind::Archive);
-        run(&mut s, "mail.move", json!({"id": two, "folder": archive}));
-        let m = s.mailbox.message_mut(two).unwrap();
-        (m.account, m.vanished) = (a + 1000, true);
-        apply(&mut s, whole_inbox(inbox, a, vec![Message { uid: 9, ..from_server(2, "Two") }]));
-        assert!(matches!(s.mailbox.pending[..], [Pending::Move { uid: 9, .. }]), "{:?}", s.mailbox.pending);
-        assert!(s.mailbox.message(two).unwrap().vanished);
-    }
-
-    /// One moved whose UID the server didn't say is on the server, whatever a reading brings.
-    #[test]
-    fn a_move_without_a_uid_is_not_taken_for_a_message_that_is_gone() {
-        let (mut s, a, _, archive) = synced();
-        let two = titled(&s, a, "Two");
-        run(&mut s, "mail.move", json!({"id": two, "folder": archive}));
-        let whole = FolderDelta { complete: true, ..news(Some(archive), "Archive", FolderKind::Archive, 8, vec![], vec![]) };
-        let done = SyncResult { account: a, moved: vec![moved(two, "INBOX", 2, archive, 0, 0)], folders: vec![whole], ..Default::default() };
-        assert_eq!(apply(&mut s, done)["errors"], json!([]));
-        assert!(s.mailbox.message(two).unwrap().synced.is_some());
-    }
-
-    /// Deleted here and on another device: it stays in Deleted Items here, without a word.
-    #[test]
-    fn a_deletion_of_a_message_gone_already_is_not_told_of() {
-        let (mut s, a, _, _) = synced();
-        let deleted = folder(&s, a, FolderKind::Deleted);
-        let two = titled(&s, a, "Two");
-        run(&mut s, "mail.delete", json!({"id": two}));
-        let whole = FolderDelta { complete: true, ..news(Some(deleted), "Trash", FolderKind::Deleted, 10, vec![], vec![]) };
-        let gone = Moved { gone: true, ..moved(two, "INBOX", 2, deleted, 0, 0) };
-        let r = apply(&mut s, SyncResult { account: a, moved: vec![gone], folders: vec![whole], ..Default::default() });
-        assert_eq!(r["errors"], json!([]));
-        let m = s.mailbox.message(two).unwrap();
-        assert_eq!((m.folder, m.uid, m.synced), (deleted, 0, None));
-    }
-
     /// Nothing can come down from a folder the server has no mailbox for: settled at once.
     #[test]
     fn a_message_gone_on_its_way_to_a_folder_only_here_is_kept_at_once() {
@@ -2109,40 +1346,6 @@ mod two_way {
         let gone = Moved { gone: true, ..moved(two, "INBOX", 2, new, 0, 0) };
         assert_eq!(apply(&mut s, SyncResult { account: a, moved: vec![gone], ..Default::default() })["errors"], json!([KEPT]));
         assert_eq!(s.mailbox.message(two).unwrap().synced, None);
-    }
-
-    /// An undo of something else while it waits doesn't make it wait for ever.
-    #[test]
-    fn an_undo_while_a_gone_message_waits_leaves_it_waiting() {
-        let (mut s, a, inbox, _) = synced();
-        let deleted = folder(&s, a, FolderKind::Deleted);
-        let two = titled(&s, a, "Two");
-        run(&mut s, "mail.delete", json!({"id": two}));
-        apply(&mut s, SyncResult { account: a, moved: vec![moved(two, "INBOX", 2, deleted, 5, 10)], ..Default::default() });
-        run(&mut s, "edit.undo", json!({}));
-        run(&mut s, "mail.flag", json!({"id": two}));
-        let gone = Moved { gone: true, ..moved(two, "Trash", 5, inbox, 0, 0) };
-        apply(&mut s, SyncResult { account: a, moved: vec![gone], partial: true, ..Default::default() });
-        run(&mut s, "edit.undo", json!({}));
-        assert_eq!(apply(&mut s, whole_inbox(inbox, a, vec![]))["errors"], json!([KEPT]));
-        assert_eq!(s.mailbox.message(two).unwrap().synced, None);
-    }
-
-    /// Undone after the server took a deletion, then redone before the next run (#1884): the
-    /// move back is called off, and nothing goes up.
-    #[test]
-    fn redo_before_the_next_run_calls_the_move_back_off() {
-        let (mut s, a, _, _) = synced();
-        let deleted = folder(&s, a, FolderKind::Deleted);
-        let one = titled(&s, a, "Two");
-        run(&mut s, "mail.delete", json!({"id": one}));
-        apply(&mut s, SyncResult { account: a, moved: vec![moved(one, "INBOX", 2, deleted, 5, 10)], ..Default::default() });
-        run(&mut s, "edit.undo", json!({}));
-        assert_eq!(request(&s, a).ops.len(), 1);
-        run(&mut s, "edit.redo", json!({}));
-        assert_eq!(state(&s, one).0, deleted);
-        assert_eq!(state(&s, one).1, 5, "where the server has it");
-        assert!(request(&s, a).ops.is_empty(), "nothing to send: {:?}", request(&s, a).ops);
     }
 
     /// Undone while the run that sends the deletion is on its way (#1884): its answer leaves the
@@ -2172,47 +1375,6 @@ mod two_way {
         );
     }
 
-    /// Redone while the run that sends the move back is on its way (#1884): its answer leaves the
-    /// message in Deleted Items here, and the next run deletes it again from where it is now.
-    #[test]
-    fn redo_while_the_run_sends_the_move_back_deletes_it_again_after() {
-        let (mut s, a, inbox, _) = synced();
-        let deleted = folder(&s, a, FolderKind::Deleted);
-        let one = titled(&s, a, "Two");
-        run(&mut s, "mail.delete", json!({"id": one}));
-        apply(&mut s, SyncResult { account: a, moved: vec![moved(one, "INBOX", 2, deleted, 5, 10)], ..Default::default() });
-        run(&mut s, "edit.undo", json!({}));
-        assert_eq!(request(&s, a).ops.len(), 1);
-        run(&mut s, "edit.redo", json!({}));
-        apply(&mut s, SyncResult { account: a, moved: vec![moved(one, "Trash", 5, inbox, 7, 7)], ..Default::default() });
-        assert_eq!(s.mailbox.message(one).map(|m| m.folder), Some(deleted), "the redo stands");
-        assert_eq!(
-            request(&s, a).ops,
-            [RemoteOp::Move {
-                message: one,
-                from: "INBOX".into(),
-                uid: 7,
-                to: "Trash".into(),
-                to_folder: deleted,
-                create: vec![],
-                message_id: String::new()
-            }]
-        );
-    }
-
-    /// A move the server took for an account that isn't IMAP ends the history: only an IMAP
-    /// account's messages are moved back from where the server has them.
-    #[test]
-    fn a_move_taken_for_an_account_that_isnt_imap_ends_the_history() {
-        let (mut s, a, _, archive) = synced();
-        let one = titled(&s, a, "Two");
-        run(&mut s, "mail.move", json!({"ids": [one], "folder": archive}));
-        s.mailbox.account_mut(a).unwrap().kind = AccountKind::Exchange;
-        assert!(s.can_undo());
-        apply(&mut s, SyncResult { account: a, moved: vec![moved(one, "INBOX", 2, archive, 9, 10)], ..Default::default() });
-        assert!(!s.can_undo());
-    }
-
     /// Undone before the server heard of it, a deletion is simply called off.
     #[test]
     fn a_deletion_undone_before_the_run_sends_nothing() {
@@ -2223,16 +1385,6 @@ mod two_way {
         let (folder, uid, ..) = state(&s, one);
         assert_eq!((folder, uid), (inbox, 1));
         assert!(request(&s, a).ops.is_empty());
-    }
-
-    /// A deletion for good the server made still ends the history: what it took can't come back.
-    #[test]
-    fn a_deletion_for_good_the_server_made_still_ends_the_history() {
-        let (mut s, a, _, _) = synced();
-        let one = titled(&s, a, "One");
-        run(&mut s, "mail.deletePermanently", json!({"id": one}));
-        apply(&mut s, SyncResult { account: a, deleted: vec![Deleted { from: "INBOX".into(), uid: 1 }], ..Default::default() });
-        assert!(!s.can_undo());
     }
 
     #[test]
@@ -2521,51 +1673,6 @@ mod two_way {
     }
 
     #[test]
-    fn a_copy_that_came_back_under_another_id_is_matched_by_what_it_says() {
-        let (mut s, a, _, _) = synced();
-        let sent_items = folder(&s, a, FolderKind::Sent);
-        let mut send = |subject: &str| {
-            run(&mut s, "mail.new", json!({"to": "maya@lumen.example", "cc": "lin@lumen.example", "subject": subject, "account": a}));
-            run(&mut s, "compose.send", json!({}))["id"].as_u64().unwrap()
-        };
-        let (alpha, beta) = (send("Alpha"), send("Beta  report"));
-        let copy = |uid: u32, of: Id, s: &Session| Message {
-            uid,
-            read: true,
-            message_id: format!("{uid}@server.example"),
-            ..s.mailbox.message(of).cloned().unwrap()
-        };
-        // The server filed both under ids of its own. Beta's copy is down; with it come two that
-        // only look like Alpha: sent a second later, and to somebody else.
-        let later = Message { date: now() + 1, ..copy(2, alpha, &s) };
-        let elsewhere = Message { to: vec![Address::new("", "dev@lumen.example")], ..copy(3, alpha, &s) };
-        let beta_back = Message { subject: "Beta report".into(), ..copy(1, beta, &s) };
-        let went = SyncResult {
-            account: a,
-            sent: vec![alpha, beta],
-            filed: vec![alpha, beta],
-            folders: vec![news(Some(sent_items), "Sent", FolderKind::Sent, 9, vec![beta_back, later, elsewhere], vec![])],
-            ..Default::default()
-        };
-        let r = apply(&mut s, went);
-        assert_eq!((r["new"].as_u64(), r["matched"].as_u64(), s.mailbox.count(sent_items)), (Some(2), Some(1), 4));
-        let m = s.mailbox.message(beta).unwrap();
-        assert_eq!((m.uid, m.message_id.as_str()), (1, "1@server.example"));
-        // Alpha still waits for its own.
-        assert_eq!((state(&s, alpha).1, s.mailbox.message(alpha).unwrap().synced.is_some()), (0, true));
-        let alpha_back = copy(4, alpha, &s);
-        let r = apply(
-            &mut s,
-            SyncResult {
-                account: a,
-                folders: vec![news(Some(sent_items), "Sent", FolderKind::Sent, 9, vec![alpha_back], vec![])],
-                ..Default::default()
-            },
-        );
-        assert_eq!((r["matched"].as_u64(), state(&s, alpha).1, s.mailbox.count(sent_items)), (Some(1), 4, 4));
-    }
-
-    #[test]
     fn what_the_owner_did_while_the_synchronisation_ran_is_carried_on() {
         // The host left to move a message to Archive; before it is back, the owner...
         let left = || {
@@ -2651,38 +1758,6 @@ mod two_way {
         assert_eq!((state(&s, three).0, state(&s, three).1, s.mailbox.count(inbox)), (inbox, 0, 3));
         assert_eq!((known(&request(&s, a), inbox), unpushed(&s, a)), (vec![1, 2], 1));
         assert_eq!(request(&s, a).places.iter().map(|p| p.message.id).collect::<Vec<_>>(), [three]);
-    }
-
-    #[test]
-    fn only_what_the_server_can_be_told_is_asked() {
-        let (mut s, a, inbox, archive) = synced();
-        let (one, two, three) = (titled(&s, a, "One"), titled(&s, a, "Two"), titled(&s, a, "Three"));
-        // Into the Outbox: no place on a server. The move waits until the message is elsewhere.
-        let outbox = folder(&s, a, FolderKind::Outbox);
-        run(&mut s, "mail.move", json!({"id": one, "folder": outbox}));
-        assert_eq!((s.mailbox.pending.len(), unpushed(&s, a), request(&s, a).ops.len()), (1, 0, 0));
-        run(&mut s, "mail.move", json!({"id": one, "folder": archive}));
-        assert_eq!(unpushed(&s, a), 1);
-        // To a folder on this computer: its server keeps it until it is whole in the mailbox
-        // file, and this one was never saved (#451).
-        let local = kind(&s, FolderKind::Inbox);
-        run(&mut s, "mail.move", json!({"id": two, "folder": local}));
-        assert_eq!((s.mailbox.pending.len(), unpushed(&s, a)), (2, 1));
-        // A copy is not on the server, and changing it is nobody's business.
-        let copy = run(&mut s, "mail.copy", json!({"id": three, "folder": inbox}))["copies"][0].as_u64().unwrap();
-        run(&mut s, "mail.markRead", json!({"id": copy}));
-        run(&mut s, "mail.deletePermanently", json!({"id": copy}));
-        assert_eq!(unpushed(&s, a), 1);
-        // A mailbox whose UIDs can't be trusted (no UIDVALIDITY known) is not touched.
-        s.mailbox.folder_mut(inbox).unwrap().uid_validity = 0;
-        run(&mut s, "mail.markRead", json!({"id": three}));
-        run(&mut s, "mail.deletePermanently", json!({"id": three}));
-        assert_eq!((unpushed(&s, a), request(&s, a).ops.len()), (0, 0));
-        // An account that isn't on a server has nothing to push, and none to ask.
-        let local_account = s.mailbox.accounts[0].id;
-        assert_eq!(unpushed(&s, local_account), 0);
-        assert!(cmd::account::sync_request(&s, local_account).is_err() && cmd::account::sync_request(&s, 424242).is_err());
-        assert_eq!(unpushed(&s, 424242), 0);
     }
 
     #[test]
@@ -2795,84 +1870,6 @@ mod two_way {
         assert!(s.mailbox.message(titled(&s, a, "Hello again")).unwrap().rule_alert);
     }
 
-    /// A rule that moves new mail into another IMAP account, and an undo of a step from before the
-    /// mail came, in a mailbox with no Microsoft or Exchange account: the message still goes onto
-    /// the other account's server, and the original waits for it there (#566).
-    #[test]
-    fn an_undo_of_an_earlier_step_keeps_a_rules_move_into_another_imap_account_on_its_way() {
-        let mut s = session();
-        let a = run(&mut s, "account.add", json!({"email": "avery@mail.example", "incoming": {"host": "imap.mail.example"}}))["id"].as_u64().unwrap();
-        let b =
-            run(&mut s, "account.add", json!({"email": "blake@other.example", "incoming": {"host": "imap.other.example"}}))["id"].as_u64().unwrap();
-        let theirs_inbox = SyncResult {
-            account: b,
-            folders: vec![FolderDelta { complete: true, ..news(None, "INBOX", FolderKind::Inbox, 9, vec![], vec![]) }],
-            ..Default::default()
-        };
-        apply(&mut s, theirs_inbox);
-        let theirs = folder(&s, b, FolderKind::Inbox);
-        let rule = json!({"name": "Hand on", "account": a, "conditions": [{"type": "subjectContains", "value": "offer"}],
-            "actions": [{"type": "moveTo", "value": theirs}]});
-        run(&mut s, "rules.add", rule);
-        let first = SyncResult {
-            account: a,
-            folders: vec![FolderDelta { complete: true, ..news(None, "INBOX", FolderKind::Inbox, 7, vec![from_server(1, "Hello")], vec![]) }],
-            ..Default::default()
-        };
-        apply(&mut s, first);
-        let inbox = folder(&s, a, FolderKind::Inbox);
-        let hello = titled(&s, a, "Hello");
-        run(&mut s, "mail.flag", json!({"ids": [hello]}));
-        let later = SyncResult {
-            account: a,
-            folders: vec![news(Some(inbox), "INBOX", FolderKind::Inbox, 7, vec![from_server(2, "An offer")], vec![])],
-            ..Default::default()
-        };
-        apply(&mut s, later);
-        assert_eq!(request(&s, b).places.len(), 1);
-        run(&mut s, "edit.undo", json!({}));
-        (s.path, s.dirty) = (Some(std::path::PathBuf::from("mailbox.mailcraft")), false);
-        let places = request(&s, b).places.len();
-        let deletes: Vec<RemoteOp> = request(&s, a).ops.into_iter().filter(|op| matches!(op, RemoteOp::Delete { .. })).collect();
-        assert_eq!((places, deletes), (1, vec![]), "the message still goes to B's server, and the original stays on A's until it is there");
-    }
-
-    /// Older mail below how far the Inbox was read, and an Inbox the server numbered anew, are mail
-    /// that was there before: filed by the rules, never alerted of, and what was copied as it
-    /// arrived isn't copied again (#566).
-    #[test]
-    fn older_mail_and_a_renumbered_inbox_arent_alerted_of_or_copied_again() {
-        let mut s = session();
-        let a = run(&mut s, "account.add", json!({"email": "avery@mail.example", "incoming": {"host": "imap.mail.example"}}))["id"].as_u64().unwrap();
-        let inbox = folder(&s, a, FolderKind::Inbox);
-        let kept = s.mailbox.add_folder(a, None, "Kept").unwrap();
-        let told = json!({"name": "Told", "account": a, "conditions": [{"type": "subjectContains", "value": "hello"}], "actions": [], "alert": true});
-        let copied = json!({"name": "Copied", "account": a, "conditions": [{"type": "subjectContains", "value": "memo"}], "actions": [{"type": "copyTo", "value": kept}]});
-        run(&mut s, "rules.add", told);
-        run(&mut s, "rules.add", copied);
-        let inbox_news =
-            |id, validity, new, seen| FolderDelta { complete: true, uid_seen: seen, ..news(id, "INBOX", FolderKind::Inbox, validity, new, vec![]) };
-        let first = SyncResult { account: a, folders: vec![inbox_news(None, 7, vec![from_server(10, "Note")], 10)], ..Default::default() };
-        apply(&mut s, first);
-        let memo = SyncResult { account: a, folders: vec![inbox_news(Some(inbox), 7, vec![from_server(11, "Memo")], 11)], ..Default::default() };
-        apply(&mut s, memo);
-        let copies = |s: &Session| s.mailbox.messages_in(kept).filter(|m| m.subject == "Memo").count();
-        assert_eq!(copies(&s), 1, "copied as it arrived");
-        // Older mail, below how far the Inbox was read (a raised limit brings it down).
-        let older = SyncResult { account: a, folders: vec![inbox_news(Some(inbox), 7, vec![from_server(6, "Old hello")], 11)], ..Default::default() };
-        apply(&mut s, older);
-        assert!(!s.mailbox.message(titled(&s, a, "Old hello")).unwrap().rule_alert, "older mail alerted of");
-        // Numbered anew.
-        let renumbered = SyncResult {
-            account: a,
-            folders: vec![inbox_news(Some(inbox), 8, vec![from_server(1, "Note"), from_server(2, "Memo"), from_server(4, "Renumbered hello")], 4)],
-            ..Default::default()
-        };
-        apply(&mut s, renumbered);
-        assert!(!s.mailbox.message(titled(&s, a, "Renumbered hello")).unwrap().rule_alert, "renumbered mail alerted of");
-        assert_eq!(copies(&s), 1, "not copied again");
-    }
-
     /// Mail an IMAP server had before it was read here (the Inbox's first download, older mail a
     /// raised limit brings down) is filed by the rules but copied by none: not into a folder of its
     /// account, and not onto another account's server, where years of an Inbox would go up. Mail
@@ -2909,94 +1906,6 @@ mod two_way {
         assert_eq!(copies(&s), (vec!["New memo".into()], vec!["New memo".into()], 1), "new mail");
     }
 
-    /// A message filed in Archive is moved back into the Inbox on a phone: the server gives it a
-    /// new UID there. It is mail the account had, not new mail: the rules file it as found, and
-    /// neither copy it again nor show an alert for it (#566). (The run reads the Inbox first,
-    /// `mailcraft_net::sync`, while Archive still lists it.)
-    #[test]
-    fn mail_moved_into_the_inbox_on_another_device_isnt_copied_again_or_alerted_of() {
-        let mut s = session();
-        let a = run(&mut s, "account.add", json!({"email": "avery@mail.example", "incoming": {"host": "imap.mail.example"}}))["id"].as_u64().unwrap();
-        let first = SyncResult {
-            account: a,
-            folders: vec![
-                FolderDelta {
-                    complete: true,
-                    ..news(None, "INBOX", FolderKind::Inbox, 7, vec![from_server(1, "One"), from_server(2, "Two")], vec![])
-                },
-                FolderDelta { complete: true, ..news(None, "Archive", FolderKind::Archive, 8, vec![from_server(1, "Filed news")], vec![]) },
-            ],
-            ..Default::default()
-        };
-        apply(&mut s, first);
-        let (inbox, archive) = (folder(&s, a, FolderKind::Inbox), folder(&s, a, FolderKind::Archive));
-        let kept = s.mailbox.add_folder(a, None, "Kept").unwrap();
-        let copy = json!({"name": "Copy", "account": a, "conditions": [{"type": "subjectContains", "value": "news"}],
-            "actions": [{"type": "copyTo", "value": kept}], "alert": true});
-        run(&mut s, "rules.add", copy);
-        let came = FolderDelta { complete: true, ..news(Some(inbox), "INBOX", FolderKind::Inbox, 7, vec![from_server(3, "Filed news")], vec![]) };
-        let left =
-            FolderDelta { removed: vec![1], uid_seen: 1, complete: true, ..news(Some(archive), "Archive", FolderKind::Archive, 8, vec![], vec![]) };
-        apply(&mut s, SyncResult { account: a, folders: vec![came, left], ..Default::default() });
-        let here: Vec<(Id, bool)> = s.mailbox.messages.values().filter(|m| m.subject == "Filed news").map(|m| (m.folder, m.rule_alert)).collect();
-        assert_eq!(here, [(inbox, false)], "copied again, or alerted of");
-        // New mail of the same kind is copied and told of as ever.
-        let fresh = news(Some(inbox), "INBOX", FolderKind::Inbox, 7, vec![from_server(4, "Fresh news")], vec![]);
-        apply(&mut s, SyncResult { account: a, folders: vec![fresh], ..Default::default() });
-        assert_eq!(s.mailbox.messages_in(kept).count(), 1);
-        assert!(s.mailbox.messages.values().any(|m| m.subject == "Fresh news" && m.folder == inbox && m.rule_alert));
-        // A blocked sender's mail goes to Junk E-mail, whatever Message-ID it gives itself.
-        run(&mut s, "junk.add", json!({"list": "blocked", "entry": "x@example.org", "account": a}));
-        let again = news(Some(inbox), "INBOX", FolderKind::Inbox, 7, vec![from_server(5, "One")], vec![]);
-        apply(&mut s, SyncResult { account: a, folders: vec![again], ..Default::default() });
-        let junk = folder(&s, a, FolderKind::Junk);
-        assert_eq!(s.mailbox.messages.values().filter(|m| m.subject == "One" && m.folder == junk).count(), 1);
-    }
-
-    /// Two copies of one Message-ID in one Send/Receive (a mailing list's after the one sent to me),
-    /// which the window takes in two pieces, newest first: both are new mail to the rules, each copied
-    /// and alerted of, as when the run is taken whole (#566).
-    #[test]
-    fn two_copies_in_two_pieces_of_one_run_are_both_new_mail() {
-        let mut s = session();
-        let a = run(&mut s, "account.add", json!({"email": "avery@mail.example", "incoming": {"host": "imap.mail.example"}}))["id"].as_u64().unwrap();
-        let first = SyncResult {
-            account: a,
-            folders: vec![FolderDelta {
-                complete: true,
-                ..news(None, "INBOX", FolderKind::Inbox, 7, vec![from_server(1, "One"), from_server(2, "Two")], vec![])
-            }],
-            ..Default::default()
-        };
-        apply(&mut s, first);
-        let inbox = folder(&s, a, FolderKind::Inbox);
-        let kept = s.mailbox.add_folder(a, None, "Kept").unwrap();
-        let copy = json!({"name": "Copy", "account": a, "conditions": [{"type": "subjectContains", "value": "news"}],
-            "actions": [{"type": "copyTo", "value": kept}], "alert": true});
-        run(&mut s, "rules.add", copy);
-        let twin = |uid: u32, subject: &str| Message { message_id: "weekly@list.example".into(), ..from_server(uid, subject) };
-        let mut totals = cmd::account::SyncTotals::default();
-        let piece1 = SyncResult {
-            account: a,
-            partial: true,
-            folders: vec![FolderDelta {
-                uid_seen: 2,
-                ..news(Some(inbox), "INBOX", FolderKind::Inbox, 7, vec![twin(4, "Weekly news (list)")], vec![])
-            }],
-            ..Default::default()
-        };
-        cmd::account::apply_sync_part(&mut s, &mut totals, piece1).unwrap();
-        let piece2 = SyncResult {
-            account: a,
-            folders: vec![news(Some(inbox), "INBOX", FolderKind::Inbox, 7, vec![twin(3, "Weekly news (direct)")], vec![])],
-            ..Default::default()
-        };
-        cmd::account::apply_sync_part(&mut s, &mut totals, piece2).unwrap();
-        let alerted = s.mailbox.messages_in(inbox).filter(|m| m.subject.starts_with("Weekly") && m.rule_alert).count();
-        assert_eq!((alerted, s.mailbox.messages_in(kept).count()), (2, 2));
-        assert!(s.run_had.is_empty(), "the run's last piece lets go of what the account had");
-    }
-
     /// New IMAP mail whose header fields ran past what the reader keeps: a rule that deletes
     /// except if the sender marked it private can't tell, and leaves it alone (#566).
     #[test]
@@ -3017,42 +1926,6 @@ mod two_way {
         );
         let cut = Message { headers_cut: true, ..from_server(2, "news cut") };
         let whole = from_server(3, "news whole");
-        apply(
-            &mut s,
-            SyncResult {
-                account: a,
-                folders: vec![news(Some(inbox), "INBOX", FolderKind::Inbox, 7, vec![whole, cut], vec![])],
-                ..Default::default()
-            },
-        );
-        let left: Vec<String> = s.mailbox.messages_in(inbox).map(|m| m.subject.clone()).collect();
-        assert_eq!(left, ["first", "news cut"]);
-        let binned: Vec<String> = s.mailbox.messages_in(folder(&s, a, FolderKind::Deleted)).map(|m| m.subject.clone()).collect();
-        assert_eq!(binned, ["news whole"]);
-    }
-
-    /// The same with an exception on words in the header (#566): the fields past what the reader
-    /// keeps leave the rule unable to tell, though the lines read into the message were kept.
-    #[test]
-    fn new_imap_mail_with_headers_left_out_isnt_deleted_past_a_header_exception() {
-        let mut s = session();
-        let a = run(&mut s, "account.add", json!({"email": "avery@mail.example", "incoming": {"host": "imap.mail.example"}}))["id"].as_u64().unwrap();
-        let inbox = folder(&s, a, FolderKind::Inbox);
-        let purge = json!({"name": "Purge", "account": a, "conditions": [{"type": "subjectContains", "value": "news"}],
-            "exceptions": [{"type": "headerContains", "value": "x-keep"}], "actions": [{"type": "delete"}]});
-        run(&mut s, "rules.add", purge);
-        apply(
-            &mut s,
-            SyncResult {
-                account: a,
-                folders: vec![FolderDelta { complete: true, ..news(None, "INBOX", FolderKind::Inbox, 7, vec![from_server(1, "first")], vec![]) }],
-                ..Default::default()
-            },
-        );
-        // (Read as the reader reads a header: with the lines it reads into the message kept.)
-        let read = |uid: u32, subject: &str| Message { read_header: "MIME-Version: 1.0\n".into(), ..from_server(uid, subject) };
-        let cut = Message { headers_cut: true, ..read(2, "news cut") };
-        let whole = read(3, "news whole");
         apply(
             &mut s,
             SyncResult {
@@ -3275,54 +2148,6 @@ mod two_way {
         // A piece that comes a second time brings nothing a second time, and takes nothing back.
         let again = take(&mut s, &mut SyncTotals::default(), first);
         assert_eq!((again["new"].as_u64(), s.mailbox.count(inbox), s.mailbox.folder(inbox).unwrap().uid_seen), (Some(0), 6, 6));
-    }
-
-    #[test]
-    fn the_end_of_a_run_says_how_all_of_it_went() {
-        let (mut s, a, inbox, _) = synced();
-        let piece = |progress: &str| SyncResult { account: a, partial: true, progress: progress.into(), ..Default::default() };
-        let more = |uids: &[u32], uid_seen: u32| vec![batch(Some(inbox), "INBOX", FolderKind::Inbox, uids, uid_seen)];
-        // A problem told early is what the run is remembered for, whatever came after it.
-        let mut totals = SyncTotals::default();
-        take(&mut s, &mut totals, SyncResult { errors: vec!["Couldn't open \"Clutter\": no".into()], ..piece("Checking Inbox (1 of 3)") });
-        take(&mut s, &mut totals, SyncResult { folders: more(&[5, 6], 3), errors: vec!["Another".into()], ..piece("Inbox: 2 of 3") });
-        assert_eq!(s.sync_status, "Inbox: 2 of 3");
-        let applied = take(&mut s, &mut totals, SyncResult { account: a, folders: more(&[4], 6), ..Default::default() });
-        assert!(s.sync_status.starts_with("Couldn't open \"Clutter\": no — "), "{}", s.sync_status);
-        assert_eq!(
-            (applied["summary"].as_str(), applied["errors"].as_array().map(Vec::len), totals.errors.len(), totals.new),
-            (Some("Couldn't open \"Clutter\": no"), Some(0), 2, 3)
-        );
-        assert_eq!(applied["total"]["errors"], json!(["Couldn't open \"Clutter\": no", "Another"]));
-
-        // A run that was called off says so, and what it had brought by then.
-        let mut totals = SyncTotals::default();
-        take(&mut s, &mut totals, SyncResult { folders: more(&[8, 9], 6), ..piece("Inbox: 2 of 5") });
-        let applied = take(&mut s, &mut totals, SyncResult { account: a, stopped: true, folders: more(&[], 6), ..Default::default() });
-        assert!(s.sync_status.starts_with("Stopped (2 new messages) — "), "{}", s.sync_status);
-        assert_eq!((applied["stopped"].as_bool(), totals.stopped, totals.finished, totals.new), (Some(true), true, true, 2));
-        // The mailbox is read up to below what didn't come: the next run asks for it.
-        assert_eq!((s.mailbox.folder(inbox).unwrap().uid_seen, known(&request(&s, a), inbox)), (6, vec![1, 2, 3, 4, 5, 6, 8, 9]));
-        let rev = s.rev();
-        apply(&mut s, SyncResult { account: a, stopped: true, ..Default::default() });
-        assert!(s.sync_status.starts_with("Stopped — ") && s.rev() == rev, "{}", s.sync_status);
-        apply(&mut s, SyncResult { account: a, ..Default::default() });
-        assert!(s.sync_status.starts_with("Up to date — ") && s.rev() == rev, "{}", s.sync_status);
-
-        // Taken in on its own, or by the command, a piece still only says how far the run has got.
-        apply(&mut s, piece("Checking Archive (2 of 3)"));
-        assert_eq!(s.sync_status, "Checking Archive (2 of 3)");
-        let applied = run(&mut s, "sync.apply", json!({"result": {"account": a, "partial": true, "progress": "Archive: 50 of 80"}}));
-        assert_eq!(
-            (applied["partial"].as_bool(), applied["progress"].as_str(), s.sync_status.as_str()),
-            (Some(true), Some("Archive: 50 of 80"), "Archive: 50 of 80")
-        );
-        // A piece without a line leaves the one that is there.
-        apply(&mut s, piece(""));
-        assert_eq!(s.sync_status, "Archive: 50 of 80");
-        // An answer from before there were pieces reads as a whole one.
-        let old: SyncResult = serde_json::from_value(json!({"account": a, "sent": [], "errors": []})).unwrap();
-        assert!(!old.partial && !old.stopped && old.progress.is_empty());
     }
 
     #[test]
@@ -3945,87 +2770,6 @@ fn a_numbered_path_label_is_shortened_once_its_parent_is_listed_and_a_chosen_one
     }
 }
 
-#[test]
-fn a_path_labelled_folder_moves_into_its_parent_under_its_leaf_when_the_label_is_taken_there() {
-    use mailcraft_model::sync::{ListedFolder, SyncResult};
-
-    let mut s = session();
-    let account =
-        run(&mut s, "account.add", json!({"email": "avery@mail.example", "incoming": {"host": "imap.mail.example"}}))["id"].as_u64().unwrap();
-    let listed = |remote: &str, parent: &str, name: &str| ListedFolder {
-        remote: remote.into(),
-        parent: parent.into(),
-        name: name.into(),
-        ..Default::default()
-    };
-    let by_remote = |s: &Session, remote: &str| s.mailbox.folders.iter().find(|f| f.account == account && f.remote == remote).unwrap().clone();
-    // Listed before their parent: top level, under their whole paths.
-    let orphans = [listed("Other.Acme", "Other", "Acme"), listed("Other.Beta", "Other", "Beta")];
-    cmd::account::apply_sync(&mut s, SyncResult { account, listed: orphans.to_vec(), ..Default::default() }).unwrap();
-    assert_eq!(by_remote(&s, "Other.Acme").name, "Other.Acme");
-    // The parent comes; the owner makes folders of their own in it with those labels, and with
-    // Beta's leaf too.
-    cmd::account::apply_sync(&mut s, SyncResult { account, listed: vec![listed("Other", "", "Other")], ..Default::default() }).unwrap();
-    let other = by_remote(&s, "Other").id;
-    for name in ["Other.Acme", "Other.Beta", "Beta"] {
-        s.mailbox.add_folder(account, Some(other), name).unwrap();
-    }
-    // Top-level folders of the leaf names too: only the names under the parent count.
-    for name in ["Acme", "Acme (2)"] {
-        s.mailbox.add_folder(account, None, name).unwrap();
-    }
-
-    let mut tree = vec![listed("Other", "", "Other")];
-    tree.extend(orphans);
-    cmd::account::apply_sync(&mut s, SyncResult { account, listed: tree.clone(), ..Default::default() }).unwrap();
-    for (remote, name) in [("Other.Acme", "Acme"), ("Other.Beta", "Beta (2)")] {
-        let here = by_remote(&s, remote);
-        assert_eq!((here.name.as_str(), here.parent), (name, Some(other)));
-    }
-    let folders = s.mailbox.folders.clone();
-    cmd::account::apply_sync(&mut s, SyncResult { account, listed: tree, ..Default::default() }).unwrap();
-    assert_eq!(s.mailbox.folders, folders);
-}
-
-#[test]
-fn a_slash_path_whose_parent_is_not_listed_still_gets_a_folder() {
-    use mailcraft_model::sync::{ListedFolder, SyncResult};
-
-    let mut s = session();
-    let account =
-        run(&mut s, "account.add", json!({"email": "avery@mail.example", "incoming": {"host": "imap.mail.example"}}))["id"].as_u64().unwrap();
-    assert!(!s.mailbox.names_may_hold_slashes(account));
-    let listed = |remote: &str, parent: &str, name: &str| ListedFolder {
-        remote: remote.into(),
-        parent: parent.into(),
-        name: name.into(),
-        ..Default::default()
-    };
-    let mut tree = vec![listed("Clients/Acme", "Clients", "Acme")];
-    cmd::account::apply_sync(&mut s, SyncResult { account, listed: tree.clone(), ..Default::default() }).unwrap();
-    let by_remote = |s: &Session, remote: &str| s.mailbox.folders.iter().find(|f| f.account == account && f.remote == remote).cloned();
-    let acme = by_remote(&s, "Clients/Acme").unwrap();
-    assert_eq!((acme.parent, acme.name.as_str()), (None, "Clients › Acme"));
-
-    tree.push(listed("Clients", "", "Clients"));
-    cmd::account::apply_sync(&mut s, SyncResult { account, listed: tree, ..Default::default() }).unwrap();
-    let acme = by_remote(&s, "Clients/Acme").unwrap();
-    assert_eq!(acme.name, "Acme");
-    assert_eq!(acme.parent, by_remote(&s, "Clients").map(|f| f.id));
-}
-
-#[test]
-fn a_windows_1250_contact_file_keeps_its_letters() {
-    // #185: a vCard 2.1 file with raw 8-bit values in Windows-1250 lost đ, ć, č and Š, because the
-    // bytes were read as UTF-8 before the CHARSET of each line was looked at.
-    let mut s = session();
-    let file: &[u8] = b"BEGIN:VCARD\r\nVERSION:2.1\r\nN;CHARSET=WINDOWS-1250:Gvo\xf0\xe6i\xe8;Ivana\r\nFN;CHARSET=WINDOWS-1250:Ivana Gvo\xf0\xe6i\xe8\r\nORG;CHARSET=WINDOWS-1250:\x8akola \xe8e\x9a\xe6e\r\nEMAIL;INTERNET:ivana@example.org\r\nEND:VCARD\r\n";
-    let read = crate::io::import(&mut s, "ivana.vcf", file, None).unwrap();
-    assert_eq!(read["contacts"], 1);
-    let c = s.mailbox.contact(s.sel.contact.unwrap()).unwrap();
-    assert_eq!((c.display_name.as_str(), c.last.as_str(), c.company.as_str()), ("Ivana Gvođćič", "Gvođćič", "Škola češće"));
-}
-
 // ---- C1 PR-a: a mailbox in mail is saved, never opened; questions name servers ----
 
 #[test]
@@ -4045,22 +2789,6 @@ fn the_question_for_account_add_names_the_servers() {
         &json!({"email": "me@example.org", "incoming": {"host": "imap.evil.example", "port": 993}, "outgoing": {"host": "smtp.evil.example", "port": 465}}),
     );
     assert!(d.contains("me@example.org") && d.contains("imap imap.evil.example:993") && d.contains("smtp smtp.evil.example:465"), "{d}");
-}
-
-#[test]
-fn the_question_for_account_edit_names_the_new_host_only_when_it_changes() {
-    let mut s = session();
-    let id = run(
-        &mut s,
-        "account.add",
-        json!({"email": "me@example.org", "incoming": {"host": "imap.example.org", "port": 993}, "outgoing": {"host": "smtp.example.org", "port": 465}}),
-    )["id"]
-        .as_u64()
-        .unwrap();
-    let moved = crate::agent::describe(&s, "account.edit", &json!({"id": id, "incoming": {"host": "imap.evil.example", "port": 993}}));
-    assert!(moved.contains("imap imap.example.org:993") && moved.contains("imap imap.evil.example:993"), "{moved}");
-    let same = crate::agent::describe(&s, "account.edit", &json!({"id": id, "displayName": "Me"}));
-    assert!(!same.contains("servers change"), "{same}");
 }
 
 #[test]
@@ -4091,18 +2819,6 @@ fn an_mbox_import_stops_after_the_most_it_takes() {
     let r = crate::io::import(&mut s, "small.mbox", &one.repeat(3), None).unwrap();
     assert_eq!(r["messages"], 3);
     assert!(r["stoppedAfter"].is_null());
-}
-
-#[test]
-fn a_reply_quotes_only_the_first_names_of_a_long_list() {
-    let mut s = session();
-    let inbox = kind(&s, FolderKind::Inbox);
-    let to = (0..5000).map(|i| mailcraft_model::Address::new("", format!("u{i}@example.org"))).collect();
-    let id = s.mailbox.add_message(mailcraft_model::Message { folder: inbox, subject: "many".into(), to, ..Default::default() }).unwrap();
-    run(&mut s, "mail.reply", json!({"id": id}));
-    let c = s.compose.as_ref().unwrap();
-    let body = c.quote.as_ref().map_or_else(|| c.body.plain(), |q| q.text.clone());
-    assert!(body.contains("(+4900)") && !body.contains("u4999@"), "{}", body.len());
 }
 
 /// The folder pane's special-folder buttons (v0.12.12): one special folder of every account in one

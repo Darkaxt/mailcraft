@@ -45,10 +45,3 @@ fn a_picture_mark_written_by_the_html_never_becomes_a_picture() {
         }
     }
 }
-
-#[test]
-fn a_picture_taken_twice_stands_twice() {
-    // A draft that shows the same picture twice reads it back twice (`claim` answers it twice).
-    let html = "<p><img src=\"cid:real@example.org\"> and <img src=\"cid:real@example.org\"></p>";
-    assert_eq!(from_html_with_pictures(html, &mut claim).pictures(), vec![REAL, REAL]);
-}

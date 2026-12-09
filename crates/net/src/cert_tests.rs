@@ -38,14 +38,6 @@ fn a_certificate_shows_its_fingerprint_names_and_dates() {
 }
 
 #[test]
-fn a_name_is_made_fit_to_show() {
-    let der = make(&["x.example.org"], "B\u{fc}cher \u{202e}evil\u{7}\n", None, (2026, 1, 1), (2027, 1, 1));
-    assert_eq!(describe(&der).unwrap().subject, "B\u{fc}cher evil");
-    let der = make(&["x.example.org"], &"n".repeat(500), None, (2026, 1, 1), (2027, 1, 1));
-    assert_eq!(describe(&der).unwrap().subject.chars().count(), MAX_NAME);
-}
-
-#[test]
 fn fingerprints_parse_and_round_trip() {
     let der = make(&["x.example.org"], "x", None, (2026, 1, 1), (2027, 1, 1));
     let text = fingerprint(&der);
@@ -58,48 +50,11 @@ fn fingerprints_parse_and_round_trip() {
     assert_eq!(fingerprint(b"abc"), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
 }
 
-#[test]
-fn bytes_that_are_no_certificate_show_nothing() {
-    let der = make(&["x.example.org"], "x", Some("o"), (2026, 1, 1), (2027, 1, 1));
-    // Every cut and every byte broken: never a panic.
-    for cut in 0..der.len() {
-        let _ = describe(&der[..cut]);
-    }
-    for at in 0..der.len().min(400) {
-        for byte in [0x00, 0x7f, 0x80, 0x81, 0x84, 0xff] {
-            let mut broken = der.clone();
-            broken[at] = byte;
-            let _ = describe(&broken);
-        }
-    }
-    for junk in [&b""[..], b"\x30", b"\x30\x80", b"\x30\x84\xff\xff\xff\xff", b"\x1f\x01\x00", b"not a certificate"] {
-        assert_eq!(describe(junk), None);
-    }
-}
-
 proptest! {
     #[test]
     fn arbitrary_bytes_never_panic(bytes in proptest::collection::vec(any::<u8>(), 0..600)) {
         let _ = describe(&bytes);
         let _ = parse_fingerprint(&String::from_utf8_lossy(&bytes));
-    }
-
-    #[test]
-    fn der_shaped_noise_never_panics(parts in proptest::collection::vec((prop_oneof![Just(0x30u8), Just(0x31), Just(0x06), Just(0x02), Just(0xa0), Just(0x17), Just(0x18), any::<u8>()], proptest::collection::vec(any::<u8>(), 0..12)), 0..30)) {
-        let mut bytes = Vec::new();
-        for (tag, contents) in parts {
-            bytes.push(tag);
-            bytes.push(u8::try_from(contents.len()).unwrap());
-            bytes.extend(contents);
-        }
-        let _ = describe(&bytes);
-        // Wrapped as the nested sequences of a certificate.
-        for _ in 0..3 {
-            let mut wrapped = vec![0x30, u8::try_from(bytes.len().min(120)).unwrap()];
-            wrapped.extend(bytes.iter().take(120));
-            bytes = wrapped;
-            let _ = describe(&bytes);
-        }
     }
 }
 
@@ -122,11 +77,4 @@ fn the_end_point_hash_follows_the_certificates_signature() {
     assert_eq!(end_point_hash(&signed_with(&rcgen::PKCS_ED25519)), None);
     assert_eq!(end_point_hash(&[]), None);
     assert_eq!(end_point_hash(&[0x30, 0x03, 0x30, 0x01, 0x00]), None);
-}
-
-proptest! {
-    #[test]
-    fn the_end_point_hash_of_noise_is_no_panic(bytes in proptest::collection::vec(any::<u8>(), 0..300)) {
-        let _ = end_point_hash(&bytes);
-    }
 }

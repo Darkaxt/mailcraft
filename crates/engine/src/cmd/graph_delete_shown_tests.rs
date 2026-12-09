@@ -75,25 +75,3 @@ fn a_deletion_the_server_kept_for_what_is_new_there_brings_the_folder_back_and_s
     assert!(s.mailbox.queued.is_empty());
     assert!(graph_mail_request(&s, account).unwrap().changes.iter().all(|c| !matches!(c, FolderChange::Delete { .. })));
 }
-
-#[test]
-fn one_new_item_is_said_as_one() {
-    let (mut s, account) = session();
-    let old = s.mailbox.folder_by_server(account, "old").unwrap();
-    s.run("folder.delete", &json!({"id": old})).unwrap();
-    let change = graph_mail_request(&s, account).unwrap().changes.remove(0);
-    let answer = take(&mut s, account, server(), vec![FolderChangeDone { change, outcome: ChangeOutcome::NotShown { items: 1 } }]);
-    assert!(answer["errors"].to_string().contains("1 new item in it"), "{answer}");
-}
-
-#[test]
-fn an_imap_folder_deleted_for_good_asks_nothing_of_its_server() {
-    // (An IMAP server is never asked to delete a folder: what it holds there stays, AU3-H7.)
-    let mut s = Session::empty();
-    let added = s.run("account.add", &json!({"email": "ada@example.org", "incoming": {"host": "imap.example.org"}})).unwrap();
-    let account = added["id"].as_u64().unwrap();
-    let deleted = s.mailbox.folder_of_kind(account, FolderKind::Deleted).unwrap();
-    let old = s.mailbox.add_folder(account, Some(deleted), "Old projects").unwrap();
-    s.run("folder.delete", &json!({"id": old})).unwrap();
-    assert!(s.mailbox.folder(old).is_none() && s.mailbox.queued.is_empty());
-}

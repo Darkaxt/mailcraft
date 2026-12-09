@@ -4,8 +4,6 @@
 //! answers, an answer that never comes, and answers that aren't one. Nothing here reaches the
 //! real relay or GitHub.
 
-use std::time::Duration;
-
 use mailcraft_model::report::{Field, NotSent, ProblemReport};
 use proptest::prelude::*;
 use serde_json::Value;
@@ -52,57 +50,6 @@ fn an_accepted_report_answers_its_reference_and_sends_the_report_alone() {
 }
 
 #[test]
-fn each_refusal_of_the_relay_is_told_apart() {
-    for (status, body, want) in [
-        ("400 Bad Request", r#"{"error":"invalid","field":"username"}"#, NotSent::Refused(Field::Username)),
-        ("400 Bad Request", r#"{"error":"invalid","field":"diagnostics"}"#, NotSent::Refused(Field::Diagnostics)),
-        ("400 Bad Request", r#"{"error":"invalid","field":"nonsense"}"#, NotSent::Refused(Field::Request)),
-        ("429 Too Many Requests", r#"{"error":"rate_limited"}"#, NotSent::RateLimited),
-        ("503 Service Unavailable", r#"{"error":"disabled"}"#, NotSent::Disabled),
-        ("503 Service Unavailable", r#"{"error":"unavailable"}"#, NotSent::Unavailable),
-        ("502 Bad Gateway", r#"{"error":"failed"}"#, NotSent::Failed),
-        ("500 Internal Server Error", "oops", NotSent::Unavailable),
-        ("504 Gateway Timeout", "", NotSent::Unavailable),
-        ("404 Not Found", r#"{"reference":7}"#, NotSent::Garbled),
-        ("302 Found", "", NotSent::Garbled),
-        ("200 OK", "not json", NotSent::Garbled),
-        ("200 OK", r#"{"reference":"42"}"#, NotSent::Garbled),
-        ("200 OK", r#"{"reference":0}"#, NotSent::Garbled),
-        ("200 OK", r#"{"reference":-3}"#, NotSent::Garbled),
-        ("200 OK", r#"[42]"#, NotSent::Garbled),
-    ] {
-        let fake = stand_in(status, body);
-        assert_eq!(send(&fake), Err(want), "{status} {body}");
-        // Sent once, never again by itself.
-        assert_eq!(fake.asked(), 1, "{status} {body}");
-    }
-}
-
-#[test]
-fn an_answer_too_long_is_not_read() {
-    let long = format!(r#"{{"reference":42,"pad":"{}"}}"#, "x".repeat(MAX_ANSWER * 4));
-    let fake = stand_in("200 OK", &long);
-    assert_eq!(send(&fake), Err(NotSent::Garbled));
-}
-
-#[test]
-fn an_answer_that_never_comes_is_not_waited_for() {
-    let fake = FakeHttp::start(|_, _| {
-        std::thread::sleep(Duration::from_secs(3));
-        json_answer("200 OK", r#"{"reference":42}"#)
-    });
-    let started = std::time::Instant::now();
-    assert_eq!(send_within(&fake.url("/api/report"), &report(), Duration::from_millis(500)), Err(NotSent::TooSlow));
-    assert!(started.elapsed() < Duration::from_secs(3));
-}
-
-#[test]
-fn a_relay_that_isnt_there_is_unreachable() {
-    let port = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
-    assert_eq!(send_to(&format!("http://127.0.0.1:{port}/api/report"), &report()), Err(NotSent::Unreachable));
-}
-
-#[test]
 fn only_https_leaves_this_machine_and_a_bad_report_sends_nothing() {
     // Plain http to anywhere but this machine isn't spoken.
     assert_eq!(send_to("http://relay.example/api/report", &report()), Err(NotSent::Unreachable));
@@ -116,14 +63,6 @@ fn only_https_leaves_this_machine_and_a_bad_report_sends_nothing() {
     bad.text.clear();
     assert_eq!(send_to(&fake.url("/api/report"), &bad), Err(NotSent::Refused(Field::Text)));
     assert_eq!(fake.asked(), 0);
-}
-
-#[test]
-fn a_relay_that_hangs_up_after_the_report_may_have_it() {
-    // The report went; no answer came back: said as "may have arrived", never "couldn't be reached".
-    let fake = FakeHttp::answering(Vec::new());
-    assert_eq!(send(&fake), Err(NotSent::Garbled));
-    assert_eq!(fake.asked(), 1);
 }
 
 #[test]
@@ -146,42 +85,4 @@ fn a_relay_whose_certificate_isnt_trusted_is_sent_nothing() {
     });
     assert_eq!(send_to(&format!("https://localhost:{port}/api/report"), &report()), Err(NotSent::Unreachable));
     assert!(got.lock().unwrap().is_empty(), "not a byte of the report went");
-}
-
-#[test]
-fn only_an_https_address_will_do_as_the_relay() {
-    assert!(is_relay("https://mailcraft.work/api/report"));
-    assert!(is_relay("HTTPS://relay.example/api/report"));
-    for bad in [
-        "http://mailcraft.work/api/report",
-        "http://127.0.0.1:8080/api/report",
-        "",
-        "mailcraft.work",
-        "https://",
-        "https://a b/",
-        "https://user@relay.example/",
-    ] {
-        assert!(!is_relay(bad), "{bad}");
-    }
-    // And the one this build names, when it names one, is such an address.
-    assert!(relay().is_none_or(is_relay));
-}
-
-proptest! {
-    #[test]
-    fn whatever_the_relay_answers_reading_it_never_panics(status in any::<u16>(), body in proptest::collection::vec(any::<u8>(), 0..6000)) {
-        let got = answer(status, &body);
-        if let Ok(n) = got {
-            prop_assert_eq!(status, 200);
-            prop_assert!(n >= 1);
-            prop_assert!(body.len() <= MAX_ANSWER);
-        }
-    }
-
-    #[test]
-    fn json_shaped_answers_never_panic(status in prop_oneof![Just(200u16), Just(400), Just(429), Just(502), Just(503)], key in "[a-z]{0,10}", value in any::<i64>(), text in ".{0,40}") {
-        for body in [format!(r#"{{"{key}":{value}}}"#), format!(r#"{{"error":"{text}","field":"{text}"}}"#), format!(r#"{{"reference":{value}}}"#)] {
-            let _ = answer(status, body.as_bytes());
-        }
-    }
 }

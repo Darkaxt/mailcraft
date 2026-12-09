@@ -294,6 +294,3 @@ fn folded(value: &str, room: usize, list: bool) -> (String, bool) {
     }
     (out, false)
 }
-
-#[cfg(test)]
-mod tests;

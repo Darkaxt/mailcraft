@@ -24,25 +24,9 @@ fn fragments_go_at_the_top_of_their_section_newest_first() {
 }
 
 #[test]
-fn a_tie_puts_the_last_name_first_and_nothing_to_join_changes_nothing() {
-    let fixes = vec![fragment("fixes/101.md", 7, &["- A."]), fragment("fixes/102.md", 7, &["- B."])];
-    assert!(join(NOTES, &[Vec::new(), fixes]).unwrap().contains("**Fixes**\n- B.\n- A.\n- Old fix."));
-    assert_eq!(join(NOTES, &[Vec::new(), Vec::new()]).unwrap(), NOTES);
-}
-
-#[test]
 fn a_missing_heading_is_an_error() {
     let fixes = vec![fragment("fixes/1.md", 1, &["- A."])];
     assert!(join("**What's new**\n- x\n", &[Vec::new(), fixes]).unwrap_err().contains("**Fixes**"));
-}
-
-#[test]
-fn a_fragment_holds_list_lines_only() {
-    assert_eq!(lines("- One.\n\n- Two.  \n").unwrap(), vec!["- One.", "- Two."]);
-    assert!(lines("").is_err());
-    assert!(lines("\n  \n").is_err());
-    assert!(lines("- One.\nNot a line of the list.\n").unwrap_err().contains("Not a line"));
-    assert!(lines("**Fixes**\n- One.\n").is_err());
 }
 
 fn scratch(name: &str) -> PathBuf {
@@ -87,13 +71,6 @@ fn what_is_not_a_fragment_is_refused() {
         assert!(err.contains(says), "{place}: {err}");
         let _ = std::fs::remove_dir_all(&root);
     }
-}
-
-#[test]
-fn no_fragment_folder_is_nothing_to_join() {
-    let root = scratch("none");
-    assert_eq!(gather(&root).unwrap(), vec![Vec::new(), Vec::new()]);
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[test]

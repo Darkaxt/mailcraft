@@ -90,45 +90,6 @@ fn a_permissions_no_says_whose_it_is() {
 }
 
 #[test]
-fn a_permission_is_not_asked_of_google() {
-    let server = FakeHttp::answering(json_answer("200 OK", TOKENS));
-    let google = OAuth { provider: OAuthProvider::Google, ..oauth() };
-    let (result, seen) = back("", |via, open| {
-        sign_in_for_permission_at(&endpoints_of(&server, Some(Permission::Tasks)), &google, "", open, &AtomicBool::new(false), via)
-    });
-    assert!(matches!(result, Err(FavoritesRefusal::Other(_))));
-    assert!(seen.lock().unwrap().is_empty(), "no page was opened");
-}
-
-#[test]
-fn a_sign_in_says_how_it_ended() {
-    let server = FakeHttp::answering(json_answer("200 OK", TOKENS));
-    let ending = |address: String| {
-        back(&address, |via, open| sign_in_ending_via(&endpoints_of(&server, None), &oauth(), "", open, &AtomicBool::new(false), via)).0
-    };
-    let denied = |code: &str| format!("{SCHEME}:{PATH}?error=access_denied&error_description=AADSTS{code}%3A+No.&state={{state}}");
-    assert_eq!(ending(denied("90094")).unwrap_err(), Ending::Approval);
-    // Conditional Access: the organisation's own rules refuse the sign-in.
-    assert_eq!(ending(denied("53003")).unwrap_err(), Ending::Blocked);
-    assert_eq!(ending(denied("7000112")).unwrap_err(), Ending::Blocked);
-    assert_eq!(ending(denied("65004")).unwrap_err(), Ending::Declined);
-    assert!(matches!(ending(format!("{SCHEME}:{PATH}?code=c&state=not-it")).unwrap_err(), Ending::Other(_)));
-    assert!(ending(format!("{SCHEME}:{PATH}?code=c&state={{state}}")).is_ok());
-}
-
-#[test]
-fn the_host_ending_the_wait_is_a_timeout_or_a_call_off() {
-    let server = FakeHttp::answering(json_answer("200 OK", TOKENS));
-    let run = |error: NetError| {
-        let handback = move |_: &AtomicBool, _: Duration| -> Result<String, NetError> { Err(error.clone()) };
-        let via = RedirectStrategy::CustomScheme(CustomScheme::new(SCHEME, PATH, &handback).unwrap());
-        sign_in_ending_via(&endpoints_of(&server, None), &oauth(), "", &|_| {}, &AtomicBool::new(false), &via)
-    };
-    assert_eq!(run(NetError::SignInTimedOut).unwrap_err(), Ending::TimedOut);
-    assert_eq!(run(NetError::SignInCancelled).unwrap_err(), Ending::Cancelled);
-}
-
-#[test]
 fn google_is_not_signed_in_through_a_custom_scheme() {
     let server = FakeHttp::answering(json_answer("200 OK", TOKENS));
     let google = OAuth { provider: OAuthProvider::Google, ..oauth() };

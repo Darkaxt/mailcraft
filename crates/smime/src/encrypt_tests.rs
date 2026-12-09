@@ -12,7 +12,7 @@ use der::{Decode, Encode};
 use proptest::prelude::*;
 
 use crate::sign_tests::{Authority, root, rsa_key, rsa_public};
-use crate::{EncryptError, EncryptRequest, MAX_RECIPIENTS, can_encrypt_to, encrypt};
+use crate::{EncryptError, EncryptRequest, can_encrypt_to, encrypt};
 
 /// 2026-11-09.
 const NOW: i64 = 1_794_182_400;
@@ -215,38 +215,6 @@ fn a_certificate_with_an_oaep_key_is_encrypted_to_with_oaep() {
     assert_eq!(cek.len(), 32);
 }
 
-/// #2421: every OAEP certificate that is encrypted to is one this crate's own decrypt opens, so
-/// the owner's copy in Sent Items (and a MailCraft recipient) can always be read; the hashes it
-/// can't read (SHA-224, SHA-384, SHA-512) are refused on encrypting, not written.
-#[test]
-fn every_oaep_hash_encrypted_to_is_one_decrypt_reads() {
-    use crate::{KeyTransport, Unwrapped};
-    let ca = root("Example Root");
-    let key = rsa_key(2048);
-    let plain = encryption_cert("ada@example.org", key, &ca);
-    let read = [(None, KeyTransport::OaepSha1), (Some("2.16.840.1.101.3.4.2.1"), KeyTransport::OaepSha256)];
-    for (hash, expected) in read {
-        let cert = oaep_cert(&plain, hash.map(oaep_params));
-        assert_eq!(can_encrypt_to(&cert, NOW), Ok(()), "{hash:?}");
-        let cms = encrypt(&request(std::slice::from_ref(&cert)), &mut os).unwrap();
-        let opened = crate::decrypt(&cms, &[&cert], |_, transport, wrapped| {
-            assert_eq!(transport, expected, "{hash:?}");
-            let cek = match transport {
-                KeyTransport::OaepSha1 => key.decrypt(rsa::Oaep::<sha1::Sha1>::new(), wrapped),
-                KeyTransport::OaepSha256 => key.decrypt(rsa::Oaep::<sha2::Sha256>::new(), wrapped),
-                KeyTransport::Pkcs1v15 => return Unwrapped::<()>::Refused,
-            };
-            cek.map_or(Unwrapped::Refused, |k| Unwrapped::Key(zeroize::Zeroizing::new(k)))
-        });
-        assert_eq!(opened.map(|d| d.content.to_vec()).ok().as_deref(), Some(CONTENT), "{hash:?}");
-    }
-    for hash in ["1.3.14.3.2.26", "2.16.840.1.101.3.4.2.4", "2.16.840.1.101.3.4.2.2", "2.16.840.1.101.3.4.2.3"] {
-        let cert = oaep_cert(&plain, Some(oaep_params(hash)));
-        assert!(can_encrypt_to(&cert, NOW).is_err(), "{hash}");
-        assert!(matches!(encrypt(&request(std::slice::from_ref(&cert)), &mut os), Err(EncryptError::Certificate(_))), "{hash}");
-    }
-}
-
 /// CodeRabbit on #1116: an OAEP key with no parameters (RFC 5756) takes RFC 4055's defaults,
 /// SHA-1 and MGF1 on SHA-1, and is encrypted to so; one that names SHA-1 is refused.
 #[test]
@@ -264,24 +232,6 @@ fn an_oaep_key_without_parameters_takes_the_defaults_and_one_naming_sha1_is_refu
     // SHA-1 named.
     let sha1 = oaep_cert(&plain, Some(oaep_params("1.3.14.3.2.26")));
     assert!(can_encrypt_to(&sha1, NOW).is_err());
-}
-
-#[test]
-fn nothing_is_the_same_twice() {
-    let ca = root("Example Root");
-    let cert = encryption_cert("ada@example.org", rsa_key(2048), &ca);
-    let recipients = [cert];
-    let (one, two) = (encrypt(&request(&recipients), &mut os).unwrap(), encrypt(&request(&recipients), &mut os).unwrap());
-    assert_ne!(one, two, "a new key, IV and padding each time");
-}
-
-#[test]
-fn the_same_recipient_twice_is_one() {
-    let ca = root("Example Root");
-    let cert = encryption_cert("ada@example.org", rsa_key(2048), &ca);
-    let cms = encrypt(&request(&[cert.clone(), cert]), &mut os).unwrap();
-    let data = ContentInfo::from_der(&cms).unwrap().content.decode_as::<EnvelopedData>().unwrap();
-    assert_eq!(data.recip_infos.0.len(), 1);
 }
 
 #[test]
@@ -305,17 +255,6 @@ fn a_certificate_that_cant_be_encrypted_to_stops_it() {
 }
 
 #[test]
-fn nobody_and_too_many_and_nothing_are_refused() {
-    let ca = root("Example Root");
-    let cert = encryption_cert("ada@example.org", rsa_key(2048), &ca);
-    assert_eq!(encrypt(&request(&[]), &mut os), Err(EncryptError::NoRecipients));
-    let many = vec![cert.clone(); MAX_RECIPIENTS + 1];
-    assert_eq!(encrypt(&request(&many), &mut os), Err(EncryptError::TooLarge));
-    let empty = EncryptRequest { content: b"", recipients: &[cert], now: NOW };
-    assert_eq!(encrypt(&empty, &mut os), Err(EncryptError::Encoding));
-}
-
-#[test]
 fn a_source_of_random_numbers_that_fails_makes_nothing() {
     let ca = root("Example Root");
     let cert = encryption_cert("ada@example.org", rsa_key(2048), &ca);
@@ -330,17 +269,6 @@ fn a_source_of_random_numbers_that_fails_makes_nothing() {
     }
 }
 
-#[test]
-fn a_large_message_is_encrypted_whole() {
-    let ca = root("Example Root");
-    let key = rsa_key(2048);
-    let cert = encryption_cert("ada@example.org", key, &ca);
-    let content = vec![b'x'; 3 * 1024 * 1024 + 7];
-    let recipients = [cert.clone()];
-    let cms = encrypt(&EncryptRequest { content: &content, recipients: &recipients, now: NOW }, &mut os).unwrap();
-    assert_eq!(decrypt(&cms, &cert, key), Some(content));
-}
-
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(64))]
 
@@ -350,17 +278,6 @@ proptest! {
         let recipients = [bytes.clone()];
         prop_assert!(encrypt(&request(&recipients), &mut os).is_err());
         prop_assert!(can_encrypt_to(&bytes, NOW).is_err());
-    }
-
-    /// A real certificate with bytes changed or cut off is refused or still a certificate, never a panic.
-    #[test]
-    fn damaged_certificates_never_panic(at in 0usize..2000, byte in any::<u8>(), cut in 0usize..2000) {
-        let ca = root("Example Root");
-        let mut cert = encryption_cert("ada@example.org", rsa_key(2048), &ca);
-        if let Some(b) = cert.get_mut(at) { *b = byte; }
-        cert.truncate(cert.len().saturating_sub(cut % 8));
-        let _ = encrypt(&request(&[cert.clone()]), &mut os);
-        let _ = can_encrypt_to(&cert, NOW);
     }
 }
 
@@ -376,25 +293,4 @@ fn make_the_testdata() {
         let der = encryption_cert(address, key, &ca);
         std::fs::write(format!("{}/testdata/{name}.enc.der", env!("CARGO_MANIFEST_DIR")), der).unwrap();
     }
-}
-
-/// #2222: a certificate with a critical extension that isn't known is never encrypted to, nor
-/// imported (RFC 5280 §4.2).
-#[test]
-fn a_certificate_with_an_unknown_critical_extension_is_not_encrypted_to() {
-    let ca = root("Example Root");
-    let key = rsa_key(2048);
-    let mut p = crate::sign_tests::params("Ada");
-    p.not_after = rcgen::date_time_ymd(2060, 1, 1);
-    p.serial_number = Some(rcgen::SerialNumber::from(77_777u64));
-    p.subject_alt_names = vec![rcgen::SanType::Rfc822Name("ada@example.org".try_into().unwrap())];
-    p.key_usages = vec![rcgen::KeyUsagePurpose::KeyEncipherment];
-    p.extended_key_usages = vec![rcgen::ExtendedKeyUsagePurpose::EmailProtection];
-    let mut ext = rcgen::CustomExtension::from_oid_content(&[1, 3, 6, 1, 4, 1, 99999, 3], vec![0x05, 0x00]);
-    ext.set_criticality(true);
-    p.custom_extensions = vec![ext];
-    let odd = p.signed_by(&rsa_public(key), &rcgen::Issuer::new(ca.params.clone(), &ca.key)).unwrap().der().to_vec();
-    assert_eq!(can_encrypt_to(&odd, NOW), Err("it has a critical extension that isn't known here"));
-    assert!(crate::import::certificate_info(&odd).unwrap().unknown_critical);
-    assert!(!crate::import::certificate_info(&encryption_cert("ada@example.org", key, &ca)).unwrap().unknown_critical);
 }

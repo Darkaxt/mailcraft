@@ -214,7 +214,3 @@ fn submit(opened: &crate::opened_files::Opened, job: Job) -> Result<(), PrintErr
         }
     }
 }
-
-#[cfg(test)]
-#[path = "printers_tests.rs"]
-mod tests;

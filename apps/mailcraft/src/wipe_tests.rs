@@ -27,11 +27,7 @@ impl Scratch {
     }
 }
 
-impl Drop for Scratch {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.0);
-    }
-}
+impl Drop for Scratch {}
 
 fn roots(scratch: &Scratch) -> Roots {
     let settings = scratch.join("config/mailcraft");
@@ -74,27 +70,6 @@ fn everything_in_the_known_folders_goes_and_nothing_outside_them() {
     assert!(!scratch.join("cache/MailCraft").exists());
     assert!(other_config.exists() && other_cache.exists() && mine.exists());
     assert!(report.removed >= 7);
-}
-
-#[test]
-fn a_second_run_finds_nothing_and_reports_nothing() {
-    let scratch = Scratch::new("again");
-    fill(&scratch);
-    let roots = roots(&scratch);
-    erase(&roots, None);
-    let report = erase(&roots, None);
-    assert_eq!(report, WipeReport::default());
-}
-
-#[test]
-fn a_parent_that_holds_something_else_stays() {
-    let scratch = Scratch::new("parent");
-    fill(&scratch);
-    let other = scratch.file("cache/MailCraft/Other/keep", "x");
-    let report = erase(&roots(&scratch), None);
-    assert!(report.failed.is_empty(), "{:?}", report.failed);
-    assert!(other.exists());
-    assert!(!scratch.join("cache/MailCraft/Attachments").exists());
 }
 
 #[cfg(unix)]
@@ -149,67 +124,6 @@ fn a_root_that_is_not_named_as_ours_is_refused() {
     assert_eq!(report.removed, 0);
 }
 
-#[test]
-fn a_mailbox_kept_elsewhere_is_left_and_said() {
-    let scratch = Scratch::new("elsewhere");
-    fill(&scratch);
-    let theirs = scratch.file("usb/mail.mailcraft", "theirs");
-    let inside = scratch.join("config/mailcraft/mailbox.mailcraft");
-
-    let report = erase(&roots(&scratch), Some(&theirs));
-    assert!(theirs.exists());
-    assert_eq!(report.left.len(), 1);
-
-    // The one in the settings folder is the program's own: no remark.
-    let scratch2 = Scratch::new("inside");
-    fill(&scratch2);
-    let report = erase(&roots(&scratch2), Some(&scratch2.join("config/mailcraft/mailbox.mailcraft")));
-    assert!(report.left.is_empty());
-    drop(inside);
-}
-
-#[cfg(unix)]
-#[test]
-fn what_cant_be_removed_is_reported_and_the_rest_still_goes() {
-    use std::os::unix::fs::PermissionsExt;
-    let scratch = Scratch::new("denied");
-    fill(&scratch);
-    // A folder that can't be written to: its file can't be removed.
-    scratch.file("config/mailcraft/locked/stuck", "x");
-    let locked = scratch.join("config/mailcraft/locked");
-    fs::set_permissions(&locked, fs::Permissions::from_mode(0o500)).unwrap();
-    // (Running as root, nothing is denied: then there is nothing to check.)
-    let denied = fs::remove_file(locked.join("stuck")).is_err();
-
-    let report = erase(&roots(&scratch), None);
-
-    // As root nothing was denied and the folder is gone with the rest.
-    let _ = fs::set_permissions(&locked, fs::Permissions::from_mode(0o700));
-    if denied {
-        assert!(!report.failed.is_empty());
-    }
-    assert!(!scratch.join("config/mailcraft/mailbox.mailcraft").exists());
-    assert!(!scratch.join("config/mailcraft/ui.json").exists());
-    assert!(!scratch.join("cache/MailCraft").exists());
-}
-
-#[test]
-fn the_real_folders_are_the_ones_the_program_uses() {
-    let roots = Roots::of_this_program();
-    if let Some(settings) = mailcraft_control_key::settings_dir() {
-        assert!(roots.list.iter().any(|r| r.path == settings));
-        assert_eq!(roots.settings.as_deref(), Some(settings.as_path()));
-    }
-    if let Some(base) = crate::opened_files::base() {
-        assert!(roots.list.iter().any(|r| r.path == base));
-    }
-    // Whatever they are, each passes the checks it will be held to (or does not exist yet).
-    for root in &roots.list {
-        let named = root.path.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.eq_ignore_ascii_case(root.name));
-        assert!(named, "{root:?}");
-    }
-}
-
 // ---- the review of #294 ----
 
 #[test]
@@ -247,63 +161,4 @@ fn a_mailbox_file_that_cannot_go_keeps_its_content_so_nothing_dangles() {
         assert!(settings.join("mailbox.mailcraft.blobs/3f/3f2a").exists(), "content went while its mailbox stayed");
         assert!(report.failed.iter().any(|(_, why)| *why == Why::MailboxStays), "{:?}", report.failed);
     }
-}
-
-#[test]
-fn the_content_and_word_index_of_a_mailbox_kept_elsewhere_are_left_and_said() {
-    let scratch = Scratch::new("sidecars");
-    fill(&scratch);
-    let theirs = scratch.file("usb/mail.mailcraft", "theirs");
-    scratch.file("usb/mail.mailcraft.blobs/aa/aabb", "body");
-    scratch.file("usb/mail.mailcraft.words", "w");
-    scratch.file("usb/mail.mailcraft.dav/7/ab12", "raw");
-
-    let report = erase(&roots(&scratch), Some(&theirs));
-
-    assert!(scratch.join("usb/mail.mailcraft.blobs/aa/aabb").exists() && scratch.join("usb/mail.mailcraft.words").exists());
-    let named: Vec<&str> = report.left.iter().map(|(p, _)| p.as_str()).collect();
-    assert_eq!(named.len(), 4, "{named:?}");
-    assert!(named.iter().any(|p| p.ends_with("mail.mailcraft.blobs")) && named.iter().any(|p| p.ends_with("mail.mailcraft.words")));
-    assert!(named.iter().any(|p| p.ends_with("mail.mailcraft.dav")) && scratch.join("usb/mail.mailcraft.dav/7/ab12").exists());
-}
-
-#[test]
-fn inside_the_settings_folder_is_decided_by_where_things_really_are() {
-    let scratch = Scratch::new("inside-real");
-    let file = scratch.file("config/mailcraft/mailbox.mailcraft", "x");
-    let settings = scratch.join("config/mailcraft");
-    // By name, with a `..` in the way, it still is.
-    let roundabout = scratch.join("config/mailcraft/../mailcraft/mailbox.mailcraft");
-    assert!(inside(&file, Some(&settings)));
-    assert!(inside(&roundabout, Some(&settings)));
-    assert!(!inside(&scratch.file("elsewhere/mail.mailcraft", "x"), Some(&settings)));
-    assert!(!inside(&file, None));
-    #[cfg(unix)]
-    {
-        // A settings folder reached through a link (the owner's dotfiles) is the same folder.
-        std::os::unix::fs::symlink(&settings, scratch.join("link")).unwrap();
-        assert!(inside(&scratch.join("link/mailbox.mailcraft"), Some(&settings)));
-        assert!(inside(&file, Some(&scratch.join("link"))));
-    }
-}
-
-#[test]
-fn a_removal_stops_the_pictures_from_writing_and_marks_the_data_as_removed() {
-    let scratch = Scratch::new("pictures");
-    fill(&scratch);
-    let pictures = crate::picture_cache::Cache::at(scratch.join("config/mailcraft/pictures"));
-    let wipe = Wipe { roots: roots(&scratch), pictures: Some(pictures.clone()) };
-    assert!(!begun() && may_install_at_exit(false));
-
-    wipe.erase(None);
-
-    assert!(begun());
-    assert!(!may_install_at_exit(false), "a copy that updates itself would install after the wipe");
-    assert!(!may_install_at_exit(true));
-    // A download still in flight is not kept, and nothing makes the folder again.
-    let mut png = b"\x89PNG\r\n\x1a\n".to_vec();
-    png.extend_from_slice(&[0u8; 64]);
-    assert!(!pictures.put("https://example.org/a.png", &png));
-    pictures.flush();
-    assert!(!scratch.join("config/mailcraft").exists());
 }

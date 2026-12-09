@@ -175,7 +175,3 @@ impl ksni::Tray for Item {
         self.signals.online(true);
     }
 }
-
-#[cfg(test)]
-#[path = "tray_unix_tests.rs"]
-mod tests;

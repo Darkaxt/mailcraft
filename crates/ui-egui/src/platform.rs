@@ -82,13 +82,6 @@ pub struct DesktopPlatform {
 }
 
 impl DesktopPlatform {
-    /// The same, waiting `patience` for an answer (tests).
-    #[cfg(test)]
-    pub(crate) fn patient(mut self, patience: Duration) -> Self {
-        self.patience = patience;
-        self
-    }
-
     /// Put `call` to the window and wait for its answer.
     fn ask(&self, call: impl FnOnce(Answer) -> Call) -> Result<(), PlatformError> {
         self.ask_guarded(None, call)

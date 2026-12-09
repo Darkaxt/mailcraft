@@ -133,7 +133,3 @@ fn open_filters(d: rfd::AsyncFileDialog, purpose: &str) -> rfd::AsyncFileDialog 
     let d = if purpose == "signatureFile" { signature_directory(d) } else { d };
     filter_list(purpose, cfg!(target_os = "macos")).into_iter().fold(d, |d, (name, exts)| d.add_filter(name, exts))
 }
-
-#[cfg(test)]
-#[path = "file_dialogs_tests.rs"]
-mod file_dialogs_tests;

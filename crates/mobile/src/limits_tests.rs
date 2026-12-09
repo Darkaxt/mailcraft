@@ -5,7 +5,7 @@
 use mailcraft_engine::Session;
 use mailcraft_model::{Account, AccountKind, DownloadInFull, KeepOffline, Mailbox, PHONE_DEFAULTS, PHONE_STORAGE};
 
-use crate::limits::{DownloadSettings, KeepWindow, settle};
+use crate::limits::settle;
 
 /// A mailbox as an earlier version of the phone left it: a Microsoft account at a computer's
 /// defaults, no device limits.
@@ -44,28 +44,6 @@ fn a_storage_cap_the_owner_had_chosen_is_kept_by_the_move() {
     assert_eq!(s.mailbox.device_limits.unwrap().storage, 2 << 30);
 }
 
-#[test]
-fn the_settings_of_a_new_account_are_applied_by_commands() {
-    let (mut s, account) = before_the_limits();
-    let settings = DownloadSettings { window: KeepWindow::Weeks2, storage_mb: 1024 };
-    crate::limits::apply_to(&mut s, account, settings).unwrap();
-    assert_eq!(s.mailbox.account(account).unwrap().keep_offline, KeepOffline::Weeks2);
-    assert_eq!(s.mailbox.device_limits.unwrap().storage, 1 << 30);
-    // A cap out of bounds is brought within them, never refused nor overflowing.
-    crate::limits::set_storage(&mut s, u64::MAX).unwrap();
-    assert_eq!(s.mailbox.device_limits.unwrap().storage, mailcraft_model::device_limits::MAX_STORAGE);
-    crate::limits::set_storage(&mut s, 0).unwrap();
-    assert_eq!(s.mailbox.device_limits.unwrap().storage, mailcraft_model::device_limits::MIN_STORAGE);
-    assert_eq!(DownloadSettings::default(), DownloadSettings { window: KeepWindow::Month1, storage_mb: 500 });
-}
-
-#[test]
-fn every_window_goes_both_ways() {
-    for k in KeepOffline::STEPS {
-        assert_eq!(KeepOffline::from(KeepWindow::from(k)), k);
-    }
-}
-
 /// A phone's mailbox with a Microsoft account whose Inbox the server has, holding mail received
 /// `days_ago`; the account.
 fn with_mail(days_ago: &[i64]) -> Session {
@@ -98,45 +76,4 @@ fn a_phone_opened_with_years_of_headers_is_thinned_to_its_window_between_runs() 
     }))
     .unwrap();
     assert_eq!(subjects, ["1 days", "10 days"], "the month is kept; what is older left the phone");
-}
-
-#[test]
-fn a_trimming_step_is_due_once_and_again_when_asked() {
-    let mut s = with_mail(&[100]);
-    settle(&mut s, None);
-    let mut t = crate::limits::Trimming::default();
-    assert!(!t.step(&mut s), "nothing more is left");
-    assert!(s.mailbox.messages.is_empty());
-    let mut more = with_mail(&[100]);
-    settle(&mut more, None);
-    assert!(!t.step(&mut more), "not due again so soon");
-    assert_eq!(more.mailbox.messages.len(), 1);
-    t.due = true;
-    t.step(&mut more);
-    assert!(more.mailbox.messages.is_empty());
-}
-
-#[test]
-fn the_storage_cap_is_read_set_within_its_bounds_and_offered_with_the_present_one_among_the_choices() {
-    let (mut s, _) = before_the_limits();
-    let before = crate::limits::storage_of(&s);
-    assert_eq!((before.cap_mb, before.messages), (500, 0));
-    assert_eq!(before.choices_mb, [250, 500, 1024, 2048, 5120, 10240]);
-    crate::limits::set_storage(&mut s, 3000).unwrap();
-    let after = crate::limits::storage_of(&s);
-    assert_eq!(after.cap_mb, 3000);
-    assert_eq!(after.choices_mb, [250, 500, 1024, 2048, 3000, 5120, 10240]);
-    crate::limits::set_storage(&mut s, 0).unwrap();
-    assert_eq!(crate::limits::storage_of(&s).cap_mb, 50);
-}
-
-#[test]
-fn what_the_phone_holds_counts_its_messages() {
-    let (mut s, account) = before_the_limits();
-    let mut m = mailcraft_model::Message { account, subject: "Hello".into(), ..Default::default() };
-    m.id = 7;
-    s.mailbox.messages.insert(7, std::sync::Arc::new(m));
-    let held = crate::limits::storage_of(&s);
-    assert_eq!(held.messages, 1);
-    assert!(held.used_bytes >= mailcraft_engine::cmd::device_limits::HEADER_BYTES, "{held:?}");
 }

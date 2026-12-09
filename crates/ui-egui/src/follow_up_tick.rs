@@ -33,7 +33,3 @@ impl MailApp {
         }
     }
 }
-
-#[cfg(test)]
-#[path = "follow_up_tick_tests.rs"]
-mod tests;

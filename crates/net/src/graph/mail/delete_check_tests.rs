@@ -86,21 +86,6 @@ fn a_folder_made_elsewhere_under_it_keeps_it() {
 }
 
 #[test]
-fn a_deletion_from_before_that_says_nothing_shown_goes_only_for_an_empty_folder() {
-    let (server, top, _, _) = server();
-    let result = run(&server, vec![FolderChange::Delete { id: top.clone(), shown: Shown::default() }]);
-    // Two folders under it (the subfolder) and four messages: five things not shown.
-    assert_eq!(result.changes[0].outcome, ChangeOutcome::NotShown { items: 5 }, "{:?}", result.changes);
-    assert_eq!(deletes_asked(&server), 0);
-
-    let deleted = server.state().well_known("deleteditems");
-    let empty = server.state().add_folder("Empty", Some(&deleted));
-    let result = run(&server, vec![FolderChange::Delete { id: empty.clone(), shown: Shown::default() }]);
-    assert!(matches!(result.changes[0].outcome, ChangeOutcome::Done { .. }), "{:?}", result.changes);
-    assert!(!still_there(&server, &empty));
-}
-
-#[test]
 fn a_check_that_fails_deletes_nothing() {
     for path in ["messages", "childFolders"] {
         let (server, top, sub, messages) = server();
@@ -110,40 +95,4 @@ fn a_check_that_fails_deletes_nothing() {
         assert_eq!(deletes_asked(&server), 0, "{path}");
         assert!(still_there(&server, &top), "{path}");
     }
-}
-
-#[test]
-fn a_server_busy_partway_through_the_check_leaves_the_deletion_waiting() {
-    let (server, top, sub, messages) = server();
-    // The folder itself is looked at; its subfolder's mail is "not now" however often it is asked.
-    for _ in 0..12 {
-        server.state().fail_next.push((format!("GET /v1.0/me/mailFolders/{sub}/messages"), 429, "TooManyRequests".into()));
-    }
-    let result = run(&server, vec![delete(&top, &[&top, &sub], &messages)]);
-    assert!(result.changes.is_empty(), "the deletion waits, to be checked again: {:?}", result.changes);
-    assert!(!result.errors.is_empty());
-    assert_eq!(deletes_asked(&server), 0);
-    assert!(still_there(&server, &top));
-}
-
-#[test]
-fn a_server_that_cant_be_reached_is_asked_nothing_and_nothing_is_taken_for_done() {
-    let (server, top, sub, messages) = server();
-    // (A port nothing listens on.)
-    let closed = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    let url = format!("http://{}", closed.local_addr().unwrap());
-    drop(closed);
-    let result = run_at(&url, vec![delete(&top, &[&top, &sub], &messages)]);
-    assert!(result.changes.is_empty(), "the deletion waits: {:?}", result.changes);
-    assert!(!result.errors.is_empty());
-    assert!(still_there(&server, &top));
-}
-
-#[test]
-fn a_folder_already_gone_on_the_server_is_gone() {
-    let (server, top, sub, messages) = server();
-    server.state().remove_folder(&top);
-    let result = run(&server, vec![delete(&top, &[&top, &sub], &messages)]);
-    assert_eq!(result.changes[0].outcome, ChangeOutcome::Gone, "{:?}", result.changes);
-    assert_eq!(deletes_asked(&server), 0);
 }

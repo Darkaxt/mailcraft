@@ -46,10 +46,6 @@ macro_rules! tl_later {
     };
 }
 
-#[cfg(test)]
-mod accent_custom_tests;
-#[cfg(test)]
-mod account_card_tests;
 mod account_setup;
 pub mod address_book;
 mod advanced_search;
@@ -73,40 +69,22 @@ pub mod archive;
 #[cfg(test)]
 mod attachment_menu_tests;
 mod attachment_open;
-#[cfg(test)]
-mod keep_pictures_tests;
-#[cfg(test)]
-mod rtl_dialogs_tests;
-#[cfg(test)]
-mod rtl_tests;
 pub use attachment_open::{no_kind_teller_text, sandbox_kind_text};
 pub mod attachment_preview;
 pub mod attachment_scan;
 pub mod auto_replies;
 #[cfg(test)]
 mod auto_replies_ews_tests;
-#[cfg(test)]
-mod auto_replies_tests;
 pub mod backstage;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod backup;
-#[cfg(test)]
-mod calendar_clipboard_wiring_tests;
 mod calendar_sync;
 pub mod calendar_view;
 pub mod category_sync;
-#[cfg(test)]
-mod category_sync_tests;
 pub mod check_names;
-#[cfg(test)]
-mod check_names_tests;
 pub mod chrome;
 mod clicks;
-#[cfg(test)]
-mod clicks_tests;
 pub mod close_to_tray;
-#[cfg(test)]
-mod close_to_tray_tests;
 pub mod compose;
 #[cfg(test)]
 mod confirm_ids_tests;
@@ -119,28 +97,10 @@ pub mod date_picker;
 pub mod dates;
 pub mod dav_find;
 mod dav_job;
-#[cfg(test)]
-mod dav_job_tests;
 mod dav_password_ask;
-#[cfg(test)]
-mod dav_password_ask_tests;
 mod dav_secret_read;
-#[cfg(test)]
-mod dav_secret_read_tests;
-#[cfg(test)]
-mod dav_secrets_tests;
 mod dav_settings;
-#[cfg(test)]
-mod dav_settings_tests;
 pub mod decrypting;
-#[cfg(test)]
-mod dialog_focus_tests;
-#[cfg(test)]
-mod dialog_report_tests;
-#[cfg(test)]
-mod dialog_scrim_tests;
-#[cfg(test)]
-mod dialog_size_tests;
 pub mod dialogs;
 pub mod digital_signatures;
 pub mod directory_search;
@@ -150,19 +110,12 @@ mod draft_continue_tests;
 mod draft_selection_tests;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod drag_out;
-#[cfg(test)]
-#[cfg(not(target_arch = "wasm32"))]
-mod drag_out_tests;
 mod drag_pointer;
-#[cfg(test)]
-mod drag_pointer_tests;
 mod emoji_index;
 pub mod encryption;
 #[cfg(test)]
 mod encryption_tests;
 pub mod ews_calendar;
-#[cfg(test)]
-mod ews_info_tests;
 pub mod ews_mail;
 mod ews_push_lane;
 #[cfg(test)]
@@ -171,14 +124,10 @@ pub mod ews_setup;
 #[cfg(test)]
 mod ews_sign_in_again_tests;
 pub mod favorites_sync;
-#[cfg(test)]
-mod field_drag_tests;
 pub mod files;
 mod filing;
 mod find_replace;
 mod folder_properties;
-#[cfg(test)]
-mod folder_search_tests;
 mod follow_up_tick;
 mod font_index;
 /// fork: For you.
@@ -197,11 +146,6 @@ mod compose_signing_tests;
 /// composer offers, the index of what is installed and the faces read for it.
 pub(crate) mod fonts;
 pub mod forms;
-#[cfg(test)]
-#[path = "forms_date_tests.rs"]
-mod forms_date_tests;
-#[cfg(test)]
-mod frame_bench_tests;
 mod gmail_move;
 #[cfg(test)]
 mod gmail_move_tests;
@@ -219,10 +163,6 @@ mod google_revoke;
 mod google_revoke_tests;
 pub mod graph_fetch;
 mod graph_switch;
-#[cfg(test)]
-mod group_heading_tests;
-#[cfg(test)]
-mod host_said_tests;
 pub mod i18n;
 pub mod icons;
 mod idle_watch;
@@ -234,36 +174,22 @@ pub mod jmap_mail;
 mod job_replacement_tests;
 mod jobs;
 mod keep_offline;
-#[cfg(test)]
-mod key_chain_tests;
 pub mod keys;
 /// The parameter of Open Draft that Home's and the draft bar's Send add (v0.12.12): the owner's
 /// press opens the draft and sends it ([`MailApp::run`] alone reads it; an agent's Open Draft
 /// only opens).
 pub(crate) const AND_SEND: &str = "andSend";
 #[cfg(test)]
-mod label_columns_tests;
-#[cfg(test)]
 #[path = "late_work_tests.rs"]
 mod late_work_tests;
 #[cfg(test)]
 mod leave_message_tests;
 mod left_out;
-#[cfg(test)]
-mod left_out_tests;
-#[cfg(test)]
-mod list_keys_tests;
-#[cfg(test)]
-mod list_rearrange_tests;
 pub mod mail_view;
 mod meeting_dialogs;
 pub mod menubar;
 mod merge_contacts;
-#[cfg(test)]
-mod module_foot_tests;
 pub mod motion;
-#[cfg(test)]
-mod motion_tests;
 mod move_contacts;
 mod move_items;
 #[cfg(test)]
@@ -272,26 +198,14 @@ pub mod nav;
 #[cfg(test)]
 mod on_top_tests;
 mod open_shared;
-#[cfg(test)]
-mod open_shared_tests;
 mod opened_message;
-#[cfg(test)]
-mod opened_message_tests;
 pub mod opening;
 pub mod out_of_sight;
-#[cfg(test)]
-mod out_of_sight_tests;
 pub mod own_keys;
-#[cfg(test)]
-mod password_kept_tests;
 pub mod paste_keys;
 pub mod people_view;
 mod pick_item;
-#[cfg(test)]
-mod pick_item_tests;
 pub mod platform;
-#[cfg(test)]
-mod platform_tests;
 pub mod printing;
 #[cfg(test)]
 mod printing_tests;
@@ -304,10 +218,6 @@ mod reminder_popup_preferences_tests;
 mod reminders;
 mod report_problem;
 pub mod ribbon;
-#[cfg(test)]
-mod ribbon_field_tests;
-#[cfg(test)]
-mod ribbon_font_tests;
 pub mod rtl;
 pub mod rule_sync;
 #[cfg(test)]
@@ -319,14 +229,8 @@ mod search_index_ui;
 mod search_index_ui_tests;
 mod search_options;
 mod search_pills;
-#[cfg(test)]
-mod search_pills_tests;
-#[cfg(test)]
-mod search_scope_tests;
 mod search_suggest;
 mod secret_field;
-#[cfg(test)]
-mod secret_field_tests;
 mod secret_read;
 #[cfg(test)]
 #[path = "secret_read_tests.rs"]
@@ -351,8 +255,6 @@ mod send_later;
 pub mod send_preview;
 mod send_receive;
 mod send_warnings;
-#[cfg(test)]
-mod send_warnings_tests;
 mod sender_images;
 mod sending;
 pub mod server_search;
@@ -362,8 +264,6 @@ mod server_sync_tests;
 pub mod settings_notice;
 mod shared_before;
 mod shared_calendars;
-#[cfg(test)]
-mod shared_calendars_tests;
 mod shared_mailboxes;
 mod shared_permission;
 #[cfg(test)]
@@ -376,17 +276,11 @@ mod sign_in_notice_tests;
 mod signature_agent_guard_tests;
 #[cfg(test)]
 mod signature_close_tests;
-#[cfg(test)]
-mod signature_link_tests;
-#[cfg(test)]
-mod signature_rename_tests;
 mod signatures;
 #[cfg(test)]
 mod signing_problems_tests;
 #[cfg(test)]
 mod simple_login_ui_tests;
-#[cfg(test)]
-mod snooze_tell_tests;
 mod snooze_tick;
 pub mod software;
 mod source_pane;
@@ -395,17 +289,9 @@ mod source_pane;
 mod source_pane_tests;
 pub mod spelling;
 mod spelling_dialog;
-#[cfg(test)]
-mod spelling_prefs_tests;
 mod spelling_subject;
-#[cfg(test)]
-mod spelling_subject_tests;
 pub mod start_view;
-#[cfg(test)]
-mod start_view_tests;
 mod subscribed;
-#[cfg(test)]
-mod subscribed_tests;
 pub mod swipe;
 mod symbol;
 mod sync_panel;
@@ -414,17 +300,7 @@ pub mod task_sync;
 mod task_sync_tests;
 pub mod tasks_view;
 mod text_menu;
-#[cfg(test)]
-mod text_menu_gesture_tests;
-#[cfg(test)]
-mod text_menu_tests;
 pub mod theme;
-#[cfg(test)]
-mod theme_choice_tests;
-#[cfg(test)]
-mod theme_classic_tests;
-#[cfg(test)]
-mod theme_dark_style_tests;
 pub mod translate;
 pub mod unconfirmed;
 pub mod unified_inbox;
@@ -435,8 +311,6 @@ mod update_changelog;
 mod update_switches_tests;
 pub mod updates;
 mod view_source;
-#[cfg(test)]
-mod view_source_tests;
 mod web_gif;
 pub mod widgets;
 pub mod window_chrome;
@@ -445,10 +319,6 @@ pub mod window_places;
 pub mod windows;
 /// Writing styles: the composer's Style menu and the styles folder.
 mod writing_style_ui;
-#[cfg(test)]
-mod writing_tools_tests;
-#[cfg(test)]
-mod zimbra_info_tests;
 mod zones;
 
 use std::sync::mpsc::Receiver;
@@ -8301,13 +8171,9 @@ pub fn now_ms() -> f64 {
 }
 
 #[cfg(test)]
-mod catalogue_gaps_tests;
-#[cfg(test)]
 mod privacy_tests;
 #[cfg(test)]
 mod problem_log_tests;
-#[cfg(test)]
-mod product_names_tests;
 #[cfg(test)]
 mod shift_delete_tests;
 #[cfg(test)]

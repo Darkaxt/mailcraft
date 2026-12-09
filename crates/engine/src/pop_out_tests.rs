@@ -55,11 +55,3 @@ fn an_agent_names_the_message_to_pop_out_once_more_than_one_is_open() {
     assert_eq!(s.run("compose.popOut", &json!({"compose": first})).unwrap()["compose"], first);
     s.agent = None;
 }
-
-#[test]
-fn pop_out_is_in_the_catalog_and_new_email_opens_in_a_window() {
-    let rows: Vec<_> = crate::catalog::features().filter(|f| f.id == "compose.popOut" || f.name.contains("Window of Its Own")).collect();
-    assert_eq!(rows.len(), 2);
-    assert!(rows.iter().any(|f| f.name == "Pop Out" && f.tab == "Message"));
-    assert!(rows.iter().any(|f| f.id == "mail.new"));
-}

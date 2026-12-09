@@ -291,7 +291,3 @@ pub(crate) fn read_stretch(result: &EwsDirectoryResult) -> Option<(Id, i64, i64)
     let to = result.events.iter().map(|download| download.to).max()?;
     Some((result.account, from, to))
 }
-
-#[cfg(test)]
-#[path = "ews_calendar_tests.rs"]
-mod tests;

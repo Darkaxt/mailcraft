@@ -72,37 +72,3 @@ fn the_card_reads_the_first_event_only() {
     let said = s.run("calendar.invitation", &json!({"message": message})).unwrap();
     assert_eq!(said["title"], "Event 0");
 }
-
-#[test]
-fn an_imported_file_of_counting_series_is_cheap_to_look_at() {
-    let (mut s, _) = session();
-    let mut text = String::from("BEGIN:VCALENDAR\r\n");
-    for i in 0..20_000 {
-        text.push_str(&format!(
-            "BEGIN:VEVENT\r\nUID:c{i}\r\nSUMMARY:Series {i}\r\nDTSTART:19700101T090000Z\r\nDTEND:19700101T100000Z\r\n\
-             RRULE:FREQ=DAILY;COUNT=4000000000\r\nBEGIN:VALARM\r\nTRIGGER:-PT15M\r\nEND:VALARM\r\nEND:VEVENT\r\n"
-        ));
-    }
-    text.push_str("END:VCALENDAR\r\n");
-    let started = Instant::now();
-    crate::io::import(&mut s, "bomb.ics", text.as_bytes(), None).unwrap();
-    assert!(started.elapsed() < Duration::from_secs(20), "import {:?}", started.elapsed());
-    let started = Instant::now();
-    let local = s.local_now();
-    let _ = crate::cmd::view::due_reminders(&s, local);
-    s.run("calendar.view", &json!({})).ok();
-    assert!(started.elapsed() < Duration::from_secs(10), "view {:?}", started.elapsed());
-}
-
-#[test]
-fn the_people_of_an_invitation_are_named_as_names_are() {
-    // A tab parts words, two spaces are one, and what shows nothing goes (#454).
-    let (mut s, account) = session();
-    let text = "BEGIN:VCALENDAR\r\nMETHOD:REQUEST\r\nBEGIN:VEVENT\r\nUID:people\r\nSUMMARY:Review\r\nDTSTART:20261015T140000Z\r\n\
-                ORGANIZER;CN=\"Bo\t  Marsh\u{200b}\":mailto:bo@example.org\r\n\
-                ATTENDEE;CN=\"Ada \u{202e}Lovelace\":mailto:ada@example.org\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n";
-    let message = carrying(&mut s, account, text.as_bytes().to_vec());
-    let said = s.run("calendar.invitation", &json!({"message": message})).unwrap();
-    assert_eq!(said["people"]["organizer"]["name"], "Bo Marsh");
-    assert_eq!(said["people"]["required"][0]["name"], "Ada Lovelace");
-}

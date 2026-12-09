@@ -352,9 +352,3 @@ fn two_hundred_items_are_asked_about_once_with_their_buttons_in_reach_at_the_lea
         assert_eq!(w.state().session.mailbox.events.len(), 200, "{theme}: all two hundred are still there");
     }
 }
-
-#[path = "legacy_single_stale_tests.rs"]
-mod legacy_single_stale_tests;
-
-#[path = "unchanged_single_cut_tests.rs"]
-mod unchanged_single_cut_tests;

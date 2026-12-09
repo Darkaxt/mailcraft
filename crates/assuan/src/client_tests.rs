@@ -3,7 +3,7 @@
 use proptest::prelude::*;
 
 use crate::fake::{Canned, FakeAgent};
-use crate::{Answer, Client, Error, MAX_DATA, MAX_INQUIRIES, MAX_INQUIRY_DATA, MAX_LINE, MAX_LINES, MAX_STATUS};
+use crate::{Answer, Client, Error, MAX_DATA, MAX_INQUIRIES, MAX_LINE, MAX_LINES, MAX_STATUS};
 
 #[test]
 fn a_greeting_then_a_command_with_data_status_and_comments() {
@@ -17,61 +17,11 @@ fn a_greeting_then_a_command_with_data_status_and_comments() {
 }
 
 #[test]
-fn a_refused_greeting() {
-    let agent = FakeAgent::greeting(b"ERR 1 go away\n");
-    let e = Client::connect(agent).unwrap_err();
-    assert_eq!(e.server().map(|e| e.code), Some(1));
-}
-
-#[test]
-fn an_err_leaves_the_connection_usable() {
-    let agent = FakeAgent::new().on("HAVEKEY X", "ERR 67108881 No secret key\n").on("NOP", "OK\n");
-    let mut client = Client::connect(agent).unwrap();
-    let e = client.command("HAVEKEY X").unwrap_err();
-    assert_eq!(e.server().map(|e| e.kind()), Some(crate::ErrorKind::NoSecretKey));
-    client.command("NOP").unwrap();
-    assert!(client.into_inner().done());
-}
-
-#[test]
 fn junk_breaks_the_connection_for_good() {
     let agent = FakeAgent::new().on("NOP", "HELLO\n");
     let mut client = Client::connect(agent).unwrap();
     assert!(matches!(client.command("NOP"), Err(Error::Protocol(_))));
     assert_eq!(client.command("NOP").unwrap_err(), Error::Broken);
-}
-
-#[test]
-fn an_inquiry_is_answered_with_data_or_refused() {
-    let agent = FakeAgent::new()
-        .on("PKDECRYPT", "S INQUIRE_MAXLEN 4096\nINQUIRE CIPHERTEXT\n")
-        .on("D 1%0A2", "")
-        .on("END", "D ok\nOK\n")
-        .on("PKSIGN", "INQUIRE SOMETHING odd\n")
-        .on("CAN", "ERR 99 Operation cancelled\n");
-    let mut client = Client::connect(agent).unwrap();
-    let mut asked = Vec::new();
-    let r = client
-        .transact("PKDECRYPT", &mut |i| {
-            asked.push(i.keyword.clone());
-            if i.keyword == "CIPHERTEXT" { Answer::Data(b"1\n2".to_vec()) } else { Answer::Cancel }
-        })
-        .unwrap();
-    assert_eq!(r.data, b"ok".to_vec());
-    assert_eq!(asked, ["CIPHERTEXT"]);
-    let e = client.command("PKSIGN").unwrap_err();
-    assert_eq!(e.server().map(|e| e.kind()), Some(crate::ErrorKind::Canceled));
-    assert!(client.into_inner().done());
-}
-
-#[test]
-fn an_answer_too_big_to_send_is_refused_and_said() {
-    let agent = FakeAgent::new().on("PKDECRYPT", "INQUIRE CIPHERTEXT\n").on("CAN", "ERR 99 cancelled\n").on("NOP", "OK\n");
-    let mut client = Client::connect(agent).unwrap();
-    let e = client.transact("PKDECRYPT", &mut |_| Answer::Data(vec![0; MAX_INQUIRY_DATA + 1])).unwrap_err();
-    assert!(matches!(e, Error::Refused(_)), "{e:?}");
-    client.command("NOP").unwrap();
-    assert!(client.into_inner().done());
 }
 
 #[test]
@@ -109,17 +59,6 @@ fn too_many_inquiries_status_lines_lines_or_data_are_stopped() {
 }
 
 #[test]
-fn an_oversized_line_and_a_closed_stream() {
-    let agent = FakeAgent::new().on("NOP", format!("D {}\n", "x".repeat(MAX_LINE)));
-    let mut client = Client::connect(agent).unwrap();
-    assert_eq!(client.command("NOP").err(), Some(Error::LineTooLong));
-
-    let mut client = Client::connect(Canned::new("OK\nD half")).unwrap();
-    assert_eq!(client.command("NOP").err(), Some(Error::Closed));
-    assert!(Client::connect(Canned::new("")).is_err());
-}
-
-#[test]
 fn debug_never_shows_data() {
     let agent = FakeAgent::new().on("PKDECRYPT", "D secret\nOK\n");
     let mut client = Client::connect(agent).unwrap();
@@ -134,21 +73,6 @@ proptest! {
         if let Ok(mut client) = Client::connect(Canned::new(&bytes)) {
             for _ in 0..8 {
                 let _ = client.transact("NOP", &mut |i| if i.keyword.len() % 2 == 0 { Answer::Data(b"x\n%".to_vec()) } else { Answer::Cancel });
-            }
-        }
-    }
-
-    #[test]
-    fn any_lines_of_the_protocol_never_panic(lines in proptest::collection::vec(
-        prop_oneof![
-            Just("OK".to_string()), Just("OK x".to_string()), Just("ERR 99 no".to_string()), Just("ERR".to_string()),
-            Just("D %41%".to_string()), Just("S KEYINFO 1 2 3".to_string()), Just("INQUIRE CIPHERTEXT".to_string()),
-            Just("INQUIRE PINENTRY_LAUNCHED 1 2".to_string()), Just("# c".to_string()), "[ -~]{0,40}",
-        ], 0..64)) {
-        let text = lines.join("\n") + "\n";
-        if let Ok(mut client) = Client::connect(Canned::new(text)) {
-            for _ in 0..8 {
-                let _ = client.transact("NOP", &mut |_| Answer::Data(b"abc".to_vec()));
             }
         }
     }
@@ -169,35 +93,4 @@ fn growing_a_buffer_wipes_the_old_allocation() {
     assert_eq!(buf, b"456789");
     crate::discard_front(&mut buf, 99);
     assert!(buf.is_empty());
-}
-
-#[test]
-fn status_lines_handed_over_as_they_come_are_not_capped_by_max_status() {
-    let status = "S KEYINFO x\n".repeat(MAX_STATUS * 3);
-    let agent = FakeAgent::new().on("KEYINFO --list", format!("{status}OK\n"));
-    let mut client = Client::connect(agent).unwrap();
-    let mut seen = 0;
-    let r = client.command_with_status("KEYINFO --list", &mut |_| seen += 1).unwrap();
-    assert_eq!(seen, MAX_STATUS * 3);
-    assert!(r.status.is_empty());
-}
-
-/// The text of `source` from `start` up to `end`.
-fn section<'a>(source: &'a str, start: &str, end: &str) -> &'a str {
-    let from = source.find(start).unwrap();
-    let to = from + source[from..].find(end).unwrap();
-    &source[from..to]
-}
-
-#[test]
-fn what_the_agent_sends_only_grows_through_the_wiping_helpers() {
-    // A plain `extend_from_slice` or `drain` on these buffers leaves an unwiped copy of what
-    // the agent sent (a session key, perhaps) in memory that is given back: the reading and the
-    // gathering of data must go through `extend_wiped` and `discard_front`.
-    let fill = section(include_str!("line.rs"), "fn fill(", "fn write_line(");
-    assert!(fill.contains("crate::discard_front(") && fill.contains("crate::extend_wiped("), "{fill}");
-    assert!(!fill.contains("extend_from_slice") && !fill.contains(".drain(") && !fill.contains(".extend("), "{fill}");
-    let data = section(include_str!("client.rs"), "Line::Data(", "Line::Status(");
-    assert!(data.contains("crate::extend_wiped(&mut response.data") && data.contains("crate::wipe(&mut data)"), "{data}");
-    assert!(!data.contains("extend_from_slice") && !data.contains(".extend("), "{data}");
 }

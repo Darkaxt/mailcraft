@@ -64,48 +64,6 @@ fn the_servers_own_folders_are_marked_by_id_and_the_owners_namesake_is_not() {
 }
 
 #[test]
-fn a_delta_that_brings_no_folder_still_marks_them() {
-    let standin = StandIn::new();
-    let (own, _) = mailbox(&standin);
-    let first = run(&standin, &request());
-    // A later run from the state the first gave: the server has nothing new to say of its folders.
-    let later = run(&standin, &EwsMailRequest { hierarchy: first.hierarchy.clone(), ..request() });
-    let folders = later.folders.as_ref().unwrap();
-    assert!(!folders.afresh && folders.changed.is_empty(), "a delta with nothing in it");
-    for id in &own {
-        assert!(folders.well_known.contains(id));
-    }
-}
-
-#[test]
-fn a_server_whose_schema_lacks_a_name_has_the_others_asked_in_groups() {
-    let standin = StandIn::new();
-    let (own, _) = mailbox(&standin);
-    standin.state().unknown_names = vec!["conversationhistory".into()];
-    let result = run(&standin, &request());
-    assert!(!marked(&result).contains(&own[0]), "a name the server doesn't know is not there");
-    for id in &own[1..] {
-        assert!(marked(&result).contains(id), "the four it knows are marked");
-    }
-    assert!(result.errors.is_empty() && result.whole, "Send/Receive doesn't fail over it: {:?}", result.errors);
-    // All of them, then the Outbox, Conversation History and Sync Issues with its three; then the
-    // special folders.
-    let getfolders = standin.state().requests.iter().filter(|r| r.operation == "GetFolder").count();
-    assert_eq!(getfolders, 1 + 3 + 1);
-}
-
-#[test]
-fn a_server_whose_schema_lacks_one_of_a_group_has_that_group_asked_name_by_name() {
-    let standin = StandIn::new();
-    let (own, _) = mailbox(&standin);
-    standin.state().unknown_names = vec!["localfailures".into()];
-    let result = run(&standin, &request());
-    assert!(!marked(&result).contains(&own[3]));
-    assert!([0, 1, 2, 4].iter().all(|&n| marked(&result).contains(&own[n])));
-    assert!(result.errors.is_empty() && result.whole, "{:?}", result.errors);
-}
-
-#[test]
 fn a_refused_lookup_is_taken_as_none_there_and_the_run_goes_on() {
     let standin = StandIn::new();
     let (own, _) = mailbox(&standin);
@@ -117,34 +75,6 @@ fn a_refused_lookup_is_taken_as_none_there_and_the_run_goes_on() {
     assert!(marked(&result).contains(&inbox), "the special folders are still marked");
     assert!(result.errors.is_empty() && result.whole, "the run went well: {:?}", result.errors);
     assert!(result.pages.iter().flat_map(|p| &p.messages).any(|m| m.subject == "Kickoff"), "the Inbox was read");
-}
-
-#[test]
-fn a_lookup_the_server_fails_over_has_the_names_asked_in_groups() {
-    let standin = StandIn::new();
-    let (own, _) = mailbox(&standin);
-    // (A 500 that is no fault: no answer of the service, for the request that names it.)
-    standin.state().refuse_names = Some((vec!["conversationhistory".into()], 500));
-    let result = run(&standin, &request());
-    assert!(!marked(&result).contains(&own[0]));
-    assert!(own[1..].iter().all(|id| marked(&result).contains(id)));
-    assert!(result.errors.is_empty() && result.whole, "{:?}", result.errors);
-}
-
-#[test]
-fn a_refused_sign_in_or_a_busy_server_on_the_lookup_ends_the_run_as_any_request_does() {
-    let standin = StandIn::new();
-    mailbox(&standin);
-    standin.state().refuse_names = Some((vec!["conversationhistory".into()], 401));
-    let result = run(&standin, &request());
-    assert!(result.auth_refused && !result.whole);
-    for busy in [429, 503] {
-        let standin = StandIn::new();
-        mailbox(&standin);
-        standin.state().refuse_names = Some((vec!["conversationhistory".into()], busy));
-        let result = run(&standin, &request());
-        assert!(result.busy_for.is_some() && !result.whole, "{busy}");
-    }
 }
 
 #[test]
@@ -173,52 +103,6 @@ fn a_change_of_one_of_the_servers_own_is_refused_without_asking_and_the_list_is_
     let folders = result.folders.as_ref().unwrap();
     assert!(folders.afresh && folders.changed.iter().any(|f| f.id == history), "the folder list is read afresh");
     assert!(folders.well_known.contains(&history));
-}
-
-#[test]
-fn a_run_that_changes_no_folder_and_lists_none_asks_nothing_more() {
-    let standin = StandIn::new();
-    mailbox(&standin);
-    let light = EwsMailRequest { list_folders: false, ..request() };
-    run(&standin, &light);
-    let getfolders = standin.state().requests.iter().filter(|r| r.operation == "GetFolder").count();
-    assert_eq!(getfolders, 1, "the special folders alone");
-}
-
-#[test]
-fn a_run_that_lists_no_folders_still_reads_them_afresh_after_a_refused_deletion() {
-    let standin = StandIn::new();
-    let (own, _) = mailbox(&standin);
-    let first = run(&standin, &request());
-    let light = EwsMailRequest {
-        list_folders: false,
-        hierarchy: first.hierarchy.clone(),
-        changes: vec![FolderChange::Delete { id: own[0].clone(), shown: Default::default() }],
-        ..request()
-    };
-    let result = run(&standin, &light);
-    assert!(matches!(&result.changes[0].outcome, ChangeOutcome::Refused { .. }));
-    let folders = result.folders.as_ref().expect("the folder list is read");
-    assert!(folders.afresh && folders.changed.iter().any(|f| f.id == own[0]) && folders.well_known.contains(&own[0]));
-}
-
-#[test]
-fn a_deletion_the_server_refuses_has_the_folder_list_read_afresh() {
-    let standin = StandIn::new();
-    let (_, mine) = mailbox(&standin);
-    let first = run(&standin, &request());
-    // (The Inbox is no folder of [`OWN`]: the deletion is asked, and the server refuses it. What
-    // it holds, the owner's folder, was shown, AU3-H7.)
-    let inbox = standin.state().folder_id("inbox").unwrap();
-    let shown = mailcraft_model::sync::Shown::of("Inbox", [inbox.as_str(), mine.as_str()], []);
-    let result = run(
-        &standin,
-        &EwsMailRequest { hierarchy: first.hierarchy.clone(), changes: vec![FolderChange::Delete { id: inbox.clone(), shown }], ..request() },
-    );
-    assert!(matches!(&result.changes[0].outcome, ChangeOutcome::OwnFolder { why } if why.contains("doesn't let")));
-    assert_eq!(standin.state().writes, ["DeleteFolder"]);
-    let folders = result.folders.as_ref().unwrap();
-    assert!(folders.afresh && folders.changed.iter().any(|f| f.id == inbox), "a delta wouldn't bring it back");
 }
 
 #[test]

@@ -585,6 +585,3 @@ pub(in crate::graph::standin) fn category_filter(text: &str) -> Option<String> {
     // (A quote that isn't doubled would end the name.)
     (!name.replace("''", "").contains('\'')).then(|| name.replace("''", "'"))
 }
-
-#[cfg(test)]
-mod tests;

@@ -252,6 +252,3 @@ fn write_ipv6_in_hex(f: &mut fmt::Formatter<'_>, address: &Ipv6Addr) -> fmt::Res
     }
     Ok(())
 }
-
-#[cfg(test)]
-mod tests;

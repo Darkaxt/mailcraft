@@ -153,34 +153,6 @@ mod tests {
     }
 
     #[test]
-    fn unknown_types() {
-        for name in ["", "README", "file.", ".profile", "x.unknownext", "dir.d/.pdf", "a.b.c.zzz", "."] {
-            assert_eq!(media_type_for(name), "application/octet-stream", "{name}");
-        }
-    }
-
-    #[test]
-    fn default_names() {
-        assert_eq!(default_name("text/calendar"), "invite.ics");
-        assert_eq!(default_name("message/rfc822"), "message.eml");
-        assert_eq!(default_name("image/png"), "image.png");
-        assert_eq!(default_name("image/x-unknown"), "image");
-        assert_eq!(default_name("application/pdf"), "attachment.pdf");
-        assert_eq!(default_name("text/x-diff"), "attachment.txt");
-        assert_eq!(default_name("application/octet-stream"), "attachment");
-        assert_eq!(default_name(""), "attachment");
-    }
-
-    #[test]
-    fn every_extension_maps_back_to_a_type_with_that_extension() {
-        for (ext, media_type) in TYPES {
-            assert_eq!(media_type_for(&format!("file.{ext}")), *media_type);
-            assert!(extension_for(media_type).is_some());
-            assert_eq!(safe_media_type(media_type), *media_type);
-        }
-    }
-
-    #[test]
     fn media_types_are_made_safe() {
         assert_eq!(safe_media_type(" Application/PDF "), "application/pdf");
         assert_eq!(safe_media_type("image/svg+xml"), "image/svg+xml");

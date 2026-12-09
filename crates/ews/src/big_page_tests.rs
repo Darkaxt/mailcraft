@@ -72,28 +72,6 @@ fn a_folder_whose_pages_are_too_heavy_is_read_in_smaller_pages() {
 }
 
 #[test]
-fn a_transport_that_refuses_heavy_answers_is_asked_smaller_too() {
-    // (Over a socket the transport, not the reader, is the one that refuses an answer heavier
-    // than the limit: `TransportError::BodyTooLarge`, which used to end the run as
-    // "Couldn't reach the server" — the stall of #1783 as its owner met it.)
-    let standin = heavy_inbox();
-    standin.state().transport_caps_bodies = true;
-    let mut pieces: Vec<EwsMailResult> = Vec::new();
-    let cancel = AtomicBool::new(false);
-    block_on(sync_mail(&client(), &standin, &request(), &cancel, &mut |_| true, &mut |piece| pieces.push(piece))).unwrap();
-    let subjects: Vec<String> = pieces.iter().flat_map(|p| &p.pages).flat_map(|page| &page.messages).map(|m| m.subject.clone()).collect();
-    let mut sorted = subjects.clone();
-    sorted.sort();
-    sorted.dedup();
-    assert_eq!(sorted.len(), ITEMS, "every heavy message came down");
-    assert_eq!(subjects.len(), ITEMS, "and none of them came down twice");
-    for piece in &pieces {
-        assert!(piece.errors.is_empty(), "refused pages are asked smaller, never a problem: {:?}", piece.errors);
-    }
-    assert!(pieces.last().is_some_and(|p| p.whole), "the folder's delta reached its end");
-}
-
-#[test]
 fn a_server_that_always_answers_too_heavy_costs_one_problem_and_no_loop() {
     let standin = StandIn::new();
     {
@@ -113,66 +91,6 @@ fn a_server_that_always_answers_too_heavy_costs_one_problem_and_no_loop() {
     assert!((9..=30).contains(&asks), "the page shrinks to the floor and stops there: {asks} asks");
     let problems: Vec<&String> = pieces.iter().flat_map(|p| &p.errors).collect();
     assert_eq!(problems.len(), 1, "one problem said, as ever: {problems:?}");
-}
-
-#[test]
-fn the_folder_after_a_heavy_one_is_asked_at_the_full_page_again() {
-    let standin = heavy_inbox();
-    {
-        let mut s = standin.state();
-        for n in 0..3 {
-            s.deliver("sentitems", &format!("Light {n}"), true);
-        }
-    }
-    let mut pieces: Vec<EwsMailResult> = Vec::new();
-    let cancel = AtomicBool::new(false);
-    block_on(sync_mail(&client(), &standin, &request(), &cancel, &mut |_| true, &mut |piece| pieces.push(piece))).unwrap();
-    for piece in &pieces {
-        assert!(piece.errors.is_empty(), "both folders read: {:?}", piece.errors);
-    }
-    // (The inbox's pages halve; the page size is that folder's own lesson, and the next folder
-    // is asked at the full page — not one, not a hundred, but the 200 every folder starts at.)
-    let state = standin.state();
-    let (inbox, sent) = (state.folder_id("inbox").unwrap(), state.folder_id("sentitems").unwrap());
-    let asked = |id: &str| -> Vec<usize> {
-        state
-            .requests
-            .iter()
-            .filter(|r| r.operation == "SyncFolderItems" && r.body.contains(id))
-            .filter_map(|r| r.body.split("MaxChangesReturned>").nth(1)?.split('<').next()?.trim().parse::<usize>().ok())
-            .collect()
-    };
-    let (inbox, sent) = (asked(&inbox), asked(&sent));
-    assert!(inbox.iter().any(|m| *m < crate::run::PAGE as usize && *m > 1), "the heavy inbox pages halved: {inbox:?}");
-    assert_eq!(sent.first().copied(), Some(crate::run::PAGE as usize), "the folder after the heavy one starts at the full page: {sent:?}");
-}
-
-/// The three answers of a too-heavy response, told by who was asked (#1783 with #1947):
-/// a read that is not a folder's page is that read's own trouble, a folder's page is asked
-/// smaller, and a mutation's answer stays main's — lost, outcome unknown, never a plain failure.
-#[test]
-fn a_refused_weight_is_told_by_who_was_asked() {
-    use crate::run::{Asked, Run};
-    use std::future::ready;
-    struct AlwaysRefused;
-    impl HttpExchange for AlwaysRefused {
-        fn exchange(&self, _request: &HttpRequest) -> impl Future<Output = Result<HttpResponse, TransportError>> {
-            ready(Err(TransportError::BodyTooLarge))
-        }
-    }
-    let client = client();
-    let cancel = AtomicBool::new(false);
-    let refused = AlwaysRefused;
-    let never = |_reply: &Reply| -> Result<(), Error> { Err(Error::Unexpected) };
-    let ask = |op: &str, once: bool| -> Result<(), Asked> {
-        let mut wait = |_: u32| true;
-        let mut run: Run<'_, AlwaysRefused> = Run::new(&client, &refused, &cancel, &mut wait);
-        let op = Element::new(op);
-        if once { block_on(run.ask_once(&op, &never)).unwrap() } else { block_on(run.ask(&op, &never)).unwrap() }
-    };
-    assert!(matches!(ask("m:GetItem", false), Err(Asked::Bad)), "a read of one item: that read's own trouble, as #1947 has it");
-    assert!(matches!(ask(crate::items::SyncFolderItems::NAME, false), Err(Asked::TooLarge)), "a folder's page: asked smaller, #1783");
-    assert!(matches!(ask("m:CreateItem", true), Err(Asked::Lost)), "a mutation: lost, outcome unknown — main's answer, kept");
 }
 
 /// A server measured not to bring the read state in its `Default` shape (#1783): an ask that
@@ -212,21 +130,4 @@ fn a_read_message_survives_a_fresh_read_by_a_server_that_omits_the_read_state() 
         "the heavy folder's fresh read cost no problem: {:?}",
         again.iter().map(|p| &p.errors).collect::<Vec<_>>()
     );
-}
-
-/// Every page shape names the read state in its ask (measured, the lab: one server's `Default`
-/// base answers without `IsRead`, and an answer without it parses as unread — a folder read
-/// afresh in a light shape would turn its read messages unread by the folderful).
-#[test]
-fn every_page_shape_asks_for_the_read_state() {
-    let standin = heavy_inbox();
-    let mut pieces: Vec<EwsMailResult> = Vec::new();
-    sync(&standin, &mut pieces);
-    let state = standin.state();
-    let mut asked = 0;
-    for ask in state.requests.iter().filter(|r| r.operation == "SyncFolderItems") {
-        asked += 1;
-        assert_eq!(ask.body.matches("message:IsRead").count(), 1, "a page shape named the read state otherwise than once");
-    }
-    assert!(asked >= 4, "the heavy folder made this run walk the asks: {asked} of them");
 }

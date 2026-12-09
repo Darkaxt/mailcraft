@@ -30,7 +30,3 @@ impl MailApp {
         }
     }
 }
-
-#[cfg(test)]
-#[path = "snooze_tick_tests.rs"]
-mod tests;

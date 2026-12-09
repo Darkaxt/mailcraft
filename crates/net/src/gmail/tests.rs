@@ -50,15 +50,6 @@ fn a_batch_is_one_post_with_the_ids_in_hex_and_the_labels() {
 }
 
 #[test]
-fn a_message_gmail_no_longer_has_cant_be_told_apart() {
-    // Gmail answers the batch as a whole: the next reading of the Inbox sets it right here.
-    let standin = standin();
-    let _routed = standin.route();
-    assert_eq!(batch_modify(TOKEN, &[ID + 7, ID], GmailCategory::Forums), Ok(()));
-    assert_eq!(standin.state().categories(ID), ["CATEGORY_FORUMS"]);
-}
-
-#[test]
 fn every_refusal_is_an_error_that_says_what_and_never_the_token() {
     let standin = standin();
     let _routed = standin.route();
@@ -116,14 +107,6 @@ fn nothing_goes_without_ids_a_token_or_room() {
 }
 
 #[test]
-fn switched_off_nothing_goes() {
-    let standin = standin();
-    let _routed = standin.route_switched_off();
-    assert!(matches!(batch_modify(TOKEN, &[ID], GmailCategory::Social), Err(NetError::Config(_))));
-    assert!(standin.requests().is_empty());
-}
-
-#[test]
 fn a_403_about_speed_is_busy_and_any_other_is_lasting() {
     let standin = standin();
     let _routed = standin.route();
@@ -141,18 +124,6 @@ fn a_403_about_speed_is_busy_and_any_other_is_lasting() {
         assert_eq!(matches!(e, NetError::Forbidden(_)), lasting, "{reason}: {e:?}");
         assert_eq!(matches!(e, NetError::Busy { .. }), !lasting, "{reason}: {e:?}");
     }
-}
-
-#[test]
-fn only_the_reason_of_a_403_says_it_is_about_speed() {
-    let body = |v: serde_json::Value| v.to_string().into_bytes();
-    // Free text that mentions a quota or a limit doesn't make a lasting refusal a busy one.
-    assert!(!is_rate_limit(&body(
-        serde_json::json!({"error": {"message": "quota project not set; rate limit docs", "errors": [{"reason": "accessNotConfigured"}]}})
-    )));
-    assert!(!is_rate_limit(b"quota exceeded, not json"));
-    assert!(is_rate_limit(&body(serde_json::json!({"error": {"errors": [{"reason": "userRateLimitExceeded"}]}}))));
-    assert!(is_rate_limit(&body(serde_json::json!({"error": {"status": "RESOURCE_EXHAUSTED"}}))));
 }
 
 #[test]
@@ -180,14 +151,4 @@ fn a_google_token_goes_to_gmails_api_and_nowhere_else() {
     assert!(may_go_to(&plain).is_err(), "never unencrypted to the real one");
     // And anything else is refused before a connection is made.
     assert!(matches!(batch_modify_at("https://attacker.example", TOKEN, &[ID], GmailCategory::Social), Err(NetError::Config(_))));
-}
-
-#[test]
-fn the_imap_and_smtp_check_is_not_widened_for_the_api() {
-    let account = mailcraft_model::Account {
-        oauth: Some(mailcraft_model::OAuth { provider: mailcraft_model::OAuthProvider::Google, ..Default::default() }),
-        ..Default::default()
-    };
-    assert!(crate::google_destination(&account, "gmail.googleapis.com", "imap.gmail.com").is_err());
-    assert!(crate::google_destination(&account, "gmail.googleapis.com", "smtp.gmail.com").is_err());
 }

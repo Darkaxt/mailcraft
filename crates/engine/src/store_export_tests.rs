@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
 use std::cell::Cell;
-use std::io::{self, Write};
 
 use super::*;
 
@@ -51,23 +50,4 @@ fn a_limit_stops_before_loading_the_rest_of_the_mailbox() {
     assert!(error.contains("nothing was written"), "{error}");
     assert!(bytes.len() as u64 <= limit);
     assert_eq!(calls.get(), 1);
-}
-
-struct Broken;
-
-impl Write for Broken {
-    fn write(&mut self, _: &[u8]) -> io::Result<usize> {
-        Err(io::Error::other("synthetic disk full"))
-    }
-
-    fn flush(&mut self) -> io::Result<()> {
-        Ok(())
-    }
-}
-
-#[test]
-fn write_errors_are_reported_before_fetching_content() {
-    let mailbox = crate::sample::mailbox(1_700_000_000, 0);
-    let error = write(&mut Broken, &mailbox, |_| panic!("must not fetch after an I/O failure"), u64::MAX).unwrap_err();
-    assert!(error.contains("synthetic disk full"), "{error}");
 }

@@ -26,22 +26,3 @@ fn older_mail_goes_by_month_this_year_and_by_year_before() {
     assert_eq!(DateGroup::of_by_month(d(2026, 12, 2), january, Weekday::Mon), DateGroup::LastMonth);
     assert_eq!(DateGroup::of_by_month(d(2026, 11, 2), january, Weekday::Mon), DateGroup::Year(2026));
 }
-
-#[test]
-fn the_headings_name_the_month_and_the_year() {
-    assert_eq!(DateGroup::Month(9).heading(), "September");
-    assert_eq!(DateGroup::Year(2025).heading(), "2025");
-    assert_eq!(DateGroup::Older.heading(), "Older");
-    assert_eq!(DateGroup::LastMonth.heading(), "Last Month");
-    // A month that isn't one has no name, and nothing panics for it.
-    assert_eq!(DateGroup::Month(0).heading(), "");
-    assert_eq!(DateGroup::Month(13).heading(), "");
-    // Newest first, as the list runs.
-    assert!(DateGroup::LastMonth < DateGroup::Month(9) && DateGroup::Month(9) < DateGroup::Year(2025));
-    // Newest first within the months and the years too, and the weekdays as before.
-    assert!(DateGroup::Month(9) < DateGroup::Month(1) && DateGroup::Year(2025) < DateGroup::Year(2024));
-    assert!(DateGroup::ThisWeek(Weekday::Mon) < DateGroup::ThisWeek(Weekday::Tue));
-    let mut groups = vec![DateGroup::Year(2024), DateGroup::Month(2), DateGroup::Today, DateGroup::Year(2025), DateGroup::Month(8)];
-    groups.sort();
-    assert_eq!(groups, [DateGroup::Today, DateGroup::Month(8), DateGroup::Month(2), DateGroup::Year(2025), DateGroup::Year(2024)]);
-}

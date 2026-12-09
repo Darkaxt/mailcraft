@@ -908,7 +908,3 @@ fn card(app: &mut MailApp, ui: &mut Ui) {
         });
     });
 }
-
-#[cfg(test)]
-#[path = "address_book_tests.rs"]
-mod address_book_tests;

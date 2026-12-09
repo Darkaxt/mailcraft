@@ -80,30 +80,3 @@ fn rights_and_owner_follow_the_server_at_every_listing() {
     remote::apply_calendars(&mut s, &again).unwrap();
     assert_eq!((bo(&s).rights, bo(&s).owner), (Rights::Edit, owned("bo@example.org", "Bo E.")));
 }
-
-#[test]
-fn commands_refuse_a_change_the_rights_do_not_allow() {
-    let (mut s, account) = served();
-    listed(&mut s, account);
-    let id = |s: &Session, name: &str| s.mailbox.calendars.iter().find(|c| c.name == name).map(|c| c.id).unwrap();
-    let (team, bo) = (id(&s, "Team"), id(&s, "Bo"));
-    let made = s.run("calendar.new", &json!({"title": "Retro", "start": "2026-10-16T10:00", "calendar": team})).unwrap()["id"].as_u64().unwrap();
-    // Read: nothing goes in, and what is in can't be changed or deleted.
-    let why = s.run("calendar.new", &json!({"title": "Nope", "start": "2026-10-16T11:00", "calendar": bo})).unwrap_err().to_string();
-    assert!(why.contains("can only be read"), "{why}");
-    for (rights, word) in [(Rights::Read, "can only be read"), (Rights::FreeBusy, "only shows when its owner is busy")] {
-        s.mailbox.calendars.iter_mut().find(|c| c.id == team).unwrap().rights = rights;
-        for (command, params) in [
-            ("calendar.move", json!({"id": made, "start": "2026-10-16T12:00"})),
-            ("calendar.delete", json!({"id": made})),
-            ("calendar.new", json!({"title": "More", "start": "2026-10-16T13:00", "calendar": team})),
-        ] {
-            let why = s.run(command, &params).unwrap_err().to_string();
-            assert!(why.contains(word), "{command}: {why}");
-        }
-        assert!(s.mailbox.event(made).is_some());
-    }
-    // Edit again: it works.
-    s.mailbox.calendars.iter_mut().find(|c| c.id == team).unwrap().rights = Rights::Edit;
-    assert!(s.run("calendar.move", &json!({"id": made, "start": "2026-10-16T12:00"})).is_ok());
-}

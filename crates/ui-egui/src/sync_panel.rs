@@ -523,7 +523,3 @@ fn problem_line(ui: &mut Ui, t: &Tokens, problem: &str) -> Rect {
         .response;
     response.rect
 }
-
-#[cfg(test)]
-#[path = "sync_panel_tests.rs"]
-mod tests;

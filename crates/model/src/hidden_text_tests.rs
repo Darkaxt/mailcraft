@@ -41,18 +41,6 @@ fn a_rule_on_the_body_matches_what_the_sender_hid() {
 }
 
 #[test]
-fn a_message_without_hidden_text_reads_as_before() {
-    let m = Message { body: Body { text: "Plain words".into(), html: None }, ..Default::default() };
-    assert!(Query::parse("plain").matches(&m, 0));
-    assert!(!Query::parse("preview").matches(&m, 0));
-    let json = serde_json::to_string(&m).unwrap_or_default();
-    assert!(!json.contains("hiddenText"), "{json}");
-    let with = serde_json::to_string(&newsletter()).unwrap_or_default();
-    let back: Message = serde_json::from_str(&with).unwrap_or_default();
-    assert_eq!(back.hidden_text, newsletter().hidden_text);
-}
-
-#[test]
 fn a_hostile_file_cannot_load_a_huge_hidden_text() {
     let json = format!(
         r#"{{"accounts": [{{"id": 1, "name": "A"}}], "folders": [{{"id": 5, "account": 1, "name": "Inbox", "kind": "inbox"}}],

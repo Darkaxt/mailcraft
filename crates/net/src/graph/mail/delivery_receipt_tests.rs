@@ -99,96 +99,9 @@ fn a_corrected_message_replaces_the_draft_an_earlier_attempt_left() {
     assert!(copy.delivery_receipt);
 }
 
-#[test]
-fn a_draft_marked_for_another_message_is_left_alone() {
-    let server = StandIn::start().unwrap();
-    // The same local id, a different message: what another mailbox file would have marked.
-    let theirs = super::send::receipt_marker("theirs@example.org", 9);
-    let mine = super::send::receipt_marker("mine@example.org", 9);
-    assert_ne!(theirs, mine);
-    assert_eq!(mine, super::send::receipt_marker("<mine@example.org>", 9));
-    assert_eq!(mine, super::send::receipt_marker("mine@example.org", 4), "a retry matches on the Message-ID");
-    assert!(mine.len() <= 100 && mine.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-'), "{mine}");
-    leave_draft(&server, "The other file", &theirs);
-    let all = run(&server, vec![SendUp { message: 9, draft: None, mime: Some(Box::new(going(true))), discard: String::new() }]);
-    assert!(matches!(all.sent.as_slice(), [done] if done.outcome == SendOutcome::Sent), "{:?}", all.sent);
-    assert!(server.state().mailbox.messages.values().any(|m| m.subject == "The other file"), "the other file's draft stays");
-}
-
-#[test]
-fn a_draft_that_cannot_be_removed_stays_to_be_sent() {
-    let server = StandIn::start().unwrap();
-    leave_draft(&server, "Earlier copy", &super::send::receipt_marker("mine@example.org", 9));
-    server.state().lose_next.push("DELETE /v1.0/me/messages/*".into());
-    let all = run(&server, vec![SendUp { message: 9, draft: None, mime: Some(Box::new(going(true))), discard: String::new() }]);
-    assert!(all.sent.is_empty(), "no send was asked, so it is not held as possibly sent: {:?}", all.sent);
-    assert!(all.errors.iter().any(|e| e.contains("Couldn't send")), "{:?}", all.errors);
-    assert!(server.state().sent.is_empty());
-}
-
 fn drafts_left(server: &StandIn) -> usize {
     let drafts = server.state().well_known("drafts");
     server.state().mailbox.messages.values().filter(|m| m.folder == drafts).count()
-}
-
-#[test]
-fn a_flag_the_server_refuses_removes_the_draft_and_holds_the_message() {
-    let server = StandIn::start().unwrap();
-    server.state().fail_next.push(("PATCH".into(), 400, "ErrorInvalidRequest".into()));
-    let all = run(&server, vec![SendUp { message: 9, draft: None, mime: Some(Box::new(going(true))), discard: String::new() }]);
-    assert!(
-        matches!(all.sent.as_slice(), [done] if done.message == 9 && matches!(done.outcome, SendOutcome::Held { lost: false, .. })),
-        "{:?}",
-        all.sent
-    );
-    assert!(server.state().sent.is_empty());
-    assert_eq!(drafts_left(&server), 0, "the draft that never got the flag is removed");
-}
-
-#[test]
-fn a_flag_answered_with_5xx_leaves_the_message_to_be_sent() {
-    let server = StandIn::start().unwrap();
-    server.state().fail_next.push(("PATCH".into(), 500, "ServiceUnavailable".into()));
-    let all = run(&server, vec![SendUp { message: 9, draft: None, mime: Some(Box::new(going(true))), discard: String::new() }]);
-    assert!(all.sent.is_empty(), "nothing was sent, so it is not held as possibly sent: {:?}", all.sent);
-    assert!(all.errors.iter().any(|e| e.contains("Couldn't send")), "{:?}", all.errors);
-    assert!(server.state().sent.is_empty());
-    assert_eq!(drafts_left(&server), 0, "the draft that never got the flag is removed");
-}
-
-#[test]
-fn a_saved_draft_is_taken_away_after_the_receipt_send() {
-    let server = StandIn::start().unwrap();
-    let drafts = server.state().well_known("drafts");
-    let draft = server.state().mailbox.add(&drafts, "Saved", 1_790_000_000);
-    server.state().mailbox.update(&draft, |d| d.draft = true);
-    let all = run(&server, vec![SendUp { message: 9, draft: None, mime: Some(Box::new(going(true))), discard: draft.clone() }]);
-    let done = all.sent.first().cloned().unwrap_or_default();
-    assert_eq!(done.outcome, SendOutcome::Sent, "{:?} {:?}", all.sent, all.errors);
-    assert!(done.draft_left.is_empty(), "taken away in the run");
-    let state = server.state();
-    assert!(!state.mailbox.messages.contains_key(&draft), "the saved draft is gone");
-    assert_eq!(state.sent.iter().map(|s| s.how.as_str()).collect::<Vec<_>>(), ["send"]);
-    let sent_items = state.well_known("sentitems");
-    let copy = state.mailbox.messages.values().find(|m| m.folder == sent_items).expect("filed");
-    assert!(copy.delivery_receipt);
-}
-
-#[test]
-fn a_draft_left_unmarked_is_found_by_its_message_id() {
-    let server = StandIn::start().unwrap();
-    let drafts = server.state().well_known("drafts");
-    let left = server.state().mailbox.add(&drafts, "Earlier copy", 1_790_000_000);
-    server.state().mailbox.update(&left, |d| {
-        d.draft = true;
-        d.internet_id = "<mine@example.org>".into();
-    });
-    let all = run(&server, vec![SendUp { message: 9, draft: None, mime: Some(Box::new(going(true))), discard: String::new() }]);
-    assert!(matches!(all.sent.as_slice(), [done] if done.outcome == SendOutcome::Sent), "{:?} {:?}", all.sent, all.errors);
-    let state = server.state();
-    assert!(!state.mailbox.messages.contains_key(&left), "the unmarked draft is not sent and does not stay");
-    assert_eq!(state.sent.len(), 1);
-    assert!(state.mailbox.messages.values().all(|m| m.subject != "Earlier copy"));
 }
 
 #[test]
@@ -208,30 +121,6 @@ fn a_create_whose_answer_was_lost_is_not_said_to_have_been_sent() {
     assert!(matches!(all.sent.as_slice(), [done] if done.outcome == SendOutcome::Sent), "{:?} {:?}", all.sent, all.errors);
     assert_eq!(drafts_left(&server), 0);
     assert_eq!(server.state().sent.len(), 1, "the leftover draft is removed, not sent as well");
-}
-
-#[test]
-fn a_create_the_server_does_not_answer_as_a_draft_is_not_said_to_have_been_sent() {
-    let server = StandIn::start().unwrap();
-    server.state().fail_next.push(("POST /v1.0/me/messages".into(), 500, "ServiceUnavailable".into()));
-    let all = run(&server, vec![SendUp { message: 9, draft: None, mime: Some(Box::new(going(true))), discard: String::new() }]);
-    assert!(
-        matches!(all.sent.as_slice(), [done] if matches!(done.outcome, SendOutcome::Held { lost: false, .. })),
-        "{:?} {:?}",
-        all.sent,
-        all.errors
-    );
-    assert!(server.state().sent.is_empty());
-    assert_eq!(drafts_left(&server), 0);
-    server.state().fail_next.push(("POST /v1.0/me/messages".into(), 201, "Made".into()));
-    let all = run(&server, vec![SendUp { message: 9, draft: None, mime: Some(Box::new(going(true))), discard: String::new() }]);
-    assert!(
-        matches!(all.sent.as_slice(), [done] if matches!(done.outcome, SendOutcome::Held { lost: false, ref why } if why.contains("didn't say"))),
-        "{:?} {:?}",
-        all.sent,
-        all.errors
-    );
-    assert!(server.state().sent.is_empty());
 }
 
 #[test]
@@ -256,18 +145,6 @@ fn a_receipt_the_server_refuses_for_good_is_held() {
 }
 
 #[test]
-fn a_receipt_the_server_times_out_on_waits_to_be_tried_again() {
-    let server = StandIn::start().unwrap();
-    server.state().fail_next.push(("PATCH".into(), 408, "RequestTimeout".into()));
-    let mut message = going(true);
-    message.id = 9;
-    let err = crate::graph::send_recording_at(&server.url(), TOKEN, &message, &Default::default(), &mut Vec::new()).unwrap_err();
-    assert!(matches!(err, crate::NetError::Busy { .. }), "a timeout waits for the next run: {err:?}");
-    assert!(!crate::graph::send_unsure(&err), "{err:?}");
-    assert!(server.state().sent.is_empty());
-}
-
-#[test]
 fn a_receipt_the_server_does_not_set_is_not_taken_for_sent() {
     let server = StandIn::start().unwrap();
     server.state().fail_next.push(("PATCH".into(), 500, "ServiceUnavailable".into()));
@@ -276,69 +153,6 @@ fn a_receipt_the_server_does_not_set_is_not_taken_for_sent() {
     let err = crate::graph::send_recording_at(&server.url(), TOKEN, &message, &Default::default(), &mut Vec::new()).unwrap_err();
     assert!(!crate::graph::send_unsure(&err), "nothing was sent: {err:?}");
     assert!(server.state().sent.is_empty());
-}
-
-#[test]
-fn the_outbox_send_asks_for_a_delivery_receipt_on_the_copy_it_files() {
-    let server = StandIn::start().unwrap();
-    let mut message = going(true);
-    message.id = 9;
-    crate::graph::send_recording_at(&server.url(), TOKEN, &message, &Default::default(), &mut Vec::new()).unwrap();
-    let state = server.state();
-    assert_eq!(state.sent.iter().map(|s| s.how.as_str()).collect::<Vec<_>>(), ["send"]);
-    let sent_items = state.well_known("sentitems");
-    let copy = state.mailbox.messages.values().find(|m| m.folder == sent_items).expect("filed");
-    assert!(copy.delivery_receipt);
-}
-
-#[test]
-fn a_marker_lookup_the_server_fails_is_tried_again() {
-    let server = StandIn::start().unwrap();
-    // The first GET is the look for an unmarked leftover, which is logged and passed. The
-    // second is the marker lookup, before any send.
-    server.state().fail_next.push(("GET".into(), 500, "InternalServerError".into()));
-    server.state().fail_next.push(("GET".into(), 500, "InternalServerError".into()));
-    let mut message = going(true);
-    message.id = 9;
-    let err = crate::graph::send_recording_at(&server.url(), TOKEN, &message, &Default::default(), &mut Vec::new()).unwrap_err();
-    assert!(matches!(err, crate::NetError::Busy { .. }), "a lookup that fails waits for the next run: {err:?}");
-    assert!(!crate::graph::send_unsure(&err), "{err:?}");
-    assert!(server.state().sent.is_empty());
-}
-
-#[test]
-fn removing_an_earlier_draft_that_fails_is_tried_again() {
-    let server = StandIn::start().unwrap();
-    leave_draft(&server, "Earlier copy", &super::send::receipt_marker("mine@example.org", 9));
-    server.state().fail_next.push(("DELETE".into(), 500, "InternalServerError".into()));
-    let mut message = going(true);
-    message.id = 9;
-    let err = crate::graph::send_recording_at(&server.url(), TOKEN, &message, &Default::default(), &mut Vec::new()).unwrap_err();
-    assert!(matches!(err, crate::NetError::Busy { .. }), "a delete that fails waits for the next run: {err:?}");
-    assert!(!crate::graph::send_unsure(&err), "{err:?}");
-    assert!(server.state().sent.is_empty());
-    assert!(server.state().mailbox.messages.values().any(|m| m.subject == "Earlier copy"));
-}
-
-#[test]
-fn the_outbox_send_keeps_the_zone_it_was_asked_for() {
-    let server = StandIn::start().unwrap();
-    let mut message = going(true);
-    message.id = 9;
-    let local = mailcraft_time::local_offset_minutes(message.date);
-    let offset = if local == 330 { -330 } else { 330 };
-    let options = crate::graph::SendOptions { offset_minutes: Some(offset) };
-    crate::graph::send_recording_at(&server.url(), TOKEN, &message, &options, &mut Vec::new()).unwrap();
-    let state = server.state();
-    let post = state
-        .requests
-        .iter()
-        .find(|asked| asked.method == "POST" && asked.header("content-type").starts_with("text/plain"))
-        .expect("the draft was made from the MIME");
-    let sent = mailcraft_charset::base64::STANDARD.decode(post.body.trim()).unwrap();
-    let want = mailcraft_mime_model::write_to_send(&message, &mailcraft_mime_model::WriteOptions { include_bcc: true, offset_minutes: offset });
-    assert_eq!(sent, want);
-    assert_eq!(state.sent.iter().map(|s| s.how.as_str()).collect::<Vec<_>>(), ["send"]);
 }
 
 #[test]

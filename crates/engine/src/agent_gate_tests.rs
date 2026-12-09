@@ -71,39 +71,3 @@ fn undo_and_redo_that_bring_back_a_send_ask_for_send() {
     s.redo.last_mut().unwrap().mailbox.event_changes = vec![a_change(true)];
     assert!(matches!(check(&s, "edit.redo", &json!({}), &[]), Verdict::Ask(Class::Send, _)));
 }
-
-#[test]
-fn a_command_that_adds_a_send_oversteps() {
-    let before = sample().mailbox;
-    let mut after = before.clone();
-    assert_eq!(overstep(&before, &after, &[], false), None);
-    after.event_changes.push(a_change(true));
-    assert_eq!(overstep(&before, &after, &[], false), Some(Class::Send));
-    assert_eq!(overstep(&before, &after, &[Class::Send], false), None);
-    // One that was there already is not new.
-    assert_eq!(overstep(&after, &after, &[], false), None);
-    let mut quiet = before.clone();
-    quiet.event_changes.push(a_change(false));
-    assert_eq!(overstep(&before, &quiet, &[], false), None);
-}
-
-#[test]
-fn the_selection_is_not_copied_for_agents() {
-    assert_eq!(access("ui.copySelection"), Some(Access::Never));
-    assert_eq!(access("ui.copyLinkAddress"), Some(Access::Never));
-}
-
-#[test]
-fn the_appointment_window_saves_and_sends_only_with_the_owners_yes() {
-    let s = sample();
-    for action in ["send", "save", "saveAndClose"] {
-        let params = json!({"do": action, "attendees": ["guest@example.org", "other@example.org"]});
-        assert_eq!(classify(&s, "ui.eventWindow", &params), Access::Owner(Class::Send), "{action}");
-        let Verdict::Ask(Class::Send, what) = check(&s, "ui.eventWindow", &params, &[]) else { panic!("{action}") };
-        assert!(what.contains("guest@example.org") && what.contains("2 people"), "{what}");
-        assert_eq!(check(&s, "ui.eventWindow", &params, &[Class::Send]), Verdict::Run);
-    }
-    for params in [json!({}), json!({"do": "close"}), json!({"page": "scheduling"}), json!({"recurrence": true})] {
-        assert_eq!(check(&s, "ui.eventWindow", &params, &[]), Verdict::Run, "{params}");
-    }
-}

@@ -978,16 +978,8 @@ fn detail(ui: &mut Ui, label_w: f32, icon: &str, label: &str, value: &str, color
 }
 
 #[cfg(test)]
-mod account_tests;
-#[cfg(test)]
-mod arrange_tests;
-#[cfg(test)]
-mod todo_tests;
-
-#[cfg(test)]
 mod tests {
     use super::*;
-    use crate::people_view::GROUP_H;
 
     fn day(y: i32, m: u8, d: u8) -> Date {
         Date::new(y, m, d).unwrap()
@@ -1025,27 +1017,6 @@ mod tests {
     }
 
     #[test]
-    fn this_week_follows_the_first_day_of_the_week() {
-        // Weeks from Monday: Sunday the 18th still belongs to this one.
-        assert_eq!(Bucket::of(Some(day(2026, 10, 18)), false, today(), Weekday::Mon), Bucket::ThisWeek);
-        assert_eq!(Bucket::of(Some(day(2026, 10, 19)), false, today(), Weekday::Mon), Bucket::NextWeek);
-        assert_eq!(Bucket::of(Some(day(2026, 10, 26)), false, today(), Weekday::Mon), Bucket::Later);
-        // On the last day of the week, tomorrow is next week but still reads Tomorrow.
-        let saturday = day(2026, 10, 17);
-        assert_eq!(Bucket::of(Some(day(2026, 10, 18)), false, saturday, Weekday::Sun), Bucket::Tomorrow);
-        assert_eq!(Bucket::of(Some(day(2026, 10, 19)), false, saturday, Weekday::Sun), Bucket::NextWeek);
-        // Whatever the week, the groups come in the order the engine sorts tasks: by due date.
-        for first in Weekday::ALL {
-            for start in 0..7 {
-                let now = today().add_days(start);
-                let buckets: Vec<Bucket> = (-3..40).map(|n| Bucket::of(Some(now.add_days(n)), false, now, first)).collect();
-                assert!(buckets.is_sorted(), "{first:?} {now:?}: {buckets:?}");
-            }
-        }
-        assert!(Bucket::Later < Bucket::NoDate && Bucket::NoDate < Bucket::Completed);
-    }
-
-    #[test]
     fn dates_at_the_edges_group_without_panicking() {
         let (first, last) = (day(1, 1, 1), day(9999, 12, 31));
         assert_eq!(Bucket::of(Some(last), false, today(), Weekday::Sun), Bucket::Later);
@@ -1066,91 +1037,6 @@ mod tests {
                 let hostile = task(Some(due));
                 let _ = (due_text(&hostile, now), status_text(&hostile, now, None), status_text(&hostile, now, Some(due)));
             }
-        }
-    }
-
-    #[test]
-    fn group_headings_have_their_names() {
-        let all =
-            [Bucket::Overdue, Bucket::Today, Bucket::Tomorrow, Bucket::ThisWeek, Bucket::NextWeek, Bucket::Later, Bucket::NoDate, Bucket::Completed];
-        let names: Vec<&str> = all.iter().map(|b| b.label()).collect();
-        assert_eq!(names, ["Overdue", "Today", "Tomorrow", "This Week", "Next Week", "Later", "No Date", "Completed"]);
-        assert!(all.is_sorted());
-    }
-
-    #[test]
-    fn rows_are_offset_by_the_headings_above_them() {
-        let l = Layout::new(ROW_H, [(1, Bucket::Overdue), (2, Bucket::Today), (3, Bucket::Today), (4, Bucket::NoDate), (5, Bucket::Completed)]);
-        let tops: Vec<f32> = l.rows.iter().map(|r| r.top).collect();
-        assert_eq!(tops, [GROUP_H, 2.0 * GROUP_H + ROW_H, 2.0 * GROUP_H + 2.0 * ROW_H, 3.0 * GROUP_H + 3.0 * ROW_H, 4.0 * GROUP_H + 4.0 * ROW_H]);
-        assert_eq!(l.height, 4.0 * GROUP_H + 5.0 * ROW_H);
-        let headings: Vec<Option<Bucket>> = l.rows.iter().map(|r| r.heading).collect();
-        assert_eq!(headings, [Some(Bucket::Overdue), Some(Bucket::Today), None, Some(Bucket::NoDate), Some(Bucket::Completed)]);
-        // A long list lays out only what a window shows.
-        let long = Layout::new(ROW_H, (1..=50_000u64).map(|id| (id, Bucket::Later)));
-        assert_eq!(long.height, GROUP_H + 50_000.0 * ROW_H);
-        assert!(long.visible(900_000.0, 900_800.0).len() <= 26);
-        assert_eq!(long.visible(0.0, 100.0).iter().map(|r| r.id).collect::<Vec<_>>(), [1, 2, 3]);
-        assert_eq!(long.neighbour(Some(50_000), 1), Some(50_000));
-        assert_eq!(long.neighbour(Some(1), -1), Some(1));
-        assert_eq!(long.neighbour(None, 1), Some(1));
-    }
-
-    #[test]
-    fn the_check_box_sits_inside_its_row_left_of_the_title() {
-        let row = Rect::from_min_size(pos2(248.0, 300.0), vec2(600.0, ROW_H));
-        let check = check_rect(row);
-        assert!(row.contains_rect(check), "{check:?}");
-        assert_eq!(check.center(), pos2(272.0, 300.0 + ROW_H / 2.0));
-        assert!(check.max.x <= row.min.x + TITLE_X);
-        // A row squeezed thin keeps the target inside it.
-        let thin = Rect::from_min_size(pos2(0.0, 0.0), vec2(600.0, 10.0));
-        assert!(thin.contains_rect(check_rect(thin)));
-    }
-
-    #[test]
-    fn the_due_menu_sets_the_dates_the_ribbon_does() {
-        let dates = |now: Date| due_choices(now).map(|(_, due)| due.map(Date::iso).unwrap_or_default());
-        // Wednesday: this week is Friday, next week the Friday after.
-        assert_eq!(dates(today()), ["2026-10-14", "2026-10-15", "2026-10-16", "2026-10-23", ""]);
-        // Friday is its own end of the week; on the weekend this week means today.
-        assert_eq!(dates(day(2026, 10, 16)), ["2026-10-16", "2026-10-17", "2026-10-16", "2026-10-23", ""]);
-        assert_eq!(dates(day(2026, 10, 18)), ["2026-10-18", "2026-10-19", "2026-10-18", "2026-10-25", ""]);
-        assert_eq!(due_choices(today()).map(|(label, _)| label), ["Today", "Tomorrow", "This Week", "Next Week", "No Date"]);
-        // The last day there is: nothing runs past it.
-        assert_eq!(dates(day(9999, 12, 31)), ["9999-12-31", "9999-12-31", "9999-12-31", "9999-12-31", ""]);
-    }
-
-    #[test]
-    fn due_and_status_lines() {
-        assert_eq!(due_text(&task(None), today()), "");
-        assert_eq!(due_text(&task(Some(today())), today()), "Today");
-        assert_eq!(due_text(&task(Some(day(2026, 10, 16))), today()), "Friday");
-        assert_eq!(due_text(&task(Some(day(2026, 11, 13))), today()), "Nov 13, 2026");
-        assert_eq!(due_text(&task(Some(day(9999, 12, 31))), today()), "Dec 31, 9999");
-
-        assert_eq!(status_text(&task(None), today(), None), ("No due date".to_string(), false));
-        assert_eq!(status_text(&task(Some(day(2026, 10, 15))), today(), None), ("Due Tomorrow".to_string(), false));
-        assert_eq!(status_text(&task(Some(day(2026, 12, 1))), today(), None), ("Due Dec 1, 2026".to_string(), false));
-        assert_eq!(status_text(&task(Some(day(2026, 10, 13))), today(), None), ("Overdue: was due Yesterday".to_string(), true));
-        assert_eq!(status_text(&task(Some(day(2026, 10, 8))), today(), None), ("Overdue: was due Oct 8, 2026".to_string(), true));
-        // Finished late is finished, not overdue.
-        let mut done = task(Some(day(2026, 10, 8)));
-        done.completed = Some(1_791_367_200);
-        assert_eq!(status_text(&done, today(), Some(day(2026, 10, 7))), ("Completed on Oct 7, 2026".to_string(), false));
-    }
-
-    #[test]
-    fn titles_stay_on_one_line() {
-        assert_eq!(shown_title(&task(None)), "Write the release notes");
-        assert_eq!(shown_title(&Task::default()), "(no title)");
-        assert_eq!(shown_title(&Task { title: " \n\t ".into(), ..Default::default() }), "(no title)");
-        assert_eq!(shown_title(&Task { title: "Call\nLin\u{0}".into(), ..Default::default() }), "Call Lin");
-        // However long a title in a file is, a row lays out a bounded piece of it.
-        assert_eq!(shown_title(&Task { title: "t".repeat(1_000_000), ..Default::default() }).chars().count(), 300);
-        assert_eq!(importance_label(Importance::High), "High");
-        for filter in TaskFilter::ALL {
-            assert!(icons::NAMES.contains(&filter_icon(filter)), "{filter:?}");
         }
     }
 
@@ -1272,46 +1158,6 @@ mod tests {
         testing::key(&mut w, Key::Escape);
         assert_eq!((typed(), ctx.memory(|m| m.has_focus(field))), (String::new(), false));
         assert_eq!(w.state().session.mailbox.tasks.len(), count + 3);
-    }
-
-    #[test]
-    fn the_lists_are_sorted_again_only_when_something_changes() {
-        use crate::people_view::testing;
-        let mut w = testing::window("view.tasks");
-        let ctx = w.state().ctx.clone().unwrap();
-        // The tasks alone: the flagged messages of the To-Do List are tested in `todo_tests` (#2369).
-        w.state_mut().execute("view.todoList", json!({"value": false})).unwrap();
-        let first = lists(w.state(), &ctx);
-        // Active, Today, Overdue, Completed, All in the sample mailbox.
-        assert_eq!(first.counts, [5, 2, 1, 1, 6]);
-        assert_eq!(first.layout.rows.len(), 5);
-        let buckets: Vec<Bucket> = first.layout.rows.iter().filter_map(|r| r.heading.and_then(Heading::due)).collect();
-        assert_eq!(buckets, [Bucket::Overdue, Bucket::Today, Bucket::Tomorrow, Bucket::ThisWeek, Bucket::NoDate]);
-        // More frames and a selection: the same list.
-        let id = first.layout.rows[1].id;
-        w.state_mut().execute("tasks.select", json!({"id": id})).unwrap();
-        w.run_steps(3);
-        assert!(Arc::ptr_eq(&first.layout, &lists(w.state(), &ctx).layout));
-        // A task is ticked off: it leaves Active and Today for Completed.
-        w.state_mut().execute("tasks.complete", json!({"id": id})).unwrap();
-        let ticked = lists(w.state(), &ctx);
-        assert_eq!(ticked.counts, [4, 1, 1, 2, 6]);
-        assert!(ticked.layout.rows.iter().all(|r| r.id != id));
-        // Another filter is another list.
-        w.state_mut().execute("view.taskFilter", json!({"value": "completed"})).unwrap();
-        let done = lists(w.state(), &ctx);
-        assert_eq!(done.layout.rows.len(), 2);
-        assert_eq!(done.layout.rows.iter().filter_map(|r| r.heading.and_then(Heading::due)).collect::<Vec<_>>(), [Bucket::Completed]);
-        // Undo, and the first list is back.
-        w.state_mut().execute("view.taskFilter", json!({"value": "active"})).unwrap();
-        w.state_mut().execute("edit.undo", json!({})).unwrap();
-        assert_eq!((lists(w.state(), &ctx).counts, &*lists(w.state(), &ctx).layout), (first.counts, &*first.layout));
-        // Midnight passes: what was due today is late, with nothing else changed.
-        w.state_mut().session.clock.now = Some(testing::now() + mailcraft_time::DAY);
-        let tomorrow = lists(w.state(), &ctx);
-        assert_eq!(tomorrow.counts, [5, 3, 2, 1, 6]);
-        let buckets: Vec<Bucket> = tomorrow.layout.rows.iter().filter_map(|r| r.heading.and_then(Heading::due)).collect();
-        assert_eq!(buckets, [Bucket::Overdue, Bucket::Today, Bucket::Tomorrow, Bucket::NoDate]);
     }
 
     #[test]

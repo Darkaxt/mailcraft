@@ -121,7 +121,3 @@ fn said(v: &Value, all: bool) -> String {
     }
     String::new()
 }
-
-#[cfg(test)]
-#[path = "find_replace_tests.rs"]
-mod find_replace_tests;

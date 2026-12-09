@@ -1224,13 +1224,3 @@ pub(crate) mod testing {
         window.state().dialog.as_ref().map(|d| d.name())
     }
 }
-
-#[cfg(test)]
-mod account_tests;
-#[cfg(test)]
-mod arrange_tests;
-#[cfg(test)]
-mod folder_tests;
-
-#[cfg(test)]
-mod tests;

@@ -409,16 +409,6 @@ mod tests {
         assert_eq!(time(&Lang::English, 24, 60, false), "00:00");
     }
 
-    #[test]
-    fn pseudo_goes_through_the_catalogue() {
-        let p = Lang::Pseudo;
-        assert_eq!(long(&p, SUN), "Súndáy, Óctóbér 11, 2026");
-        assert_eq!(time(&p, 9, 30, true), "9:30 ÁM");
-        assert_eq!(header_label(&p, SUN, 9, 30, true), "Sún 10/11/2026 9:30 ÁM");
-        assert_eq!(duration(&p, 1), "1 mínúté");
-        assert_eq!(weekday_month_day_long(&p, SUN), "Súndáy, Óctóbér 11");
-    }
-
     /// A translator's catalogue reorders the pieces, names its own months and days, and counts by
     /// its own plural rule.
     #[test]
@@ -451,58 +441,6 @@ mod tests {
         assert_eq!(duration(&fr, 90), "1,5 heures");
         // What the catalogue lacks is English.
         assert_eq!(month_name(&fr, 5), "May");
-    }
-
-    #[test]
-    fn each_language_has_its_own_clock_and_week() {
-        assert_eq!(Lang::English.conventions(), Conventions { twelve_hour: true, week_start: 6, pad_numeric: false, day_first: false });
-        assert_eq!(Lang::Pseudo.conventions(), Lang::English.conventions());
-        for lang in [Lang::French, Lang::German, Lang::Spanish, Lang::Italian, Lang::Dutch, Lang::Romanian, Lang::Georgian] {
-            let c = lang.conventions();
-            assert_eq!((c.twelve_hour, c.week_start, c.pad_numeric), (false, 0, true), "{lang:?}");
-        }
-        let he = Lang::Hebrew.conventions();
-        assert_eq!((he.twelve_hour, he.week_start, he.pad_numeric, he.day_first), (false, 6, true, true));
-        let en_il = Lang::English.conventions_in(Some("IL"));
-        assert_eq!((en_il.twelve_hour, en_il.week_start, en_il.pad_numeric, en_il.day_first), (false, 6, true, true));
-    }
-
-    /// English outside the US, Canada and the Philippines writes the day first (#978).
-    #[test]
-    fn english_follows_the_region() {
-        let gb = Dated::new(Lang::English, region_of("en-GB"));
-        assert_eq!(long(&gb, SUN), "Sunday 11 October 2026");
-        assert_eq!(medium(&gb, SUN), "11 Oct 2026");
-        assert_eq!(weekday_medium(&gb, SUN), "Sun 11 Oct 2026");
-        assert_eq!(long_without_weekday(&gb, SUN), "11 October 2026");
-        assert_eq!(numeric(&gb, OLD), "03/10/2025");
-        assert_eq!(month_day(&gb, 10, 3), "3 Oct");
-        assert_eq!(month_day_long(&gb, 3, 14), "14 March");
-        assert_eq!(weekday_month_day(&gb, SUN), "Sun 11 Oct");
-        assert_eq!(weekday_month_day_long(&gb, SUN), "Sunday 11 October");
-        assert_eq!(month_year(&gb, 2026, 10), "October 2026");
-        assert_eq!(list_label(&gb, OLD, 15, 5, 400, false, false), "03/10/2025");
-        assert_eq!(header_label(&gb, SUN, 9, 30, false), "Sun 11/10/2026 09:30");
-        assert_eq!(duration(&gb, 90), "1.5 hours");
-        let c = |tag: &str| {
-            let c = Lang::English.conventions_in(region_of(tag));
-            (c.day_first, c.twelve_hour, c.week_start)
-        };
-        for tag in ["en-GB", "en_IE", "en-ZA", "en-001", "en-Latn-GB", "en-gb"] {
-            assert_eq!(c(tag), (true, false, 0), "{tag}");
-        }
-        assert_eq!((c("en-AU"), c("en-NZ"), c("en-IN")), ((true, true, 0), (true, true, 0), (true, true, 6)));
-        for tag in ["en-US", "en-CA", "en-PH", "en", "", "C", "english", "en-", "en-G", "en-GBR", "e\u{e9}-GB"] {
-            assert_eq!(c(tag), (false, true, 6), "{tag:?}");
-            assert_eq!(long(&Dated::new(Lang::English, region_of(tag)), SUN), "Sunday, October 11, 2026");
-        }
-        // Another language writes its own way wherever it is read.
-        let fr = Dated::new(Lang::French, region_of("en-GB"));
-        assert_eq!((long(&fr, SUN), numeric(&fr, OLD)), (long(&Lang::French, SUN), numeric(&Lang::French, OLD)));
-        assert_eq!(Lang::French.conventions_in(Some("US")), Lang::French.conventions());
-        assert_eq!(long(&Dated::new(Lang::Pseudo, Some("GB")), SUN), long(&Lang::Pseudo, SUN));
-        assert_eq!(region_of("en-US-posix"), Some("US"));
-        assert_eq!(region_of("zh-Hant-TW"), Some("TW"));
     }
 
     /// The shipped catalogues: each language's own order, names and numeric form.

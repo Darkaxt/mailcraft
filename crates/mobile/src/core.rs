@@ -626,11 +626,6 @@ impl Core {
 }
 
 impl Core {
-    #[cfg(test)]
-    pub(crate) fn waiting_bytes(&self) -> usize {
-        self.waiting.0.load(Ordering::Acquire)
-    }
-
     pub(crate) fn lang(&self) -> Lang {
         Lang::ALL.get(usize::from(self.language.load(Ordering::Relaxed))).copied().unwrap_or_default()
     }

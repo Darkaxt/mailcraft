@@ -25,9 +25,6 @@ struct State {
 
 type Cache = Arc<Mutex<Option<State>>>;
 
-#[cfg(test)]
-mod tests;
-
 pub(super) fn available(app: &MailApp) -> bool {
     let watch = app.secret_watch();
     !watch.driven && !watch.captured

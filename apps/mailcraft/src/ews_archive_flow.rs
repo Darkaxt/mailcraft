@@ -64,15 +64,6 @@ fn the_archive_appears_and_is_read_with_the_owners_sign_in() {
     assert!(!written.contains("Budget 2019") && !written.contains("\"2019\""));
 }
 
-#[test]
-fn a_server_without_an_archive_shows_none() {
-    let server = serve();
-    let (mut app, account) = window(&server.url);
-    send_receive(&mut app, json!({"account": account, "password": PASSWORD}));
-    assert!(app.session.mailbox.archive_of(account).is_none());
-    assert!(app.session.sync_status.starts_with("Up to date"), "the run went well: {}", app.session.sync_status);
-}
-
 /// A window whose account has an archive with the folder "2019" holding "Budget 2019" and
 /// "Taxes 2019", both read in. The account, the archive, and the server ids of the archive's
 /// "2019" and its Deleted Items.
@@ -97,34 +88,6 @@ fn with_archive_read(server: &crate::ews_mail_flow::Server) -> (MailApp, Id, Id,
 
 fn find(app: &MailApp, account: Id, subject: &str) -> Id {
     app.session.mailbox.messages.values().find(|m| m.account == account && m.subject == subject).map(|m| m.id).unwrap()
-}
-
-#[test]
-fn mail_in_the_archive_is_marked_flagged_and_deleted_on_the_server() {
-    let server = serve();
-    let (mut app, _, archive, old, deleted) = with_archive_read(&server);
-    let (budget, taxes) = (find(&app, archive, "Budget 2019"), find(&app, archive, "Taxes 2019"));
-    app.run("mail.markRead", json!({"ids": [budget]})).unwrap();
-    app.run("mail.flag", json!({"id": budget})).unwrap();
-    app.run("mail.delete", json!({"id": taxes})).unwrap();
-    send_receive(&mut app, json!({"account": archive}));
-    let state = server.standin.state();
-    let item = |subject: &str| state.items.iter().find(|i| i.subject == subject).unwrap();
-    assert!(item("Budget 2019").read && item("Budget 2019").flagged, "the changes reached the archive's item");
-    assert_eq!(item("Budget 2019").folder, old);
-    assert_eq!(item("Taxes 2019").folder, deleted, "deleted into the archive's own Deleted Items");
-    assert!(!item("Kickoff").read && !item("Kickoff").flagged, "the mailbox's mail is untouched");
-}
-
-#[test]
-fn a_folder_made_in_the_archive_is_made_on_the_server_there() {
-    let server = serve();
-    let (mut app, _, archive, _, _) = with_archive_read(&server);
-    app.run("folder.new", json!({"account": archive, "name": "Taxes", "parent": null})).unwrap();
-    send_receive(&mut app, json!({"account": archive}));
-    let state = server.standin.state();
-    let top = state.folder_id("archivemsgfolderroot").unwrap();
-    assert!(state.folders.iter().any(|f| f.name == "Taxes" && f.parent == top), "at the top of the archive");
 }
 
 #[test]

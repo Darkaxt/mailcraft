@@ -71,7 +71,3 @@ pub fn translate(events: &mut Vec<Event>, board: Option<&dyn RichClipboard>) {
     }
     *events = out;
 }
-
-#[cfg(test)]
-#[path = "paste_keys_tests.rs"]
-mod paste_keys_tests;

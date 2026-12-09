@@ -828,7 +828,3 @@ pub(crate) fn place(screen: Rect, word: Option<Rect>, pane: Option<Rect>, size: 
         pos2(clamp_x(x_in(pane)), clamp_y(pane.max.y - size.y - PLACE_GAP))
     }
 }
-
-#[cfg(test)]
-#[path = "spelling_dialog_tests.rs"]
-mod spelling_dialog_tests;

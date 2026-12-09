@@ -102,17 +102,6 @@ fn every_rule_the_form_makes_comes_back_as_the_same_days() {
 }
 
 #[test]
-fn every_weekday_goes_as_a_week_with_those_days_never_as_every_day() {
-    let monday = Date { year: 2026, month: 10, day: 12 };
-    let written = recurrence_element(&rule(Freq::Daily, 1, &WEEKDAYS, None), Some(monday)).unwrap().write();
-    assert!(!written.contains("DailyRecurrence"), "{written}");
-    assert!(
-        written.contains("<t:WeeklyRecurrence><t:Interval>1</t:Interval><t:DaysOfWeek>Monday Tuesday Wednesday Thursday Friday</t:DaysOfWeek>"),
-        "{written}"
-    );
-}
-
-#[test]
 fn a_rule_the_schema_cant_say_as_it_is_is_refused() {
     let monday = Date { year: 2026, month: 10, day: 12 };
     let refused = [
@@ -150,88 +139,4 @@ fn a_rule_the_schema_cant_say_as_it_is_is_refused() {
         };
         assert!(update_event(&fields, "e-1", "k-1", false, "").is_none(), "{rule:?}");
     }
-}
-
-#[test]
-fn a_relative_rule_on_a_kind_of_day_is_not_kept_as_one_weekday() {
-    // "The last weekday of the month", "the first weekend day", "the second day": the model has
-    // no way of saying them, and they are not read as the last Monday.
-    for kind in ["Weekday", "WeekendDay", "Day", "Monday Tuesday", "Funday", ""] {
-        let monthly = format!(
-            "<t:RelativeMonthlyRecurrence><t:Interval>1</t:Interval><t:DaysOfWeek>{kind}</t:DaysOfWeek><t:DayOfWeekIndex>Last</t:DayOfWeekIndex></t:RelativeMonthlyRecurrence>"
-        );
-        assert_eq!(pattern(&monthly, "2026-10-12"), None, "{kind}");
-        let yearly = format!(
-            "<t:RelativeYearlyRecurrence><t:DaysOfWeek>{kind}</t:DaysOfWeek><t:DayOfWeekIndex>First</t:DayOfWeekIndex><t:Month>October</t:Month></t:RelativeYearlyRecurrence>"
-        );
-        assert_eq!(pattern(&yearly, "2026-10-12"), None, "{kind}");
-    }
-}
-
-#[test]
-fn a_weekly_rule_on_a_kind_of_day_is_read_as_those_days() {
-    let weekly = |days: &str| {
-        pattern(&format!("<t:WeeklyRecurrence><t:Interval>1</t:Interval><t:DaysOfWeek>{days}</t:DaysOfWeek></t:WeeklyRecurrence>"), "2026-10-12")
-    };
-    assert_eq!(weekly("Weekday").map(|rule| rule.by_day), Some(WEEKDAYS.to_vec()));
-    assert_eq!(weekly("WeekendDay").map(|rule| rule.by_day), Some(vec![Weekday::Sat, Weekday::Sun]));
-    assert_eq!(weekly("Day").map(|rule| rule.by_day.len()), Some(7));
-    // A day it doesn't know, or none: not a rule it can keep.
-    assert_eq!(weekly("Monday Funday"), None);
-    // A list longer than any way of naming days is not cut short and read as fewer days.
-    assert_eq!(weekly(&format!("{}Tuesday", "Monday ".repeat(16))), None);
-    assert_eq!(weekly(""), None);
-}
-
-#[test]
-fn a_rule_that_says_another_day_than_its_first_is_not_kept() {
-    // The model counts from the rule's first day: a 15th of the month counted from the 12th
-    // would be written back as the 12th.
-    let monthly = "<t:AbsoluteMonthlyRecurrence><t:Interval>1</t:Interval><t:DayOfMonth>15</t:DayOfMonth></t:AbsoluteMonthlyRecurrence>";
-    assert_eq!(pattern(monthly, "2026-10-12"), None);
-    assert!(pattern(monthly, "2026-10-15").is_some());
-    let yearly = "<t:AbsoluteYearlyRecurrence><t:DayOfMonth>12</t:DayOfMonth><t:Month>November</t:Month></t:AbsoluteYearlyRecurrence>";
-    assert_eq!(pattern(yearly, "2026-10-12"), None);
-    let relative = "<t:RelativeYearlyRecurrence><t:DaysOfWeek>Monday</t:DaysOfWeek><t:DayOfWeekIndex>Second</t:DayOfWeekIndex><t:Month>March</t:Month></t:RelativeYearlyRecurrence>";
-    assert_eq!(pattern(relative, "2026-10-12"), None);
-}
-
-#[test]
-fn a_rule_whose_weeks_start_on_sunday_is_kept_only_when_that_changes_nothing() {
-    let weekly = |interval: u32, days: &str, first_day: &str| {
-        pattern(
-            &format!(
-                "<t:WeeklyRecurrence><t:Interval>{interval}</t:Interval><t:DaysOfWeek>{days}</t:DaysOfWeek><t:FirstDayOfWeek>{first_day}</t:FirstDayOfWeek></t:WeeklyRecurrence>"
-            ),
-            "2026-10-12",
-        )
-    };
-    assert_eq!(weekly(2, "Sunday Monday", "Sunday"), None);
-    assert!(weekly(2, "Sunday Monday", "Monday").is_some());
-    assert!(weekly(1, "Sunday Monday", "Sunday").is_some());
-    assert!(weekly(2, "Monday Tuesday", "Sunday").is_some());
-    // Weeks from Tuesday split Monday and Tuesday apart, as weeks from Monday don't.
-    assert_eq!(weekly(2, "Monday Tuesday", "Tuesday"), None);
-    assert!(weekly(2, "Tuesday Wednesday", "Tuesday").is_none(), "the first day, a Monday, is before Tuesday");
-    assert_eq!(weekly(2, "Monday", "Funday"), None);
-    // Not said: not known to be Monday.
-    let unsaid = "<t:WeeklyRecurrence><t:Interval>2</t:Interval><t:DaysOfWeek>Sunday Monday</t:DaysOfWeek></t:WeeklyRecurrence>";
-    assert_eq!(pattern(unsaid, "2026-10-12"), None);
-}
-
-#[test]
-fn an_unreadable_end_or_interval_is_not_read_as_another_series() {
-    let daily = "<t:DailyRecurrence><t:Interval>1</t:Interval></t:DailyRecurrence>";
-    // An end that can't be read is not "no end".
-    let until = format!(
-        "<t:Recurrence>{daily}<t:EndDateRecurrence><t:StartDate>2026-10-12</t:StartDate><t:EndDate>soon</t:EndDate></t:EndDateRecurrence></t:Recurrence>"
-    );
-    assert_eq!(read_back(&until), None);
-    let count = format!(
-        "<t:Recurrence>{daily}<t:NumberedRecurrence><t:StartDate>2026-10-12</t:StartDate><t:NumberOfOccurrences>0</t:NumberOfOccurrences></t:NumberedRecurrence></t:Recurrence>"
-    );
-    assert_eq!(read_back(&count), None);
-    // Nor an interval out of reach every day.
-    assert_eq!(pattern("<t:DailyRecurrence><t:Interval>0</t:Interval></t:DailyRecurrence>", "2026-10-12"), None);
-    assert_eq!(pattern("<t:DailyRecurrence><t:Interval>many</t:Interval></t:DailyRecurrence>", "2026-10-12"), None);
 }

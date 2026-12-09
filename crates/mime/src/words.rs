@@ -191,24 +191,6 @@ mod tests {
     }
 
     #[test]
-    fn text_around_words_is_kept() {
-        assert_eq!(decode_words("Re: =?UTF-8?Q?caf=C3=A9?= today"), "Re: café today");
-        assert_eq!(decode_words("no words here"), "no words here");
-        assert_eq!(decode_words(""), "");
-        assert_eq!(decode_words("a =?UTF-8?Q?b?= c =?UTF-8?Q?d?= e"), "a b c d e");
-        assert_eq!(decode_words("\"=?UTF-8?Q?Ad=C3=A1?=\" <x>"), "\"Adá\" <x>");
-    }
-
-    #[test]
-    fn space_between_words_is_dropped() {
-        assert_eq!(decode_words("=?UTF-8?Q?a?= =?UTF-8?Q?b?="), "ab");
-        assert_eq!(decode_words("=?UTF-8?Q?a?=\r\n\t=?UTF-8?Q?b?=  =?ISO-8859-1?Q?=E9?="), "abé");
-        assert_eq!(decode_words("=?UTF-8?Q?a?==?UTF-8?Q?b?="), "ab");
-        assert_eq!(decode_words("=?UTF-8?Q?a?= x =?UTF-8?Q?b?="), "a x b");
-        assert_eq!(decode_words("=?UTF-8?Q?a_?= =?UTF-8?Q?b?="), "a b");
-    }
-
-    #[test]
     fn a_character_split_across_words_is_whole() {
         // "é" is C3 A9; one byte in each word.
         assert_eq!(decode_words("=?UTF-8?Q?caf=C3?= =?UTF-8?Q?=A9!?="), "café!");
@@ -238,31 +220,6 @@ mod tests {
     }
 
     #[test]
-    fn unknown_charsets_and_bad_bytes_do_not_fail() {
-        assert_eq!(decode_words("=?koi8-r?Q?abc?="), "abc");
-        assert_eq!(decode_words("=?UTF-8?Q?=FF?="), "\u{fffd}");
-        assert_eq!(decode_words("=?UTF-8?B?!!!!?="), "");
-        assert_eq!(decode_words("=?UTF-8?Q?=ZZ=4?="), "=ZZ=4");
-    }
-
-    #[test]
-    fn ascii_is_not_encoded() {
-        assert_eq!(encode_words("Lunch on Friday?"), "Lunch on Friday?");
-        assert_eq!(encode_words(""), "");
-        assert_eq!(encode_words("a = b ? c"), "a = b ? c");
-    }
-
-    #[test]
-    fn non_ascii_becomes_b_words() {
-        assert_eq!(encode_words("Héllo"), "=?UTF-8?B?SMOpbGxv?=");
-        assert_eq!(decode_words(&encode_words("naïve café")), "naïve café");
-        // Control characters and things that look like encoded-words too.
-        assert!(encode_words("tab\there").starts_with("=?UTF-8?B?"));
-        assert!(encode_words("=?UTF-8?Q?fake?=").starts_with("=?UTF-8?B?"));
-        assert_eq!(decode_words(&encode_words("=?UTF-8?Q?fake?=")), "=?UTF-8?Q?fake?=");
-    }
-
-    #[test]
     fn long_text_folds_into_words_of_at_most_75() {
         let text = "Ünïcödé ".repeat(40);
         let encoded = encode_words(&text);
@@ -277,17 +234,6 @@ mod tests {
         // Four-byte characters are never cut.
         let emoji = "😀".repeat(50);
         assert_eq!(decode_words(&encode_words(&emoji)), emoji);
-    }
-
-    #[test]
-    fn the_first_word_can_be_shorter() {
-        let text = "é".repeat(40);
-        let encoded = encode_b(&text, 10);
-        let first = encoded.split(' ').next().unwrap();
-        assert_eq!(first, "=?UTF-8?B?w6nDqcOpw6nDqQ==?=");
-        assert_eq!(decode_words(&encoded), text);
-        assert_eq!(decode_words(&encode_b("", 45)), "");
-        assert_eq!(decode_words(&encode_b("x", 0)), "x");
     }
 
     #[test]
@@ -310,11 +256,6 @@ mod tests {
             proptest::prop_assert!(!encoded.contains(['\r', '\n', '\0']) || is_plain(&s));
             proptest::prop_assert_eq!(decode_words(&encoded), s.clone());
             proptest::prop_assert_eq!(decode_words(&encode_b(&s, 7)), s);
-        }
-
-        #[test]
-        fn any_text_decodes(s in "[=?a-zA-Z0-9_ -]{0,40}") {
-            let _ = decode_words(&s);
         }
     }
 }

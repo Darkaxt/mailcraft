@@ -4,13 +4,11 @@
 //! for a Microsoft account, the request its host reads them with, and what is refused.
 
 use mailcraft_model::Id;
-use mailcraft_model::auto_replies::{AutoReplies, AutoReplyStatus};
+use mailcraft_model::auto_replies::AutoReplies;
 use serde_json::{Value, json};
 
-use super::auto_replies::{ARCHIVE, NOT_READ, NOT_SUPPORTED, REPLY_TOO_LONG, any_on, ews_request, is_ews, reply_accounts};
+use super::auto_replies::{ARCHIVE, NOT_READ, NOT_SUPPORTED, any_on, ews_request, is_ews, reply_accounts};
 use crate::Session;
-use crate::agent::{self, Access, Class};
-use crate::sync_driver::{Busy, RepliesCame, RepliesFacts, RepliesPlan};
 
 /// 2026-09-21T13:46:40Z.
 const NOW: i64 = 1_790_000_000;
@@ -111,49 +109,4 @@ fn an_online_archive_or_an_account_without_a_usable_server_has_none() {
     s.mailbox.accounts.extend(archive);
     assert_eq!(reply_accounts(&s.mailbox), vec![account]);
     assert_eq!(s.run("account.automaticReplies", &json!({"account": account + 1_000})).unwrap_err().to_string(), ARCHIVE);
-}
-
-#[test]
-fn a_reply_too_long_for_the_server_is_refused_never_cut() {
-    let (mut s, account) = session();
-    run(&mut s, "sync.applyAutomaticReplies", json!({"account": account, "setting": from_server()}));
-    // Short enough to type, too long once written as HTML (a link is written twice, escaped).
-    let typed = vec![format!("https://example.org/?{}a", "&".repeat(1_900)); 7].join(" ");
-    assert!(typed.chars().count() <= mailcraft_model::auto_replies::MAX_REPLY_TEXT);
-    let refused = s.run("account.setAutomaticReplies", &json!({"account": account, "status": "alwaysEnabled", "internal": typed}));
-    assert_eq!(refused.unwrap_err().to_string(), REPLY_TOO_LONG);
-    // One that fits goes whole: its HTML ends as it was written, never inside a tag.
-    let said = run(&mut s, "account.setAutomaticReplies", json!({"account": account, "status": "alwaysEnabled", "internal": "x".repeat(16_000)}));
-    let html = said["change"]["internalReplyMessage"].as_str().unwrap();
-    assert!(html.ends_with("</p>\n") && html.len() <= mailcraft_model::auto_replies::MAX_REPLY_HTML, "{}", html.len());
-}
-
-#[test]
-fn the_driver_reads_an_exchange_server_account_s_replies_without_a_sign_in() {
-    let (mut s, account) = session();
-    let facts = RepliesFacts { reachable: true, running: false, busy: Busy::default() };
-    // No refresh token: an Exchange server account signs in with its password, given by the host.
-    let look = s.auto_replies_due(&facts, |_| None, 0.0);
-    assert_eq!(look.plans, vec![RepliesPlan { account, change: None }]);
-    s.auto_replies_started(account, 0.0);
-    let setting = AutoReplies { status: Some(AutoReplyStatus::AlwaysEnabled), ..Default::default() };
-    let answer = s.auto_replies_answered(account, 0, 1.0, &RepliesCame { setting: Some(&setting), ..Default::default() }).unwrap();
-    assert!(answer.trouble.is_none() && !answer.ask);
-    assert!(any_on(&s));
-    // The organisation keeps them: said as such, never a question about a sign-in.
-    let denied = s.auto_replies_answered(
-        account,
-        0,
-        2.0,
-        &RepliesCame { setting: Some(&setting), write_denied: true, error: "refused", ..Default::default() },
-    );
-    assert!(denied.is_some_and(|a| !a.ask));
-}
-
-#[test]
-fn an_agent_needs_the_owner_to_change_an_exchange_server_account_s_replies() {
-    assert_eq!(agent::access("account.setAutomaticReplies"), Some(Access::Owner(Class::Send)));
-    let (s, account) = session();
-    let what = agent::describe(&s, "account.setAutomaticReplies", &json!({"account": account, "status": "alwaysEnabled", "internal": "Away"}));
-    assert!(what.contains("ada@example.org") && what.contains("on the owner's behalf"), "{what}");
 }

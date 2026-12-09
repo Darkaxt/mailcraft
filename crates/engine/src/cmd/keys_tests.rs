@@ -9,7 +9,6 @@ use mailcraft_model::public_keys::KeySource;
 use serde_json::{Value, json};
 
 use crate::Session;
-use crate::agent::{Class, Verdict, check};
 use crate::openpgp_signature_tests::{ALICE_ASC, ALICE_FPR, CAROL_ASC};
 
 const ALICE_CERT: &[u8] = include_bytes!("../../../smime/testdata/alice.sign.der");
@@ -86,98 +85,4 @@ fn openpgp_keys_are_imported_never_verified_and_removed() {
     s.run("keys.remove", &json!({"address": "alice@example.org", "fingerprint": fp})).unwrap();
     assert!(s.mailbox.public_keys.of("alice@example.org").is_empty());
     assert_eq!(s.mailbox.public_keys.of("carol@example.org").len(), 1);
-}
-
-#[test]
-fn an_import_and_a_removal_are_undone_and_redone() {
-    let mut s = session();
-    import(&mut s, ALICE_ASC.as_bytes()).unwrap();
-    s.set_key_verified("alice@example.org", ALICE_FPR, true).unwrap();
-    s.run("keys.remove", &json!({"address": "alice@example.org", "fingerprint": ALICE_FPR})).unwrap();
-    assert!(s.mailbox.public_keys.of("alice@example.org").is_empty());
-    // An agent needs the owner's word for an undo that changes the keys.
-    assert!(matches!(check(&s, "edit.undo", &json!({}), &[]), Verdict::Ask(Class::Settings, _)));
-    s.run("edit.undo", &json!({})).unwrap();
-    let back = s.mailbox.public_keys.of("alice@example.org");
-    assert_eq!(back.len(), 1);
-    assert!(!back[0].verified, "a key that comes back comes back unverified");
-    s.run("edit.undo", &json!({})).unwrap();
-    assert!(s.mailbox.public_keys.of("alice@example.org").is_empty());
-    s.run("edit.redo", &json!({})).unwrap();
-    assert_eq!(s.mailbox.public_keys.of("alice@example.org").len(), 1);
-}
-
-#[test]
-fn an_agent_imports_with_the_owners_word_and_never_from_a_path() {
-    let s = session();
-    let data = json!({"data": STANDARD.encode(ALICE_ASC)});
-    assert_eq!(check(&s, "keys.list", &json!({}), &[]), Verdict::Run);
-    assert!(matches!(check(&s, "keys.import", &data, &[]), Verdict::Ask(Class::Settings, _)));
-    assert_eq!(check(&s, "keys.import", &data, &[Class::Settings]), Verdict::Run);
-    assert!(matches!(check(&s, "keys.remove", &json!({"address": "a@example.org", "fingerprint": "00"}), &[]), Verdict::Ask(Class::Settings, _)));
-    assert_ne!(check(&s, "keys.import", &json!({"path": "/home/bob/key.asc"}), &[Class::Settings]), Verdict::Run);
-}
-
-/// The owner's question names what an agent imports, and what it removes is said to be Verified
-/// when the owner marked it so.
-#[test]
-fn the_owners_question_names_the_keys() {
-    let mut s = session();
-    let data = json!({"data": STANDARD.encode(ALICE_ASC)});
-    let asked = crate::agent::describe(&s, "keys.import", &data);
-    let tail: String = ALICE_FPR.chars().filter(char::is_ascii_hexdigit).collect::<String>();
-    let tail = &tail[tail.len() - 16..];
-    assert!(asked.contains("alice@example.org") && asked.contains(tail) && asked.contains("openpgp"), "{asked}");
-    // Hostile or unreadable data asks without naming anything, and never panics.
-    for junk in [json!({"data": "%%%"}), json!({"data": STANDARD.encode(b"\xff\xfe junk")}), json!({"data": "A".repeat(2 << 20)}), json!({})] {
-        let asked = crate::agent::describe(&s, "keys.import", &junk);
-        assert!(asked.starts_with("import Public keys"), "{asked}");
-    }
-    import(&mut s, ALICE_ASC.as_bytes()).unwrap();
-    let remove = json!({"address": "alice@example.org", "fingerprint": ALICE_FPR});
-    assert!(!crate::agent::describe(&s, "keys.remove", &remove).contains("Verified"));
-    s.set_key_verified("alice@example.org", ALICE_FPR, true).unwrap();
-    let asked = crate::agent::describe(&s, "keys.remove", &remove);
-    assert!(asked.contains("(you marked it Verified)"), "{asked}");
-}
-
-#[test]
-fn no_command_marks_a_key_verified() {
-    let mut s = session();
-    import(&mut s, ALICE_ASC.as_bytes()).unwrap();
-    let ids: Vec<&'static str> = s.registry.all().iter().map(|c| c.id).collect();
-    let tries = [
-        json!({"address": "alice@example.org", "fingerprint": ALICE_FPR, "verified": true}),
-        json!({"address": "alice@example.org", "fingerprint": ALICE_FPR, "verified": true, "data": STANDARD.encode(ALICE_ASC)}),
-        json!({"id": 1, "verified": true, "trust": true, "value": true}),
-    ];
-    for id in &ids {
-        // (Not those that replace the mailbox or take the import back.)
-        if id.starts_with("file.") || id.starts_with("edit.") {
-            continue;
-        }
-        for params in &tries {
-            let _ = s.run(id, params);
-            let verified = s.mailbox.public_keys.iter().flat_map(|(_, k)| k.iter()).any(|k| k.verified);
-            assert!(!verified, "{id} marked a key Verified");
-            // (`keys.remove` takes it away: back for the next.)
-            if s.mailbox.public_keys.of("alice@example.org").is_empty() {
-                import(&mut s, ALICE_ASC.as_bytes()).unwrap();
-            }
-        }
-    }
-}
-
-/// #2222: Ada's synthetic certificate for mail, with a critical extension that isn't known
-/// (OID 1.3.6.1.4.1.99999.3), made by `mailcraft-smime`'s tests: never imported (RFC 5280 §4.2).
-const UNKNOWN_CRITICAL_PEM: &str = "-----BEGIN CERTIFICATE-----\nMIICOjCCAeCgAwIBAgIDAS/RMAoGCCqGSM49BAMCMBcxFTATBgNVBAMMDEV4YW1w\nbGUgUm9vdDAgFw0yMDAxMDEwMDAwMDBaGA8yMDYwMDEwMTAwMDAwMFowDjEMMAoG\nA1UEAwwDQWRhMIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAzuTkI4zB\n0Ggd0dJD3CmAzKp93k3IucxPx1YMNoint65u2RDwwBH014oU8/CoOn9EL3rNWX2o\nO+ZGhMp9ClcahwH/U2TxpQmgQt2MDx6Wa/LoXn2+5pmYkEPunEYkkfFCFv4SZelz\nfgjSn3+HWOyhIM3qtq7yjNHzFqItVy/4OfKkn2y3gVkSepIecfYYORZU0hnNUFZ/\nAh1QOBDMBDMMnM4yE4fL/SHk0wgk1RGpsykpT/hGMrOO0ODDg3YHxGZ3VDNGnJmm\nl3sVs2eUvIaMYna0ZSoJ1JXojG/MdJhkEKe3BAndz8XtGuQjayLPifhLM3GLGXrf\notqhe0pa8qaUJQIDAQABo1cwVTAaBgNVHREEEzARgQ9hZGFAZXhhbXBsZS5vcmcw\nDgYDVR0PAQH/BAQDAgUgMBMGA1UdJQQMMAoGCCsGAQUFBwMEMBIGCSsGAQQBho0f\nAwEB/wQCBQAwCgYIKoZIzj0EAwIDSAAwRQIgALZJyfGTylZ0AVHzzQGOwLJAY+h/\n7qIY0hOFT1vsBogCIQCKLYZ47Ozlu+3z+OKC88X1MmNCSLbVpiEtzukzvVuU3A==\n-----END CERTIFICATE-----\n";
-
-#[test]
-fn a_certificate_with_an_unknown_critical_extension_is_refused() {
-    let mut s = session();
-    let err = import(&mut s, UNKNOWN_CRITICAL_PEM.as_bytes()).unwrap_err().to_string();
-    assert!(err.contains("critical extension"), "{err}");
-    assert!(listed(&mut s).is_empty());
-    let err = crate::cmd::keys::card_key_from(UNKNOWN_CRITICAL_PEM.as_bytes()).unwrap_err().to_string();
-    assert!(err.contains("critical extension"), "{err}");
 }

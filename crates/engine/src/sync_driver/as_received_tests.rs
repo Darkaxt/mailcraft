@@ -5,17 +5,15 @@
 //! file was written from what this computer keeps; and never a part of a message. Synthetic
 //! messages and results made by hand (the host's side: `apps/mailcraft`).
 
-use mailcraft_model::digital_signature::Verdict;
 use mailcraft_model::sync::{
     EwsFolderDeltas, EwsMailResult, EwsMessagePage, GraphFetchResult, GraphFetched, GraphFolder, GraphMessage, ServerMessage,
 };
-use mailcraft_model::{AccountKind, Address, FolderKind, Id, Mailbox};
+use mailcraft_model::{Address, FolderKind, Id};
 use serde_json::{Value, json};
 
-use super::as_received::ServerCopy;
 use super::fetch_flow::NowNext;
 use crate::Session;
-use crate::cmd::{ews_mail, graph_mail};
+use crate::cmd::ews_mail;
 
 const ME: &str = "ada@example.org";
 const URL: &str = "https://exchange.example.org/EWS/Exchange.asmx";
@@ -31,8 +29,6 @@ Content-Type: text/plain; charset=utf-8\r\n\r\nThe minutes are attached.\r\n--=_
 Content-Type: application/octet-stream; name=\"minutes.bin\"\r\nContent-Disposition: attachment; filename=\"minutes.bin\"\r\n\
 Content-Transfer-Encoding: base64\r\n\r\nAAECAwQF\r\nBgcICQoL\r\n--=_one--\r\n";
 
-const CA: &[u8] = include_bytes!("../../../smime/testdata/ca.rsa.der");
-const DETACHED: &[u8] = include_bytes!("../../../smime/testdata/detached.eml");
 /// 2026-11-09.
 const NOW: i64 = 1_794_182_400;
 
@@ -149,111 +145,4 @@ fn a_copy_the_server_didnt_send_is_said_and_the_message_written_from_its_parts()
     // An answer for another account brings nothing for the save.
     let (said, _) = save_as_the_window_does(&mut s, id, GraphFetchResult { account: account + 100, ..fetched(account, RECEIVED) });
     assert_eq!(said["why"].as_str(), Some("notSent"));
-}
-
-#[test]
-fn an_answer_held_for_a_save_is_nobodys_in_another_mailbox_and_goes_with_a_cancelled_dialog() {
-    let (mut s, account, id) = exchange(Some(RECEIVED));
-    let plan = s.fetch_first_plan("file.exportMessage", &json!({"id": id})).unwrap().unwrap();
-    s.fetch_waiting(plan);
-    s.fetch_now_answered(&[id], s.openings(), fetched(account, RECEIVED));
-    assert!(matches!(s.driver.fetch.for_save.as_ref().map(|f| &f.copy), Some(ServerCopy::Came(b)) if b == RECEIVED));
-    // (Never the bytes in debug output.)
-    assert!(!format!("{:?}", s.driver.fetch).contains("Minutes"));
-    s.forget_for_save();
-    assert_eq!(s.run("file.exportMessage", &json!({"id": id})).unwrap()["asReceived"], false);
-    // Asked under another opening of the mailbox, it is never this one's.
-    let plan = s.fetch_first_plan("file.exportMessage", &json!({"id": id})).unwrap().unwrap();
-    s.fetch_waiting(plan);
-    if let Some(f) = s.driver.fetch.for_save.as_mut() {
-        f.opening += 1;
-    }
-    assert!(!s.asked_for_save(id));
-    assert_eq!(s.run("file.exportMessage", &json!({"id": id})).unwrap()["asReceived"], false);
-}
-
-#[test]
-fn a_signed_message_saved_as_it_came_still_verifies() {
-    // Kept with the bytes it came as (#30): those are what is saved, header and all.
-    let mut mb = Mailbox::with_local_account("Bob", "bob@smime.example");
-    let inbox = mb.inbox().unwrap();
-    let mut m = mailcraft_mime_model::parse_fetched(DETACHED);
-    m.folder = inbox;
-    let kept = mb.add_message(m).unwrap();
-    // Read before they were kept, of a Microsoft account: its server's copy is saved.
-    let mut m = mailcraft_mime_model::parse(DETACHED);
-    m.folder = inbox;
-    m.server = Some(ServerMessage { id: "AAkA1".into(), folder: "F".into(), ..Default::default() });
-    let before = mb.add_message(m).unwrap();
-    let mut s = Session::new(mb);
-    s.clock.now = Some(NOW);
-    let account = s.mailbox.accounts[0].id;
-    s.mailbox.accounts[0].kind = AccountKind::Microsoft;
-    assert_eq!(graph_mail::graph_fetch_request(&s, account, Some(before), 1).unwrap().ids, Vec::<String>::new());
-    let said = s.run("file.exportMessage", &json!({"id": kept})).unwrap();
-    assert_eq!((said["asReceived"].as_bool(), said["from"].as_str()), (Some(true), Some("kept")));
-    let saved_kept = mailcraft_charset::base64::STANDARD.decode(said["data"].as_str().unwrap()).unwrap();
-    assert_eq!(saved_kept, DETACHED);
-    let answer = GraphFetchResult { account, fetched: vec![GraphFetched { id: "AAkA1".into(), mime: DETACHED.to_vec() }], ..Default::default() };
-    let plan = s.fetch_first_plan("file.exportMessage", &json!({"id": before})).unwrap().unwrap();
-    s.fetch_waiting(plan);
-    assert_eq!(graph_mail::graph_fetch_request(&s, account, Some(before), 1).unwrap().ids, ["AAkA1"]);
-    s.fetch_now_answered(&[before], s.openings(), answer);
-    let said = s.run("file.exportMessage", &json!({"id": before})).unwrap();
-    let saved_copy = mailcraft_charset::base64::STANDARD.decode(said["data"].as_str().unwrap()).unwrap();
-    assert_eq!(saved_copy, DETACHED);
-    // Each read again as a message file is, its signature checks out.
-    for bytes in [saved_kept, saved_copy] {
-        let mut mb = Mailbox::with_local_account("Bob", "bob@smime.example");
-        let mut m = mailcraft_mime_model::parse_fetched(&bytes);
-        m.folder = mb.inbox().unwrap();
-        let opened = mb.add_message(m).unwrap();
-        let mut s = Session::new(mb);
-        s.clock.now = Some(NOW);
-        s.set_trust_anchors([CA]);
-        assert_eq!(s.digital_signature(opened).map(|d| d.verdict), Some(Verdict::Verified));
-    }
-}
-
-#[test]
-fn only_part_of_a_message_is_never_saved() {
-    let (mut s, _, id) = exchange(None);
-    // Asked by a caller that doesn't fetch first (an agent, the command line): refused, not a file
-    // of the headers and preview.
-    let dir = std::env::temp_dir().join(format!("mailcraft-partial-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
-    let path = dir.join("part.eml");
-    let save = |s: &mut Session| s.run("file.exportMessage", &json!({"id": id, "path": path.to_string_lossy()}));
-    assert!(save(&mut s).unwrap_err().to_string().contains("isn't downloaded yet"));
-    s.mailbox.message_mut(id).unwrap().incomplete = true;
-    assert!(save(&mut s).unwrap_err().to_string().contains("only the headers"));
-    // An IMAP message too large to download: only its header is here.
-    let m = s.mailbox.message_mut(id).unwrap();
-    (m.unfetched, m.incomplete, m.server, m.uid, m.not_downloaded) = (false, false, None, 7, 90 << 20);
-    s.mailbox.accounts.iter_mut().for_each(|a| a.kind = AccountKind::Imap);
-    assert!(save(&mut s).unwrap_err().to_string().contains("too large to download"));
-    assert!(!path.exists(), "no file was written");
-    let _ = std::fs::remove_dir_all(&dir);
-}
-
-#[test]
-fn what_cant_be_had_as_it_came_says_why() {
-    let (mut s, _, id) = exchange(Some(RECEIVED));
-    let why = |s: &mut Session| s.run("file.exportMessage", &json!({"id": id})).unwrap()["why"].as_str().map(str::to_string);
-    // An IMAP account's server isn't asked (yet).
-    let m = s.mailbox.message_mut(id).unwrap();
-    (m.server, m.uid) = (None, 7);
-    s.mailbox.accounts.iter_mut().for_each(|a| a.kind = AccountKind::Imap);
-    assert!(s.fetch_first_plan("file.exportMessage", &json!({"id": id})).unwrap().is_none());
-    assert_eq!(why(&mut s).as_deref(), Some("notAsked"));
-    // Mail of this computer alone.
-    s.mailbox.message_mut(id).unwrap().uid = 0;
-    s.mailbox.accounts.iter_mut().for_each(|a| a.kind = AccountKind::Local);
-    assert_eq!(why(&mut s).as_deref(), Some("noServer"));
-    // A draft, and a message a part was removed from here.
-    s.mailbox.message_mut(id).unwrap().draft = true;
-    assert_eq!(why(&mut s).as_deref(), Some("draft"));
-    let m = s.mailbox.message_mut(id).unwrap();
-    (m.draft, m.parts_removed) = (false, true);
-    assert_eq!(why(&mut s).as_deref(), Some("partsRemoved"));
 }

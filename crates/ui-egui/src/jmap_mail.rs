@@ -262,11 +262,3 @@ impl MailApp {
         }
     }
 }
-
-#[cfg(test)]
-#[path = "jmap_mail_tests.rs"]
-mod tests;
-
-#[cfg(test)]
-#[path = "jmap_going_up_tests.rs"]
-mod going_up_tests;

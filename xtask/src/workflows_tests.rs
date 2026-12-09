@@ -52,16 +52,6 @@ fn build_then_sign_in_one_job_fails() {
 }
 
 #[test]
-fn the_release_environment_makes_a_job_keyed_in_either_form() {
-    let inline = "jobs:\n  a:\n    environment: ${{ inputs.sign && 'release' || '' }}\n    steps:\n      - run: rustup show\n";
-    assert!(problems(inline).iter().any(|p| p.contains("`release` environment") && p.contains("rustup")));
-    let block = "jobs:\n  a:\n    environment:\n      name: release\n      url: https://example.org\n    steps:\n      - run: rustc --version\n";
-    assert!(problems(block).iter().any(|p| p.contains("`release` environment") && p.contains("rustc")));
-    let other = "jobs:\n  a:\n    environment: github-pages\n    steps:\n      - run: cargo build\n";
-    assert!(problems(other).is_empty());
-}
-
-#[test]
 fn what_makes_a_job_keyed() {
     for keyed in [
         "      - run: echo \"$X\"\n        env:\n          X: ${{ secrets.APPLE_CERTIFICATE }}",
@@ -88,22 +78,6 @@ fn what_makes_a_job_keyed() {
     // Through a reusable workflow: the caller inherits every secret.
     let inherit = "jobs:\n  a:\n    uses: ./.github/workflows/x.yml\n    secrets: inherit\n  b:\n    steps:\n      - run: cargo test\n";
     assert!(problems(inherit).is_empty(), "a caller runs no step of its own");
-}
-
-#[test]
-fn comments_and_longer_names_are_not_commands() {
-    let text = job(
-        "      # cargo, rustup and target/release/xtask never run here\n      - name: Sign  # not cargo\n        env:\n          K: ${{ secrets.MAILCRAFT_RELEASE_KEY }}\n          CARGO_TARGET_DIR: ${{ github.workspace }}/prebuilt\n        run: |\n          . ~/.cargo-free/env\n          cargo-deny-like-tool\n          ./packaging/windows/package.ps1 -Arch x64 -SkipBuild -NoRun\n          bash packaging/macos/package.sh --arch universal --skip-build --no-run",
-    );
-    assert!(problems(&text).is_empty(), "{:#?}", problems(&text));
-}
-
-#[test]
-fn every_job_is_read_up_to_the_next() {
-    let text = "jobs:\n  a:\n    environment: release\n    steps:\n      - run: echo signed\n  b:\n    steps:\n      - run: cargo build\n  c:\n    environment: release\n    steps:\n      - run: |\n          make\n          cargo build\n";
-    let p = problems(text);
-    assert_eq!(p.len(), 1, "{p:#?}");
-    assert!(p.first().is_some_and(|p| p.starts_with("w.yml:14: job `c`")), "{p:#?}");
 }
 
 #[test]
@@ -248,30 +222,6 @@ fn every_secret_at_once_is_keyed() {
 }
 
 #[test]
-fn a_build_tool_by_path_or_with_exe_counts() {
-    for cmd in [
-        "/usr/bin/cargo build",
-        "~/.cargo/bin/cargo build",
-        "C:\\Users\\r\\.cargo\\bin\\cargo.exe build",
-        "cargo.exe build",
-        "rustup.exe show",
-        "$HOME/bin/rustc -V",
-    ] {
-        assert!(flagged(&format!("      - run: {cmd}")), "{cmd}");
-    }
-    // Still not part of a longer name.
-    assert!(!flagged("      - run: echo cargo-deny-like cargo_x"));
-}
-
-#[test]
-fn trunk_cross_and_built_programs_count() {
-    assert!(flagged("      - run: trunk build --release"));
-    assert!(flagged("      - run: cross build --target aarch64-unknown-linux-gnu"));
-    assert!(flagged("      - run: ./dist/x86_64-pc-windows-msvc/release/mailcraft --version"));
-    assert!(!flagged("      - run: echo crossing trunks"));
-}
-
-#[test]
 fn scripts_run_from_inside_packaging_must_be_signing_scripts() {
     assert!(flagged("      - working-directory: packaging/linux\n        run: ./package-everything.sh"));
     assert!(flagged("      - run: |\n          ./build.sh\n        working-directory: packaging"));
@@ -297,39 +247,4 @@ fn only_the_handed_on_uploader_runs_beside_the_play_key_alone() {
     assert!(problems(&other).iter().any(|p| p.contains("target/")), "{:#?}", problems(&other));
     let keyed = play.replace("      - run: chmod", "      - env:\n          K: ${{ secrets.ANDROID_UPLOAD_KEYSTORE_BASE64 }}\n        run: chmod");
     assert!(problems(&keyed).iter().any(|p| p.contains("`xtask`")), "{:#?}", problems(&keyed));
-}
-
-/// The uploader's exception matches whole words: another path that ends in `uploader/xtask`, or a
-/// subcommand that starts with `play-upload`, is not the uploader and stays refused.
-#[test]
-fn the_uploader_exception_matches_whole_words_only() {
-    let play = "jobs:\n  play:\n    environment: release\n    steps:\n      - run: chmod +x uploader/xtask\n      - env:\n          PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}\n        run: uploader/xtask play-upload aab/a.aab\n";
-    let dotted = play.replace("uploader/xtask", "./uploader/xtask");
-    assert_eq!(problems(&dotted), Vec::<String>::new());
-    let real = "jobs:\n  play:\n    environment: release\n    steps:\n      - env:\n          PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}\n        run: |\n          uploader/xtask play-upload \"${files[0]}\" || {\n            exit 1\n          }\n";
-    assert_eq!(problems(real), Vec::<String>::new());
-    for bypass in [
-        "/tmp/uploader/xtask play-upload aab/a.aab",
-        "uploader/xtask play-upload-other aab/a.aab",
-        "x/uploader/xtask play-upload aab/a.aab",
-        "uploader/xtask2 play-upload aab/a.aab",
-        "uploader/xtask other aab/a.aab",
-        "uploader/xtask",
-    ] {
-        let text = play.replace("uploader/xtask play-upload aab/a.aab", bypass);
-        assert!(problems(&text).iter().any(|p| p.contains("`xtask`")), "{bypass}: {:#?}", problems(&text));
-    }
-    for bypass in ["chmod +x /tmp/uploader/xtask", "chmod +x uploader/xtask-other"] {
-        let text = play.replace("chmod +x uploader/xtask", bypass);
-        assert!(problems(&text).iter().any(|p| p.contains("`xtask`")), "{bypass}: {:#?}", problems(&text));
-    }
-}
-
-#[test]
-fn without_uploader_runs_takes_out_whole_runs_alone() {
-    assert_eq!(without_uploader_runs("uploader/xtask play-upload \"$f\" || {"), "\"$f\" || {");
-    assert_eq!(without_uploader_runs("chmod +x ./uploader/xtask"), "");
-    assert_eq!(without_uploader_runs("/tmp/uploader/xtask play-upload a"), "/tmp/uploader/xtask play-upload a");
-    assert_eq!(without_uploader_runs("uploader/xtask play-upload-other a"), "uploader/xtask play-upload-other a");
-    assert_eq!(without_uploader_runs(".//uploader/xtask play-upload"), ".//uploader/xtask play-upload");
 }

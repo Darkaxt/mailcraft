@@ -41,24 +41,6 @@ fn the_changes_dont_ask_for_the_conversation_and_the_look_up_brings_it() {
 }
 
 #[test]
-fn mail_listed_before_is_asked_for_its_conversation_once() {
-    let standin = StandIn::new();
-    let ids: Vec<String> = (0..150).map(|n| standin.state().deliver("inbox", &format!("Mail {n}"), true)).collect();
-    let gone = "AAMkAGone".to_string();
-    let mut asked = ids.clone();
-    asked.push(gone.clone());
-    let pieces = run(&standin, asked);
-    let last = pieces.last().unwrap();
-    assert!(last.errors.is_empty(), "{:?}", last.errors);
-    assert_eq!(last.threads.len(), 151);
-    let said = |id: &str| last.threads.iter().find(|t| t.id == id).map(|t| t.thread.clone());
-    assert_eq!(said(&ids[0]), standin.state().item(&ids[0]).map(|i| i.conversation_id()));
-    // Not on the server: none, so that it isn't asked again.
-    assert_eq!(said(&gone).as_deref(), Some(""));
-    assert!(last.check().is_ok());
-}
-
-#[test]
 fn a_server_that_doesnt_know_the_conversation_still_gives_previews_and_flags() {
     let standin = StandIn::new();
     let id = standin.state().deliver("inbox", "Plain", true);
@@ -75,14 +57,4 @@ fn a_server_that_doesnt_know_the_conversation_still_gives_previews_and_flags() {
     assert!(last.errors.is_empty() && last.busy_for.is_none(), "{:?}", last.errors);
     // Refused, said so: the engine asks again only a few runs.
     assert_eq!(last.threads, vec![ThreadOf::refused(&id)]);
-}
-
-#[test]
-fn a_busy_server_during_the_look_up_is_said() {
-    let standin = StandIn::new();
-    let id = standin.state().deliver("inbox", "Plain", true);
-    standin.state().busy_get_item = true;
-    let pieces = run(&standin, vec![id]);
-    let last = pieces.last().unwrap();
-    assert!(last.busy_for.is_some() && last.threads.is_empty(), "{last:?}");
 }

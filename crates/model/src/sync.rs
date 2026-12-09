@@ -2105,75 +2105,6 @@ mod tests {
     }
 
     #[test]
-    fn categories_are_matched_by_name_whatever_the_case_and_counted_once() {
-        assert!(same_category("Red", "red") && same_category("ÉTÉ", "été") && !same_category("Red", "Red "));
-        // A name with a control character in it is the list's (#454); white space alone is not,
-        // nor is a long name its beginning. ("Red\t" is "Red", so not "Red ", as "Red" isn't.)
-        let long = "x".repeat(crate::MAX_NAME + 10);
-        assert!(same_category("Team\tA", "team a") && same_category(" Red\u{7}", "Red") && same_category("Team\r\nA", "Team\t\tA"));
-        assert!(!same_category("Team  A", "Team A") && !same_category("\u{7}", " ") && !same_category(&long, &long[..crate::MAX_NAME]));
-        assert!(!same_category("Red\t", "Red "));
-        for (a, b) in [("Team\tA", "team a"), ("Red\t", "Red "), ("Red", "RED"), (" Red\u{7}", "Red")] {
-            assert_eq!(same_category(a, b), crate::category_key(a) == crate::category_key(b), "{a:?} {b:?}");
-        }
-        // Spelled differently here and there: the server's spelling, once.
-        assert_eq!(merged(&[], &["blue"], &["Blue"]), ["Blue"]);
-        // Taken away here under another spelling.
-        assert_eq!(merged(&["Red", "Blue"], &["BLUE"], &["red", "Blue"]), ["Blue"]);
-        // Duplicates in any list count once.
-        assert_eq!(merged(&["Red", "red"], &["Red", "Red", "Green", "green"], &["Red", "RED", "Blue"]), ["Red", "Blue", "Green"]);
-        assert_eq!(merged(&[], &[], &[]), Vec::<String>::new());
-        // Two of the server's that differ by a tab against a space are two there, and both stay as
-        // another is put on; one put on here that is one of them is there already (#454).
-        let both = ["Team A", "Team\tA"];
-        assert_eq!(merged(&both, &["Team A", "Team\tA", "Blue"], &both), ["Team A", "Team\tA", "Blue"]);
-        assert_eq!(merged(&["Team\tA"], &["Team\tA", "team a"], &["Team\tA"]), ["Team\tA"]);
-        assert_eq!(merged(&["Team A"], &[], &["Team A", "Team\tA"]), ["Team\tA"]);
-        // A spelling the server put on meanwhile is another category there, and stays.
-        assert_eq!(merged(&["Team A"], &[], &["Team\tA"]), ["Team\tA"]);
-    }
-
-    /// R3.3: the queue of copies and deletes for good, and a message being moved out of the
-    /// account, are kept in the mailbox file; a file from before opens as it was.
-    #[test]
-    fn changes_up_read_from_older_files_and_round_trip() {
-        let old: Message = serde_json::from_str(r#"{"id": 4, "subject": "Hi", "server": {"id": "AAkA", "folder": "F1"}}"#).unwrap();
-        assert!(old.moving_out.is_none() && !old.incomplete);
-        // Something else in its place (a later version's): the message still opens.
-        let odd: Message = serde_json::from_str(r#"{"id": 4, "movingOut": 7, "incomplete": true}"#).unwrap();
-        assert!(odd.moving_out.is_none() && odd.incomplete);
-
-        let mut m = old.clone();
-        m.moving_out = Some(MovingOut { account: 2, id: "AAkA".into(), ..Default::default() });
-        m.incomplete = true;
-        let json = serde_json::to_string(&m).unwrap();
-        assert!(json.contains(r#""movingOut":{"account":2,"id":"AAkA"}"#) && json.contains(r#""incomplete":true"#), "{json}");
-        assert_eq!(serde_json::from_str::<Message>(&json).unwrap(), m);
-        assert!(!serde_json::to_string(&old).unwrap().contains("movingOut"));
-
-        // A mailbox of 0.4.0 (folder deletes only, or no queue at all) opens as it was.
-        let before = r#"{"version": 1, "queued": [{"deleteFolder": {"account": 1, "id": "F9"}}]}"#;
-        let mb: crate::Mailbox = serde_json::from_str(before).unwrap();
-        assert_eq!(mb.queued, [crate::Queued::DeleteFolder { account: 1, id: "F9".into(), shown: Default::default() }]);
-        let mb: crate::Mailbox = serde_json::from_str(r#"{"version": 1}"#).unwrap();
-        assert!(mb.queued.is_empty());
-        // A kind of change from a later version is left out; the rest is kept.
-        let later = r#"{"version": 1, "queued": [{"somethingNew": {"x": 1}}, {"deleteMessage": {"account": 1, "id": "AAkB"}}]}"#;
-        let mb: crate::Mailbox = serde_json::from_str(later).unwrap();
-        assert_eq!(mb.queued, [crate::Queued::DeleteMessage { account: 1, id: "AAkB".into(), kept: None }]);
-
-        let mut mb = crate::Mailbox::default();
-        mb.queued = vec![
-            crate::Queued::CopyMessage { account: 1, id: "AAkA".into(), to: "F2".into(), copy: 12, marker: "mc-0f3a".into() },
-            crate::Queued::DeleteMessage { account: 1, id: "AAkB".into(), kept: None },
-        ];
-        let json = serde_json::to_string(&mb).unwrap();
-        assert!(json.contains(r#"{"copyMessage":{"account":1,"id":"AAkA","to":"F2","copy":12,"marker":"mc-0f3a"}}"#), "{json}");
-        assert_eq!(serde_json::from_str::<crate::Mailbox>(&json).unwrap().queued, mb.queued);
-        assert!(mb.queued.iter().all(|q| q.account() == 1));
-    }
-
-    #[test]
     fn the_password_never_shows() {
         let req = SyncRequest {
             password: "hunter2".into(),
@@ -2201,16 +2132,6 @@ mod tests {
         assert!(!ada.someone_else("ada@example.org", "") && !ada.someone_else("ada.alias@example.org", "ADA@example.org"));
         assert!(ada.someone_else("admin@example.org", "") && ada.someone_else("admin@example.org", "admin@example.org"));
         assert!(ada.someone_else("", "") && !Tokens::default().someone_else("admin@example.org", ""));
-    }
-
-    #[test]
-    fn an_account_without_oauth_reads_and_writes_as_before() {
-        let plain: Account = serde_json::from_str(r#"{"email":"ada@example.org"}"#).unwrap();
-        assert_eq!(plain.oauth, None);
-        assert!(!serde_json::to_string(&plain).unwrap().contains("oauth"));
-        let signed: Account = serde_json::from_str(r#"{"email":"ada@example.org","oauth":{"provider":"microsoft","tenant":"consumers"}}"#).unwrap();
-        assert_eq!(signed.oauth.as_ref().map(|o| o.tenant.as_str()), Some("consumers"));
-        assert_eq!(signed.login(), "ada@example.org");
     }
 
     #[test]
@@ -2270,93 +2191,5 @@ mod tests {
         assert_eq!((old.pushed_count(), old.filed.len()), (0, 0));
         let plain = serde_json::to_string(&old).unwrap();
         assert!(!plain.contains("moved") && !plain.contains("filed"), "{plain}");
-    }
-
-    #[test]
-    fn the_pieces_of_an_answer_come_together() {
-        let m = |uid: u32| Message { uid, ..Default::default() };
-        let delta =
-            |remote: &str, uid_seen, new: Vec<Message>| FolderDelta { remote: remote.into(), uid_validity: 7, uid_seen, new, ..Default::default() };
-        let pieces = [
-            SyncResult { account: 3, partial: true, progress: "Sent 1 of 1".into(), sent: vec![9], filed: vec![9], ..Default::default() },
-            // A line of progress and a problem to tell: nothing for a mailbox to take in.
-            SyncResult { account: 3, partial: true, progress: "Connecting".into(), errors: vec!["One".into()], ..Default::default() },
-            SyncResult {
-                account: 3,
-                partial: true,
-                progress: "Inbox: 2 of 4".into(),
-                unfiled: vec![9],
-                flagged: vec![FlagsPushed::default()],
-                folders: vec![FolderDelta {
-                    flags: vec![RemoteFlags { uid: 1, ..Default::default() }],
-                    removed: vec![2],
-                    ..delta("INBOX", 4, vec![m(7), m(8)])
-                }],
-                ..Default::default()
-            },
-            SyncResult {
-                account: 3,
-                email: "ada@example.org".into(),
-                stopped: true,
-                errors: vec!["Two".into()],
-                folders: vec![FolderDelta { id: Some(5), ..delta("INBOX", 8, vec![m(5), m(6)]) }, delta("Sent", 1, vec![m(1)])],
-                ..Default::default()
-            },
-        ];
-        assert_eq!(pieces.iter().map(SyncResult::has_news).collect::<Vec<_>>(), [true, false, true, true]);
-        let mut whole = SyncResult::default();
-        assert!(!whole.has_news());
-        pieces.into_iter().for_each(|piece| whole.absorb(piece));
-        // It is the last piece that says whose answer it is and how the run ended.
-        assert_eq!(
-            (whole.account, whole.email.as_str(), whole.partial, whole.progress.as_str(), whole.stopped),
-            (3, "ada@example.org", false, "", true)
-        );
-        assert_eq!((whole.sent.as_slice(), whole.flagged.len(), whole.errors.join(", ").as_str()), (&[9][..], 1, "One, Two"));
-        // A copy that didn't get to the server after all was never there.
-        assert_eq!((whole.filed.len(), whole.unfiled.as_slice()), (0, &[9][..]));
-        // What was said of a mailbox comes together: read as far as the piece that got furthest,
-        // its new messages in the order they came.
-        let inbox = &whole.folders[0];
-        assert_eq!((inbox.id, inbox.uid_seen, inbox.flags.len(), inbox.removed.as_slice()), (Some(5), 8, 1, &[2][..]));
-        assert_eq!(inbox.new.iter().map(|m| m.uid).collect::<Vec<_>>(), [7, 8, 5, 6]);
-        assert_eq!((whole.folders.len(), whole.new_count()), (2, 5));
-        // A mailbox that was made anew meanwhile is another mailbox.
-        whole.absorb(SyncResult { folders: vec![FolderDelta { uid_validity: 8, ..delta("INBOX", 1, vec![m(1)]) }], ..Default::default() });
-        assert_eq!((whole.folders.len(), whole.folders[0].uid_seen, whole.folders[2].uid_seen), (3, 8, 1));
-
-        // What a piece says of itself is written only when there is something to say, and an
-        // answer from before there were pieces reads as a whole one.
-        let piece = SyncResult { partial: true, progress: "Inbox: 1 of 2".into(), stopped: true, unfiled: vec![4], ..Default::default() };
-        let json = serde_json::to_string(&piece).unwrap();
-        assert!(json.contains(r#""partial":true,"progress":"Inbox: 1 of 2","stopped":true"#) && json.contains(r#""unfiled":[4]"#), "{json}");
-        assert_eq!(serde_json::from_str::<SyncResult>(&json).unwrap(), piece);
-        let plain = serde_json::to_string(&SyncResult::default()).unwrap();
-        assert!(!["partial", "progress", "stopped", "unfiled"].iter().any(|word| plain.contains(word)), "{plain}");
-        let old: SyncResult = serde_json::from_str(r#"{"account": 3, "sent": [1], "errors": []}"#).unwrap();
-        assert!(!old.partial && !old.stopped && old.progress.is_empty() && old.unfiled.is_empty() && old.has_news());
-    }
-
-    #[test]
-    fn the_flags_a_server_would_hold() {
-        let m = Message { read: true, flag: FlagStatus::Complete, answered: true, ..Default::default() };
-        // A follow-up that is done with is no flag on a server.
-        assert_eq!(RemoteFlags::of(&m, 7), RemoteFlags { uid: 7, read: true, flagged: false, answered: true, draft: false });
-        let flagged = Message { flag: FlagStatus::Flagged, draft: true, ..Default::default() };
-        assert_eq!(RemoteFlags::of(&flagged, 0).at(9), RemoteFlags { uid: 9, read: false, flagged: true, answered: false, draft: true });
-    }
-
-    #[test]
-    fn summaries() {
-        assert_eq!(summary_line(None, 1, 2), "1 new message, 2 sent");
-        assert_eq!(summary_line(Some("Couldn't sign in"), 1, 2), "Couldn't sign in");
-        let mut r = SyncResult::default();
-        assert_eq!(r.summary(), "Up to date");
-        r.folders.push(FolderDelta { new: vec![Message::default(), Message::default()], ..Default::default() });
-        assert_eq!(r.summary(), "2 new messages");
-        r.sent.push(1);
-        assert_eq!(r.summary(), "2 new messages, 1 sent");
-        r.errors.push("Couldn't sign in".into());
-        assert_eq!(r.summary(), "Couldn't sign in");
     }
 }

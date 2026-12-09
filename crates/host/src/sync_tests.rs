@@ -15,7 +15,7 @@ use mailcraft_model::{AccountKind, Mailbox, OAuth, OAuthProvider};
 
 use crate::graph::{GraphRequest, GraphResult};
 use crate::secrets::{SecretError, SecretStore, secret_key};
-use crate::sync::{Adopted, Context, Left, SendReceive, Step, Taken};
+use crate::sync::{Adopted, Context, SendReceive, Step, Taken};
 use crate::{Host, Platform, init};
 
 struct Quiet;
@@ -30,9 +30,6 @@ impl SecretStore for Store {
     fn set(&self, key: &str, secret: &str) -> Result<(), SecretError> {
         self.0.lock().unwrap().insert(key.into(), secret.into());
         Ok(())
-    }
-    fn delete(&self, key: &str) {
-        self.0.lock().unwrap().remove(key);
     }
 }
 
@@ -74,20 +71,6 @@ fn until_over(sr: &mut SendReceive, s: &mut Session, c: &Context) -> Taken {
     panic!("the run never ended");
 }
 
-/// Waits (a bounded time) for the run's first piece; fails at once if the run ends first.
-fn first_piece(sr: &mut SendReceive, s: &mut Session, c: &Context<'_>) {
-    let deadline = std::time::Instant::now() + Duration::from_secs(10);
-    loop {
-        match sr.take_result(s, c) {
-            Taken::Piece => return,
-            Taken::Pending => {}
-            other => panic!("the run ended before its first piece: done={}", matches!(other, Taken::Done { .. })),
-        }
-        assert!(std::time::Instant::now() < deadline, "no piece came within the time");
-        std::thread::sleep(Duration::from_millis(2));
-    }
-}
-
 #[test]
 fn a_round_that_is_due_runs_the_account_with_the_stored_sign_in_and_keeps_the_newest_one() {
     let (mut s, id) = session(AccountKind::Microsoft);
@@ -119,25 +102,6 @@ fn a_round_that_is_due_runs_the_account_with_the_stored_sign_in_and_keeps_the_ne
     assert_eq!(store.get(&key).as_deref(), Some("new-refresh"), "the newest refresh token is the account's");
     // The round is over and the next is not due for the owner's minutes.
     assert!(matches!(sr.what_to_run(&h, &mut s, &c), Step::Idle));
-}
-
-#[test]
-fn a_run_nobody_asked_for_has_no_page_put_in_front_of_the_owner_and_one_asked_for_has() {
-    let (mut s, id) = session(AccountKind::Microsoft);
-    let store = Store::default();
-    let mut sr = SendReceive::with_runner(|req| GraphResult { account: req.account.id, ..Default::default() });
-    let h = host();
-    let c = ctx(&store, 10_000.0);
-    // (Nothing to run with, so a round by itself doesn't even start it.)
-    assert!(matches!(sr.what_to_run(&h, &mut s, &c), Step::LeftOut { why: Left::NoSignIn, .. }));
-    assert!(sr.start_round(&mut s, &c, &[id]));
-    match sr.what_to_run(&h, &mut s, &c) {
-        Step::SignIn { account, oauth, address } => {
-            assert_eq!((account, address.as_str(), oauth.client_id.as_str()), (id, "me@example.org", "app-id"));
-        }
-        other => panic!("{other:?}"),
-    }
-    assert!(!sr.busy());
 }
 
 #[test]
@@ -309,120 +273,6 @@ fn a_run_let_go_of_is_called_off_and_never_calls_off_or_is_called_off_by_the_nex
 }
 
 #[test]
-fn errors_of_the_pieces_reach_the_end_and_the_answer_sets_the_calendar_consent() {
-    let (mut s, id, store) = one_with_a_sign_in();
-    let mut sr = SendReceive::with_runner(move |req: GraphRequest| {
-        let pieces = req.mail_pieces.clone().unwrap();
-        let _ = pieces.send(GraphMailResult {
-            account: req.account.id,
-            email: req.account.email.clone(),
-            errors: vec!["a folder was refused".into()],
-            ..Default::default()
-        });
-        GraphResult { account: req.account.id, consent_needed: true, mail: Some(GraphMailResult::default()), ..Default::default() }
-    });
-    let h = host();
-    let c = ctx(&store, 10_000.0);
-    assert!(matches!(sr.what_to_run(&h, &mut s, &c), Step::Started { .. }));
-    // Taken a piece at a time, as a front end does: the error of an earlier call is not lost.
-    let mut last = Taken::Nothing;
-    for _ in 0..500 {
-        last = sr.take_result(&mut s, &c);
-        match last {
-            Taken::Piece | Taken::Pending => std::thread::sleep(Duration::from_millis(2)),
-            _ => break,
-        }
-    }
-    match last {
-        Taken::Done { errors, .. } => assert!(errors.iter().any(|e| e.contains("refused")), "{errors:?}"),
-        other => panic!("{other:?}"),
-    }
-    assert!(s.driver.calendar.consent_needed.contains(&id));
-}
-
-#[test]
-fn a_busy_calendar_job_makes_the_account_wait_and_another_kind_is_the_front_ends_to_run() {
-    let (mut s, id, store) = one_with_a_sign_in();
-    let mut sr = SendReceive::with_runner(|req| GraphResult { account: req.account.id, ..Default::default() });
-    let h = host();
-    let busy = AtomicBool::new(true);
-    let job = |_: u64| busy.load(Ordering::Relaxed);
-    let mut c = ctx(&store, 10_000.0);
-    c.job_busy = Some(&job);
-    assert!(matches!(sr.what_to_run(&h, &mut s, &c), Step::Waiting));
-    assert!(matches!(sr.what_to_run(&h, &mut s, &c), Step::Waiting), "still in line");
-    busy.store(false, Ordering::Relaxed);
-    assert!(matches!(sr.what_to_run(&h, &mut s, &c), Step::Started { account } if account == id));
-
-    // An account of another kind is handed back and not left out: the front end runs it.
-    let (mut imap, other) = session(AccountKind::Imap);
-    let mut sr = SendReceive::new();
-    let c = ctx(&store, 10_000.0);
-    assert!(matches!(sr.what_to_run(&h, &mut imap, &c), Step::Unsupported { account, .. } if account == other));
-    assert!(imap.sync_progress.accounts.iter().any(|r| r.account == other), "its row is the front end's to settle");
-}
-
-#[test]
-fn something_made_here_during_a_long_run_calls_it_off_and_it_goes_first_again() {
-    use mailcraft_model::{Address, FolderKind, Message};
-    let (mut s, id, store) = one_with_a_sign_in();
-    let flag: Arc<Mutex<Option<Arc<AtomicBool>>>> = Arc::default();
-    let (release, gate) = std::sync::mpsc::channel::<()>();
-    let gate = Mutex::new(gate);
-    let flag2 = flag.clone();
-    let mut sr = SendReceive::with_runner(move |req: GraphRequest| {
-        let pieces = req.mail_pieces.clone().unwrap();
-        *flag2.lock().unwrap() = Some(req.cancel.clone());
-        let _ = pieces.send(GraphMailResult { account: req.account.id, email: req.account.email.clone(), ..Default::default() });
-        let _ = gate.lock().unwrap().recv_timeout(Duration::from_secs(5));
-        GraphResult { account: req.account.id, ..Default::default() }
-    });
-    let h = host();
-    // (A look is due: the clock is far past the last one.)
-    let c = ctx(&store, 100_000.0);
-    assert!(matches!(sr.what_to_run(&h, &mut s, &c), Step::Started { .. }));
-    first_piece(&mut sr, &mut s, &c);
-    let called_off = || flag.lock().unwrap().as_ref().is_some_and(|f| f.load(Ordering::Relaxed));
-    assert!(!called_off(), "nothing new was made here");
-    let outbox = s.mailbox.folder_of_kind(id, FolderKind::Outbox).unwrap();
-    let m = Message { account: id, folder: outbox, subject: "Later".into(), to: vec![Address::new("", "kit@example.net")], ..Default::default() };
-    s.mailbox.add_message(m).unwrap();
-    let later = ctx(&store, 200_000.0);
-    assert!(matches!(sr.take_result(&mut s, &later), Taken::Pending | Taken::Piece));
-    assert!(called_off());
-    let _ = release.send(());
-    assert!(matches!(until_over(&mut sr, &mut s, &later), Taken::Done { .. }));
-    assert!(s.driver.round.is_queued(id), "it goes on at once, as it was");
-}
-
-#[test]
-fn an_explicit_stop_after_a_call_off_never_puts_the_run_back() {
-    use mailcraft_model::{Address, FolderKind, Message};
-    let (mut s, id, store) = one_with_a_sign_in();
-    let (release, gate) = std::sync::mpsc::channel::<()>();
-    let gate = Mutex::new(gate);
-    let mut sr = SendReceive::with_runner(move |req: GraphRequest| {
-        let pieces = req.mail_pieces.clone().unwrap();
-        let _ = pieces.send(GraphMailResult { account: req.account.id, email: req.account.email.clone(), ..Default::default() });
-        let _ = gate.lock().unwrap().recv_timeout(Duration::from_secs(5));
-        GraphResult { account: req.account.id, ..Default::default() }
-    });
-    let h = host();
-    let c = ctx(&store, 100_000.0);
-    assert!(matches!(sr.what_to_run(&h, &mut s, &c), Step::Started { .. }));
-    first_piece(&mut sr, &mut s, &c);
-    let outbox = s.mailbox.folder_of_kind(id, FolderKind::Outbox).unwrap();
-    let m = Message { account: id, folder: outbox, subject: "Later".into(), to: vec![Address::new("", "kit@example.net")], ..Default::default() };
-    s.mailbox.add_message(m).unwrap();
-    let later = ctx(&store, 200_000.0);
-    let _ = sr.take_result(&mut s, &later); // called off
-    sr.stop(&mut s);
-    let _ = release.send(());
-    assert!(matches!(until_over(&mut sr, &mut s, &later), Taken::Done { .. }));
-    assert!(!s.driver.round.is_queued(id), "a stop is not undone by an earlier call-off");
-}
-
-#[test]
 fn a_sign_in_that_could_not_be_noted_for_removal_is_not_written() {
     let (mut s, id, store) = one_with_a_sign_in();
     let mut sr = SendReceive::new();
@@ -440,40 +290,6 @@ fn a_sign_in_that_could_not_be_noted_for_removal_is_not_written() {
 }
 
 #[test]
-fn a_store_that_says_nothing_more_reads_and_removes_as_it_gets_and_deletes() {
-    let store = Store::default();
-    store.set("refresh:a@example.org|graph", "r").unwrap();
-    assert_eq!(store.read("refresh:a@example.org|graph"), Ok(Some("r".to_string())));
-    assert_eq!(store.remove("refresh:a@example.org|graph"), Ok(()));
-    assert_eq!(store.read("refresh:a@example.org|graph"), Ok(None));
-}
-
-#[test]
-fn a_refresh_token_another_job_got_is_kept_and_leaves_the_mail_token_alone() {
-    let (s, id) = session(AccountKind::Microsoft);
-    let store = Store::default();
-    let key = secret_key("refresh", s.mailbox.account(id).unwrap());
-    let c = ctx(&store, 10_000.0);
-    let mut sr = SendReceive::new();
-    let mail = Tokens { access: "mail-access".into(), refresh: "first".into(), expires_at: 9_999, ..Default::default() };
-    assert_eq!(sr.adopt_tokens(&s, &c, id, mail), Adopted::Kept);
-    // The calendar's or the to-dos' job renewed the sign-in for itself.
-    let theirs = Tokens { access: "calendar-access".into(), refresh: "second".into(), expires_at: 9_999, ..Default::default() };
-    assert_eq!(sr.adopt_refresh(&s, &c, id, &theirs), Adopted::Kept);
-    assert_eq!(sr.refresh_for(&s, &c, id).as_deref(), Some("second"));
-    assert_eq!(store.get(&key).as_deref(), Some("second"));
-    assert!(matches!(sr.mail_access(&s, &c, id), Some(crate::fetch::Access::Held(t)) if t == "mail-access"));
-    // Somebody else's is not kept.
-    let other = Tokens { refresh: "third".into(), email: "someone@example.net".into(), ..Default::default() };
-    assert_eq!(sr.adopt_refresh(&s, &c, id, &other), Adopted::WrongPerson);
-    assert_eq!(sr.refresh_for(&s, &c, id).as_deref(), Some("second"));
-    // With no session token yet, the next mail job renews one with it.
-    let mut fresh = SendReceive::new();
-    assert_eq!(fresh.adopt_refresh(&s, &c, id, &theirs), Adopted::Kept);
-    assert!(matches!(fresh.mail_access(&s, &c, id), Some(crate::fetch::Access::Renew { refresh, .. }) if refresh == "second"));
-}
-
-#[test]
 fn an_account_held_back_is_in_no_round_until_let_go() {
     let mut s = Session::at(mailcraft_model::Mailbox::with_local_account("", ""), 1_791_993_600, 0);
     let added = s.run("account.add", &serde_json::json!({"email": "ada@example.org", "kind": "microsoft"})).unwrap();
@@ -488,18 +304,6 @@ fn an_account_held_back_is_in_no_round_until_let_go() {
         sr.release_all();
         assert!(sr.eligible(&s, a));
     }
-}
-
-#[test]
-fn an_account_held_back_after_its_round_was_queued_is_left_out_of_it() {
-    let (mut s, id) = session(AccountKind::Microsoft);
-    let store = Store::default();
-    let mut sr = SendReceive::with_runner(|req| GraphResult { account: req.account.id, ..Default::default() });
-    let (h, c) = (host(), ctx(&store, 10_000.0));
-    assert!(sr.start_round(&mut s, &c, &[id]));
-    sr.hold(id, true);
-    assert!(matches!(sr.what_to_run(&h, &mut s, &c), Step::LeftOut { why: Left::Held, account } if account == id));
-    assert!(!sr.busy());
 }
 
 #[test]

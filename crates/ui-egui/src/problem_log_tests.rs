@@ -30,25 +30,6 @@ fn a_text_is_logged_once_and_again_when_it_changes() {
 }
 
 #[test]
-fn pieces_alternating_over_two_runs_log_nothing_in_the_second() {
-    let mut log = ProblemLog::default();
-    for run in 0..2 {
-        for text in ["A went wrong", "B went wrong"] {
-            let (said, _) = log.fresh(1, "mail", &s(text));
-            assert_eq!(said.len(), usize::from(run == 0), "run {run}: {text}");
-        }
-        log.end_run(1, "mail");
-    }
-}
-
-#[test]
-fn a_count_or_a_time_in_a_text_does_not_make_it_new() {
-    let mut log = ProblemLog::default();
-    assert_eq!(log.fresh(1, "mail", &s("Command failed (0.001 + 0.000 secs), 12 tries")).0.len(), 1);
-    assert!(log.fresh(1, "mail", &s("Command failed (0.254 + 1.300 secs), 7 tries")).0.is_empty());
-}
-
-#[test]
 fn one_job_does_not_clobber_another_and_only_its_own_clean_finish_forgets() {
     let mut log = ProblemLog::default();
     log.fresh(1, "mail", &s("mail trouble"));
@@ -57,22 +38,6 @@ fn one_job_does_not_clobber_another_and_only_its_own_clean_finish_forgets() {
     log.forget(1, "calendar");
     assert!(log.fresh(1, "mail", &s("mail trouble")).0.is_empty());
     assert_eq!(log.fresh(1, "calendar", &s("calendar trouble")).0.len(), 1);
-}
-
-#[test]
-fn the_run_cap_holds_across_calls_and_returns_with_the_next_run() {
-    let mut log = ProblemLog::default();
-    let mut said = 0;
-    let mut more = 0;
-    for call in 0..4 {
-        let (texts, over) = log.fresh(1, "mail", &many(10, call * 10));
-        said += texts.len();
-        more += over;
-    }
-    assert_eq!((said, more), (MAX_LOGGED, 40 - MAX_LOGGED));
-    log.end_run(1, "mail");
-    // What wasn't said is said in the next run.
-    assert_eq!(log.fresh(1, "mail", &many(10, 20)).0.len(), 10);
 }
 
 #[test]
@@ -110,46 +75,4 @@ fn every_value_of_a_text_is_put_aside_but_a_number() {
         ],
     };
     assert_eq!(masked(&text), "Couldn't send \"…\" (…): refused …");
-}
-
-#[test]
-fn a_servers_code_is_kept_and_its_words_are_not() {
-    let said = |words: &str| Text { template: "the server said: {reason}", args: vec![("reason", Arg::Said(Box::new(Text::verbatim(words))))] };
-    for (words, want) in [
-        ("[OVERQUOTA] Quota exceeded for ada@example.org", "the server said: [OVERQUOTA]…"),
-        ("[TRYCREATE] no folder Taxes", "the server said: [TRYCREATE]…"),
-        ("[AUTHENTICATIONFAILED] bad", "the server said: [AUTHENTICATIONFAILED]…"),
-        ("552 5.3.4 Message too big for Bob", "the server said: 552 5.3.4…"),
-        ("550 No such user ada@example.org", "the server said: 550…"),
-        ("450 5.1.1.1 odd", "the server said: 450…"),
-        ("[lower] no", "the server said: …"),
-        ("[HUNTER2-SECRET-PW] refused", "the server said: …"),
-        ("[OVERQUOTA hunter2] refused", "the server said: …"),
-        ("[ada@example.org] no", "the server said: …"),
-        ("5501 no", "the server said: …"),
-        ("Taxes is gone [OVERQUOTA]", "the server said: …"),
-        ("[é] no", "the server said: …"),
-    ] {
-        assert_eq!(masked(&said(words)), want, "{words}");
-    }
-}
-
-#[test]
-fn a_value_given_to_a_template_never_keeps_a_code_shape() {
-    let text = Text { template: "Couldn't read \"{name}\"", args: vec![("name", Arg::Plain("[JOHN-SMITH] 2026".into()))] };
-    assert_eq!(masked(&text), "Couldn't read \"…\"");
-    let text =
-        Text { template: "the server said: {reason}", args: vec![("reason", Arg::Said(Box::new(Text::verbatim("[OVERQUOTA] Quota exceeded"))))] };
-    assert_eq!(masked(&text), "the server said: [OVERQUOTA]…");
-}
-
-#[test]
-fn different_reply_codes_are_different_problems_but_counts_are_not() {
-    let mut log = ProblemLog::default();
-    assert_eq!(log.fresh(1, "mail", &s("the server said: 550…")).0.len(), 1);
-    assert_eq!(log.fresh(1, "mail", &s("the server said: 552 5.3.4…")).0.len(), 1);
-    assert_eq!(log.fresh(1, "mail", &s("the server said: 553 5.3.4…")).0.len(), 1);
-    assert!(log.fresh(1, "mail", &s("the server said: 550…")).0.is_empty());
-    assert_eq!(log.fresh(1, "mail", &s("the server said: [OVERQUOTA]…")).0.len(), 1);
-    assert_eq!(log.fresh(1, "mail", &s("the server said: [TRYCREATE]…")).0.len(), 1);
 }

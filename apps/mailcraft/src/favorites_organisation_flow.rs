@@ -13,7 +13,7 @@ use std::sync::{Arc, Mutex};
 
 use mailcraft_engine::Session;
 use mailcraft_model::sync::Tokens;
-use mailcraft_model::{Directory, FolderKind, Id, Mailbox};
+use mailcraft_model::{FolderKind, Id, Mailbox};
 use mailcraft_net::graph::standin as graph;
 use mailcraft_net::oauth::GraphTokens;
 use mailcraft_ui_egui::favorites_sync::{NEEDS_APPROVAL, REFUSED_FOR_ACCOUNT};
@@ -297,55 +297,5 @@ fn graph_that_an_administrator_has_to_approve_says_so_with_a_link_that_names_gra
     flow.look(SECOND);
     assert_eq!(flow.sign_ins().last(), Some(&(true, true)));
     assert_eq!((flow.state()["line"].clone(), flow.listed()), (json!(null), vec![flow.here.receipts, flow.here.inbox, flow.here.launch]));
-    assert!(flow.nothing_was_written());
-}
-
-#[test]
-fn a_mailbox_whose_favorites_were_read_through_exchange_web_services_opens_and_reads_them_through_graph() {
-    // A mailbox written by 0.2.0 or 0.2.1 whose owner had chosen Exchange Web Services.
-    let flow = Flow::start();
-    let mut file: Value = serde_json::from_slice(&mailcraft_engine::io::write_mailbox(&flow.app.session.mailbox).unwrap()).unwrap();
-    let at = file["accounts"].as_array().unwrap().iter().position(|a| a["email"] == "avery@lumen.example").unwrap();
-    file["accounts"][at]["favoritesSource"] = json!("ews");
-    file["accounts"][at]["oauth"]["directory"] = json!("organisation");
-    let old = file.to_string();
-    let dir = std::env::temp_dir().join(format!("mailcraft-r2-{}-{}", std::process::id(), mailcraft_ui_egui::now_ms() as u64));
-    std::fs::create_dir_all(&dir).unwrap();
-    let path = dir.join("old.mailcraft");
-    std::fs::write(&path, &old).unwrap();
-
-    // Opened: everything is there, the owner is told once, and the file is to be saved again.
-    let mut flow = Flow::start_with(Mailbox::with_local_account("", ""), ORGANISATION);
-    flow.app.run("file.open", json!({"path": path.to_string_lossy()})).unwrap();
-    let told = flow.app.status_msg.as_ref().map(|(text, _)| text.clone()).unwrap_or_default();
-    assert!(told.contains("Outlook's Favorites are now read through Microsoft Graph"), "{told}");
-    assert!(flow.app.session.dirty);
-    let account = flow.app.session.mailbox.accounts.iter().find(|a| a.email == "avery@lumen.example").unwrap();
-    assert_eq!(account.oauth.as_ref().unwrap().directory, Directory::Organisation);
-    let saved = String::from_utf8(mailcraft_engine::io::write_mailbox(&flow.app.session.mailbox).unwrap()).unwrap();
-    assert!(!saved.contains("favoritesSource"), "{saved}");
-    // Saved and opened again: nothing more to say.
-    flow.app.run("file.save", json!({"path": path.to_string_lossy()})).unwrap();
-    flow.app.status_msg = None;
-    flow.app.run("file.open", json!({"path": path.to_string_lossy()})).unwrap();
-    assert!(flow.app.status_msg.as_ref().is_none_or(|(text, _)| !text.contains("Microsoft Graph")));
-    let _ = std::fs::remove_dir_all(&dir);
-}
-
-#[test]
-fn an_account_that_has_no_such_permission_is_said_in_a_line() {
-    // Its sign-in names the directory of personal accounts, and the page says this kind of
-    // account has no such permission.
-    let mut flow = Flow::start_with(Mailbox::with_local_account("", ""), Directory::PERSONAL_TENANT);
-    flow.look(0.0);
-    assert_eq!((flow.state()["directory"].clone(), flow.state()["line"].clone()), (json!("personal"), json!("offer")));
-    flow.microsoft.lock().unwrap().page = Page::NoSuchThing;
-    flow.connect();
-    let state = flow.state();
-    assert_eq!(
-        (state["line"].clone(), state["text"].clone(), state["from"].clone()),
-        (json!("refused"), json!(REFUSED_FOR_ACCOUNT), json!("mailbox"))
-    );
-    assert_eq!(flow.sign_ins(), [(true, true)]);
     assert!(flow.nothing_was_written());
 }

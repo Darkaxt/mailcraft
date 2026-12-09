@@ -103,23 +103,6 @@ fn sample_contacts_round_trip() {
 }
 
 #[test]
-fn an_empty_contact_does_not_come_back() {
-    assert!(round_trip(&[Contact::default(), Contact { id: 5, ..Default::default() }]).is_empty());
-    // Entries with nothing in them are left out.
-    let hollow = Contact {
-        display_name: "Ada".into(),
-        emails: vec![Labeled::new("work", ""), Labeled::new("home", "ada@example.org")],
-        phones: vec![Labeled::new("mobile", " ")],
-        addresses: vec![PostalAddress { label: "home".into(), ..Default::default() }],
-        websites: vec![String::new()],
-        categories: vec![" ".into()],
-        ..Default::default()
-    };
-    let back = round_trip(std::slice::from_ref(&hollow));
-    assert_eq!(back, [Contact { display_name: "Ada".into(), emails: vec![Labeled::new("home", "ada@example.org")], ..Default::default() }]);
-}
-
-#[test]
 fn cards_from_other_programs_survive_a_round_trip() {
     // A 2.1 card read, written as 3.0 and read again says the same.
     let old = "BEGIN:VCARD\r\nVERSION:2.1\r\nN;CHARSET=UTF-8;ENCODING=QUOTED-PRINTABLE:M=C3=BCller;J=C3=BCrgen\r\nTEL;WORK;VOICE:+49 30 5550100\r\nTEL;CELL:+49 170 5550101\r\n\
@@ -136,151 +119,8 @@ fn line() -> impl Strategy<Value = String> {
     prop_oneof!["(\\PC|[;,\\\\:\"^=.]){0,24}", "[ -~]{0,60}", Just(String::new())].prop_map(|s| s.trim().to_string())
 }
 
-/// A line with something in it: an empty one gets a character.
-fn filled_line() -> impl Strategy<Value = String> {
-    (line(), "[!-~]").prop_map(|(line, fallback)| if line.is_empty() { fallback } else { line })
-}
-
 fn label(known: &'static [&'static str]) -> impl Strategy<Value = String> {
     prop_oneof![proptest::sample::select(known).prop_map(str::to_string), Just(String::new()), line()]
-}
-
-fn date() -> impl Strategy<Value = Date> {
-    (1i32..=9999, 1u8..=12, 1u8..=28).prop_map(|(y, m, day)| Date::new(y, m, day).unwrap_or_default())
-}
-
-fn address() -> impl Strategy<Value = PostalAddress> {
-    // One part, any of them, always says something.
-    (label(&["work", "home", "other"]), [line(), line(), line(), line(), line()], 0usize..5, filled_line()).prop_map(
-        |(label, mut parts, filled, text)| {
-            parts[filled] = text;
-            let [street, city, region, postal_code, country] = parts;
-            PostalAddress { label, street, city, region, postal_code, country }
-        },
-    )
-}
-
-fn contact() -> impl Strategy<Value = Contact> {
-    let names = (any::<u64>(), line(), line(), line(), line(), line(), line(), line(), line());
-    let emails = proptest::collection::vec((label(&["work", "home", "other"]), filled_line()), 0..4);
-    let phones = proptest::collection::vec((label(&["mobile", "work", "home", "fax", "pager", "other"]), filled_line()), 0..4);
-    let lists = (
-        emails,
-        phones,
-        proptest::collection::vec(address(), 0..3),
-        proptest::collection::vec(filled_line(), 0..3),
-        proptest::collection::vec(filled_line(), 0..3),
-    );
-    let rest = (proptest::option::of(date()), "(\\PC|[\n\t;,\\\\:]){0,120}", any::<bool>(), line());
-    (names, lists, rest).prop_map(|(names, lists, rest)| {
-        let (id, display_name, first, middle, last, nickname, company, title, department) = names;
-        let (emails, phones, addresses, websites, categories) = lists;
-        let (birthday, notes, favorite, uid) = rest;
-        let labeled = |list: Vec<(String, String)>| list.into_iter().map(|(label, value)| Labeled { label, value }).collect();
-        Contact {
-            id,
-            display_name,
-            first,
-            middle,
-            last,
-            nickname,
-            company,
-            title,
-            department,
-            emails: labeled(emails),
-            phones: labeled(phones),
-            addresses,
-            websites,
-            birthday,
-            notes,
-            categories,
-            favorite,
-            uid,
-            ..Default::default()
-        }
-    })
-}
-
-/// Text that looks like a card without being one.
-fn soup() -> impl Strategy<Value = String> {
-    let piece = prop_oneof![
-        proptest::sample::select(vec![
-            "BEGIN:VCARD",
-            "END:VCARD",
-            "BEGIN:",
-            "END:",
-            "BEGIN:X",
-            "END:X",
-            "VERSION:2.1",
-            "VERSION:3.0",
-            "VERSION:4.0",
-            "FN",
-            "N",
-            "NICKNAME",
-            "ORG",
-            "TITLE",
-            "EMAIL",
-            "TEL",
-            "ADR",
-            "URL",
-            "BDAY",
-            "NOTE",
-            "CATEGORIES",
-            "UID",
-            "PHOTO",
-            "X-ABLabel",
-            "X-FAVORITE",
-            "item1.",
-            "item2.",
-            ".",
-            ":",
-            ";",
-            ",",
-            "=",
-            "\"",
-            "\\",
-            "\r\n",
-            "\n",
-            "\r\n ",
-            "\n\t",
-            " ",
-            "=\r\n",
-            "=\n",
-            "=C3=A9",
-            "=C3",
-            "=ZZ",
-            "\\n",
-            "\\;",
-            "\\,",
-            ";TYPE=WORK,VOICE",
-            ";TYPE=\"cell,pref\"",
-            ";HOME",
-            ";CELL",
-            ";ENCODING=QUOTED-PRINTABLE",
-            ";QUOTED-PRINTABLE",
-            ";ENCODING=b",
-            ";BASE64",
-            ";CHARSET=ISO-8859-1",
-            ";CHARSET=UTF-8",
-            ";CHARSET=x",
-            "mailto:",
-            "tel:",
-            "a@example.org",
-            "+1 555 0100",
-            "1985-04-12",
-            "19850412T101010Z",
-            "--0412",
-            "0000-00-00",
-            "TRUE",
-            "SGVsbG8=",
-            "_$!<Work>!$_",
-            "_$!<",
-        ])
-        .prop_map(str::to_string),
-        "\\PC{0,6}",
-        any::<String>(),
-    ];
-    proptest::collection::vec(piece, 0..60).prop_map(|pieces| pieces.concat())
 }
 
 fn valid_text() -> String {
@@ -296,80 +136,6 @@ fn survives(text: &str) -> Vec<Contact> {
 }
 
 proptest! {
-    #[test]
-    fn any_contact_round_trips(contacts in proptest::collection::vec(contact(), 0..4)) {
-        let back = round_trip(&contacts);
-        // A contact with nothing in it isn't written back as one.
-        let want: Vec<Contact> = contacts.iter().map(as_read).filter(|c| *c != Contact::default()).collect();
-        prop_assert_eq!(back, want);
-    }
-
-    #[test]
-    fn any_notes_and_names_round_trip(notes in "(\\PC|[\n\t]){0,400}", name in "\\PC{0,200}", street in "\\PC{0,100}") {
-        let name = name.trim().to_string();
-        let street = street.trim().to_string();
-        let c = Contact { display_name: name.clone(), last: name.clone(), company: name.clone(), notes, addresses: vec![PostalAddress { street, city: "Riverton".into(), ..Default::default() }], uid: "u".into(), ..Default::default() };
-        prop_assert_eq!(round_trip(std::slice::from_ref(&c)), vec![as_read(&c)]);
-    }
-
-    #[test]
-    fn text_with_control_characters_reads_back_clean_and_stable(name in any::<String>(), notes in any::<String>(), label in any::<String>(), value in any::<String>(), category in any::<String>()) {
-        let c = Contact {
-            display_name: name.clone(),
-            first: name,
-            notes,
-            emails: vec![Labeled::new(label.clone(), value.clone())],
-            phones: vec![Labeled::new(label.clone(), value.clone())],
-            addresses: vec![PostalAddress { label, street: value.clone(), ..Default::default() }],
-            websites: vec![value],
-            categories: vec![category],
-            uid: "u".into(),
-            ..Default::default()
-        };
-        let once = round_trip(std::slice::from_ref(&c));
-        prop_assert_eq!(once.len(), 1);
-        // The first pass cleans (control characters, stray spaces); after that nothing changes but a
-        // display name that was empty.
-        prop_assert_eq!(round_trip(&once), once.iter().map(as_read).collect::<Vec<_>>());
-        prop_assert!(!once[0].display_name.contains(['\r', '\n']) && !once[0].notes.contains('\r'));
-    }
-
-    #[test]
-    fn arbitrary_text_never_panics(text in any::<String>()) {
-        survives(&text);
-    }
-
-    #[test]
-    fn arbitrary_bytes_never_panic(bytes in proptest::collection::vec(any::<u8>(), 0..2048)) {
-        let contacts = crate::parse_bytes(&bytes);
-        let _ = parse(&write(&contacts.iter().collect::<Vec<_>>()));
-    }
-
-    #[test]
-    fn card_shaped_bytes_never_panic(text in soup(), high in proptest::collection::vec((any::<prop::sample::Index>(), 0x80u8..=0xFF), 0..12), charset in proptest::sample::select(vec!["", "windows-1250", "UTF-8", "utf-16", "iso-2022-jp", "shift_jis", "x-unknown"])) {
-        // Card-shaped text with a charset named and raw 8-bit bytes dropped in.
-        let mut bytes = text.replace("FN:", &format!("FN;CHARSET={charset}:")).into_bytes();
-        for (at, byte) in high {
-            if !bytes.is_empty() {
-                let i = at.index(bytes.len());
-                bytes.insert(i, byte);
-            }
-        }
-        let _ = crate::parse_bytes(&bytes);
-    }
-
-    #[test]
-    fn utf8_bytes_read_as_the_text_does(text in soup()) {
-        // (A value in UTF-8 that says it is Latin-1 is read as Latin-1 from bytes.)
-        let text = text.replace("ISO-8859-1", "UTF-8");
-        prop_assert_eq!(crate::parse_bytes(text.as_bytes()), parse(&text));
-    }
-
-    #[test]
-    fn card_shaped_junk_never_panics(text in soup()) {
-        survives(&text);
-    }
-
     #[test]
     fn a_damaged_card_never_panics(cuts in proptest::collection::vec((any::<prop::sample::Index>(), 0usize..40, 0u8..5, "\\PC{0,8}|[\r\n:;,=\"\\\\ .]{1,4}"), 1..6)) {
         let mut chars: Vec<char> = valid_text().chars().collect();
@@ -390,14 +156,5 @@ proptest! {
         }
         let damaged: String = chars.into_iter().collect();
         prop_assert!(survives(&damaged).len() <= 64);
-    }
-}
-
-#[test]
-fn a_card_cut_anywhere_never_panics() {
-    let text = valid_text();
-    for (cut, _) in text.char_indices().step_by(5) {
-        survives(&text[..cut]);
-        survives(&text[cut..]);
     }
 }

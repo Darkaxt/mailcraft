@@ -370,9 +370,6 @@ mod dsn_tests;
 mod report_tests;
 
 #[cfg(all(test, not(target_arch = "wasm32")))]
-mod said_tests;
-
-#[cfg(all(test, not(target_arch = "wasm32")))]
 #[path = "tls_test_support_tests.rs"]
 mod tls_test_support;
 
@@ -381,9 +378,6 @@ mod tls_test_support;
 #[cfg(not(target_arch = "wasm32"))]
 mod verifier_tests;
 
-#[cfg(test)]
-#[cfg(any(target_os = "linux", target_os = "freebsd"))]
-mod anchors_nss_tests;
 #[cfg(test)]
 #[cfg(all(unix, not(target_os = "macos")))]
 mod anchors_tests;

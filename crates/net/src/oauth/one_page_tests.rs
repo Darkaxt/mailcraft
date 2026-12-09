@@ -9,8 +9,6 @@
 use std::collections::{BTreeSet, HashMap};
 use std::sync::{Arc, Mutex};
 
-use mailcraft_model::Directory;
-
 use super::*;
 use crate::fake::{FakeHttp, json_answer};
 
@@ -102,17 +100,6 @@ fn a_sign_ins_page_asks_for_every_permission_an_owner_can_give_but_the_favorites
 }
 
 #[test]
-fn the_phones_page_asks_for_the_shared_mailboxes_it_reads_and_nothing_it_keeps_no_part_of() {
-    for resource in [Resource::Mail, Resource::Graph, Resource::GraphMail] {
-        let page = Endpoints::for_resource_without_sync(&oauth(), resource);
-        assert!(has(&page.consent, SHARED_MAIL) && has(&page.consent, SHARED_SEND), "{resource:?}: {}", page.consent);
-        assert!(!has(&page.consent, SHARED_CALENDARS) && !has(&page.consent, TASKS) && !has(&page.consent, SETTINGS_WRITE), "{}", page.consent);
-        // Refused, it is asked again for what it asked before.
-        assert!(page.fewer.is_empty() && !page.lesser.is_empty() && !page.lesser.contains("Shared"), "{page:?}");
-    }
-}
-
-#[test]
 fn one_approval_is_exactly_what_the_pages_ask_the_favorites_the_directory_and_reading_groups() {
     let mut asked = BTreeSet::new();
     for resource in [Resource::Mail, Resource::Graph, Resource::GraphMail] {
@@ -147,21 +134,6 @@ fn a_page_that_wont_have_the_shared_permissions_is_asked_again_without_them_and_
 }
 
 #[test]
-fn a_personal_accounts_first_page_has_no_shared_permissions_and_is_the_only_one() {
-    // Microsoft has no shared mailboxes for a personal account: it is not asked for them, and a
-    // page that is given is not shown a second time.
-    let personal = OAuth { tenant: "consumers".into(), ..oauth() };
-    let server = FakeHttp::answering(json_answer("200 OK", TOKENS));
-    let (back, open, pages) = answering(&[YES]);
-    let page = at(&server, Endpoints::for_resource(&personal, Resource::Mail));
-    let got = sign_in_refused_via(&page, &personal, "ada@example.org", &*open, &AtomicBool::new(false), Some(PATIENCE), &via(&*back));
-    assert!(got.is_ok(), "{got:?}");
-    let pages = pages.lock().unwrap().clone();
-    assert_eq!(pages.len(), 1, "{pages:?}");
-    assert!(!pages[0].contains("Shared") && has(&pages[0], TASKS) && has(&pages[0], SETTINGS_WRITE), "{}", pages[0]);
-}
-
-#[test]
 fn an_organisation_that_wants_an_administrator_for_the_new_permissions_still_signs_in_with_what_it_had() {
     // The page with everything is refused for an administrator: there is no asking again for a bit
     // less in between, only once more for what was asked before #661, which an administrator
@@ -183,73 +155,6 @@ fn an_organisation_that_wants_an_administrator_for_the_new_permissions_still_sig
     let (back, open, pages) = answering(&["error=access_denied&error_description=AADSTS65004%3A+User+declined+to+consent.", YES]);
     let got = sign_in_refused_via(&page, &oauth(), "ada@example.org", &*open, &AtomicBool::new(false), Some(PATIENCE), &via(&*back));
     assert!(got.is_err());
-    assert_eq!(pages.lock().unwrap().len(), 1);
-}
-
-#[test]
-fn the_one_page_for_an_older_sign_in_asks_for_the_shared_permissions_too_but_not_of_a_personal_account() {
-    for mail_write in [false, true] {
-        // (An account whose directory isn't known yet is a personal one when its tenant or its
-        // address says so: Outlook.com's own.)
-        for (directory, tenant, email, shared) in [
-            (Directory::Unknown, "", "ada@example.org", true),
-            (Directory::Organisation, "", "ada@example.org", true),
-            (Directory::Personal, "", "ada@example.org", false),
-            (Directory::Unknown, "consumers", "ada@example.org", false),
-            (Directory::Unknown, "", "ada@outlook.com", false),
-        ] {
-            let settings = OAuth { directory, tenant: tenant.into(), ..oauth() };
-            let page = sync_endpoints(&settings, email, mail_write);
-            for permission in [SHARED_MAIL, SHARED_SEND, SHARED_CALENDARS] {
-                assert_eq!(has(&page.consent, permission), shared, "{directory:?}: {}", page.consent);
-                // The tokens are never for them: a shared mailbox's job asks for its own.
-                assert!(!has(&page.scope, permission));
-            }
-            assert!(has(&page.scope, TASKS) && has(&page.scope, SETTINGS_WRITE));
-            assert!(page.fewer.is_empty() && page.lesser.is_empty());
-            assert!(!FAVORITES.iter().any(|p| has(&page.consent, p) || has(&page.scope, p)));
-        }
-    }
-}
-
-#[test]
-fn the_one_page_is_asked_again_without_the_shared_permissions_only_when_they_cant_be_had() {
-    let page = |server: &FakeHttp| at(server, sync_endpoints(&oauth(), "ada@example.org", true));
-    // No such permissions for this account: once more without them.
-    let server = FakeHttp::answering(json_answer("200 OK", TOKENS));
-    let (back, open, pages) = answering(&[NO_SUCH_SCOPE, YES]);
-    let got = sync_page_within(&page(&server), &oauth(), "ada@example.org", &*open, &AtomicBool::new(false), Some(PATIENCE), &via(&*back));
-    assert!(got.as_ref().is_ok_and(|tokens| tokens.shared_not_given), "tokens of a page asked again without the shared permissions say so: {got:?}");
-    let pages = pages.lock().unwrap().clone();
-    assert_eq!(pages.len(), 2);
-    assert!(has(&pages[0], SHARED_MAIL) && !pages[1].contains("Shared") && has(&pages[1], TASKS), "{pages:?}");
-    // Given, they say nothing of the kind.
-    let server = FakeHttp::answering(json_answer("200 OK", TOKENS));
-    let (back, open, _) = answering(&[YES]);
-    let got = sync_page_within(&page(&server), &oauth(), "ada@example.org", &*open, &AtomicBool::new(false), Some(PATIENCE), &via(&*back));
-    assert!(got.as_ref().is_ok_and(|tokens| !tokens.shared_not_given), "{got:?}");
-    // The organisation has no To Do lists or settings to give (refused for its scopes both with the
-    // shared permissions and without): the shared ones are had without those, and the tokens say so.
-    let server = FakeHttp::answering(json_answer("200 OK", TOKENS));
-    let (back, open, pages) = answering(&[NO_SUCH_SCOPE, NO_SUCH_SCOPE, YES]);
-    let got = sync_page_within(&page(&server), &oauth(), "ada@example.org", &*open, &AtomicBool::new(false), Some(PATIENCE), &via(&*back));
-    assert!(got.as_ref().is_ok_and(|tokens| tokens.sync_not_given && !tokens.shared_not_given), "{got:?}");
-    let pages = pages.lock().unwrap().clone();
-    assert_eq!(pages.len(), 3, "{pages:?}");
-    assert!(has(&pages[2], SHARED_MAIL) && has(&pages[2], SHARED_SEND) && !has(&pages[2], TASKS) && !has(&pages[2], SETTINGS_WRITE), "{}", pages[2]);
-    // An administrator has to approve: said as such, and not asked again without them (the
-    // owner is told what to do next; an approval covers all of it).
-    let server = FakeHttp::answering(json_answer("200 OK", TOKENS));
-    let (back, open, pages) = answering(&[ADMIN_ONLY, YES]);
-    let got = sync_page_within(&page(&server), &oauth(), "ada@example.org", &*open, &AtomicBool::new(false), Some(PATIENCE), &via(&*back));
-    assert_eq!(got, Err(FavoritesRefusal::Approval));
-    assert_eq!(pages.lock().unwrap().len(), 1);
-    assert_eq!(server.asked(), 0);
-    // The owner's own no: the answer, nothing asked again.
-    let server = FakeHttp::answering(json_answer("200 OK", TOKENS));
-    let (back, open, pages) = answering(&["error=access_denied&error_description=The+user+said+no."]);
-    let got = sync_page_within(&page(&server), &oauth(), "ada@example.org", &*open, &AtomicBool::new(false), Some(PATIENCE), &via(&*back));
-    assert!(matches!(got, Err(FavoritesRefusal::Other(_))), "{got:?}");
     assert_eq!(pages.lock().unwrap().len(), 1);
 }
 

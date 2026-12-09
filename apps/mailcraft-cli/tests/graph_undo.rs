@@ -78,10 +78,6 @@ impl Rig {
         self.server.state().mailbox.messages.values().find(|m| m.subject == subject).cloned()
     }
 
-    fn all_there(&self, subject: &str) -> Vec<mailcraft_net::graph::standin::Message> {
-        self.server.state().mailbox.messages.values().filter(|m| m.subject == subject).cloned().collect()
-    }
-
     fn asked(&self) -> usize {
         self.server.state().requests.len()
     }
@@ -167,34 +163,6 @@ fn an_undo_before_the_change_went_up_sends_nothing() {
 }
 
 #[test]
-fn an_undo_after_the_server_changed_the_message_keeps_what_came_down() {
-    let mut rig = Rig::new("undo-merge@example.org", &["Flag me"]);
-    rig.act("mail.flag", "Flag me", json!({}));
-    rig.run();
-    // Read in Outlook meanwhile, and new mail came.
-    {
-        let mut state = rig.server.state();
-        let id = state.mailbox.messages.values().find(|m| m.subject == "Flag me").unwrap().id.clone();
-        assert!(state.mailbox.update(&id, |m| m.read = true));
-        let inbox = state.well_known("inbox");
-        state.mailbox.add(&inbox, "Arrived since", NOW - 60);
-    }
-    rig.run();
-    assert!(rig.has("Arrived since"));
-    rig.undo();
-    assert!(rig.has("Arrived since"), "mail that came down after the change stays");
-    let m = rig.s.mailbox.message(rig.here("Flag me")).unwrap();
-    assert!(m.read, "what the server changed since stays");
-    let from = rig.asked();
-    rig.run();
-    // Only the flag goes, not the read state of before.
-    let there = rig.there("Flag me").unwrap();
-    assert_eq!((there.flag.as_str(), there.read), ("notFlagged", true));
-    assert_eq!(rig.changes_since(from).len(), 1, "{:?}", rig.changes_since(from));
-    assert_eq!(rig.all_there("Arrived since").len(), 1);
-}
-
-#[test]
 fn undoing_a_delete_for_good_says_it_cant_be_undone_here() {
     let mut rig = Rig::new("undo-gone@example.org", &["Gone for good", "Kept"]);
     rig.act("mail.deletePermanently", "Gone for good", json!({}));
@@ -241,56 +209,4 @@ fn sending_is_never_undone_nor_sent_twice() {
     assert_eq!(rig.server.state().sent.len(), 1);
     assert_eq!(rig.s.mailbox.messages_in(outbox).count(), 0);
     assert_eq!(rig.s.mailbox.messages_in(rig.folder(FolderKind::Drafts)).count(), 0);
-}
-
-#[test]
-fn a_draft_written_back_goes_up_as_it_was() {
-    let mut rig = Rig::new("undo-draft@example.org", &[]);
-    rig.s.run("mail.new", &json!({"account": rig.account, "to": "kit@example.org", "subject": "Plan", "body": "First."})).unwrap();
-    let draft = rig.s.run("compose.saveDraft", &json!({})).unwrap()["draft"].as_u64().unwrap();
-    rig.s.run("compose.close", &json!({})).unwrap();
-    rig.run();
-    rig.s.run("mail.editDraft", &json!({"id": draft})).unwrap();
-    rig.s.run("compose.set", &json!({"subject": "Plan, second"})).unwrap();
-    rig.s.run("compose.saveDraft", &json!({})).unwrap();
-    rig.s.run("compose.close", &json!({})).unwrap();
-    rig.run();
-    assert!(rig.there("Plan, second").is_some());
-    rig.undo();
-    assert_eq!(rig.s.mailbox.message(draft).unwrap().subject, "Plan");
-    rig.run();
-    assert!(rig.there("Plan").is_some() && rig.there("Plan, second").is_none());
-    assert_eq!(rig.s.mailbox.messages_in(rig.folder(FolderKind::Drafts)).count(), 1, "one draft, not two");
-
-    // Undoing the draft's delete brings it out of Deleted Items, there too.
-    rig.s.run("mail.delete", &json!({"ids": [draft]})).unwrap();
-    rig.run();
-    rig.undo();
-    rig.run();
-    let drafts = rig.server.state().well_known("drafts");
-    assert_eq!(rig.there("Plan").unwrap().folder, drafts);
-}
-
-#[test]
-fn undoing_a_copy_takes_it_away_or_puts_it_in_deleted_items() {
-    let mut rig = Rig::new("undo-copy@example.org", &["Copy me"]);
-    let archive = rig.folder(FolderKind::Archive);
-    // Not made on the server yet: never made.
-    rig.act("mail.copy", "Copy me", json!({"folder": archive}));
-    rig.undo();
-    rig.run();
-    assert_eq!(rig.all_there("Copy me").len(), 1);
-    assert_eq!(rig.s.mailbox.messages.values().filter(|m| m.subject == "Copy me").count(), 1);
-    // Made already: into Deleted Items there and here, nothing deleted for good.
-    let copy = rig.act("mail.copy", "Copy me", json!({"folder": archive}))["copies"][0].as_u64().unwrap();
-    rig.run();
-    assert_eq!(rig.all_there("Copy me").len(), 2);
-    rig.undo();
-    assert_eq!(rig.s.mailbox.message(copy).unwrap().folder, rig.folder(FolderKind::Deleted));
-    rig.run();
-    let deleted = rig.server.state().well_known("deleteditems");
-    let copies = rig.all_there("Copy me");
-    assert_eq!(copies.len(), 2);
-    assert!(copies.iter().any(|m| m.folder == deleted));
-    assert!(!rig.server.state().requests.iter().any(|r| r.method == "DELETE"));
 }

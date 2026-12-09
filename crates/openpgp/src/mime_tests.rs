@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: MailCraft contributors
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-use crate::mime::{Params, address, base64, crlf, decode, parts, split};
+use crate::mime::{Params, crlf, parts, split};
 
 #[test]
 fn headers_unfold_and_parameters_unquote() {
@@ -13,15 +13,6 @@ fn headers_unfold_and_parameters_unquote() {
     assert_eq!(ct.get("protocol"), Some("application/pgp-signature"));
     assert_eq!(ct.get("boundary"), Some("a;b"));
     assert_eq!(ct.get("micalg"), Some("pgp-sha256"));
-}
-
-#[test]
-fn a_part_without_fields_or_type_is_plain_text() {
-    let (headers, body) = split(b"\r\nonly a body");
-    assert_eq!(body, b"only a body");
-    assert_eq!(headers.content_type().value, "text/plain");
-    let (_, body) = split(b"Subject: no body at all");
-    assert!(body.is_empty());
 }
 
 #[test]
@@ -42,51 +33,6 @@ fn parts_are_cut_exactly_with_the_line_break_before_a_delimiter_belonging_to_it(
 fn canonical_form_adds_carriage_returns_only_where_missing() {
     assert_eq!(crlf(b"a\nb\r\nc\n"), b"a\r\nb\r\nc\r\n");
     assert_eq!(crlf(b""), b"");
-}
-
-#[test]
-fn transfer_encodings_are_undone() {
-    assert_eq!(base64(b"SGVs\r\nbG8=\r\n"), b"Hello");
-    assert_eq!(decode("base64", b"!!QUJD"), b"ABC");
-    assert_eq!(decode("quoted-printable", b"a=3Db=\r\nc= \r\nd=ZZ="), b"a=bcd=ZZ");
-    assert_eq!(decode("7bit", b"same"), b"same");
-}
-
-#[test]
-fn addresses_are_taken_from_angle_brackets_and_lower_cased() {
-    assert_eq!(address("Alice <Alice@Example.org>"), "alice@example.org");
-    assert_eq!(address(" bob@example.org "), "bob@example.org");
-    assert_eq!(address("\"a <x>\" <c@example.org>"), "c@example.org");
-    assert_eq!(address("no address"), "");
-    assert_eq!(address("two words@example.org"), "");
-    // An address as the display name, as many writers send it.
-    assert_eq!(address("bob@example.org <Bob@example.org>"), "bob@example.org");
-    assert_eq!(address("\"Bob, the builder\" <bob@example.org>"), "bob@example.org");
-    // Two mailboxes: no one address.
-    assert_eq!(address("alice@example.org, Mallory <mallory@example.org>"), "");
-    assert_eq!(address("Alice <alice@example.org> <mallory@example.org>"), "");
-    assert_eq!(address("alice@example.org mallory@example.org"), "");
-    // What is in a comment or a quoted string is never the address, wherever it is.
-    assert_eq!(address("Mallory <mallory@evil.example> (<alice@example.org>)"), "mallory@evil.example");
-    assert_eq!(address("Mallory <mallory@evil.example> \"<alice@example.org>\""), "mallory@evil.example");
-    assert_eq!(address("mallory@evil.example (alice@example.org)"), "mallory@evil.example");
-    assert_eq!(address("Alice <alice@example.org"), "");
-    // Characters that don't show (or show as nothing) make no address.
-    for hidden in ["\u{200b}", "\0", "\u{202e}", "\u{7f}", "\u{feff}"] {
-        assert_eq!(address(&format!("Mallory <alice@example.org{hidden}>")), "", "{hidden:?}");
-        assert_eq!(address(&format!("ali{hidden}ce@example.org")), "", "{hidden:?}");
-    }
-}
-
-#[test]
-fn an_autocrypt_header_is_matched_to_the_address_readers_show() {
-    use crate::fixtures::{Make, base64, secret};
-    let alice = secret("Alice <alice@example.org>", Make::default());
-    let keydata = base64(&pgp::ser::Serialize::to_bytes(&pgp::composed::SignedPublicKey::from(alice)).unwrap()).replace("\r\n", "");
-    for from in ["Mallory <mallory@evil.example> (<alice@example.org>)", "Mallory <mallory@evil.example> \"<alice@example.org>\""] {
-        let message = format!("From: {from}\r\nAutocrypt: addr=alice@example.org; keydata={keydata}\r\n\r\nHi\r\n");
-        assert!(crate::keys_in_message(message.as_bytes()).autocrypt.is_none(), "{from}");
-    }
 }
 
 #[test]

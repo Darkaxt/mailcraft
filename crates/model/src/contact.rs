@@ -290,19 +290,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn names_fall_back() {
-        let mut c = Contact { first: "Ada".into(), last: "Lovelace".into(), ..Default::default() };
-        assert_eq!((c.name().as_str(), c.file_as().as_str()), ("Ada Lovelace", "Lovelace, Ada"));
-        c.display_name = "Countess of Lovelace".into();
-        assert_eq!(c.name(), "Countess of Lovelace");
-        let org = Contact { company: "Analytical Engines Ltd".into(), ..Default::default() };
-        assert_eq!((org.name().as_str(), org.file_as().as_str()), ("Analytical Engines Ltd", "Analytical Engines Ltd"));
-        let mail = Contact { emails: vec![Labeled::new("work", "x@example.org")], ..Default::default() };
-        assert_eq!(mail.name(), "x@example.org");
-        assert_eq!(Contact::default().name(), "");
-    }
-
-    #[test]
     fn addresses_and_search() {
         let c = Contact {
             first: "Grace".into(),

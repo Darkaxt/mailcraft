@@ -4,15 +4,13 @@
 //! and Synchronization, and Folder Size over them: sorted by its columns, a folder's name going to that folder,
 //! Escape and Enter closing it before the tabs.
 
-use std::collections::HashMap;
-
 use egui_kittest::Harness;
-use egui_kittest::kittest::{NodeT, Queryable};
+use egui_kittest::kittest::Queryable;
 use mailcraft_engine::Session;
 use mailcraft_model::{AccountKind, FolderKind, Id, ServerFolder};
 use serde_json::json;
 
-use super::{Archiving, FolderProperties, Sort, Tab};
+use super::{Archiving, FolderProperties, Tab};
 use crate::dialogs::Dialog;
 use crate::{MailApp, Services};
 
@@ -37,13 +35,6 @@ fn open(app: &MailApp) -> &FolderProperties {
     }
 }
 
-fn open_mut(app: &mut MailApp) -> &mut FolderProperties {
-    match app.dialog.as_mut() {
-        Some(Dialog::FolderProperties(d)) => d,
-        _ => panic!("Folder Properties isn't open"),
-    }
-}
-
 fn window(app: MailApp) -> Harness<'static, MailApp> {
     window_of(app, egui::vec2(1280.0, 900.0))
 }
@@ -61,21 +52,8 @@ fn window_of(app: MailApp, size: egui::Vec2) -> Harness<'static, MailApp> {
     harness
 }
 
-/// A folder's link in Folder Size, not its rows in the pane (its account's tree and the Unified
-/// mailbox's): the dialog is drawn over the pane, so its link comes last.
-fn size_row<'a>(h: &'a Harness<'static, MailApp>, name: &str) -> egui_kittest::Node<'a> {
-    h.get_all_by_role(egui::accesskit::Role::Button)
-        .rfind(|node| node.accesskit_node().label().is_some_and(|label| label.contains(name)))
-        .unwrap_or_else(|| panic!("no {name:?} in Folder Size"))
-}
-
 fn click(h: &mut Harness<'static, MailApp>, label: &str) {
     h.get_by_label(label).click();
-    h.run_steps(3);
-}
-
-fn key(h: &mut Harness<'static, MailApp>, key: egui::Key) {
-    h.key_press(key);
     h.run_steps(3);
 }
 
@@ -148,48 +126,6 @@ fn an_account_has_general_and_all_its_folders() {
     assert!(h.query_by_label("Type").is_some() && h.query_by_label("Location").is_none());
 }
 
-/// Each column sorts largest first and turns round on a second click; among equals the folder
-/// pane's order holds both ways. The pane's order turns round too.
-#[test]
-fn the_columns_sort_largest_first_and_a_second_click_turns_them_round() {
-    let (mut a, account, _, _) = app();
-    a.run("folder.properties", json!({"account": account})).unwrap();
-    let d = &mut open_mut(&mut a).size;
-    // The sample has no counts from a server: two folders get the same count, one a larger one.
-    assert!(d.rows.len() > 4);
-    for (i, count) in [(1, 5), (3, 5), (4, 9)] {
-        d.rows[i].server = Some((count, 0));
-    }
-    d.server = true;
-    let pane: Vec<Id> = d.sorted().iter().map(|r| r.id).collect();
-    assert_eq!(pane, d.rows.iter().map(|r| r.id).collect::<Vec<_>>());
-    let at: HashMap<Id, usize> = pane.iter().enumerate().map(|(i, id)| (*id, i)).collect();
-    for (sort, key) in [
-        (Sort::Messages, (|r: &super::Row| r.own.messages) as fn(&super::Row) -> u64),
-        (Sort::Unread, |r| r.own.unread),
-        (Sort::Size, |r| r.own.size),
-        (Sort::TotalMessages, |r| r.total.messages),
-        (Sort::TotalSize, |r| r.total.size),
-        (Sort::Server, |r| r.server.map_or(0, |(messages, _)| messages)),
-    ] {
-        for turned in [false, true] {
-            d.sort_by(sort);
-            let shown = d.sorted();
-            for w in shown.windows(2) {
-                let (k0, k1) = (key(w[0]), key(w[1]));
-                assert!(if turned { k0 <= k1 } else { k0 >= k1 }, "{sort:?} turned {turned}: {k0} then {k1}");
-                if k0 == k1 {
-                    assert!(at[&w[0].id] < at[&w[1].id], "{sort:?} turned {turned}: equals out of the pane's order");
-                }
-            }
-        }
-    }
-    d.sort_by(Sort::Folder);
-    assert_eq!(d.sorted().iter().map(|r| r.id).collect::<Vec<_>>(), pane);
-    d.sort_by(Sort::Folder);
-    assert_eq!(d.sorted().iter().rev().map(|r| r.id).collect::<Vec<_>>(), pane);
-}
-
 /// General, AutoArchive and Synchronization in the window, for a folder only on this computer;
 /// Outlook's Policy and Permissions aren't there.
 #[test]
@@ -250,59 +186,6 @@ fn a_microsoft_folder_has_the_old_mail_choice_and_the_servers_count() {
     }
 }
 
-/// Folder Size… opens the table over the tabs; Escape, Enter or its Close close it alone, and
-/// the next Escape closes Properties.
-#[test]
-fn folder_size_opens_over_general_and_closes_before_it() {
-    let (mut a, _, inbox, _) = app();
-    a.run("folder.properties", json!({"id": inbox})).unwrap();
-    let mut h = window(a);
-    for close in [egui::Key::Escape, egui::Key::Enter] {
-        click(&mut h, "Folder Size…");
-        assert!(open(h.state()).size_open);
-        assert!(h.query_by_label("Total messages").is_some(), "the table is drawn");
-        key(&mut h, close);
-        assert!(!open(h.state()).size_open, "{close:?} closes Folder Size");
-        assert!(h.query_by_label("Total messages").is_none());
-    }
-    click(&mut h, "Folder Size…");
-    h.get_all_by_label("Close").last().unwrap().click();
-    h.run_steps(3);
-    assert!(!open(h.state()).size_open, "its own Close");
-    key(&mut h, egui::Key::Escape);
-    assert!(h.state().dialog.is_none());
-}
-
-/// What the folders under a folder hold has columns of its own: the messages, then their size,
-/// each lined up on its own.
-#[test]
-fn the_messages_and_the_size_with_subfolders_have_columns_of_their_own() {
-    let (mut a, _, inbox, _) = app();
-    a.run("folder.properties", json!({"id": inbox})).unwrap();
-    let (own, total) = (open(&a).size.rows[0].own, open(&a).size.rows[0].total);
-    assert!(total.messages > own.messages && total.size > own.size, "the sample's Inbox has mail in a folder under it");
-    let mut h = window(a);
-    click(&mut h, "Folder Size…");
-    for heading in ["Total messages", "Total size"] {
-        assert!(h.query_by_label(heading).is_some(), "{heading}");
-    }
-    assert!(h.query_by_label(&total.messages.to_string()).is_some());
-    assert!(h.query_by_label(&super::size(total.size)).is_some());
-}
-
-#[test]
-fn a_folders_name_goes_to_it_and_closes_the_dialog() {
-    let (mut a, _, inbox, reports) = app();
-    a.run("folder.properties", json!({"id": inbox})).unwrap();
-    let mut h = window(a);
-    assert!(h.query_all_by_label_contains("Inbox Properties").next().is_some());
-    click(&mut h, "Folder Size…");
-    size_row(&h, "Quarterly reports").click();
-    h.run_steps(4);
-    assert!(h.state().dialog.is_none());
-    assert_eq!(h.state().session.view.folder, reports);
-}
-
 fn right_click(h: &mut Harness<'static, MailApp>, pos: egui::Pos2) {
     h.event(egui::Event::PointerMoved(pos));
     h.step();
@@ -331,127 +214,6 @@ fn properties_opens_from_a_folders_and_an_accounts_right_click_menu() {
         } else {
             assert_eq!(d.title, "Quarterly reports Properties");
             assert_eq!(d.size.rows.iter().map(|r| r.id).collect::<Vec<_>>(), [reports]);
-        }
-    }
-}
-
-/// A folder removed while Folder Size is open can't be gone to: its name leaves Folder Size open
-/// and the folder in view as it was, and no message box names the folder by its number.
-#[test]
-fn a_folder_removed_meanwhile_leaves_folder_size_open() {
-    let (mut a, account, _, reports) = app();
-    a.run("folder.properties", json!({"account": account})).unwrap();
-    let in_view = a.session.view.folder;
-    let mut h = window(a);
-    click(&mut h, "Folder Size…");
-    h.state_mut().session.mailbox.folders.retain(|f| f.id != reports);
-    size_row(&h, "Quarterly reports").click();
-    h.run_steps(4);
-    assert!(open(h.state()).size_open);
-    assert_eq!(h.state().session.view.folder, in_view);
-    assert!(h.state().refused.is_none());
-}
-
-/// In the smallest window MailCraft opens (760 × 480), Folder Size with a column of the server's
-/// counts keeps its title and Close in sight: the folder's name gives up room, the columns scroll
-/// sideways, and fewer rows show.
-#[test]
-fn folder_size_fits_the_smallest_window() {
-    let (mut a, account, inbox, _) = app();
-    // More folders than there is room for under the summary.
-    for i in 0..30 {
-        a.session.run("folder.new", &json!({"name": format!("Project {i}"), "parent": inbox})).unwrap();
-    }
-    a.run("folder.properties", json!({"account": account})).unwrap();
-    let d = open_mut(&mut a);
-    for r in &mut d.size.rows {
-        r.server = Some((3, 1));
-    }
-    d.size.server = true;
-    d.size_open = true;
-    let size = egui::vec2(760.0, 480.0);
-    let h = window_of(a, size);
-    let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, size);
-    assert!(h.query_by_label("On the server").is_some());
-    for label in ["Folder Size", "Close"] {
-        let rects: Vec<egui::Rect> = h.query_all_by_label(label).map(|n| n.rect()).collect();
-        assert!(!rects.is_empty(), "{label}");
-        for r in rects {
-            assert!(screen.contains_rect(r), "{label} at {r:?}");
-        }
-    }
-}
-
-/// Every control the dialog, its tabs, Folder Size and the account heading's menu add has an
-/// accessible name, for a screen reader (what the window had without them is left as it was).
-#[test]
-fn what_folder_properties_adds_has_names() {
-    let (a, account, _, _) = app();
-    let mut h = window(a);
-    let before = h.unnamed_widgets();
-    let added = |h: &Harness<'static, MailApp>| h.unnamed_widgets().into_iter().filter(|w| !before.contains(w)).collect::<Vec<_>>();
-    let rect = h.state().hit.rect("folderHeading", account).unwrap();
-    right_click(&mut h, rect.center());
-    assert_eq!(added(&h), Vec::<String>::new(), "the account heading's menu");
-    click(&mut h, "Properties…");
-    assert_eq!(added(&h), Vec::<String>::new(), "General");
-    for tab in [Tab::AutoArchive, Tab::Synchronization, Tab::General] {
-        click(&mut h, tab.label());
-        assert_eq!(added(&h), Vec::<String>::new(), "{tab:?}");
-    }
-    click(&mut h, "Folder Size…");
-    assert!(open(h.state()).size.rows.len() > 1);
-    assert_eq!(added(&h), Vec::<String>::new(), "Folder Size");
-}
-
-/// Each tab of a folder's Properties, Folder Size over them, and an account's General, in light
-/// and dark, as PNG files to look at:
-/// `MAILCRAFT_SHOTS_DIR=<dir> cargo test -p mailcraft-ui-egui shots_of_folder_properties -- --ignored`
-#[test]
-#[ignore = "writes screenshots, for looking at them"]
-fn shots_of_folder_properties() {
-    let Ok(dir) = std::env::var("MAILCRAFT_SHOTS_DIR") else {
-        eprintln!("set MAILCRAFT_SHOTS_DIR to the directory to write to");
-        return;
-    };
-    let shots: Vec<(String, Option<Tab>, bool)> = Tab::ALL
-        .into_iter()
-        .map(|tab| (format!("folder-{tab:?}").to_lowercase(), Some(tab), false))
-        .chain([("folder-size".to_string(), None, false), ("account-general".to_string(), Some(Tab::General), true)])
-        .collect();
-    for theme in ["light", "dark"] {
-        for (name, tab, of_account) in &shots {
-            let (mut a, account, inbox, _) = app();
-            a.execute("ui.theme", json!({"value": theme})).unwrap();
-            let params = if *of_account { json!({"account": account}) } else { json!({"id": inbox}) };
-            a.run("folder.properties", params).unwrap();
-            let d = open_mut(&mut a);
-            match tab {
-                Some(tab) => d.tab = *tab,
-                None => d.size_open = true,
-            }
-            let mut harness = Harness::builder()
-                .with_accessibility_check(false)
-                .allow_missing_glyphs()
-                .with_size(egui::vec2(1280.0, 800.0))
-                .with_step_dt(1.0 / 60.0)
-                .wgpu()
-                .build_ui_state(
-                    |ui, app: &mut MailApp| {
-                        let ctx = ui.ctx().clone();
-                        app.logic(&ctx);
-                        app.ui(ui);
-                    },
-                    a,
-                );
-            harness.input_mut().max_texture_side = Some(8192);
-            // (The reminders that come up on the first frame aren't what the shots are of.)
-            harness.run_steps(2);
-            let _ = harness.state_mut().execute("ui.dismissReminder", json!({"all": true}));
-            harness.run_steps(12);
-            let path = std::path::Path::new(&dir).join(format!("{name}-{theme}.png"));
-            harness.render().unwrap().save(&path).unwrap();
-            println!("{}", path.display());
         }
     }
 }

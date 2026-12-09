@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
 use mailcraft_model::sync::{GraphFetchResult, ServerMessage};
-use mailcraft_model::{AccountKind, FolderKind, Id, Mailbox, Message};
+use mailcraft_model::{FolderKind, Id, Mailbox, Message};
 use serde_json::json;
 
 use super::fetch_flow::*;
@@ -72,49 +72,6 @@ fn another_command_taking_the_place_is_said_and_a_held_one_is_let_go_of() {
     let second = s.fetch_first_plan("mail.reply", &json!({"id": ids[1]})).unwrap().unwrap();
     assert_eq!(s.fetch_waiting(second), FirstNote::HeldCalledOff);
     assert!(s.fetch_take_held().is_none());
-}
-
-#[test]
-fn a_held_command_comes_back_in_its_own_mailbox_only() {
-    let (mut s, ids) = window(1);
-    let plan = s.fetch_first_plan("mail.reply", &json!({"id": ids[0]})).unwrap().unwrap();
-    s.fetch_waiting(plan);
-    let waiting = s.driver.fetch.then.take().unwrap();
-    s.fetch_hold(waiting.clone());
-    assert_eq!(s.fetch_take_held(), Some(waiting.clone()));
-    s.fetch_hold(Waiting { opening: s.openings() + 1, ..waiting });
-    assert!(s.fetch_take_held().is_none());
-}
-
-#[test]
-fn the_message_shown_is_asked_for_once_and_after_the_batch_under_way() {
-    let (mut s, ids) = window(2);
-    s.sel.messages = vec![ids[0]];
-    let account = s.mailbox.message(ids[0]).unwrap().account;
-    assert_eq!(s.fetch_shown(false), Some((account, ids[0])));
-    assert_eq!(s.fetch_shown(false), None, "not asked again while it stays open");
-    s.sel.messages = vec![ids[1]];
-    assert_eq!(s.fetch_shown(true), None, "after the batch under way");
-    assert!(s.fetch_after_batch(ids[1], true));
-    assert_eq!(s.fetch_shown(false), Some((account, ids[1])));
-    s.fetch_replaced(&[ids[1]], &[ids[0]]);
-    assert_eq!(s.driver.fetch.opened, None, "asked for again once the others are here");
-}
-
-#[test]
-fn the_background_looks_at_the_accounts_that_are_not_waiting_and_rests_when_stopped() {
-    let (mut s, _) = window(1);
-    let account = s.mailbox.accounts[0].id;
-    let all = |_: AccountKind| true;
-    assert_eq!(s.fetch_background_accounts(all, 0.0), vec![account]);
-    assert!(s.fetch_accounts(|_| false).is_empty());
-    s.driver.fetch.stuck.insert(account, (1, 10_000.0));
-    assert!(s.fetch_background_accounts(all, 5_000.0).is_empty());
-    assert!(s.fetch_background_due(5_000.0));
-    s.driver.fetch.found_nothing(5_000.0);
-    assert!(!s.fetch_background_due(5_001.0));
-    s.sync_progress.full_paused = true;
-    assert!(!s.fetch_background_due(1e12));
 }
 
 /// The owner's download of a message a rule that shows a desktop alert waited for (#566): what

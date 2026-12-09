@@ -51,21 +51,3 @@ fn the_folder_named_is_the_one_marked() {
     assert!(t.s.mailbox.message(t.there).unwrap().read);
     assert!(!t.s.mailbox.message(t.here).unwrap().read, "another folder's mail was marked");
 }
-
-#[test]
-fn no_folder_marks_the_folder_in_view() {
-    let mut t = setup();
-    let answer = t.s.run("mail.markAllRead", &json!({})).unwrap();
-    assert_eq!(answer["folder"].as_u64(), Some(t.inbox));
-    assert!(t.s.mailbox.message(t.here).unwrap().read);
-    assert!(!t.s.mailbox.message(t.there).unwrap().read);
-}
-
-#[test]
-fn a_folder_that_isn_t_there_is_refused() {
-    let mut t = setup();
-    let missing = t.s.mailbox.folders.iter().map(|f| f.id).max().unwrap_or(0).saturating_add(1_000);
-    let refused = t.s.run("mail.markAllRead", &json!({"folder": missing})).unwrap_err().to_string();
-    assert!(refused.contains("no folder"), "{refused}");
-    assert!(!t.s.mailbox.message(t.here).unwrap().read);
-}

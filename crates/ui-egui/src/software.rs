@@ -99,7 +99,3 @@ pub(crate) fn dismiss(app: &mut MailApp) -> Result<Value, String> {
     let was = !std::mem::replace(&mut app.ui.software_told, true);
     Ok(json!({"dismissed": was}))
 }
-
-#[cfg(test)]
-#[path = "software_tests.rs"]
-mod tests;

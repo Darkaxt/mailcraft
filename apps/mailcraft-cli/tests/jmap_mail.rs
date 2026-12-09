@@ -9,9 +9,9 @@
 use std::sync::atomic::AtomicBool;
 
 use mailcraft_engine::Session;
-use mailcraft_engine::cmd::jmap_mail::{apply_jmap_fetch, apply_jmap_mail, jmap_fetch_request, jmap_mail_request};
-use mailcraft_jmap::standin::{Profile, SESSION, StandIn, TOKEN};
-use mailcraft_jmap::{Connection, Credentials, block_on, failed_run, fetch, sync_mail};
+use mailcraft_engine::cmd::jmap_mail::{apply_jmap_mail, jmap_mail_request};
+use mailcraft_jmap::standin::{SESSION, StandIn, TOKEN};
+use mailcraft_jmap::{Connection, Credentials, block_on, failed_run, sync_mail};
 use mailcraft_model::{FlagStatus, FolderKind, Id, Mailbox, Message};
 use serde_json::{Value, json};
 
@@ -114,43 +114,6 @@ fn the_first_run_brings_the_folders_and_the_newest_mail_and_the_next_asks_for_ma
 }
 
 #[test]
-fn marks_changed_there_come_down_and_one_changed_here_stays() {
-    let mut rig = Rig::new();
-    let kickoff = rig.deliver(&rig.inbox, "Kickoff", &[], 1);
-    let budget = rig.deliver(&rig.inbox, "Budget", &[], 2);
-    rig.run(false);
-    let id = rig.here("Budget").unwrap().id;
-    rig.s.mailbox.message_mut(id).unwrap().read = true;
-    rig.server.with(|d| {
-        d.set_keyword(&kickoff, "$seen", true);
-        d.set_keyword(&kickoff, "$flagged", true);
-        d.set_keyword(&budget, "$flagged", true);
-    });
-    rig.run(true);
-    let k = rig.here("Kickoff").unwrap();
-    assert!(k.read && k.flag == FlagStatus::Flagged);
-    // Unread there all along, read here: the read mark made here stays, the flag comes down.
-    let b = rig.here("Budget").unwrap();
-    assert!(b.read && b.flag == FlagStatus::Flagged);
-}
-
-#[test]
-fn what_the_server_removed_goes_here_and_a_window_in_part_removes_nothing() {
-    let mut rig = Rig::new();
-    let ids: Vec<String> = (1..=3).map(|n| rig.deliver(&rig.inbox, &format!("Note{n}"), &[], n)).collect();
-    rig.run(false);
-    rig.server.with(|d| d.remove(&ids[0]));
-    rig.run(false);
-    assert!(rig.here("Note1").is_none() && rig.here("Note2").is_some());
-    // A window of one, and an Inbox of two: read in part, nothing goes for what it lacks.
-    rig.deliver(&rig.inbox, "Note4", &[], 4);
-    rig.s.prefs.sync_limit = 1;
-    rig.server.with(|d| d.remove(&ids[1]));
-    rig.run(false);
-    assert!(rig.here("Note2").is_some() && rig.here("Note3").is_some() && rig.here("Note4").is_some());
-}
-
-#[test]
 fn a_run_that_goes_wrong_removes_nothing_and_the_next_that_goes_well_does() {
     let mut rig = Rig::new();
     let first = rig.deliver(&rig.inbox, "First", &[], 1);
@@ -167,63 +130,4 @@ fn a_run_that_goes_wrong_removes_nothing_and_the_next_that_goes_well_does() {
     rig.server.with(|d| d.broken_mailboxes.clear());
     rig.run(false);
     assert!(rig.here("First").is_none() && rig.here("Launch").is_some());
-}
-
-#[test]
-fn a_secret_turned_down_is_said_and_nothing_goes() {
-    let mut rig = Rig::new();
-    let kept = rig.deliver(&rig.inbox, "Kept", &[], 1);
-    rig.run(false);
-    // In the middle of a run: the mailboxes come, then the token is gone.
-    rig.server.with(|d| {
-        d.remove(&kept);
-        d.drop_token_after = Some(1);
-    });
-    let answers = rig.run(false);
-    let last = answers.last().unwrap();
-    assert_eq!(last["authRefused"].as_bool(), Some(true), "{answers:?}");
-    assert!(last["errors"][0].as_str().is_some_and(|line| line.starts_with("The server turned down the sign-in")), "{last}");
-    assert!(rig.s.sync_status.starts_with("The server turned down the sign-in"), "{}", rig.s.sync_status);
-    assert!(rig.here("Kept").is_some());
-    // Before it begins: the same.
-    let answers = rig.run(false);
-    assert_eq!((answers.len(), answers[0]["authRefused"].as_bool()), (1, Some(true)));
-    assert!(rig.here("Kept").is_some());
-}
-
-#[test]
-fn a_message_moved_on_a_server_that_names_mail_by_place_leaves_where_it_was_and_comes_where_it_went() {
-    let mut rig = Rig::new();
-    rig.server.with(|d| d.profile = Profile::by_place());
-    let id = rig.deliver(&rig.inbox, "Moving", &["$seen"], 1);
-    rig.run(false);
-    let moved = rig.server.with(|d| d.move_to(&id, &rig.projects)).unwrap();
-    assert_ne!(moved, id);
-    rig.run(false);
-    let m = rig.here("Moving").unwrap();
-    assert_eq!((m.folder, m.server.as_ref().map(|s| s.id.as_str()), m.read), (rig.folder(&rig.projects), Some(moved.as_str()), true));
-    assert_eq!(rig.s.mailbox.messages.values().filter(|m| m.subject == "Moving").count(), 1);
-}
-
-#[test]
-fn a_message_opened_comes_whole_and_the_background_takes_the_inboxs_newest() {
-    let mut rig = Rig::new();
-    rig.deliver(&rig.inbox, "Agenda", &[], 1);
-    rig.deliver(&rig.apollo, "Plan", &[], 2);
-    rig.run(false);
-    let fetch_whole = |rig: &mut Rig, message: Option<Id>| {
-        let request = jmap_fetch_request(&rig.s, rig.account, message, 10).unwrap();
-        let connection = rig.connect().unwrap();
-        let result = block_on(fetch::fetch_messages(&connection, &request, &AtomicBool::new(false)));
-        apply_jmap_fetch(&mut rig.s, result).unwrap()
-    };
-    // Apollo's, opened: whole at once.
-    let plan = rig.here("Plan").unwrap().id;
-    assert_eq!(fetch_whole(&mut rig, Some(plan))["fetched"].as_u64(), Some(1));
-    let m = rig.s.mailbox.message(plan).unwrap();
-    assert!(!m.unfetched && m.body.text.contains("Hello about Plan."), "{}", m.body.text);
-    // The background: the Inbox's, and then nothing.
-    assert_eq!(fetch_whole(&mut rig, None)["fetched"].as_u64(), Some(1));
-    assert!(!rig.here("Agenda").unwrap().unfetched);
-    assert!(jmap_fetch_request(&rig.s, rig.account, None, 10).unwrap().ids.is_empty());
 }

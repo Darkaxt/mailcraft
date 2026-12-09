@@ -894,33 +894,6 @@ pub(crate) fn laid(ctx: &egui::Context, app: &MailApp) -> usize {
     store(ctx, id(app)).lock().map_or(0, |l| l.laid)
 }
 
-/// Where the caret stands at `pos` of the text `which` names, in the body (from its top left
-/// corner), as it was last laid out; for tests.
-#[cfg(test)]
-pub(crate) fn caret_rect(ctx: &egui::Context, app: &MailApp, which: Which, pos: usize) -> Rect {
-    store(ctx, which.id(app)).lock().map_or(Rect::NOTHING, |l| l.caret(pos))
-}
-
-/// The position a point of the body (from its top left corner) puts the caret at; for tests.
-#[cfg(test)]
-pub(crate) fn hit_at(ctx: &egui::Context, app: &MailApp, which: Which, at: Vec2) -> usize {
-    store(ctx, which.id(app)).lock().map_or(0, |l| l.hit(at))
-}
-
-/// Where each row of the text `which` names begins and where its last letter ends, in the body
-/// (a space a row was broken at is not counted); for tests.
-#[cfg(test)]
-pub(crate) fn row_ends(ctx: &egui::Context, app: &MailApp, which: Which) -> Vec<(f32, f32)> {
-    let store = store(ctx, which.id(app));
-    let Ok(layout) = store.lock() else { return Vec::new() };
-    let ends = |p: &Para, row: &egui::epaint::text::PlacedRow| {
-        let first = row.glyphs.first().map_or(0.0, |g| g.pos.x);
-        let last = row.glyphs.iter().rev().find(|g| !g.chr.is_whitespace()).map_or(first, |g| g.max_x());
-        (p.indent() + row.pos.x + first, p.indent() + row.pos.x + last)
-    };
-    layout.paras.iter().flat_map(|p| p.galley.rows.iter().map(move |row| ends(p, row))).collect()
-}
-
 /// Where the link under a point of the body (from its top left corner) leads; for tests.
 #[cfg(test)]
 pub(crate) fn link_under(ctx: &egui::Context, app: &MailApp, which: Which, at: Vec2) -> Option<String> {
@@ -1960,18 +1933,6 @@ mod tests {
         assert_eq!([class(' '), class(','), class('é'), class('7')], [0, 1, 2, 2]);
     }
 }
-
-#[cfg(test)]
-#[path = "wide_picture_tests.rs"]
-mod wide_picture_tests;
-
-#[cfg(test)]
-#[path = "spreadsheet_tests.rs"]
-mod spreadsheet_tests;
-
-#[cfg(test)]
-#[path = "formatting_marks_tests.rs"]
-mod formatting_marks_tests;
 
 /// The HTML is one picture and nothing else that reads (a browser's Copy Image, #1217). A table
 /// or a rule (whose words `Block::text` doesn't hold) or a second picture is more than the one

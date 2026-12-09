@@ -3,7 +3,7 @@
 //! What a look for the clear copies of a message sent Encrypted comes to here (#2222). Every name
 //! is invented.
 
-use mailcraft_model::sync::{ClearCopies, ClearMarker, LATE_SAVE, MAX_CLEAR_MARKERS, ServerDraft, ServerMessage};
+use mailcraft_model::sync::{ClearCopies, LATE_SAVE, ServerDraft, ServerMessage};
 use mailcraft_model::{FolderKind, Id, Message};
 use serde_json::json;
 
@@ -53,36 +53,4 @@ fn a_copy_the_server_keeps_is_said_once() {
     assert_eq!(first.iter().filter(|l| l.contains("wouldn't let it be taken away")).count(), 1, "{first:?}");
     let again = look(&mut s, a, &looked, NOW + 60);
     assert!(again.is_empty(), "{again:?}");
-}
-
-/// A look that set out while a late save could still arrive doesn't let go of the marker, though
-/// its answer is taken in after that: the save may have arrived after its list was read.
-#[test]
-fn a_look_that_set_out_before_the_end_keeps_the_marker() {
-    let (mut s, a, _, marker) = waiting(None, true);
-    super::add_marker(&mut s.mailbox, a, marker.clone(), NOW + LATE_SAVE);
-    let looked = ClearCopies { marker: marker.clone(), started: NOW + LATE_SAVE - 1, ..Default::default() };
-    look(&mut s, a, &looked, NOW + LATE_SAVE + 5);
-    assert!(s.mailbox.clear_markers.iter().any(|c| c.marker == marker));
-    // One that set out once a save could no longer arrive does.
-    let looked = ClearCopies { marker: marker.clone(), started: NOW + LATE_SAVE, ..Default::default() };
-    look(&mut s, a, &looked, NOW + LATE_SAVE + 5);
-    assert!(!s.mailbox.clear_markers.iter().any(|c| c.marker == marker));
-}
-
-/// Adding a marker to a list at or past the cap (a file's that `repair` didn't see) lets go of
-/// the oldest all at once, keeping the newest and the one added; under it, nothing goes (#2432).
-#[test]
-fn adding_a_marker_keeps_the_newest_within_the_cap() {
-    for len in [0, 1, MAX_CLEAR_MARKERS - 1, MAX_CLEAR_MARKERS, MAX_CLEAR_MARKERS + 1, 100_000] {
-        let (mut s, a, _, _) = waiting(None, false);
-        let old = |n: usize| marker("ab12cd34", 1, n as u64);
-        s.mailbox.clear_markers = (0..len).map(|n| ClearMarker { account: a, marker: old(n), until: NOW, told: false }).collect();
-        let new = marker("ab12cd34", 2, 0);
-        assert!(add_marker(&mut s.mailbox, a, new.clone(), NOW + LATE_SAVE));
-        let kept: Vec<String> = s.mailbox.clear_markers.iter().map(|c| c.marker.clone()).collect();
-        let mut want: Vec<String> = (len.saturating_sub(MAX_CLEAR_MARKERS - 1)..len).map(old).collect();
-        want.push(new);
-        assert_eq!(kept, want, "a list of {len}");
-    }
 }

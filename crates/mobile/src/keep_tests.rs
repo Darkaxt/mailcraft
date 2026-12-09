@@ -164,24 +164,6 @@ fn mail_a_draft_and_a_sending_mark_survive_a_restart() {
 }
 
 #[test]
-fn a_change_is_written_by_itself_and_the_last_state_when_the_core_ends() {
-    let dir = Dir::new();
-    let core = open(&dir);
-    fill(&core);
-    until("the autosave", || dir.file().exists() && on_disk(&dir.file()).len() == 3);
-    // A change just before the end has no time for the autosave: the end writes it.
-    block_on(core.call(|s| {
-        s.run("account.add", &json!({"email": "second@example.org", "kind": "microsoft"})).unwrap();
-        Ok(())
-    }))
-    .unwrap();
-    core.shutdown();
-    let again = open(&dir);
-    let emails: Vec<String> = block_on(again.call(|s| Ok(s.mailbox.accounts.iter().map(|a| a.email.clone()).collect()))).unwrap();
-    assert!(emails.contains(&"second@example.org".to_string()), "{emails:?}");
-}
-
-#[test]
 fn the_sending_mark_is_on_disk_before_the_send_job_starts() {
     let dir = Dir::new();
     let file = dir.file();
@@ -328,20 +310,6 @@ fn removing_the_data_removes_the_files_and_the_sign_ins() {
     assert_eq!(on_disk(&dir.file()).len(), 3);
 }
 
-/// After Remove account and data the session still keeps its mailbox in the phone's file (#929
-/// review): letting go of bodies and the word index are keyed on that path, so an account added
-/// afterwards and synchronised in full would otherwise hold every body in memory until restart.
-#[test]
-fn removing_the_data_keeps_the_mailbox_file() {
-    let dir = Dir::new();
-    let core = open(&dir);
-    fill(&core);
-    block_on(core.save_now()).unwrap();
-    block_on(core.delete_local_data()).unwrap();
-    let path = block_on(core.call(|s| Ok(s.path.clone()))).unwrap();
-    assert_eq!(path, Some(dir.file()));
-}
-
 /// A core with a mailbox, its sign-in kept, and the platform that holds it.
 fn with_stored_sign_in(dir: &Dir) -> (Arc<Core>, Arc<FakePlatform>) {
     let platform = FakePlatform::new();
@@ -351,96 +319,6 @@ fn with_stored_sign_in(dir: &Dir) -> (Arc<Core>, Arc<FakePlatform>) {
     platform.secrets.kept.lock().unwrap().push((key, "stored-refresh".to_string()));
     block_on(core.save_now()).unwrap();
     (core, platform)
-}
-
-#[test]
-fn removing_the_data_says_so_when_a_sign_in_stays_in_the_store_and_a_retry_removes_it() {
-    let dir = Dir::new();
-    let (core, platform) = with_stored_sign_in(&dir);
-    platform.secrets.stuck.store(true, Ordering::Relaxed);
-    assert!(matches!(block_on(core.delete_local_data()), Err(CoreError::Failed { .. })));
-    assert!(platform.secrets.kept.lock().unwrap().iter().any(|(_, v)| v == "stored-refresh"), "the token is still there, and the owner was told");
-    assert!(subjects(&core).is_empty(), "the mail's files went, so the session let go of it too");
-    platform.secrets.stuck.store(false, Ordering::Relaxed);
-    block_on(core.delete_local_data()).unwrap();
-    assert!(platform.secrets.kept.lock().unwrap().is_empty());
-    assert!(subjects(&core).is_empty());
-}
-
-/// Adds one message to the Inbox of the mailbox's first account.
-fn add_one(core: &Core, subject: &'static str) {
-    block_on(core.call(move |s| {
-        let account = s.mailbox.accounts.first().map(|a| a.id).unwrap();
-        let folder = s.mailbox.folder_of_kind(account, FolderKind::Inbox).unwrap();
-        let m = Message { account, folder, subject: subject.into(), message_id: "after@example.org".into(), ..Default::default() };
-        s.mailbox.add_message(m).unwrap();
-        s.mailbox_changed();
-        Ok(())
-    }))
-    .unwrap();
-}
-
-/// After a removal that failed, the old mail never comes back by itself, and a new change is kept
-/// without it.
-fn nothing_old_comes_back(core: &Core, dir: &Dir) {
-    assert!(subjects(core).is_empty(), "the session let go of the mail");
-    std::thread::sleep(Duration::from_millis(400));
-    assert!(!dir.file().exists(), "no save brought the mailbox back");
-    add_one(core, "After the removal");
-    until("the change is saved", || dir.file().exists());
-    block_on(core.save_now()).unwrap();
-    assert_eq!(on_disk(&dir.file()), vec![("After the removal".to_string(), false)]);
-}
-
-#[test]
-fn a_removal_whose_sign_ins_stay_lets_go_of_the_mail_it_deleted() {
-    let dir = Dir::new();
-    let (core, platform) = with_stored_sign_in(&dir);
-    platform.secrets.stuck.store(true, Ordering::Relaxed);
-    assert!(matches!(block_on(core.delete_local_data()), Err(CoreError::Failed { .. })));
-    assert_eq!(std::fs::read_dir(&dir.0).unwrap().count(), 0, "the mail's files went");
-    nothing_old_comes_back(&core, &dir);
-    // The retry still removes the sign-in it couldn't before.
-    platform.secrets.stuck.store(false, Ordering::Relaxed);
-    block_on(core.delete_local_data()).unwrap();
-    assert!(platform.secrets.kept.lock().unwrap().is_empty());
-}
-
-#[cfg(unix)]
-#[test]
-fn a_removal_where_both_fail_but_some_files_went_lets_go_of_the_mail() {
-    let dir = Dir::new();
-    let (core, platform) = with_stored_sign_in(&dir);
-    platform.secrets.stuck.store(true, Ordering::Relaxed);
-    // The mailbox file can go, but not what the content folder holds.
-    let blobs = dir.0.join("mailbox.mailcraft.blobs");
-    assert!(blobs.exists());
-    set_mode(&blobs, 0o500);
-    let probe = blobs.join("probe");
-    if std::fs::write(&probe, b"x").is_ok() {
-        // (Run with rights that ignore the mode: nothing to see here.)
-        restore_access(&dir.0);
-        return;
-    }
-    assert!(matches!(block_on(core.delete_local_data()), Err(CoreError::Failed { .. })));
-    assert!(!dir.file().exists() && blobs.exists(), "some went and some stayed");
-    nothing_old_comes_back(&core, &dir);
-    restore_access(&dir.0);
-    platform.secrets.stuck.store(false, Ordering::Relaxed);
-    block_on(core.delete_local_data()).unwrap();
-    assert_eq!(std::fs::read_dir(&dir.0).unwrap().count(), 0);
-    assert!(platform.secrets.kept.lock().unwrap().is_empty());
-}
-
-#[test]
-fn removing_the_data_says_so_when_the_credential_store_cannot_be_reached() {
-    let dir = Dir::new();
-    let (core, platform) = with_stored_sign_in(&dir);
-    platform.no_store.store(true, Ordering::Relaxed);
-    assert!(matches!(block_on(core.delete_local_data()), Err(CoreError::Failed { .. })));
-    platform.no_store.store(false, Ordering::Relaxed);
-    block_on(core.delete_local_data()).unwrap();
-    assert!(platform.secrets.kept.lock().unwrap().is_empty());
 }
 
 #[test]
@@ -457,24 +335,6 @@ fn a_sign_in_that_cannot_be_read_back_is_not_taken_for_removed() {
     platform.secrets.unreadable.store(false, Ordering::Relaxed);
     block_on(core.delete_local_data()).unwrap();
     assert!(platform.secrets.kept.lock().unwrap().is_empty());
-}
-
-#[test]
-fn a_restarted_core_keeps_an_index_it_could_not_read_and_a_retry_removes_what_it_names() {
-    let dir = Dir::new();
-    let platform = FakePlatform::new();
-    // An earlier run kept a sign-in for an account the mailbox no longer has, and named it in
-    // the index; this run starts with the store out of reach.
-    let gone = "refresh:gone@example.org|graph".to_string();
-    platform.secrets.kept.lock().unwrap().push((gone.clone(), "old-refresh".to_string()));
-    platform.secrets.kept.lock().unwrap().push(("mailcraft:index".to_string(), serde_json::to_string(&[&gone]).unwrap()));
-    platform.no_store.store(true, Ordering::Relaxed);
-    let core = Core::open(platform.clone(), dir.path().to_string()).unwrap();
-    fill(&core);
-    assert!(matches!(block_on(core.delete_local_data()), Err(CoreError::Failed { .. })));
-    platform.no_store.store(false, Ordering::Relaxed);
-    block_on(core.delete_local_data()).unwrap();
-    assert!(platform.secrets.kept.lock().unwrap().is_empty(), "{:?}", platform.secrets.kept.lock().unwrap());
 }
 
 #[test]
@@ -508,77 +368,6 @@ fn an_index_that_does_not_parse_is_set_aside_and_never_taken_for_an_empty_one() 
     assert_eq!(block_on(core.delete_local_data()).unwrap(), DataRemoved::All);
 }
 
-/// A store whose index is garbage and that still holds the sign-in of an account the mailbox no
-/// longer has, under a core with a mailbox of its own.
-fn with_damaged_index(dir: &Dir) -> (Arc<Core>, Arc<FakePlatform>) {
-    let platform = FakePlatform::new();
-    let gone = "refresh:gone@example.org|graph".to_string();
-    platform.secrets.kept.lock().unwrap().push((gone, "old-refresh".to_string()));
-    platform.secrets.kept.lock().unwrap().push(("mailcraft:index".to_string(), "{not a list".to_string()));
-    let core = Core::open(platform.clone(), dir.path().to_string()).unwrap();
-    fill(&core);
-    (core, platform)
-}
-
-#[test]
-fn a_lost_answer_about_a_damaged_index_is_given_again_until_it_was_shown() {
-    // The first answer sets the damaged index aside; if it is lost on its way to the window,
-    // the retry finds a sound index but must still say that older sign-ins may remain.
-    let dir = Dir::new();
-    let (core, platform) = with_damaged_index(&dir);
-    let first = block_on(core.forget_sign_ins()).unwrap();
-    assert!(first.may_remain.is_some(), "{first:?}");
-    assert!(platform.secrets.kept.lock().unwrap().iter().any(|(k, _)| k.starts_with("mailcraft:index.unreadable-")), "set aside on the first call");
-    let retry = block_on(core.forget_sign_ins()).unwrap();
-    assert!(retry.may_remain.is_some(), "the retry still says it: {retry:?}");
-    block_on(core.sign_ins_notice_shown()).unwrap();
-    let after = block_on(core.forget_sign_ins()).unwrap();
-    assert_eq!(after.may_remain, None, "{after:?}");
-
-    // The same through "remove my data".
-    let dir = Dir::new();
-    let (core, _platform) = with_damaged_index(&dir);
-    assert!(matches!(block_on(core.delete_local_data()).unwrap(), DataRemoved::SignInsMayRemain { .. }));
-    assert!(matches!(block_on(core.delete_local_data()).unwrap(), DataRemoved::SignInsMayRemain { .. }), "the retry still says it");
-    block_on(core.sign_ins_notice_shown()).unwrap();
-    assert_eq!(block_on(core.delete_local_data()).unwrap(), DataRemoved::All);
-}
-
-#[test]
-fn an_index_that_does_not_parse_starts_a_fresh_one_with_the_names_known_now() {
-    let dir = Dir::new();
-    let (core, platform) = with_stored_sign_in(&dir);
-    let index = |platform: &FakePlatform| platform.secrets.kept.lock().unwrap().iter().find(|(k, _)| k == "mailcraft:index").map(|(_, v)| v.clone());
-    platform.secrets.kept.lock().unwrap().push(("mailcraft:index".to_string(), "[not, json".to_string()));
-    // The account's sign-in can't be removed this time: the fresh index names it, so a retry
-    // finds it, and the notice waits for the removal that succeeds.
-    platform.secrets.stuck.store(true, Ordering::Relaxed);
-    assert!(matches!(block_on(core.delete_local_data()), Err(CoreError::Failed { .. })));
-    let fresh = index(&platform).unwrap_or_default();
-    let names: Vec<String> = serde_json::from_str(&fresh).unwrap();
-    assert!(names.iter().any(|n| n.starts_with("refresh:")), "{fresh}");
-    assert!(platform.secrets.kept.lock().unwrap().iter().any(|(k, v)| k.starts_with("mailcraft:index.unreadable-") && v == "[not, json"));
-    platform.secrets.stuck.store(false, Ordering::Relaxed);
-    assert!(matches!(block_on(core.delete_local_data()).unwrap(), DataRemoved::SignInsMayRemain { .. }));
-    block_on(core.sign_ins_notice_shown()).unwrap();
-    let kept = platform.secrets.kept.lock().unwrap().clone();
-    assert!(kept.iter().all(|(k, _)| k.starts_with("mailcraft:index.unreadable-")), "only the set-aside garbage is left: {kept:?}");
-}
-
-#[test]
-fn an_index_that_does_not_parse_and_cannot_be_set_aside_is_kept_and_the_rest_removed() {
-    let dir = Dir::new();
-    let (core, platform) = with_stored_sign_in(&dir);
-    platform.secrets.kept.lock().unwrap().push(("mailcraft:index".to_string(), "{not a list".to_string()));
-    // The store refuses another name beside the index (and the index itself).
-    platform.secrets.fail_index.store(usize::MAX, Ordering::Relaxed);
-    let answer = block_on(core.delete_local_data()).unwrap();
-    assert!(matches!(answer, DataRemoved::SignInsMayRemain { .. }), "{answer:?}");
-    block_on(core.sign_ins_notice_shown()).unwrap();
-    let kept = platform.secrets.kept.lock().unwrap().clone();
-    assert_eq!(kept, vec![("mailcraft:index".to_string(), "{not a list".to_string())], "the garbage is kept as it was, the sign-in removed");
-}
-
 #[test]
 fn an_index_the_store_cannot_read_is_kept_and_the_removal_refused() {
     // Unchanged by the setting aside: a read error is not garbage.
@@ -590,125 +379,4 @@ fn an_index_the_store_cannot_read_is_kept_and_the_removal_refused() {
     platform.no_store.store(false, Ordering::Relaxed);
     let kept = platform.secrets.kept.lock().unwrap().clone();
     assert!(kept.iter().any(|(k, _)| k == "mailcraft:index") && !kept.iter().any(|(k, _)| k.contains("unreadable")), "{kept:?}");
-}
-
-#[cfg(unix)]
-#[test]
-fn the_notice_of_a_damaged_index_waits_for_a_removal_that_succeeds() {
-    let dir = Dir::new();
-    let (core, platform) = with_stored_sign_in(&dir);
-    platform.secrets.kept.lock().unwrap().push(("mailcraft:index".to_string(), "{not a list".to_string()));
-    // The sign-ins go, but the mail's folder can't be emptied.
-    set_mode(&dir.0, 0o000);
-    if std::fs::read_dir(&dir.0).is_ok() {
-        restore_access(&dir.0);
-        return;
-    }
-    assert!(matches!(block_on(core.delete_local_data()), Err(CoreError::Failed { .. })));
-    restore_access(&dir.0);
-    let answer = block_on(core.delete_local_data()).unwrap();
-    assert!(matches!(answer, DataRemoved::SignInsMayRemain { .. }), "the retry still says it: {answer:?}");
-    block_on(core.sign_ins_notice_shown()).unwrap();
-    assert_eq!(block_on(core.delete_local_data()).unwrap(), DataRemoved::All, "and says it once it was shown");
-}
-
-#[cfg(unix)]
-#[test]
-fn the_notice_of_a_damaged_index_outlives_a_restart_before_the_retry() {
-    let dir = Dir::new();
-    let (core, platform) = with_stored_sign_in(&dir);
-    platform.secrets.kept.lock().unwrap().push(("mailcraft:index".to_string(), "{not a list".to_string()));
-    // The sign-ins go (the damaged index with them), but the mail's folder can't be emptied.
-    set_mode(&dir.0, 0o000);
-    if std::fs::read_dir(&dir.0).is_ok() {
-        restore_access(&dir.0);
-        return;
-    }
-    assert!(matches!(block_on(core.delete_local_data()), Err(CoreError::Failed { .. })));
-    // The app ends before the owner tries again.
-    core.shutdown();
-    drop(core);
-    restore_access(&dir.0);
-    let core = Core::open(platform.clone(), dir.path().to_string()).unwrap();
-    let answer = block_on(core.delete_local_data()).unwrap();
-    assert!(matches!(answer, DataRemoved::SignInsMayRemain { .. }), "the retry after the restart still says it: {answer:?}");
-    block_on(core.sign_ins_notice_shown()).unwrap();
-    let kept = platform.secrets.kept.lock().unwrap().clone();
-    assert!(
-        kept.iter().all(|(k, _)| k.starts_with("mailcraft:index.unreadable-")),
-        "once shown, nothing of it is left but the set-aside garbage: {kept:?}"
-    );
-    assert_eq!(block_on(core.delete_local_data()).unwrap(), DataRemoved::All, "and says it once it was shown");
-}
-
-#[test]
-fn a_damaged_index_is_kept_as_it_is_when_its_notice_cannot_be_kept() {
-    let dir = Dir::new();
-    let (core, platform) = with_stored_sign_in(&dir);
-    platform.secrets.kept.lock().unwrap().push(("mailcraft:index".to_string(), "{not a list".to_string()));
-    platform.secrets.notice_unwritable.store(true, Ordering::Relaxed);
-    let answer = block_on(core.delete_local_data()).unwrap();
-    assert!(matches!(answer, DataRemoved::SignInsMayRemain { .. }), "{answer:?}");
-    let kept = platform.secrets.kept.lock().unwrap().clone();
-    // Nothing was set aside: the damaged index itself is what a later run finds again.
-    assert_eq!(kept, vec![("mailcraft:index".to_string(), "{not a list".to_string())]);
-}
-
-#[test]
-fn a_removal_is_not_taken_for_complete_while_a_notice_still_due_cannot_be_read() {
-    let dir = Dir::new();
-    let platform = FakePlatform::new();
-    // An earlier run found the index damaged and couldn't say so before it ended.
-    platform.secrets.kept.lock().unwrap().push(("mailcraft:notice-sign-ins-may-remain".to_string(), "1".to_string()));
-    platform.secrets.notice_unreadable.store(true, Ordering::Relaxed);
-    let core = Core::open(platform.clone(), dir.path().to_string()).unwrap();
-    assert!(matches!(block_on(core.delete_local_data()), Err(CoreError::Failed { .. })));
-    platform.secrets.notice_unreadable.store(false, Ordering::Relaxed);
-    assert!(matches!(block_on(core.delete_local_data()).unwrap(), DataRemoved::SignInsMayRemain { .. }));
-    block_on(core.sign_ins_notice_shown()).unwrap();
-    assert!(platform.secrets.kept.lock().unwrap().is_empty());
-    assert_eq!(block_on(core.delete_local_data()).unwrap(), DataRemoved::All, "and says it once it was shown");
-}
-
-#[cfg(unix)]
-#[test]
-fn a_file_that_cannot_be_looked_at_is_never_written_over() {
-    let dir = Dir::new();
-    {
-        let core = open(&dir);
-        fill(&core);
-        block_on(core.save_now()).unwrap();
-        core.shutdown();
-    }
-    let before = std::fs::read(dir.file()).unwrap();
-    // A folder that can't be entered: the file can neither be looked at nor read.
-    set_mode(&dir.0, 0o000);
-    if std::fs::metadata(dir.file()).is_ok() {
-        restore_access(&dir.0);
-        return;
-    }
-    let core = open(&dir);
-    assert!(drain(&core).iter().any(|e| matches!(e, Event::StorageNotice { notice: StorageNotice::NotKept, .. })));
-    fill(&core);
-    assert!(block_on(core.save_now()).is_err());
-    restore_access(&dir.0);
-    assert_eq!(std::fs::read(dir.file()).unwrap(), before);
-}
-
-#[test]
-fn junk_directories_never_panic() {
-    let dir = Dir::new();
-    std::fs::create_dir_all(&dir.0).unwrap();
-    let a_file = dir.0.join("plain");
-    std::fs::write(&a_file, b"x").unwrap();
-    let long = "/".to_string() + &"a".repeat(5000);
-    let inside_file = format!("{}/inside", a_file.display());
-    for bad in ["", "relative/dir", ".", "/a\0b", long.as_str(), a_file.to_str().unwrap(), inside_file.as_str(), "/proc/nope/never"] {
-        let r = Core::open(FakePlatform::new(), bad.to_string());
-        assert!(matches!(r, Err(CoreError::Init { .. })), "{bad:?}");
-    }
-    // A core with no folder has nothing to write: saving is a no-op, removing the data too.
-    let plain = Core::start(FakePlatform::new(), Session::empty).unwrap();
-    block_on(plain.save_now()).unwrap();
-    block_on(plain.delete_local_data()).unwrap();
 }

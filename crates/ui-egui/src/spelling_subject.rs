@@ -25,18 +25,6 @@ struct Cache {
 const CHECKS: &str = "mailcraft-subject-spelling-checks";
 const MARKS: &str = "mailcraft-subject-spelling-marks";
 
-/// How many times the Subject was sent to the spelling host in this context, for tests.
-#[cfg(test)]
-pub(crate) fn check_count(ctx: &Context) -> u64 {
-    ctx.data(|data| data.get_temp(Id::unique(CHECKS))).unwrap_or(0)
-}
-
-/// Squiggles painted on the Subject in the last frame, for tests.
-#[cfg(test)]
-pub(crate) fn mark_count(ctx: &Context) -> usize {
-    ctx.data(|data| data.get_temp(Id::unique(MARKS))).unwrap_or(0)
-}
-
 /// Misspellings in `text`, cached by the line, the locale and [`MailApp::spelling_rev`].
 /// A partial report is kept as the host returned it.
 pub(crate) fn cached_issues(ctx: &Context, app: &MailApp, slot: Id, locale: &str, text: &str, now: f64) -> Vec<Issue> {

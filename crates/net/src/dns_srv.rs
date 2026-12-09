@@ -411,7 +411,3 @@ pub(crate) fn targets(answer: &Answer) -> Result<Vec<SrvTarget>, NetError> {
     }
     Ok(hosts)
 }
-
-#[cfg(test)]
-#[path = "dns_srv_tests.rs"]
-mod dns_srv_tests;

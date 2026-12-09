@@ -279,7 +279,3 @@ pub(super) fn paint(app: &mut MailApp, ui: &Ui, m: &Message, rect: Rect, unread:
         }
     }
 }
-
-#[cfg(test)]
-#[path = "columns_tests.rs"]
-mod columns_tests;

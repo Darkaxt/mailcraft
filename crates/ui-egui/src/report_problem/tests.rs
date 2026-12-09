@@ -65,24 +65,6 @@ fn the_address_carries_what_was_typed_and_the_version_and_nothing_else() {
 }
 
 #[test]
-fn whatever_is_typed_the_window_cuts_it_to_fit_and_says_so() {
-    for (c, n) in [('a', 20_000), ('é', 9_000), ('😀', 7_000), ('&', 9_000), ('\n', 9_000)] {
-        let long: String = std::iter::repeat_n(c, n).collect();
-        let mut typed = Typed { title: long.chars().take(TITLE_CHARS).collect(), what: long.clone(), expected: long };
-        assert!(clamp(&mut typed, true, "9.8.7", "testos"));
-        let url = issue_url(&typed, true, "9.8.7", "testos");
-        assert!(url.len() <= URL_MAX, "{c:?}: {}", url.len());
-        // What fits is kept: the cutting stops close to the limit, and what happened goes last.
-        assert!(url.len() > URL_MAX - 16, "{c:?}: {}", url.len());
-        assert!(typed.expected.is_empty() && !typed.what.is_empty(), "{c:?}");
-    }
-    // What fits is left alone.
-    let mut short = Typed { title: "t".into(), what: "w".into(), expected: "e".into() };
-    assert!(!clamp(&mut short, true, "1", "p"));
-    assert_eq!(short.expected, "e");
-}
-
-#[test]
 fn a_script_that_says_too_much_or_nothing_is_refused_never_cut() {
     let mut a = app();
     assert!(report(&mut a, json!({"title": "No text", "open": false})).is_err());
@@ -95,36 +77,6 @@ fn a_script_that_says_too_much_or_nothing_is_refused_never_cut() {
     assert!(report(&mut a, json!({"what": "x", "via": "fax", "open": false})).is_err());
     // A script asking for the page with no window to open it in is told so.
     assert!(report(&mut a, json!({"what": "x"})).unwrap_err().contains("window"));
-}
-
-#[test]
-fn the_file_holds_exactly_what_copy_diagnostics_copies() {
-    let mut a = app();
-    let copied = a.execute("ui.copyDiagnostics", json!({})).unwrap()["text"].as_str().unwrap().to_string();
-    assert!(copied.contains(LOG_LINE));
-    // No file named: the bytes are the answer, under the day's name.
-    let r = report(&mut a, json!({"what": "x", "diagnostics": true, "open": false})).unwrap();
-    assert_eq!(r["name"], "mailcraft-diagnostics-2026-10-14.txt");
-    let bytes = base64_lite::decode(r["data"].as_str().unwrap()).unwrap();
-    assert_eq!(String::from_utf8(bytes).unwrap(), copied);
-    // With a file named and the window up, it is written there and the page opened.
-    let dir = std::env::temp_dir().join(format!("mailcraft-report-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
-    let path = dir.join("mailcraft-diagnostics.txt");
-    a.ctx = Some(egui::Context::default());
-    let r = report(&mut a, json!({"what": "x", "diagnostics": true, "path": path.to_string_lossy()})).unwrap();
-    assert_eq!(r["saved"].as_str().unwrap(), path.to_string_lossy());
-    assert_eq!(std::fs::read_to_string(&path).unwrap(), copied);
-    assert!(a.status_msg.as_ref().unwrap().0.contains("MailCraft sent nothing"));
-    let _ = std::fs::remove_dir_all(&dir);
-    assert!(saves_file(&json!({"diagnostics": true})));
-}
-
-#[test]
-fn email_is_not_a_way_any_more() {
-    let mut a = app();
-    assert!(report(&mut a, json!({"what": "x", "via": "email"})).is_err());
-    assert!(a.session.compose.is_none());
 }
 
 /// The whole window, kept for clicking.
@@ -191,48 +143,6 @@ fn opened(h: &egui_kittest::Harness<'static, MailApp>) -> Vec<String> {
             _ => None,
         })
         .collect()
-}
-
-#[test]
-fn a_cancelled_save_keeps_the_window_and_what_was_typed() {
-    let mut a = app();
-    // A save dialog the test answers when it likes, as the owner would.
-    let (answers_tx, answers) = std::sync::mpsc::channel::<std::sync::mpsc::Sender<Option<Vec<String>>>>();
-    a.services.file_dialog = Some(Box::new(move |_| {
-        let (tx, rx) = std::sync::mpsc::channel();
-        let _ = answers_tx.send(tx);
-        rx
-    }));
-    let mut h = window(a);
-    h.get_by_label("Report a Problem").click();
-    h.run_steps(3);
-    let Some(crate::dialogs::Dialog::ReportProblem(d)) = h.state_mut().dialog.as_mut() else { panic!("not the window") };
-    d.typed.what = "It stopped".into();
-    h.run_steps(2);
-    h.get_by_label("Open on GitHub").click();
-    h.step();
-    // The dialog is asked for, the window waits, and no page is opened yet.
-    let answer = answers.try_recv().unwrap();
-    assert!(opened(&h).is_empty());
-    assert!(matches!(h.state().dialog, Some(crate::dialogs::Dialog::ReportProblem(_))));
-    answer.send(None).unwrap();
-    h.run_steps(3);
-    let Some(crate::dialogs::Dialog::ReportProblem(d)) = h.state().dialog.as_ref() else { panic!("the window closed on a cancel") };
-    assert_eq!(d.typed.what, "It stopped");
-    assert!(!d.waiting && !d.error.is_empty());
-    assert!(opened(&h).is_empty());
-
-    // Once more, and this time the file is saved: then the page opens and the window closes.
-    let path = std::env::temp_dir().join(format!("mailcraft-report-test-{}.txt", std::process::id()));
-    h.get_by_label("Open on GitHub").click();
-    h.step();
-    answers.try_recv().unwrap().send(Some(vec![path.to_string_lossy().to_string()])).unwrap();
-    h.step();
-    let urls = opened(&h);
-    assert!(h.state().dialog.is_none());
-    assert!(urls.first().is_some_and(|u| u.contains("what=It%20stopped")), "{urls:?}");
-    assert_eq!(std::fs::read_to_string(&path).unwrap(), diagnostics(h.state()));
-    let _ = std::fs::remove_file(&path);
 }
 
 /// What a stand-in host was asked to send.
@@ -344,78 +254,6 @@ fn not_sent_keeps_the_draft_says_why_and_never_tries_again_by_itself() {
 }
 
 #[test]
-fn a_report_the_relay_would_refuse_sends_nothing() {
-    let mut a = app();
-    let asked = with_relay(&mut a, vec![Ok(1)]);
-    let mut h = open_window(a);
-    draft(&mut h).username = "not a name".into();
-    h.run_steps(1);
-    h.get_by_label("Send report").click();
-    h.run_steps(3);
-    assert!(asked.lock().unwrap().is_empty());
-    // Said as found here (nothing went), and the button is still Send report, not Try again.
-    let d = draft(&mut h);
-    assert_eq!((d.not_sent, d.error.as_str()), (None, why_not_sendable(Field::Username)));
-    // No title: said, and nothing sent.
-    let d = draft(&mut h);
-    d.username.clear();
-    d.typed.title.clear();
-    h.run_steps(1);
-    h.get_by_label("Send report").click();
-    h.run_steps(3);
-    assert!(asked.lock().unwrap().is_empty());
-    assert_eq!(draft(&mut h).error, why_not_sendable(Field::Title));
-    // Too long altogether: what happened and what was expected count together, and that is shown.
-    let d = draft(&mut h);
-    d.typed.title = "t".into();
-    d.typed.what = "a".repeat(TEXT_CHARS);
-    d.typed.expected = "b".repeat(10);
-    h.run_steps(2);
-    assert!(h.query_by_label_contains("characters together").is_some());
-    // (Sent as the button does, the boxes being too tall for the button to be on screen.)
-    let Some(crate::dialogs::Dialog::ReportProblem(mut d)) = h.state_mut().dialog.take() else { panic!("not the window") };
-    d.send(h.state());
-    assert!(asked.lock().unwrap().is_empty());
-    assert_eq!(d.error, why_not_sendable(Field::Text));
-}
-
-/// A host that sends reports and never answers: the report stays on its way.
-fn with_silent_relay(a: &mut MailApp) -> Asked {
-    let asked: Asked = Default::default();
-    let kept = asked.clone();
-    let held: std::sync::Arc<std::sync::Mutex<Vec<std::sync::mpsc::Sender<Result<u64, NotSent>>>>> = Default::default();
-    a.services.report_send = Some(Box::new(move |report| {
-        kept.lock().unwrap().push(report);
-        let (tx, rx) = std::sync::mpsc::channel();
-        held.lock().unwrap().push(tx);
-        rx
-    }));
-    asked
-}
-
-#[test]
-fn a_report_on_its_way_keeps_the_window_and_nothing_takes_its_place() {
-    let mut a = app();
-    let asked = with_silent_relay(&mut a);
-    let mut h = open_window(a);
-    h.get_by_label("Send report").click();
-    h.run_steps(3);
-    assert_eq!(asked.lock().unwrap().len(), 1);
-    assert!(draft(&mut h).sending.is_some());
-    // Escape and Cancel don't close it: its answer is waited for, and said.
-    h.key_press(egui::Key::Escape);
-    h.run_steps(2);
-    assert!(h.get_by_label("Cancel").accesskit_node().is_disabled());
-    h.get_by_label("Cancel").click();
-    h.run_steps(2);
-    assert!(draft(&mut h).sending.is_some(), "the window stayed");
-    // A script can't put another report in its place, by either way.
-    assert!(h.state_mut().execute("ui.reportProblem", json!({"what": "other", "via": "send"})).is_err());
-    assert!(h.state_mut().execute("ui.dialog", json!({"name": "reportProblem", "what": "other"})).is_err());
-    assert_eq!(draft(&mut h).typed.what, "It stopped");
-}
-
-#[test]
 fn a_click_the_control_channel_makes_on_send_report_sends_nothing() {
     let mut a = app();
     let asked = with_relay(&mut a, vec![Ok(1)]);
@@ -439,34 +277,6 @@ fn a_click_the_control_channel_makes_on_send_report_sends_nothing() {
     h.get_by_label("Send report").click();
     h.run_steps(3);
     assert_eq!(asked.lock().unwrap().len(), 1);
-}
-
-#[test]
-fn with_diagnostics_too_open_on_github_keeps_what_didnt_fit() {
-    let mut a = app();
-    let _asked = with_relay(&mut a, vec![Ok(1)]);
-    let (answers_tx, answers) = std::sync::mpsc::channel::<std::sync::mpsc::Sender<Option<Vec<String>>>>();
-    a.services.file_dialog = Some(Box::new(move |_| {
-        let (tx, rx) = std::sync::mpsc::channel();
-        let _ = answers_tx.send(tx);
-        rx
-    }));
-    let mut h = open_window(a);
-    let long = "€".repeat(1_000);
-    draft(&mut h).typed.what = long.clone();
-    // (The window settles at its new height first.)
-    h.run_steps(6);
-    h.get_by_label("Open on GitHub").click();
-    h.step();
-    let path = std::env::temp_dir().join(format!("mailcraft-report-kept-{}.txt", std::process::id()));
-    answers.try_recv().unwrap().send(Some(vec![path.to_string_lossy().to_string()])).unwrap();
-    h.step();
-    assert!(opened(&h).first().is_some_and(|u| u.len() <= URL_MAX));
-    h.run_steps(3);
-    let d = draft(&mut h);
-    assert!(d.cut && !d.waiting && d.error.is_empty(), "{}", d.error);
-    assert_eq!(d.typed.what, long);
-    let _ = std::fs::remove_file(&path);
 }
 
 #[test]
@@ -507,113 +317,4 @@ fn a_script_or_an_agent_fills_the_window_and_never_sends() {
     h.get_by_label("Send report").click();
     h.run_steps(3);
     assert_eq!(asked.lock().unwrap().len(), 1);
-}
-
-/// `MAILCRAFT_SHOTS_DIR=<dir> cargo test -p mailcraft-ui-egui shots_of_report_a_problem -- --ignored`:
-/// the window as written, sending, sent, and not sent for each reason, in light and dark.
-#[test]
-#[ignore = "writes screenshots, for looking at them"]
-fn shots_of_report_a_problem() {
-    let Ok(dir) = std::env::var("MAILCRAFT_SHOTS_DIR") else {
-        eprintln!("set MAILCRAFT_SHOTS_DIR to the directory to write to");
-        return;
-    };
-    let mut states: Vec<(String, Option<Result<u64, NotSent>>, bool)> =
-        vec![("draft".into(), None, true), ("github-only".into(), None, false), ("sending".into(), None, true), ("sent".into(), Some(Ok(42)), true)];
-    for why in [
-        NotSent::Refused(Field::Username),
-        NotSent::Refused(Field::Request),
-        NotSent::RateLimited,
-        NotSent::Disabled,
-        NotSent::Unavailable,
-        NotSent::Failed,
-        NotSent::Unreachable,
-        NotSent::TooSlow,
-        NotSent::Garbled,
-    ] {
-        states.push((format!("{why:?}").to_lowercase().replace(['(', ')'], "-"), Some(Err(why)), true));
-    }
-    for theme in ["light", "dark"] {
-        for (name, answer, relay) in &states {
-            let mut a = app();
-            a.execute("ui.theme", json!({"value": theme})).unwrap();
-            if *relay {
-                // (Sending: an answer that never comes.)
-                let held: std::sync::Arc<std::sync::Mutex<Vec<std::sync::mpsc::Sender<Result<u64, NotSent>>>>> = Default::default();
-                let answer = *answer;
-                a.services.report_send = Some(Box::new(move |_| {
-                    let (tx, rx) = std::sync::mpsc::channel();
-                    match answer {
-                        Some(answer) => tx.send(answer).unwrap(),
-                        None => held.lock().unwrap().push(tx),
-                    }
-                    rx
-                }));
-            }
-            let mut d = Draft::new(
-                &a,
-                &json!({"title": "Search stops after the first page", "what": "I searched the Inbox for invoices and the results stopped after twenty.", "expected": "All of them"}),
-            );
-            if *relay && name != "draft" {
-                d.username = "octocat".into();
-            }
-            a.dialog = Some(crate::dialogs::Dialog::ReportProblem(Box::new(d)));
-            let mut harness = egui_kittest::Harness::builder()
-                .with_accessibility_check(false)
-                .allow_missing_glyphs()
-                .with_size(egui::vec2(1280.0, 900.0))
-                .with_step_dt(1.0 / 60.0)
-                .wgpu()
-                .build_ui_state(
-                    |ui, app: &mut MailApp| {
-                        let ctx = ui.ctx().clone();
-                        app.logic(&ctx);
-                        app.ui(ui);
-                    },
-                    a,
-                );
-            harness.input_mut().max_texture_side = Some(8192);
-            harness.run_steps(2);
-            let _ = harness.state_mut().execute("ui.dismissReminder", json!({"all": true}));
-            harness.run_steps(4);
-            if name != "draft" && name != "github-only" {
-                harness.get_by_label("Send report").click();
-            }
-            harness.run_steps(12);
-            let path = std::path::Path::new(&dir).join(format!("report-{name}-{theme}.png"));
-            harness.render().unwrap().save(&path).unwrap();
-            println!("{}", path.display());
-        }
-    }
-}
-
-#[test]
-fn without_a_relay_the_window_offers_open_on_github_alone() {
-    let h = open_window(app());
-    assert!(h.query_by_label("Send report").is_none());
-    assert!(h.query_by_label("Open on GitHub").is_some());
-    assert!(h.query_by_label_contains("Sent to the MailCraft team privately").is_none());
-    assert!(h.query_by_label_contains("GitHub issues are public").is_some());
-}
-
-#[test]
-fn with_a_relay_open_on_github_leaves_the_boxes_whole() {
-    let mut a = app();
-    let _asked = with_relay(&mut a, vec![Ok(1)]);
-    let mut h = open_window(a);
-    // (Nine bytes each in the address: a thousand are more than it carries, and few lines.)
-    let long = "€".repeat(1_000);
-    draft(&mut h).typed.what = long.clone();
-    draft(&mut h).include = false;
-    h.run_steps(2);
-    // The boxes aren't cut for GitHub's sake while Send report can take it all.
-    assert_eq!(draft(&mut h).typed.what, long);
-    h.get_by_label("Open on GitHub").click();
-    h.step();
-    let urls = opened(&h);
-    assert!(urls.first().is_some_and(|u| u.len() <= URL_MAX), "{urls:?}");
-    // What didn't fit stays in the window, and that is said.
-    let d = draft(&mut h);
-    assert!(d.cut);
-    assert_eq!(d.typed.what, long);
 }

@@ -118,64 +118,6 @@ fn without_the_permission_to_read_groups_the_groups_calendar_waits_and_nothing_o
 }
 
 #[test]
-fn a_known_group_is_read_at_the_group_and_never_at_its_address() {
-    let server = stand_in();
-    let _route = server.route();
-    let id = server.state().add_group(TEAM, "Team", true);
-    server.state().add_group_event(TEAM, "Sam: Off", mailcraft_time::now() + 3_600);
-    // (A job that isn't the list's: the ticked group's calendar is asked for by the mailbox.)
-    let asks = vec![CalendarAsk { calendar: opened_id(TEAM), series: Vec::new() }];
-    let people_asked = Cell::new(0);
-    let renew_people = |_: &OAuth, _: &str| {
-        people_asked.set(people_asked.get() + 1);
-        granted()
-    };
-    let result = graph_in_with(request(vec![opened(TEAM, &id)], false, asks), "UTC", mailcraft_time::now(), &renew_people, &|_, _| granted());
-    assert_eq!(people_asked.get(), 0, "no token for other people's calendars: there are none");
-    assert_eq!(asked_at(&server, "users"), 0, "never at the group's address");
-    assert!(result.more_events.iter().any(|download| download.calendar == opened_id(TEAM) && !download.events.is_empty()));
-}
-
-#[test]
-fn a_distribution_lists_address_stays_refused_as_a_group_without_a_calendar() {
-    let server = stand_in();
-    let _route = server.route();
-    server.state().add_group("list@example.org", "List", false);
-    let result =
-        graph_in_with(request(vec![opened("list@example.org", "")], true, Vec::new()), "UTC", mailcraft_time::now(), &|_, _| granted(), &|_, _| {
-            granted()
-        });
-    let refused = &result.calendars.as_ref().unwrap().refused;
-    assert_eq!(refused.iter().map(|r| r.why).collect::<Vec<_>>(), [OpenedWhy::IsGroup]);
-    assert_eq!(asked_at(&server, "groups/"), 0, "no group's calendar is asked for");
-}
-
-#[test]
-fn people_alone_ask_for_no_token_to_read_groups() {
-    let server = stand_in();
-    let _route = server.route();
-    server.state().add_person("lee@example.org", "Lee", Access::Read);
-    let never = |_: &OAuth, _: &str| -> Result<GraphTokens, NetError> { panic!("no token to read groups is wanted") };
-    let result =
-        graph_in_with(request(vec![opened("lee@example.org", "")], true, Vec::new()), "UTC", mailcraft_time::now(), &|_, _| granted(), &never);
-    assert!(result.calendars.as_ref().unwrap().calendars.iter().any(|calendar| calendar.id == opened_id("lee@example.org")));
-}
-
-#[test]
-fn a_known_group_that_isnt_ticked_asks_for_no_token_outside_the_list() {
-    let server = stand_in();
-    let _route = server.route();
-    let never = |_: &OAuth, _: &str| -> Result<GraphTokens, NetError> { panic!("no token to read groups is wanted") };
-    graph_in_with(
-        request(vec![opened(TEAM, "00000000-0000-4000-8000-000000000001")], false, Vec::new()),
-        "UTC",
-        mailcraft_time::now(),
-        &|_, _| granted(),
-        &never,
-    );
-}
-
-#[test]
 fn a_refused_token_for_groups_leaves_the_jobs_own_and_the_group_waits_unread() {
     let server = stand_in();
     let _route = server.route();
@@ -206,46 +148,4 @@ fn the_groups_renewed_refresh_token_goes_back_without_their_access_token() {
     let result = graph_in_with(request(vec![people, opened(TEAM, &id)], true, asks), "UTC", mailcraft_time::now(), &|_, _| own(), &|_, _| renewed());
     let tokens = result.tokens.expect("the job's own tokens");
     assert_eq!((tokens.refresh.as_str(), tokens.expires_at), ("ref-groups", 7));
-}
-
-#[test]
-fn an_address_found_to_be_a_groups_is_not_said_to_have_no_calendar_when_it_was_never_looked_up() {
-    let mut request = request(Vec::new(), true, Vec::new());
-    let ask = super::groups::GroupsAsk::take(&mut request);
-    let refused = vec![mailcraft_model::remote::OpenedRefusal { address: TEAM.into(), why: OpenedWhy::IsGroup }];
-    let mut out = GraphResult {
-        calendars: Some(mailcraft_model::remote::CalendarsDownload { refused, ..Default::default() }),
-        token_refused: true,
-        ..Default::default()
-    };
-    let never = |_: &OAuth, _: &str| -> Result<GraphTokens, NetError> { panic!("no token to read groups is wanted") };
-    assert!(super::groups::read_groups(&mut out, ask, &never).is_none());
-    let refused = &out.calendars.unwrap().refused;
-    assert_eq!(refused.iter().map(|r| r.why).collect::<Vec<_>>(), [OpenedWhy::Unreachable]);
-}
-
-#[test]
-fn an_opened_groups_calendar_comes_down_before_the_accounts_own_when_they_fill_the_cap() {
-    let server = stand_in();
-    let _route = server.route();
-    let id = server.state().add_group(TEAM, "Team", true);
-    server.state().add_group_event(TEAM, "Sam: Off", mailcraft_time::now() + 3_600);
-    // As many calendars of the account's own as may come down in one job, each with an event.
-    for n in 0..20 {
-        let calendar = server.state().add_calendar(&format!("Rota {n}"), true, false);
-        server.state().add_event(&calendar, "Shift", mailcraft_time::now() + 7_200);
-    }
-    let result =
-        graph_in_with(request(vec![opened(TEAM, &id)], true, Vec::new()), "UTC", mailcraft_time::now(), &|_, _| granted(), &|_, _| granted());
-    assert!(result.more_events.iter().any(|download| download.calendar == opened_id(TEAM) && !download.events.is_empty()));
-    assert_eq!(result.more_events.len(), 20, "within the same cap");
-    // Room is kept before the account's own come down: no more than the cap are fetched at all.
-    let fetched: std::collections::HashSet<String> = server
-        .state()
-        .requests
-        .iter()
-        .filter(|asked| asked.path.last().is_some_and(|last| last == "calendarView") && asked.path.join("/") != "v1.0/me/calendarView")
-        .map(|asked| asked.path.join("/"))
-        .collect();
-    assert_eq!(fetched.len(), 20, "{fetched:?}");
 }

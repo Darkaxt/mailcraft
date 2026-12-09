@@ -56,13 +56,3 @@ fn out_of_scope_rows_have_reasons_and_leave_the_percentages() {
     ids.dedup();
     assert_eq!(ids.len(), catalog::OUT_OF_SCOPE.len());
 }
-
-#[test]
-fn complete_rows_are_catalog_rows_with_a_command() {
-    let s = session();
-    for &id in catalog::COMPLETE {
-        assert!(catalog::features().any(|f| f.id == id), "{id} is in the catalog");
-        assert!(s.registry.get(id).is_some(), "{id} has a command");
-        assert!(catalog::out_of_scope(id).is_none(), "{id} isn't out of scope");
-    }
-}

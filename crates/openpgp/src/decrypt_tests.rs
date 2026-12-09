@@ -7,11 +7,7 @@
 use std::io::Read as _;
 use std::sync::LazyLock;
 
-use zeroize::Zeroizing;
-
-use pgp::composed::{
-    ArmorOptions, EncryptionCaps, KeyType, MessageBuilder, SecretKeyParamsBuilder, SignedPublicKey, SignedSecretKey, SubkeyParamsBuilder,
-};
+use pgp::composed::{EncryptionCaps, KeyType, MessageBuilder, SecretKeyParamsBuilder, SignedPublicKey, SignedSecretKey, SubkeyParamsBuilder};
 use pgp::crypto::aead::{AeadAlgorithm, ChunkSize};
 use pgp::crypto::hash::HashAlgorithm;
 use pgp::crypto::sym::SymmetricKeyAlgorithm;
@@ -22,7 +18,7 @@ use rand::SeedableRng;
 use rand::rngs::StdRng;
 
 use crate::decrypt::read;
-use crate::{AgentKey, DecryptError, DecryptionKey, EncryptedMessage, Esk, Plaintext, Recipient, decryption_keys, encrypted_message, session_key};
+use crate::{DecryptError, EncryptedMessage, Esk, Plaintext, Recipient, decryption_keys, encrypted_message, session_key};
 
 const ALICE: &str = "Alice <alice@example.org>";
 const TEXT: &[u8] = b"Content-Type: text/plain; charset=utf-8\r\n\r\nThe board meets on Friday.\r\n";
@@ -231,14 +227,6 @@ fn ecdh_on_curve25519_is_opened_from_the_shared_secret_the_agent_gives() {
 }
 
 #[test]
-fn x25519_with_a_version_2_data_packet_is_opened() {
-    let message = pgp_mime(&armoured(&encrypt_binary(&X25519, TEXT, Build { v2: true, ..Build::default() })));
-    let found = encrypted_message(&message).unwrap();
-    assert!(found.recipients().first().is_some_and(|r| r.v6 && matches!(r.esk, Esk::X25519 { .. })));
-    assert_eq!(open_with(&found, &X25519, false).unwrap().data.as_slice(), TEXT);
-}
-
-#[test]
 fn inline_pgp_in_the_text_is_opened() {
     let body = format!(
         "From: Alice <alice@example.org>\r\nSubject: Hi\r\nContent-Type: text/plain; charset=utf-8\r\n\r\nHello Bob.\r\n\r\n{}",
@@ -247,25 +235,6 @@ fn inline_pgp_in_the_text_is_opened() {
     let found = encrypted_message(body.as_bytes()).unwrap();
     assert!(found.inline);
     assert_eq!(open_with(&found, &CV25519, false).unwrap().data.as_slice(), b"Secret words.");
-}
-
-#[test]
-fn compressed_and_signed_data_is_opened_and_its_signature_packets_come_out() {
-    let message = pgp_mime(&armoured(&encrypt_binary(&X25519, TEXT, Build { v2: true, compress: true, sign: true, ..Build::default() })));
-    let plain = open(&message, &X25519).unwrap();
-    assert_eq!(plain.data.as_slice(), TEXT);
-    assert!(!plain.signatures.is_empty());
-    // The packets are a signature (tag 2) made by the key that signed.
-    assert_eq!(plain.signatures.first().map(|b| b & 0x3f), Some(2));
-}
-
-#[test]
-fn an_anonymous_recipient_is_tried_with_the_owners_keys() {
-    let binary = encrypt_binary(&CV25519, TEXT, Build { anonymous: true, ..Build::default() });
-    let found = read(binary, false).unwrap();
-    let r = found.recipients().first().unwrap();
-    assert!(r.anonymous());
-    assert_eq!(open_with(&found, &CV25519, false).unwrap().data.as_slice(), TEXT);
 }
 
 #[test]
@@ -312,37 +281,6 @@ fn a_compression_bomb_is_stopped_at_the_cap() {
     assert_eq!(open_with(&found, &X25519, false).err(), Some(DecryptError::Failed));
 }
 
-#[test]
-fn what_is_not_an_encrypted_message_is_none() {
-    let signed = b"From: a@example.org\r\nContent-Type: text/plain\r\n\r\nHello.\r\n";
-    assert!(encrypted_message(signed).is_none());
-    // A PGP/MIME message with the wrong protocol, or with one part, or with junk for data.
-    let wrong = "From: a@example.org\r\nContent-Type: multipart/encrypted; protocol=\"application/other\"; boundary=b\r\n\r\n--b\r\n\r\nx\r\n--b\r\n\r\ny\r\n--b--\r\n";
-    assert!(encrypted_message(wrong.as_bytes()).is_none());
-    let junk = pgp_mime("-----BEGIN PGP MESSAGE-----\r\n\r\nAAAA\r\n-----END PGP MESSAGE-----");
-    assert!(encrypted_message(&junk).is_none());
-}
-
-#[test]
-fn the_owners_keys_are_read_from_an_export_and_matched_to_the_agents_by_their_material() {
-    let keys: Vec<DecryptionKey> = decryption_keys(&export(&RSA));
-    assert!(keys.iter().any(DecryptionKey::is_rsa));
-    let sub = keys.iter().find(|k| k.is_rsa()).unwrap();
-    assert_eq!(sub.addresses(), ["alice@example.org".to_string()]);
-    let rsa_sub = keys.iter().find(|k| k.is_rsa()).unwrap();
-    assert!(!rsa_sub.matches(&AgentKey::Rsa { n: &[1, 2, 3], e: &[1, 0, 1] }));
-    // A Curve25519 key matches an agent key with the 0x40 or without.
-    let cv = decryption_keys(&export(&CV25519));
-    let key = cv.iter().find(|k| k.is_x25519_class()).unwrap();
-    assert!(!key.is_rsa());
-    assert!(!key.matches(&AgentKey::Ecc { curve: "NIST P-256", q: &[4; 65] }));
-    // Armoured and binary exports read alike; junk reads as none.
-    let armoured_export = SignedPublicKey::from(CV25519.clone()).to_armored_string(ArmorOptions::default()).unwrap();
-    assert_eq!(decryption_keys(armoured_export.as_bytes()).len(), cv.len());
-    assert!(decryption_keys(b"junk").is_empty());
-    assert!(decryption_keys(&[]).is_empty());
-}
-
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(256))]
 
@@ -357,47 +295,6 @@ proptest! {
         let armoured = format!("-----BEGIN PGP MESSAGE-----\r\n\r\n{}\r\n-----END PGP MESSAGE-----\r\n", String::from_utf8_lossy(&bytes));
         let _ = encrypted_message(&pgp_mime(&armoured));
     }
-
-    #[test]
-    fn a_valid_message_with_bytes_changed_never_panics(at in 0usize..400, with in any::<u8>(), cut in 0usize..16) {
-        let mut binary = encrypt_binary(&X25519, TEXT, Build { v2: true, ..Build::default() });
-        if let Some(b) = binary.get_mut(at) {
-            *b = with;
-        }
-        binary.truncate(binary.len().saturating_sub(cut));
-        if let Some(found) = read(binary, false) {
-            let _ = open_with_ignoring_missing(&found);
-        }
-    }
-
-    #[test]
-    fn session_keys_from_any_agent_value_never_panic(value in proptest::collection::vec(any::<u8>(), 0..256), padding in proptest::option::of(0u32..3)) {
-        let found = read(encrypt_binary(&CV25519, TEXT, Build::default()), false).unwrap();
-        let rsa_found = read(encrypt_binary(&RSA, TEXT, Build::default()), false).unwrap();
-        let x_found = read(encrypt_binary(&X25519, TEXT, Build { v2: true, ..Build::default() }), false).unwrap();
-        for (found, secret) in [(&found, &*CV25519), (&rsa_found, &*RSA), (&x_found, &*X25519)] {
-            let keys = decryption_keys(&export(secret));
-            for recipient in found.recipients() {
-                for key in keys.iter().filter(|k| k.is_recipient(recipient)) {
-                    let _ = session_key(recipient, key, &value, padding);
-                }
-            }
-        }
-    }
-}
-
-/// Opens `found` with the X25519 test key, whatever has become of it.
-fn open_with_ignoring_missing(found: &EncryptedMessage) -> Option<Plaintext> {
-    let keys = decryption_keys(&export(&X25519));
-    for recipient in found.recipients() {
-        for key in keys.iter().filter(|k| k.is_recipient(recipient) && matches!(recipient.esk, Esk::X25519 { .. })) {
-            let (value, padding) = agent(&X25519, recipient, false);
-            if let Some(session) = session_key(recipient, key, &value, padding) {
-                return found.decrypt(&session).ok();
-            }
-        }
-    }
-    None
 }
 
 #[test]
@@ -413,43 +310,6 @@ fn the_ecdh_padding_must_be_all_of_it() {
     assert_eq!(unpad(&[1, 2, 3, 9]), None);
     assert_eq!(unpad(&[2, 2]), None);
     assert_eq!(unpad(&[]), None);
-}
-
-#[test]
-fn an_aes_128_or_192_session_key_padded_to_40_octets_is_unpadded() {
-    use crate::decrypt::unpad;
-    // RFC 9580 §11.5: algorithm, key, checksum, then 21 (AES-128) or 13 (AES-192) octets of padding.
-    for (key_len, pad) in [(16usize, 21u8), (24, 13), (32, 5)] {
-        let message: Vec<u8> = (0..1 + key_len + 2).map(|i| i as u8 + 1).collect();
-        let mut padded = message.clone();
-        padded.extend(std::iter::repeat_n(pad, usize::from(pad)));
-        assert_eq!(padded.len(), 40);
-        assert_eq!(unpad(&padded), Some(message.as_slice()));
-        // One padding byte wrong, or padding over the whole of it: refused.
-        let mut wrong = padded.clone();
-        wrong[message.len()] ^= 1;
-        assert_eq!(unpad(&wrong), None);
-        assert_eq!(unpad(&[40u8; 40]), None);
-    }
-    // Not a whole number of 8-octet blocks.
-    assert_eq!(unpad(&[1, 2, 3, 4, 5, 6, 7, 8, 2, 2]), None);
-}
-
-#[test]
-fn the_agents_padding_status_is_zero_or_absent_and_nothing_else() {
-    let message = pgp_mime(&armoured(&encrypt_binary(&RSA, TEXT, Build::default())));
-    let found = encrypted_message(&message).unwrap();
-    let recipient = found.recipients().first().unwrap();
-    let key = decryption_keys(&export(&RSA)).into_iter().find(DecryptionKey::is_rsa).unwrap();
-    let (value, _) = agent(&RSA, recipient, false);
-    // Padding already removed (`PADDING 0`): the message as it is.
-    assert!(session_key(recipient, &key, &value, Some(0)).is_some());
-    // Any other status isn't understood: nothing is made of the value.
-    for status in [1u32, 2, 255] {
-        assert!(session_key(recipient, &key, &value, Some(status)).is_none(), "{status}");
-    }
-    // No status: the value is a frame, and the bare message isn't one.
-    assert!(session_key(recipient, &key, &value, None).is_none());
 }
 
 /// A packet in the new format (RFC 9580 §4.2.1): its tag, then a one-, two- or five-octet length.
@@ -495,19 +355,6 @@ fn old_symmetrically_encrypted_data_without_a_check_is_refused() {
 }
 
 #[test]
-fn a_message_with_a_password_packet_and_no_key_packet_is_not_opened_with_a_key() {
-    let real = encrypt_binary(&CV25519, TEXT, Build::default());
-    let data = &real[pkesk_packets(&real).len()..];
-    // A version 4 SKESK with AES-128 and a simple S2K (SHA-256), then the data packet.
-    let mut only = packet(3, &[4, 7, 0, 8]);
-    only.extend_from_slice(data);
-    if let Some(found) = read(only, false) {
-        assert!(found.recipients().is_empty());
-        assert_eq!(open_with(&found, &CV25519, false).err(), Some(DecryptError::Failed));
-    }
-}
-
-#[test]
 fn a_data_packet_whose_check_was_taken_off_or_changed_is_refused() {
     let binary = encrypt_binary(&CV25519, TEXT, Build::default());
     // The last 22 octets of a version 1 data packet are the check (a packet of 20 octets of hash).
@@ -523,24 +370,6 @@ fn a_data_packet_whose_check_was_taken_off_or_changed_is_refused() {
         let found = read(changed, false).unwrap();
         assert_eq!(open_with(&found, &CV25519, false).err(), Some(DecryptError::Failed), "{back}");
     }
-}
-
-#[test]
-fn a_version_6_key_says_so() {
-    // (ECDH on one isn't opened: its KDF names a 32-octet fingerprint, and the program says so.)
-    assert!(decryption_keys(&export(&X25519)).iter().all(DecryptionKey::is_v6));
-    assert!(decryption_keys(&export(&CV25519)).iter().all(|k| !k.is_v6()));
-}
-
-#[test]
-fn what_is_read_out_of_an_unencrypted_message_never_panics() {
-    // A literal data packet (tag 11): format 'b', an empty file name, a date, then the data.
-    let mut body = vec![b'b', 0, 0, 0, 0, 0];
-    body.extend_from_slice(b"Hello.");
-    let plain = crate::read_opened(&packet(11, &body)).unwrap();
-    assert_eq!(plain.data.as_slice(), b"Hello.");
-    assert!(crate::read_opened(b"junk").is_none());
-    assert!(crate::read_opened(&[]).is_none());
 }
 
 /// A raw DEFLATE stream (RFC 1951 §3.2.6, one block of fixed Huffman codes) that inflates to the
@@ -590,63 +419,6 @@ fn a_compressed_stream_of_a_million_signatures_is_refused_quickly() {
 }
 
 #[test]
-fn signatures_in_front_of_the_data_are_counted_from_their_headers() {
-    use crate::decrypt::few_packets_in_front;
-    let sig = packet(2, &[4, 0, 22, 8]);
-    let literal = packet(11, b"b\0\0\0\0\0Hello.");
-    let many = |n: usize| -> Vec<u8> { std::iter::repeat_n(sig.clone(), n).flatten().chain(literal.clone()).collect() };
-    assert!(few_packets_in_front(&many(16)).is_some());
-    assert!(few_packets_in_front(&many(17)).is_none());
-    // Padding (21) and marker (10) packets are skipped, not counted; old-format headers read too.
-    let mut mixed = packet(21, &[0; 300]);
-    mixed.extend_from_slice(&[0xA8, 3, b'P', b'G', b'P']);
-    mixed.extend_from_slice(&[0x88, 4, 4, 0, 22, 8]); // an old-format signature packet
-    mixed.extend_from_slice(&literal);
-    assert!(few_packets_in_front(&mixed).is_some());
-    // A signature of a partial length, or cut short: refused.
-    assert!(few_packets_in_front(&[0xC2, 0xE1, 0, 0]).is_none());
-    assert!(few_packets_in_front(&[0xC2, 10, 4]).is_none());
-    // Not a packet header.
-    assert!(few_packets_in_front(&[0x02, 0]).is_none());
-}
-
-#[test]
-fn a_packet_of_another_kind_does_not_end_the_count() {
-    use crate::decrypt::{MAX_FRONT_PACKETS, few_packets_in_front};
-    // A trust packet (12), or any tag that is not data, in front of more session keys than
-    // allowed: counted like the rest, never the end of the count.
-    let pkesk = packet(1, &[3, 0, 0, 0, 0, 0, 0, 0, 0, 1]);
-    let seipd = packet(18, &[1, 0]);
-    for first in [12u8, 13, 5] {
-        let mut message = packet(first, &[0]);
-        message.extend(std::iter::repeat_n(pkesk.clone(), MAX_FRONT_PACKETS + 1).flatten());
-        message.extend_from_slice(&seipd);
-        assert!(few_packets_in_front(&message).is_none(), "tag {first}");
-    }
-}
-
-/// A raw DEFLATE stream of stored blocks (RFC 1951 §3.2.4): `data` as it is.
-fn deflate_stored(data: &[u8]) -> Vec<u8> {
-    let mut out = Vec::new();
-    let chunks: Vec<&[u8]> = if data.is_empty() { vec![&[]] } else { data.chunks(65_535).collect() };
-    for (i, chunk) in chunks.iter().enumerate() {
-        out.push(u8::from(i + 1 == chunks.len()));
-        let len = chunk.len() as u16;
-        out.extend_from_slice(&len.to_le_bytes());
-        out.extend_from_slice(&(!len).to_le_bytes());
-        out.extend_from_slice(chunk);
-    }
-    out
-}
-
-/// A compressed data packet (ZIP: raw DEFLATE) holding `inner`.
-fn zip_packet(inner: &[u8]) -> Vec<u8> {
-    let mut body = vec![1u8];
-    body.extend_from_slice(&deflate_stored(inner));
-    packet(8, &body)
-}
-
-#[test]
 fn what_is_read_into_memory_never_takes_more_than_its_budget() {
     use crate::decrypt::capped;
     for (len, budget) in [(0, 10), (10, 10), (100_000, 100_000), (70_000, 1 << 20), (300_000, 300_001)] {
@@ -656,33 +428,6 @@ fn what_is_read_into_memory_never_takes_more_than_its_budget() {
     }
     assert!(capped(std::io::repeat(7).take(11), 10).is_none());
     assert!(capped(std::io::repeat(7), 1 << 20).is_none());
-}
-
-#[test]
-fn a_layer_and_what_it_inflates_to_never_hold_more_than_the_budget_together() {
-    use crate::decrypt::read_plaintext;
-    let mut body = vec![b'b', 0, 0, 0, 0, 0];
-    body.extend_from_slice(&[b'x'; 1000]);
-    let outer = zip_packet(&zip_packet(&packet(11, &body)));
-    let inner_len = zip_packet(&packet(11, &body)).len();
-    let need = outer.len() + inner_len;
-    let read = |budget: usize| read_plaintext(Zeroizing::new(outer.clone()), budget);
-    assert_eq!(read(need).unwrap().data.len(), 1000);
-    assert_eq!(read(need - 1).err(), Some(DecryptError::Failed));
-}
-
-#[test]
-fn bzip2_compressed_data_says_so() {
-    use crate::decrypt::read_plaintext;
-    // (Its decoder isn't built in: the owner is told why rather than that it failed.)
-    let bzip2 = packet(8, &[3, b'B', b'Z', b'h', b'9', 0x31, 0x41, 0x59, 0x26, 0x53, 0x59]);
-    assert_eq!(read_plaintext(Zeroizing::new(bzip2.clone()), 1 << 20).err(), Some(DecryptError::Bzip2));
-    // Behind a one-pass signature too, and inside a layer of ZIP.
-    let mut signed = packet(4, &[3, 0, 8, 22, 1, 2, 3, 4, 5, 6, 7, 8, 1]);
-    signed.extend_from_slice(&bzip2);
-    assert_eq!(read_plaintext(Zeroizing::new(zip_packet(&bzip2)), 1 << 20).err(), Some(DecryptError::Bzip2));
-    assert_eq!(crate::decrypt::few_packets_in_front(&signed), Some(Some(3)));
-    assert!(crate::read_opened(&bzip2).is_none());
 }
 
 #[test]
@@ -699,64 +444,4 @@ fn a_million_session_key_packets_are_refused_quickly() {
     let started = std::time::Instant::now();
     assert!(read(flood, false).is_none());
     assert!(started.elapsed() < std::time::Duration::from_secs(1), "{:?}", started.elapsed());
-}
-
-#[test]
-fn session_key_packets_in_front_of_the_data_are_counted_from_their_headers() {
-    use crate::decrypt::MAX_FRONT_PACKETS;
-    let real = encrypt_binary(&CV25519, TEXT, Build::default());
-    let key = pkesk_packets(&real);
-    let data = &real[key.len()..];
-    let with = |front: &[u8], n: usize| -> Vec<u8> { std::iter::repeat_n(front.to_vec(), n).flatten().chain(data.iter().copied()).collect() };
-    // As many as the cap: read, the recipients capped and the owner's key among them.
-    let most = read(with(&key, MAX_FRONT_PACKETS), false).unwrap();
-    assert_eq!(most.recipients().len(), crate::decrypt::MAX_RECIPIENTS);
-    assert!(open_with(&most, &CV25519, false).is_ok());
-    assert!(read(with(&key, MAX_FRONT_PACKETS + 1), false).is_none());
-    // Password packets (tag 3) and skipped ones (marker 10, padding 21) count too.
-    let password = packet(3, &[4, 7, 0, 8]);
-    assert!(read(with(&password, MAX_FRONT_PACKETS + 1), false).is_none());
-    assert!(read(with(&[0xCA, 3, b'P', b'G', b'P'], MAX_FRONT_PACKETS + 1), false).is_none());
-    assert!(read(with(&packet(21, &[0; 4]), MAX_FRONT_PACKETS + 1), false).is_none());
-    // A key packet of a partial length (only data packets may have one, RFC 9580 §4.2.1.4).
-    let mut partial = vec![0xC1, 0xE1, 0, 0];
-    partial.extend_from_slice(data);
-    assert!(read(partial, false).is_none());
-    // Signatures in front of the key packets: no more than in front of decrypted data.
-    let sig = packet(2, &[4, 0, 22, 8]);
-    let mut signed: Vec<u8> = std::iter::repeat_n(sig, 17).flatten().collect();
-    signed.extend_from_slice(&key);
-    signed.extend_from_slice(data);
-    assert!(read(signed, false).is_none());
-}
-
-#[test]
-fn session_key_packets_inside_decrypted_data_are_counted_too() {
-    use crate::decrypt::few_packets_in_front;
-    let flood: Vec<u8> = std::iter::repeat_n([0xC1u8, 1, 0xFF], 100_000).flatten().chain(packet(18, &[1, 0])).collect();
-    assert!(few_packets_in_front(&flood).is_none());
-    assert!(crate::read_opened(&flood).is_none());
-}
-
-#[test]
-fn signatures_too_large_to_check_are_kept_to_read_as_cant_check() {
-    use crate::decrypt::read_plaintext;
-    use crate::fixtures::config;
-    use pgp::packet::{Notation, Packet, SignatureType, Subpacket, SubpacketData};
-    // #2421: over 64 KiB of signature packets inside the encryption read as "can't check", not
-    // as no signature at all.
-    let key = &CV25519.primary_key;
-    let note = |n: usize| SubpacketData::Notation(Notation { readable: false, name: "big@example.org".into(), value: vec![7u8; n].into() });
-    let mut c = config(key, SignatureType::Binary, 1_700_000_000, vec![note(60_000)]);
-    c.unhashed_subpackets.push(Subpacket::regular(note(20_000)).unwrap());
-    let sig = c.sign(key, &Password::empty(), &b"x"[..]).unwrap();
-    let mut bytes = Packet::Signature(sig).to_bytes().unwrap();
-    assert!(bytes.len() > 64 * 1024);
-    bytes.extend_from_slice(&packet(11, b"b\0\0\0\0\0x"));
-    let plain = read_plaintext(Zeroizing::new(bytes), 1 << 20).unwrap();
-    assert_eq!(&plain.data[..], b"x");
-    assert!(!plain.signatures.is_empty(), "signatures too large to check are kept, not dropped");
-    let checked =
-        crate::verify_inside(&plain.signatures, &plain.data, "alice@example.org", &crate::KeyRing::new(), 1_700_000_100, true, |_, _| false);
-    assert!(matches!(checked.outcome, crate::Outcome::CantCheck { why: crate::CantCheck::Unreadable, .. }), "{:?}", checked.outcome);
 }

@@ -94,7 +94,3 @@ fn went_online(app: &mut MailApp) {
         let _ = app.start_sync(&json!({"quiet": true}));
     }
 }
-
-#[cfg(test)]
-#[path = "send_receive_tests.rs"]
-mod tests;

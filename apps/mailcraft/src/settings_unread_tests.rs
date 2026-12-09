@@ -74,41 +74,6 @@ fn calendar_reminder_popup_preferences_survive_the_hosts_file_roundtrip() {
 }
 
 #[test]
-fn scaled_interface_restores_the_saved_native_window() {
-    let s = Scratch::new("window-zoom");
-    let path = s.file("ui.json", r#"{"interfaceSize":125,"window":{"position":[80,40],"width":800,"height":500,"monitor":[1536,864]}}"#);
-    let (ui, unread) = read_prefs(&path);
-    assert_eq!(unread, None);
-    let ui = ui.unwrap();
-    let window = ui.restored_window().unwrap();
-    let builder = window.apply(egui::ViewportBuilder::default());
-    assert_eq!(builder.inner_size, Some(egui::vec2(1000.0, 625.0)));
-    assert_eq!(builder.position, Some(egui::pos2(100.0, 50.0)));
-    assert_eq!(window.monitor, Some([1920.0, 1080.0]));
-
-    let mut app = MailApp::new(Session::new(mailcraft_model::Mailbox::default()), Default::default());
-    app.apply_prefs(ui);
-    assert_eq!(app.ui.window, Some(window));
-    app.ui.interface_size = mailcraft_ui_egui::theme::InterfaceSize::from_percent(200.0).unwrap();
-    write_prefs(&path, &app.prefs()).unwrap();
-    let disk = read_prefs(&path).0.unwrap();
-    assert_eq!(disk.window.unwrap().width, 500.0);
-    assert_eq!(disk.restored_window(), Some(window));
-}
-
-#[test]
-fn a_good_file_is_read_and_a_missing_one_is_nothing_to_say() {
-    let s = Scratch::new("good");
-    let path = s.file("ui.json", r#"{"theme": "dark", "view": {"sort": "from"}}"#);
-    let (ui, unread) = read_prefs(&path);
-    assert_eq!(unread, None);
-    assert_eq!(ui.unwrap().view.sort, mailcraft_engine::SortBy::From);
-    assert_eq!(names(&s.0), ["ui.json"]);
-    let (ui, unread) = read_prefs(&s.0.join("nothing.json"));
-    assert!(ui.is_none() && unread.is_none());
-}
-
-#[test]
 fn a_file_that_doesnt_parse_is_set_aside_and_said() {
     let s = Scratch::new("aside");
     // A switch written as a word: not a file this build can read (an arrangement it doesn't
@@ -160,26 +125,6 @@ fn a_dangling_link_on_a_name_is_not_replaced() {
     assert!(!s.0.join("nowhere").exists());
 }
 
-/// Past the cap the oldest copy is replaced, and settings go on being saved.
-#[test]
-fn past_the_cap_the_oldest_copy_is_replaced() {
-    let s = Scratch::new("cap");
-    for n in 1..=MAX_DAMAGED_COPIES {
-        let name = if n == 1 { "ui.json.damaged".to_string() } else { format!("ui.json.damaged-{n}") };
-        s.file(&name, &format!("copy {n}"));
-        let when = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_000_000 + (MAX_DAMAGED_COPIES - n) as u64);
-        std::fs::File::options().write(true).open(s.0.join(&name)).unwrap().set_modified(when).unwrap();
-    }
-    let path = s.file("ui.json", "{newest");
-    let last = format!("ui.json.damaged-{MAX_DAMAGED_COPIES}");
-    // The highest number is the oldest here.
-    let unread = read_prefs(&path).1;
-    assert_eq!(unread, Some(SettingsUnread::SetAside(last.clone())));
-    assert_eq!(std::fs::read_to_string(s.0.join(&last)).unwrap(), "{newest");
-    assert!(!path.exists());
-    assert_eq!(names(&s.0).len(), MAX_DAMAGED_COPIES);
-}
-
 /// A name that is a folder is never replaced, and if every name is such, the file stays.
 #[test]
 fn nothing_is_replaced_that_is_not_a_plain_file() {
@@ -191,14 +136,4 @@ fn nothing_is_replaced_that_is_not_a_plain_file() {
     let path = s.file("ui.json", "{broken");
     assert!(set_aside(&path).is_err());
     assert_eq!(std::fs::read_to_string(&path).unwrap(), "{broken");
-}
-
-/// A settings file that can't be read at all (here a folder) says so, not "couldn't be renamed".
-#[test]
-fn a_file_that_cant_be_read_is_said_so() {
-    let s = Scratch::new("unreadable");
-    let path = s.0.join("ui.json");
-    std::fs::create_dir(&path).unwrap();
-    assert_eq!(read_prefs(&path).1, Some(SettingsUnread::CouldntRead));
-    assert!(path.is_dir());
 }

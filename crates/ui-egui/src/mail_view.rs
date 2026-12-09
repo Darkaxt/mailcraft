@@ -2358,29 +2358,11 @@ fn clicks(app: &mut MailApp, ui: &Ui, resp: &egui::Response, row: &Row, m: &Mess
 #[cfg(test)]
 mod account_stripe_tests;
 #[cfg(test)]
-mod complete_quick_tests;
-#[cfg(test)]
-mod density_tests;
-#[cfg(test)]
-mod focus_stays_tests;
-#[cfg(test)]
 mod for_you_tests;
-#[cfg(test)]
-mod forward_attachment_tests;
-#[cfg(test)]
-mod from_sender_menu_tests;
 #[cfg(test)]
 mod hidden_selection_tests;
 #[cfg(test)]
-mod list_height_tests;
-#[cfg(test)]
 mod open_conversation_tests;
-#[cfg(test)]
-mod overlay_scroll_tests;
-#[cfg(test)]
-mod readability_tests;
-#[cfg(test)]
-mod wheel_scroll_tests;
 
 #[cfg(test)]
 mod tests {

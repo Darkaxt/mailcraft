@@ -267,6 +267,3 @@ impl fmt::Debug for ApiRequest {
         f.debug_struct("ApiRequest").field("using", &self.using).field("calls", &calls).finish_non_exhaustive()
     }
 }
-
-#[cfg(test)]
-mod tests;

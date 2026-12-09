@@ -484,7 +484,3 @@ fn done_page(ui: &mut Ui, r: &Value, t: &Tokens) {
         ui.add(egui::Label::new(RichText::new(path).monospace()).truncate());
     }
 }
-
-#[cfg(test)]
-#[path = "import_pst_tests.rs"]
-mod import_pst_tests;

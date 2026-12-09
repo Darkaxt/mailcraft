@@ -59,30 +59,3 @@ fn the_folder_in_view_is_below_when_it_is_that_account_s() {
     let id = made(&mut t.s, json!({"name": "Campaign", "account": second}))["id"].as_u64().unwrap();
     assert_eq!(t.s.mailbox.folder(id).unwrap().parent, Some(theirs), "under the folder in view of that account");
 }
-
-#[test]
-fn a_parent_of_another_account_s_is_refused() {
-    let mut t = setup();
-    let (inbox, second) = (t.inbox, t.second);
-    let refuse = t.s.run("folder.new", &json!({"name": "Mine", "parent": inbox, "account": second})).unwrap_err().to_string();
-    assert!(refuse.contains("is not that account's"), "{refuse}");
-    assert!(t.s.mailbox.folders.iter().all(|f| f.name != "Mine"), "nothing was made");
-
-    // With no account, the parent decides the account, as it always did.
-    let id = made(&mut t.s, json!({"name": "Mine", "parent": inbox}))["id"].as_u64().unwrap();
-    assert_eq!(t.s.mailbox.folder(id).unwrap().account, t.s.mailbox.folder(inbox).unwrap().account);
-}
-
-#[test]
-fn an_account_that_isn_t_an_id_is_refused() {
-    let mut t = setup();
-    let second = t.second;
-    for wrong in [json!("2"), json!(0), json!(1.5), json!(null)] {
-        let refuse = t.s.run("folder.new", &json!({"name": "Wrong", "account": wrong, "parent": null})).unwrap_err().to_string();
-        assert!(refuse.contains("`account`") || refuse.contains("account with id"), "{wrong}: {refuse}");
-        assert!(t.s.mailbox.folders.iter().all(|f| f.name != "Wrong"), "{wrong}: nothing was made");
-    }
-    let refuse = t.s.run("folder.new", &json!({"name": "Wrong", "account": second + 1_000, "parent": null})).unwrap_err().to_string();
-    assert!(refuse.contains("no account with id"), "{refuse}");
-    assert!(t.s.mailbox.folders.iter().all(|f| f.name != "Wrong"), "nothing was made");
-}

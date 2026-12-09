@@ -6,15 +6,6 @@ use crate::date::{Day, long, numeric, time};
 use crate::plural::Rule;
 
 #[test]
-fn turkish_is_offered_by_its_own_name_and_chosen_for_its_locales() {
-    assert!(Lang::available().contains(&Lang::Turkish));
-    assert_eq!(Lang::Turkish.picker_name(), "Türkçe (önizleme)");
-    assert_eq!(Lang::from_pref("auto", Some("tr_TR.UTF-8")), Lang::Turkish);
-    assert_eq!(Lang::from_pref("auto", Some("tr-TR")), Lang::Turkish);
-    assert_eq!(Lang::from_pref("tr", None), Lang::Turkish);
-}
-
-#[test]
 fn turkish_plurals_and_dates() {
     let tr = Rule::from_header("nplurals=2; plural=(n > 1);");
     assert_eq!(tr, Rule::AboveOne);

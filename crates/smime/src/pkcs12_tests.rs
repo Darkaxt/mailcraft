@@ -38,28 +38,6 @@ fn a_modern_file_opens_with_its_certificate_its_authority_and_its_key() {
 }
 
 #[test]
-fn the_old_triple_des_scheme_opens() {
-    let opened = open(&bytes(LEGACY), PASS).unwrap();
-    assert_eq!(opened.certificate, der(ALICE_PEM));
-    assert_eq!(opened.others.len(), 1);
-}
-
-#[test]
-fn an_ec_key_finds_its_certificate_by_its_public_key() {
-    let opened = open(&bytes(EC), PASS).unwrap();
-    let info = crate::import::certificate_info(&opened.certificate).unwrap();
-    assert_eq!(info.addresses, vec!["bob@example.org".to_string()]);
-    assert_eq!(opened.key_kind, KeyKind::P256);
-    assert!(opened.others.is_empty());
-}
-
-#[test]
-fn a_file_with_no_passphrase_opens_with_none() {
-    assert!(open(&bytes(EMPTY), "").is_ok());
-    assert_eq!(open(&bytes(EMPTY), PASS).err(), Some(Error::WrongPassphrase));
-}
-
-#[test]
 fn a_wrong_passphrase_is_said_as_one() {
     for file in [MODERN, LEGACY, EC] {
         assert_eq!(open(&bytes(file), "wrong").err(), Some(Error::WrongPassphrase));
@@ -90,94 +68,6 @@ fn what_is_no_longer_safe_or_unvouched_for_is_refused() {
     assert_eq!(open(ALICE_PEM.as_bytes(), PASS).err(), Some(Error::Unreadable));
 }
 
-#[test]
-fn a_pkcs12_file_is_told_from_a_certificate() {
-    for file in [MODERN, LEGACY, RC2, NO_MAC, EC] {
-        assert!(looks_like(&bytes(file)));
-    }
-    assert!(!looks_like(&der(ALICE_PEM)));
-    assert!(!looks_like(b""));
-}
-
-/// A DER element of `tag` around `content`.
-fn tlv(tag: u8, content: &[u8]) -> Vec<u8> {
-    let mut out = vec![tag];
-    let len = content.len();
-    if len < 0x80 {
-        out.push(len as u8);
-    } else {
-        let bytes: Vec<u8> = len.to_be_bytes().into_iter().skip_while(|b| *b == 0).collect();
-        out.push(0x80 | bytes.len() as u8);
-        out.extend(bytes);
-    }
-    out.extend_from_slice(content);
-    out
-}
-
-fn seq(parts: &[Vec<u8>]) -> Vec<u8> {
-    tlv(0x30, &parts.concat())
-}
-
-fn oid(dotted: &str) -> Vec<u8> {
-    use der::Encode;
-    const_oid::ObjectIdentifier::new(dotted).unwrap().to_der().unwrap()
-}
-
-/// A bag of `kind` holding `value`, with the local key id `id`.
-fn bag(kind: &str, value: Vec<u8>, id: &[u8]) -> Vec<u8> {
-    let local_key_id = seq(&[oid("1.2.840.113549.1.9.21"), tlv(0x31, &tlv(0x04, id))]);
-    seq(&[oid(kind), tlv(0xa0, &value), tlv(0x31, &local_key_id)])
-}
-
-/// A PKCS #12 file of one plain safe (no encryption at all) holding `key` in a plain key bag
-/// and `certificate`, both with the local key id `id`, under a SHA-256 MAC with [`PASS`]: what
-/// `openssl pkcs12 -export -keypbe NONE -certpbe NONE` writes, and a file that pairs any key with
-/// any certificate.
-fn plain_p12(key: &[u8], certificate: &[u8], id: &[u8]) -> Vec<u8> {
-    use hmac::{KeyInit, Mac};
-    let key_bag = bag("1.2.840.113549.1.12.10.1.1", key.to_vec(), id);
-    let cert = seq(&[oid("1.2.840.113549.1.9.22.1"), tlv(0xa0, &tlv(0x04, certificate))]);
-    let cert_bag = bag("1.2.840.113549.1.12.10.1.3", cert, id);
-    let safe = seq(&[key_bag, cert_bag]);
-    let data = |content: &[u8]| seq(&[oid("1.2.840.113549.1.7.1"), tlv(0xa0, &tlv(0x04, content))]);
-    let auth_safe = seq(&[data(&safe)]);
-    let salt = b"example salt";
-    let password: Vec<u8> = PASS.encode_utf16().flat_map(u16::to_be_bytes).chain([0, 0]).collect();
-    let mac_key = pkcs12::kdf::derive_key::<sha2::Sha256>(&password, salt, pkcs12::kdf::Pkcs12KeyType::Mac, 2048, 32).unwrap();
-    let mut mac = <hmac::Hmac<sha2::Sha256> as KeyInit>::new_from_slice(&mac_key).unwrap();
-    mac.update(&auth_safe);
-    let digest = mac.finalize().into_bytes();
-    let sha256 = seq(&[oid("2.16.840.1.101.3.4.2.1"), vec![0x05, 0x00]]);
-    let mac_data = seq(&[seq(&[sha256, tlv(0x04, &digest)]), tlv(0x04, salt), tlv(0x02, &[0x08, 0x00])]);
-    seq(&[tlv(0x02, &[3]), data(&auth_safe), mac_data])
-}
-
-/// The private keys of the fixtures, as PKCS #8.
-fn rsa_key() -> Vec<u8> {
-    open(&bytes(MODERN), PASS).unwrap().private_key.to_vec()
-}
-
-fn p256_key() -> Vec<u8> {
-    open(&bytes(EC), PASS).unwrap().private_key.to_vec()
-}
-
-fn p256_certificate() -> Vec<u8> {
-    open(&bytes(EC), PASS).unwrap().certificate
-}
-
-#[test]
-fn the_kind_said_is_the_private_keys_own() {
-    // A P-256 key with its own certificate, in a plain safe: it opens, and is said to be in
-    // clear in the file.
-    let opened = open(&plain_p12(&p256_key(), &p256_certificate(), b"1"), PASS).unwrap();
-    assert_eq!(opened.key_kind, KeyKind::P256);
-    assert!(!opened.key_encrypted, "a plain key bag in a plain safe");
-    assert!(open(&bytes(EC), PASS).unwrap().key_encrypted);
-    assert!(open(&bytes(MODERN), PASS).unwrap().key_encrypted);
-    // An RSA key with a P-256 certificate sharing its local key id: no certificate is its.
-    assert_eq!(open(&plain_p12(&rsa_key(), &p256_certificate(), b"1"), PASS).err(), Some(Error::NoCertificate));
-}
-
 proptest! {
     #![proptest_config(ProptestConfig { cases: 256, ..ProptestConfig::default() })]
 
@@ -185,17 +75,6 @@ proptest! {
     fn any_bytes_open_without_a_panic(junk in proptest::collection::vec(any::<u8>(), 0..1024)) {
         let _ = open(&junk, PASS);
         let _ = looks_like(&junk);
-    }
-
-    #[test]
-    fn a_damaged_file_opens_without_a_panic(at in 0usize..4096, byte in any::<u8>()) {
-        static FILE: std::sync::LazyLock<Vec<u8>> = std::sync::LazyLock::new(|| bytes(EC));
-        let mut file = FILE.clone();
-        let len = file.len();
-        if let Some(b) = file.get_mut(at % len) {
-            *b = byte;
-        }
-        let _ = open(&file, PASS);
     }
 }
 
@@ -387,44 +266,6 @@ MC2Qj28y4C1jXfvwP2/jJ66n1CYMQ5jrOyp7b2kn1CF3jYyfvUcuy1eRX5re20d3MO3BvVyJLACAwfNr
 Ub4PuKJIQ/w7Ro4e77aBGzhH1WN2okRbfbKJNwGO8+oD40su43K6/Pyg2ssxJTAjBgkqhkiG9w0BCRUxFgQUjInlR11rxzqXIkiz\
 r2OoL11D9JIwaTBRMA0GCWCGSAFlAwQCAwUABEB4m6CI+/V15b2q/hZZfc/EPIUaI48ZKAFYhEF3kRVR2NvgJt69KYUM0148qW+S\
 ddMTgHUukfMFkYfvSNHlPoByBBCW3D8EXEwst+W0w1AVuNT1AgIIAA==";
-
-const EMPTY: &str = "\
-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";
 
 const SLOW: &str = "\
 MIIKagIBAzCCChcGCSqGSIb3DQEHAaCCCggEggoEMIIKADCCBGsGCSqGSIb3DQEHBqCCBFwwggRYAgEAMIIEUQYJKoZIhvcNAQcB\

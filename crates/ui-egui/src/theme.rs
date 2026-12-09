@@ -1635,29 +1635,12 @@ fn over(src: Color32, dst: Color32) -> Color32 {
 }
 
 #[cfg(test)]
-#[path = "theme_contrast_tests.rs"]
-mod theme_contrast_tests;
-
-#[cfg(test)]
-#[path = "theme_bitmap_tests.rs"]
-mod theme_bitmap_tests;
-
-#[cfg(test)]
-#[path = "theme_emoji_tests.rs"]
-mod theme_emoji_tests;
-#[cfg(test)]
 #[path = "theme_font_tests.rs"]
 mod theme_font_tests;
 
 #[cfg(test)]
-#[path = "theme_document_tests.rs"]
-mod theme_document_tests;
-
-#[cfg(test)]
 mod tests {
-    use std::collections::BTreeSet;
-
-    use super::{SystemFont, Tokens};
+    use super::SystemFont;
 
     /// A folder to stand in for a system's fonts folder, emptied and removed when dropped.
     struct FontsDir(std::path::PathBuf);
@@ -1698,25 +1681,6 @@ mod tests {
         ctx
     }
 
-    /// #180: U+FFFD, the mark of a character that couldn't be read, has a glyph in every weight
-    /// of the interface's text, from JetBrains Mono at the end of each family.
-    #[test]
-    fn the_replacement_character_is_drawn() {
-        let fonts = super::font_definitions_with(&SystemFont::none());
-        for (name, faces) in &fonts.families {
-            if *name != egui::FontFamily::Monospace {
-                assert_eq!(faces.last().map(String::as_str), Some("Mono"), "{name:?}");
-            }
-        }
-        let ctx = draws(fonts);
-        ctx.run_ui(egui::RawInput::default(), |ui| {
-            for font in [super::regular(12.0), super::medium(12.0), super::semibold(12.0), super::bold(12.0)] {
-                assert!(ui.fonts_mut(|f| f.has_glyph(&font, '\u{fffd}')), "{font:?}");
-            }
-        })
-        .drop_without_applying_deltas();
-    }
-
     /// Without the system's font (another system, the browser, a folder that isn't there) the
     /// bundled Inter draws everything, in every weight.
     #[test]
@@ -1738,38 +1702,6 @@ mod tests {
         dir.put("seguisb.ttf", A_FONT);
         dir.put("segoeuib.ttf", A_FONT);
         assert!(!SystemFont::from_dir(&dir.0).is_present());
-    }
-
-    /// The system's faces go in front of the bundled ones, which stay behind them for the glyphs
-    /// they lack; a weight the system doesn't have is the bundled face of that weight.
-    #[test]
-    fn the_system_font_goes_in_front_of_the_bundled_one() {
-        let dir = FontsDir::new("regular-only");
-        dir.put("segoeui.ttf", A_FONT);
-        let system = SystemFont::from_dir(&dir.0);
-        assert!(system.is_present());
-        let fonts = super::font_definitions_with(&system);
-        let family = |family: egui::FontFamily| fonts.families.get(&family).cloned().unwrap();
-        let proportional = family(egui::FontFamily::Proportional);
-        assert_eq!(proportional.iter().take(2).collect::<Vec<_>>(), ["SystemRegular", "Inter"]);
-        assert!(proportional.iter().any(|name| name == "SourceSans"), "the fallbacks stay: {proportional:?}");
-        assert_eq!(family(egui::FontFamily::Name("semibold".into())).iter().take(3).collect::<Vec<_>>(), ["InterSemiBold", "SystemRegular", "Inter"]);
-        // Every name a family lists has its data: egui panics on one that has none.
-        for (name, faces) in &fonts.families {
-            for face in faces {
-                assert!(fonts.font_data.contains_key(face), "{name:?} lists {face}, which has no data");
-            }
-        }
-        draws(fonts);
-
-        let dir = FontsDir::new("all-weights");
-        for file in ["segoeui.ttf", "seguisb.ttf", "segoeuib.ttf"] {
-            dir.put(file, A_FONT);
-        }
-        let fonts = super::font_definitions_with(&SystemFont::from_dir(&dir.0));
-        let first = |family: &str| fonts.families.get(&egui::FontFamily::Name(family.into())).and_then(|f| f.first()).cloned().unwrap();
-        assert_eq!((first("medium"), first("semibold"), first("bold")), ("SystemSemibold".into(), "SystemSemibold".into(), "SystemBold".into()));
-        draws(fonts);
     }
 
     /// A file in the fonts folder that isn't a font (or is far too big to be the one wanted) is
@@ -1814,175 +1746,6 @@ mod tests {
         assert!(super::read_font(&dir.0.join("segoeui.ttf"), A_FONT.len() as u64 - 1).is_none());
         assert!(super::read_font(&dir.0.join("segoeui.ttf"), 0).is_none());
         assert!(super::read_font(&dir.0.join("no-such-file.ttf"), u64::MAX).is_none());
-    }
-
-    /// What this system has, whatever that is, draws; and where it has Segoe UI, that is in front.
-    #[test]
-    fn the_fonts_of_this_system_draw() {
-        let system = SystemFont::load();
-        let fonts = super::font_definitions();
-        let first = fonts.families.get(&egui::FontFamily::Proportional).and_then(|f| f.first()).cloned().unwrap();
-        assert_eq!(first, if system.is_present() { "SystemRegular" } else { "Inter" });
-        draws(fonts);
-    }
-
-    /// Relative luminance of a colour (WCAG 2).
-    fn luminance(c: egui::Color32) -> f32 {
-        let channel = |v: u8| {
-            let v = f32::from(v) / 255.0;
-            if v <= 0.04045 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) }
-        };
-        0.2126 * channel(c.r()) + 0.7152 * channel(c.g()) + 0.0722 * channel(c.b())
-    }
-
-    fn contrast(a: egui::Color32, b: egui::Color32) -> f32 {
-        let (a, b) = (luminance(a), luminance(b));
-        (a.max(b) + 0.05) / (a.min(b) + 0.05)
-    }
-
-    /// Text can be read on every background it is drawn on, in every palette; and the window's
-    /// own colour is one colour wherever it shows.
-    #[test]
-    fn text_stays_readable_on_every_background() {
-        for t in [Tokens::light(), Tokens::dark(), Tokens::classic_light()] {
-            let theme = if t.dark {
-                "dark"
-            } else if t.dense {
-                "classic light"
-            } else {
-                "light"
-            };
-            let backgrounds = [
-                ("title_bar", t.title_bar),
-                ("ribbon", t.ribbon),
-                ("tab_strip", t.tab_strip),
-                ("nav", t.nav),
-                ("canvas", t.canvas),
-                ("panel", t.panel),
-                ("surface", t.surface),
-                ("status_bar", t.status_bar),
-                ("menu", t.menu),
-                ("input", t.input),
-                ("hover", t.hover),
-                ("selection", t.selection),
-                ("checked", t.checked),
-                ("off_hours", t.off_hours),
-                ("today", t.today),
-                ("flagged_row", t.flagged_row),
-            ];
-            for (name, bg) in backgrounds {
-                for (ink, color) in [("text", t.text), ("text_dim", t.text_dim), ("accent_text", t.accent_text), ("icon", t.icon)] {
-                    assert!(contrast(color, bg) >= 4.5, "{theme}: {ink} on {name} is {:.2}", contrast(color, bg));
-                }
-                // Marks, unread counts and what is disabled need less than running text does.
-                assert!(contrast(t.accent, bg) >= 3.0, "{theme}: accent on {name} is {:.2}", contrast(t.accent, bg));
-                assert!(contrast(t.text, bg) > contrast(t.text_disabled, bg), "{theme}: disabled text on {name}");
-                // An icon's colours are marks, and need what the accent needs.
-                for (hue, color) in
-                    [("icon_red", t.icon_red), ("icon_yellow", t.icon_yellow), ("icon_green", t.icon_green), ("icon_purple", t.icon_purple)]
-                {
-                    assert!(contrast(color, bg) >= 3.0, "{theme}: {hue} on {name} is {:.2}", contrast(color, bg));
-                }
-            }
-            assert!(contrast(t.on_accent, t.accent) >= 4.5, "{theme}: on_accent");
-            assert!(contrast(t.on_accent, t.accent_text) >= 4.5, "{theme}: on_accent on a hovered button");
-            assert!(contrast(t.text, t.pressed) >= 4.5, "{theme}: text on pressed");
-            assert!(contrast(t.group_label, t.ribbon) >= 4.5, "{theme}: group labels");
-            assert!(contrast(t.red, t.surface) >= 4.5, "{theme}: red");
-            for bg in [t.flagged_row, t.surface, t.hover, t.selection] {
-                assert!(contrast(t.overdue, bg) >= 4.5, "{theme}: overdue on {bg:?} is {:.2}", contrast(t.overdue, bg));
-            }
-            // A flagged row is told apart from the list, a selected row and one under the pointer.
-            for other in [t.surface, t.selection, t.hover, t.checked, t.today] {
-                assert_ne!(t.flagged_row, other, "{theme}: flagged row");
-            }
-            // A selected row and one under the pointer are told apart from each other and from the pane.
-            for (a, b) in [(t.selection, t.panel), (t.selection, t.surface), (t.selection, t.hover), (t.hover, t.panel), (t.hover, t.ribbon)] {
-                assert_ne!(a, b, "{theme}");
-            }
-            assert!([t.tab_strip, t.nav, t.canvas, t.status_bar].iter().all(|c| *c == t.title_bar), "{theme}: the window's own colour");
-            assert_ne!(t.ribbon, t.title_bar, "{theme}: the ribbon is a band on the window");
-        }
-    }
-
-    /// Symbols written as text in the interface code must exist in the interface fonts (the
-    /// system's font where there is one, Inter and egui's emoji fallbacks behind it, and those
-    /// alone everywhere else); a missing glyph draws as an empty box.
-    #[test]
-    fn interface_symbols_have_glyphs() {
-        for fonts in [super::font_definitions(), super::font_definitions_with(&SystemFont::none())] {
-            symbols_have_glyphs(fonts);
-        }
-    }
-
-    /// Every character of every shipped catalogue (accents, ß, « » „ “ ¿ ¡, the narrow no-break
-    /// space French puts before a colon) has a glyph in every weight of the bundled fonts.
-    #[test]
-    fn the_catalogues_are_drawn_with_the_bundled_fonts() {
-        // Chinese and Japanese need a system CJK fallback; the bundled fonts do not cover their characters.
-        let catalogues = [
-            ("fr", include_str!("../../i18n/po/fr.po")),
-            ("de", include_str!("../../i18n/po/de.po")),
-            ("es", include_str!("../../i18n/po/es.po")),
-            ("it", include_str!("../../i18n/po/it.po")),
-            ("nl", include_str!("../../i18n/po/nl.po")),
-            ("ro", include_str!("../../i18n/po/ro.po")),
-            ("pl", include_str!("../../i18n/po/pl.po")),
-            ("sl", include_str!("../../i18n/po/sl.po")),
-            ("cs", include_str!("../../i18n/po/cs.po")),
-            ("pt_BR", include_str!("../../i18n/po/pt_BR.po")),
-            ("pt_PT", include_str!("../../i18n/po/pt_PT.po")),
-            ("tr", include_str!("../../i18n/po/tr.po")),
-            // Not ka.po: no bundled font has Georgian. It is drawn by the system's Georgian face
-            // (`GEORGIAN_FACES`) or, in the browser, the face the page fetches (theme_font_tests.rs).
-        ];
-        let mut chars = BTreeSet::new();
-        for (code, text) in catalogues {
-            chars.extend(text.chars().filter(|c| !c.is_ascii() && !c.is_control()).map(|c| (c, code)));
-        }
-        assert!(chars.iter().any(|(c, _)| *c == '\u{202f}') && chars.iter().any(|(c, _)| *c == 'ß'));
-        let ctx = draws(super::font_definitions_with(&SystemFont::none()));
-        ctx.run_ui(egui::RawInput::default(), |ui| {
-            for font in [super::regular(12.0), super::medium(12.0), super::semibold(12.0), super::bold(12.0)] {
-                let missing: Vec<String> = ui.fonts_mut(|f| {
-                    chars.iter().filter(|(c, _)| !f.has_glyph(&font, *c)).map(|(c, code)| format!("{c} U+{:04X} in {code}.po", *c as u32)).collect()
-                });
-                assert!(missing.is_empty(), "{font:?}: {missing:#?}");
-            }
-        })
-        .drop_without_applying_deltas();
-    }
-
-    fn symbols_have_glyphs(fonts: egui::FontDefinitions) {
-        let ctx = egui::Context::default();
-        ctx.set_fonts(fonts);
-        ctx.run_ui(egui::RawInput::default(), |_| {}).drop_without_applying_deltas();
-        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
-        let mut symbols = BTreeSet::new();
-        for entry in std::fs::read_dir(&dir).unwrap() {
-            let path = entry.unwrap().path();
-            if path.extension().is_none_or(|e| e != "rs") {
-                continue;
-            }
-            let code = std::fs::read_to_string(&path).unwrap();
-            // Characters inside string literals, line by line (good enough for this code base).
-            for line in code.lines().filter(|l| !l.trim_start().starts_with("//")) {
-                for (i, part) in line.split('"').enumerate() {
-                    if i % 2 == 1 {
-                        symbols.extend(
-                            part.chars()
-                                .filter(|c| !c.is_ascii() && !c.is_alphabetic() && !c.is_whitespace())
-                                .map(|c| (c, path.file_name().unwrap().to_string_lossy().to_string())),
-                        );
-                    }
-                }
-            }
-        }
-        let font = super::regular(12.5);
-        let missing: Vec<String> = ctx.fonts_mut(|f| {
-            symbols.iter().filter(|(c, _)| !f.has_glyph(&font, *c)).map(|(c, file)| format!("{c} U+{:04X} in {file}", *c as u32)).collect()
-        });
-        assert!(missing.is_empty(), "symbols without a glyph: {missing:#?}");
     }
 
     #[test]

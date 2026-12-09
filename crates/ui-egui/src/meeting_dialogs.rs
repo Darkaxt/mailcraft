@@ -37,8 +37,6 @@ const MAX_ROWS: usize = 50;
 const MAX_NAMED: usize = 12;
 
 mod share;
-#[cfg(test)]
-mod share_tests;
 
 /// One of the dialogs.
 pub enum MeetingDialog {
@@ -749,8 +747,3 @@ pub(crate) fn ui_command(app: &mut MailApp, id: &str, p: &Value) -> Option<Resul
     ctx.open_url(egui::OpenUrl::new_tab(url.clone()));
     Some(Ok(json!({"event": event, "url": url})))
 }
-
-#[cfg(test)]
-mod names_tests;
-#[cfg(test)]
-mod tests;

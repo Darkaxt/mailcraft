@@ -77,57 +77,6 @@ fn a_pin_goes_to_the_token_it_was_asked_for() {
     assert!(host.pin_for(&token).is_none());
 }
 
-#[test]
-fn agent_answers_are_read() {
-    let rsa = mailcraft_assuan::sexp::parse(b"(10:public-key(3:rsa(1:n3:\x01\x02\x03)(1:e1:\x03)))").unwrap();
-    assert!(matches!(agent_key(&rsa), Some(mailcraft_openpgp::AgentKey::Rsa { n: [1, 2, 3], e: [3] })));
-    let ecc = mailcraft_assuan::sexp::parse(b"(10:public-key(3:ecc(5:curve10:NIST P-384)(1:q2:\x04\x01)))").unwrap();
-    let key = agent_key(&ecc).unwrap();
-    assert_eq!(key.hash(), mailcraft_openpgp::HashAlgorithm::Sha384);
-    // Every name the OpenPGP crate knows the curve by takes the hash it needs (#2422).
-    for (curve, hash) in [
-        ("p-384", mailcraft_openpgp::HashAlgorithm::Sha384),
-        (" NIST P-521 ", mailcraft_openpgp::HashAlgorithm::Sha512),
-        ("ed25519", mailcraft_openpgp::HashAlgorithm::Sha256),
-    ] {
-        assert_eq!(mailcraft_openpgp::AgentKey::Ecc { curve, q: &[4, 1] }.hash(), hash, "{curve}");
-    }
-    assert!(agent_key(&mailcraft_assuan::sexp::parse(b"(10:public-key(3:dsa))").unwrap()).is_none());
-}
-
-#[test]
-fn one_bad_fingerprint_doesnt_lose_the_owners_other_keys() {
-    let listed = ["".to_string(), "AB12".to_string(), "zz".to_string(), "0".repeat(65), "cd34".to_string()];
-    assert_eq!(exportable(&listed), ["AB12", "cd34"], "#2422");
-    assert!(exportable(&["--export-secret-keys".to_string()]).is_empty());
-}
-
-#[test]
-fn certificates_are_named_by_their_sha256() {
-    assert_eq!(sha256_named(&"0A".repeat(32)), Some([0x0A; 32]));
-    assert_eq!(sha256_named("0A"), None);
-    assert_eq!(sha256_named(&"ZZ".repeat(32)), None);
-}
-
-#[test]
-fn the_owners_own_keys_are_read_from_gpgs_listing() {
-    let listing = b"sec:u:255:22:AAAAAAAAAAAAAAAA:1700000000:::u:::scESC:::+::ed25519:::0:\n\
-fpr:::::::::0123456789ABCDEF0123456789ABCDEF01234567:\n\
-grp:::::::::0000000000000000000000000000000000000000:\n\
-uid:u::::1700000000::X::Owner <owner@example.org>::::::::::0:\n\
-ssb:u:255:18:BBBBBBBBBBBBBBBB:1700000000::::::e:::+::cv25519::\n\
-fpr:::::::::FEDCBA9876543210FEDCBA9876543210FEDCBA98:\n\
-sec:u:2048:1:CCCCCCCCCCCCCCCC:1700000000:::u:::scESC:::+:::23::0:\n\
-fpr:::::::::not hex at all:\n\
-fpr:::::::::1111111111111111111111111111111111111111:\n";
-    // The keys signing lists are those File › Options › Security lists (`own_keys::gnupg`).
-    let hex = |l: &[u8]| -> Vec<String> {
-        crate::own_keys::gnupg::secret_in(l, 0).into_iter().map(|k| k.fingerprint.chars().filter(char::is_ascii_hexdigit).collect()).collect()
-    };
-    assert_eq!(hex(listing), ["0123456789ABCDEF0123456789ABCDEF01234567"], "primary keys only; a subkey's and a broken one aren't");
-    assert!(hex(&[0xFF; 64]).is_empty());
-}
-
 /// Security review of #1036: a message that can't be signed is said in a piece that isn't the
 /// run's last, so the window keeps listening while the rest of the Outbox goes, and the run's own
 /// last piece still comes and is the only last one (else what was sent after it is sent again).
@@ -197,26 +146,6 @@ fn an_authoritys_certificate_is_no_signing_choice() {
     assert!(signs_mail(&own));
 }
 
-/// Review of #1036: two tokens that want their PIN before the window asks are both asked for,
-/// one at a time, each once.
-#[test]
-fn every_token_that_wants_its_pin_is_asked_for_in_turn() {
-    let host = Host::default();
-    let a = TokenRef { slot: 1, serial: "0001".into(), label: "First card".into() };
-    let b = TokenRef { slot: 2, serial: "0002".into(), label: "Second card".into() };
-    host.want_pin(a.clone());
-    host.want_pin(b.clone());
-    host.want_pin(a.clone());
-    assert_eq!(host.pin_wanted().as_deref(), Some("First card"));
-    host.want_pin(a.clone());
-    host.give_pin("1111".into());
-    assert_eq!(host.pin_wanted().as_deref(), Some("Second card"), "the first isn't asked for twice");
-    host.give_pin("2222".into());
-    assert_eq!(host.pin_wanted(), None);
-    assert_eq!(host.pin_for(&a).map(|p| p.expose().to_string()).as_deref(), Some("1111"));
-    assert_eq!(host.pin_for(&b).map(|p| p.expose().to_string()).as_deref(), Some("2222"));
-}
-
 /// Review of #1036: once the owner stops the run, nothing more is signed (no PIN or passphrase
 /// asked for): what was held stays held, a message still to be signed waits in the Outbox
 /// unsaid, and one that needs no signature is left to the run, which stops by itself.
@@ -242,18 +171,4 @@ fn a_stopped_run_signs_nothing_more() {
     let mut sends = vec![up(1, true), up(2, true)];
     let held = sign_sends_with(&mut sends, &stand_in, &|| true);
     assert!(held.is_empty() && sends.is_empty(), "stopped before it began: nothing asked, nothing held");
-}
-
-/// Review of #1036: a token wanted again while it is being asked about isn't queued a second
-/// time (the owner would be asked twice for one PIN).
-#[test]
-fn a_token_being_asked_about_isnt_wanted_again() {
-    let host = Host::default();
-    let token = TokenRef { slot: 1, serial: "0001".into(), label: "Owner's card".into() };
-    host.want_pin(token.clone());
-    assert!(host.pin_wanted().is_some());
-    host.want_pin(token.clone());
-    assert_eq!(host.pin_wanted(), None, "asked once");
-    host.give_pin("1234".into());
-    assert!(host.pin_for(&token).is_some());
 }

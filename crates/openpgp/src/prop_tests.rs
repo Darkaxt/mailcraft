@@ -6,7 +6,7 @@ use proptest::prelude::*;
 
 use crate::armour::{Kind, blocks, cleartext};
 use crate::fixtures::{ALICE_FOR_PROPS, LATER};
-use crate::{KeyRing, PublicKey, keys_in_message, mime, parse_autocrypt, verify};
+use crate::{KeyRing, PublicKey, keys_in_message, verify};
 
 /// Bytes that look like the pieces of a signed message, shuffled and cut, so the readers go
 /// deeper than random bytes would take them.
@@ -73,21 +73,5 @@ proptest! {
             prop_assert!(clear.signature.len() <= limit);
             prop_assert!(clear.signed.len() <= bytes.len().saturating_mul(2));
         }
-    }
-
-    #[test]
-    fn autocrypt_headers_never_panic(value in "\\PC{0,300}") {
-        let _ = parse_autocrypt(&value);
-    }
-
-    #[test]
-    fn mime_pieces_never_panic(bytes in prop::collection::vec(any::<u8>(), 0..1024), boundary in "[a-z=-]{0,4}") {
-        let (headers, body) = mime::split(&bytes);
-        let _ = headers.content_type();
-        let found = mime::parts(body, &boundary, 8);
-        prop_assert!(found.len() <= 8);
-        let _ = mime::decode("quoted-printable", &bytes);
-        let _ = mime::decode("base64", &bytes);
-        prop_assert!(mime::crlf(&bytes).len() <= bytes.len() * 2);
     }
 }

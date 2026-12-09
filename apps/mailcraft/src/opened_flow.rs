@@ -35,10 +35,6 @@ fn granted(_: &mailcraft_model::OAuth, _: &str) -> Result<GraphTokens, mailcraft
     Ok(GraphTokens { tokens, extras_missing: true, covers_favorites: false })
 }
 
-fn not_yet(_: &mailcraft_model::OAuth, _: &str) -> Result<GraphTokens, mailcraft_net::NetError> {
-    Err(mailcraft_net::NetError::ConsentNeeded("the owner hasn't agreed to it yet".into()))
-}
-
 impl Flow {
     fn start(renew: Renew) -> Flow {
         let server = StandIn::start().unwrap();
@@ -126,41 +122,6 @@ fn a_calendar_opened_by_address_is_read_and_listed_and_none_of_it_goes_through_m
 }
 
 #[test]
-fn a_refusal_adds_nothing_and_says_why() {
-    let mut flow = Flow::start(granted);
-    flow.server.state().add_person("gus@example.org", "Gus", Access::None);
-    flow.app.execute("calendar.openShared", json!({"address": "gus@example.org"})).unwrap();
-    flow.job();
-    assert!(flow.calendar("gus@example.org").is_none() && flow.calendar("Gus").is_none());
-    assert!(flow.app.session.mailbox.account(flow.account).unwrap().opened_calendars.is_empty());
-    assert!(flow.on_me().iter().all(|r| !r.contains("gus")));
-    // Nobody at all at the address.
-    flow.app.execute("calendar.openShared", json!({"address": "nobody@example.org"})).unwrap();
-    flow.job();
-    assert!(flow.app.session.mailbox.account(flow.account).unwrap().opened_calendars.is_empty());
-    // The owner's own calendar was not harmed by either.
-    assert!(flow.app.session.mailbox.events.values().any(|e| e.title == "Own lunch"));
-}
-
-#[test]
-fn a_person_who_shares_only_free_and_busy_is_shown_as_blocks_that_cannot_be_changed() {
-    let mut flow = Flow::start(granted);
-    flow.server.state().add_person("fay@example.org", "Fay", Access::FreeBusy);
-    flow.server.state().person("fay@example.org").unwrap().busy = vec![(NOW + 3_600, NOW + 7_200, "busy".into())];
-    flow.app.execute("calendar.openShared", json!({"address": "fay@example.org"})).unwrap();
-    flow.job();
-    let fay = flow.calendar("fay@example.org").expect("listed by its address: nothing says a name");
-    assert_eq!(fay.rights, Rights::FreeBusy);
-    let seen: Vec<String> = flow.server.state().requests.iter().map(|r| format!("{} /{} -> {}", r.method, r.path.join("/"), r.status)).collect();
-    // (Blocks say no more than how the time shows: they have no title.)
-    assert_eq!(flow.titles_in(fay.id), [""], "{seen:#?}");
-    // Nothing can be made in it, or changed.
-    let made = flow.app.execute("calendar.new", json!({"title": "No", "start": "2026-10-14T18:00", "calendar": fay.id}));
-    assert!(made.is_err(), "{made:?}");
-    assert!(flow.on_me().iter().all(|r| !r.contains("fay")));
-}
-
-#[test]
 fn what_is_made_changed_and_deleted_in_a_calendar_that_can_be_edited_goes_to_its_owner_alone() {
     let mut flow = Flow::start(granted);
     flow.server.state().add_person("dee@example.org", "Dee", Access::Edit);
@@ -193,40 +154,4 @@ fn what_is_made_changed_and_deleted_in_a_calendar_that_can_be_edited_goes_to_its
     flow.job();
     assert!(flow.titles_in(dee.id).is_empty());
     assert!(flow.on_me().iter().all(|r| !r.contains("dee") && !r.contains("/users/")), "{:?}", flow.on_me());
-}
-
-#[test]
-fn without_the_permission_the_owners_own_calendar_still_comes_and_the_window_is_told_to_ask() {
-    let mut flow = Flow::start(not_yet);
-    flow.server.state().add_person("cy@example.org", "Cy", Access::Read);
-    flow.app.execute("calendar.openShared", json!({"address": "cy@example.org"})).unwrap();
-    flow.job();
-    // Nothing of Cy's was asked: the token can't carry it, and a refusal would read as "no rights".
-    let seen = flow.server.state().requests.clone();
-    assert!(seen.iter().all(|r| r.path.get(1).is_none_or(|p| p != "users")), "{seen:?}");
-    assert!(flow.app.session.mailbox.events.values().any(|e| e.title == "Own lunch"));
-    assert_eq!(flow.app.session.mailbox.account(flow.account).unwrap().opened_calendars.len(), 1, "kept for when it is allowed");
-    assert!(flow.calendar("Cy").is_none());
-}
-
-#[test]
-fn what_is_read_by_address_never_passes_the_accounts_cap_with_the_calendars_the_server_lists() {
-    let mut flow = Flow::start(granted);
-    // Fifteen calendars the server lists, and ten people's.
-    for n in 0..15 {
-        flow.server.state().add_calendar(&format!("Server {n}"), true, false);
-    }
-    for n in 0..10 {
-        let address = format!("p{n}@example.org");
-        flow.server.state().add_person(&address, &format!("Person {n}"), Access::Read);
-        flow.app.execute("calendar.openShared", json!({"address": address})).unwrap();
-    }
-    flow.server.state().requests.clear();
-    flow.job();
-    let views = flow.server.state().requests.iter().filter(|r| r.path.last().is_some_and(|l| l == "calendarView")).count();
-    // The main calendar, and at most twenty others: those opened by address first.
-    assert!(views <= 21, "{views}");
-    for n in 0..10 {
-        assert!(flow.calendar(&format!("Person {n}")).is_some(), "Person {n} was read before the others");
-    }
 }

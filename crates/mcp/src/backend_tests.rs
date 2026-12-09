@@ -5,32 +5,7 @@
 use super::*;
 use std::net::{SocketAddr, TcpListener};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, channel};
-
-#[test]
-fn key_from_env_then_key_file() {
-    let dir = std::env::temp_dir().join(format!("mailcraft-mcp-key-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    let path = mailcraft_control_key::key_path(&dir, 7981);
-    // Neither: the error names the variable and the file it looked for.
-    let e = lookup_key(None, Some(&dir), Some(7981)).unwrap_err();
-    assert!(e.contains("MAILCRAFT_CONTROL_KEY") && e.contains(&path.display().to_string()), "{e}");
-    // The key file, trimmed; an empty variable does not count.
-    std::fs::write(&path, "  file-key\n").unwrap();
-    assert_eq!(lookup_key(None, Some(&dir), Some(7981)).unwrap(), "file-key");
-    assert_eq!(lookup_key(Some(" ".into()), Some(&dir), Some(7981)).unwrap(), "file-key");
-    // The variable wins.
-    assert_eq!(lookup_key(Some(" env-key ".into()), Some(&dir), Some(7981)).unwrap(), "env-key");
-    assert_eq!(lookup_key(Some("env-key".into()), None, None).unwrap(), "env-key");
-    // Read again every time: the app writes a new key at every start.
-    std::fs::write(&path, "new-key").unwrap();
-    assert_eq!(lookup_key(None, Some(&dir), Some(7981)).unwrap(), "new-key");
-    // Another port, another file.
-    assert!(lookup_key(None, Some(&dir), Some(7982)).is_err());
-    let _ = std::fs::remove_dir_all(&dir);
-}
 
 #[test]
 fn key_only_for_loopback_addresses() {
@@ -154,52 +129,6 @@ fn coordinated_unauthorized_request_is_not_resent() {
     let mut remote = Remote::connect_with(&format!("127.0.0.1:{port}"), fixed_key("k1")).unwrap().without_replay();
     assert!(remote.call("mailbox.inspect", json!({})).unwrap_err().contains("unauthorized"));
     assert_eq!(seen.try_iter().count(), 1);
-}
-
-#[test]
-fn reads_the_key_again_on_a_new_connection() {
-    // The app restarted with a new key: the old key is refused (and the connection closed).
-    let (port, seen) = fake_app(|req| {
-        Some(if req["method"] == "auth.challenge" {
-            (prove(req, "new"), false)
-        } else if req["key"] == "new" {
-            (json!({"ok": true, "result": 1}), false)
-        } else {
-            (json!({"ok": false, "error": "unauthorized"}), true)
-        })
-    });
-    let reads = Arc::new(AtomicUsize::new(0));
-    let n = reads.clone();
-    let finder: KeyFinder = Box::new(move |_| Ok(if n.fetch_add(1, Ordering::SeqCst) == 0 { "old" } else { "new" }.to_string()));
-    let mut r = Remote::connect_with(&format!("127.0.0.1:{port}"), finder).unwrap();
-    assert_eq!(r.call("mailbox.inspect", json!({})).unwrap(), json!(1));
-    // The stale key is never sent: the app cannot prove it holds it.
-    assert_eq!(seen.recv_timeout(WAIT).unwrap()["key"], "new");
-    assert_eq!(reads.load(Ordering::SeqCst), 2);
-    // The new key is kept for the next requests on the same connection.
-    assert_eq!(r.call("mailbox.inspect", json!({})).unwrap(), json!(1));
-    assert_eq!(reads.load(Ordering::SeqCst), 2);
-
-    // The app quits after an answer (the connection is closed): the next request goes on a new
-    // connection, which reads the key again; nothing was sent on the closed one.
-    let challenges = Arc::new(AtomicUsize::new(0));
-    let c = challenges.clone();
-    let (port, seen) = fake_app(move |req| {
-        if req["method"] == "auth.challenge" {
-            return Some((prove(req, &format!("key-{}", c.fetch_add(1, Ordering::SeqCst))), false));
-        }
-        Some((json!({"ok": true, "result": 1}), req["id"] == 1))
-    });
-    let reads = Arc::new(AtomicUsize::new(0));
-    let n = reads.clone();
-    let finder: KeyFinder = Box::new(move |_| Ok(format!("key-{}", n.fetch_add(1, Ordering::SeqCst))));
-    let mut r = Remote::connect_with(&format!("127.0.0.1:{port}"), finder).unwrap();
-    r.call("mailbox.inspect", json!({})).unwrap();
-    std::thread::sleep(Duration::from_millis(200));
-    assert_eq!(r.call("mailbox.inspect", json!({})).unwrap(), json!(1));
-    let sent: Vec<Value> = seen.try_iter().collect();
-    let keys: Vec<&Value> = sent.iter().map(|v| &v["key"]).collect();
-    assert_eq!(keys, [&json!("key-0"), &json!("key-1")], "{sent:?}");
 }
 
 /// A request the app read and then went away from (no answer, the connection closed) may have

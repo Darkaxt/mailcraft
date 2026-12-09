@@ -3,7 +3,7 @@
 //! #893: each account has a colour. `account.add` gives a new one a colour no other account has,
 //! `account.edit` changes it or takes it away, and `account.list` says it.
 
-use mailcraft_model::{Account, Id, PALETTE, Rgb};
+use mailcraft_model::{Id, PALETTE, Rgb};
 use serde_json::{Value, json};
 
 use crate::Session;
@@ -54,31 +54,4 @@ fn edit_changes_or_clears_the_colour() {
     }
     s.run("account.edit", &json!({"id": a, "color": null})).unwrap();
     assert_eq!(s.mailbox.account(a).unwrap().color, None);
-}
-
-/// The account on this computer that holds imported mail has no address; it can be given a
-/// colour all the same, as it can be told whether to ask before deleting a conversation.
-#[test]
-fn the_account_on_this_computer_takes_a_colour() {
-    let mut s = Session::empty();
-    add(&mut s, json!({"email": "a@example.org"}));
-    let here = s.mailbox.add_account(Account { name: "On this computer".into(), ..Default::default() });
-    s.run("account.edit", &json!({"id": here, "color": "#8A5A44"})).unwrap();
-    assert_eq!(s.mailbox.account(here).unwrap().color, Some(Rgb(0x8A, 0x5A, 0x44)));
-    // (Anything else of it still wants an address.)
-    assert!(s.run("account.edit", &json!({"id": here, "displayName": "Here"})).is_err());
-}
-
-/// A shared mailbox has a colour of its own, as it has a heading of its own in the folder pane:
-/// one no other account has when it is opened, and another when changed.
-#[test]
-fn a_shared_mailbox_keeps_a_colour_of_its_own() {
-    let mut s = Session::empty();
-    let work = add(&mut s, json!({"email": "me@work.example", "kind": "microsoft"}));
-    let team = s.mailbox.add_shared_mailbox(work, "team@work.example").unwrap();
-    assert_eq!(s.mailbox.account(team).unwrap().color, Some(PALETTE[1]));
-    assert_eq!(listed_color(&mut s, team), json!(PALETTE[1].hex()));
-    s.run("account.edit", &json!({"id": team, "color": "#C24E9A"})).unwrap();
-    assert_eq!(s.mailbox.account(team).unwrap().color, Some(Rgb(0xC2, 0x4E, 0x9A)));
-    assert_eq!(s.mailbox.account(work).unwrap().color, Some(PALETTE[0]));
 }

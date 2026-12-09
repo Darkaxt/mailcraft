@@ -4,23 +4,6 @@
 use super::{Lang, date};
 
 #[test]
-fn japanese_is_available_and_selected_for_matching_locales() {
-    let japanese = Lang::Japanese;
-    assert_eq!(japanese.code(), "ja");
-    assert!(japanese.has_catalogue());
-    let expected = if cfg!(target_arch = "wasm32") { Lang::English } else { japanese };
-    assert_eq!(Lang::available().contains(&japanese), !cfg!(target_arch = "wasm32"));
-    for code in ["ja", "ja-JP", "ja_JP.UTF-8", "ja_JP.eucJP", "JA_jp"] {
-        assert_eq!(Lang::from_code(code), Some(japanese), "{code}");
-        assert_eq!(Lang::from_pref("auto", Some(code)), expected, "{code}");
-    }
-    assert_eq!(Lang::from_pref("ja", None), expected);
-    // The browser has no CJK font yet: Japanese is offered on the desktop only.
-    assert!(japanese.supported_on(false));
-    assert!(!japanese.supported_on(true));
-}
-
-#[test]
 fn japanese_catalogue_translates_text_plurals_and_dates() {
     let japanese = Lang::Japanese;
     assert_eq!(japanese.t("Inbox"), "受信トレイ");

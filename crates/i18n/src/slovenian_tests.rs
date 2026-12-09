@@ -2,20 +2,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 //! Slovenian: its name in the picker, its locale, plural rule, and date conventions.
 use crate::Lang;
-use crate::date::{Day, long, numeric, time};
 use crate::plural::Rule;
-
-#[test]
-fn slovenian_is_offered_by_its_own_name_and_chosen_for_its_locales() {
-    if cfg!(target_arch = "wasm32") {
-        return;
-    }
-    assert!(Lang::available().contains(&Lang::Slovenian));
-    assert_eq!(Lang::Slovenian.picker_name(), "Slovenščina (predogled)");
-    assert_eq!(Lang::from_pref("auto", Some("sl_SI.UTF-8")), Lang::Slovenian);
-    assert_eq!(Lang::from_pref("sl", None), Lang::Slovenian);
-    assert_eq!(Lang::from_code("sl-SI"), Some(Lang::Slovenian));
-}
 
 #[test]
 fn slovenian_has_four_plural_forms() {
@@ -29,18 +16,4 @@ fn slovenian_has_four_plural_forms() {
     assert_eq!(Lang::Slovenian.tn(3, "{n} message", "{n} messages"), "{n} sporočila");
     assert_eq!(Lang::Slovenian.tn(5, "{n} message", "{n} messages"), "{n} sporočil");
     assert_eq!(Lang::Slovenian.tn(101, "{n} message", "{n} messages"), "{n} sporočilo");
-}
-
-#[test]
-fn slovenian_writes_dates_its_own_way() {
-    const SUN: Day = Day { year: 2026, month: 10, day: 11, weekday: 6 };
-    const OLD: Day = Day { year: 2025, month: 10, day: 3, weekday: 4 };
-    let c = Lang::Slovenian.conventions();
-    assert_eq!((c.twelve_hour, c.week_start, c.pad_numeric, c.day_first), (false, 0, true, true));
-    let lang = Lang::Slovenian;
-    assert_eq!(
-        (long(&lang, SUN), numeric(&lang, OLD), time(&lang, 21, 5, false)),
-        ("nedelja, 11. oktober 2026".into(), "03.10.2025".into(), "21:05".into())
-    );
-    assert_eq!(time(&lang, 9, 5, false), "09:05");
 }

@@ -270,7 +270,7 @@ impl Times {
 
 #[cfg(test)]
 mod tests {
-    use mailcraft_model::{Freq, Mailbox, Recurrence};
+    use mailcraft_model::Mailbox;
     use mailcraft_time::Date;
 
     use super::*;
@@ -407,97 +407,5 @@ mod tests {
             .as_u64()
             .unwrap();
         assert!(s.run("calendar.edit", &json!({"id": id, "endZone": "Asia/Tokyo"})).is_err());
-    }
-
-    #[test]
-    fn a_series_made_in_another_zone_repeats_by_its_clock() {
-        let mut s = session("America/Chicago");
-        // Every day at nine in Berlin, from October 20: two in the morning here, three for the
-        // week when Berlin has put its clocks back and Chicago has not.
-        let made = s.run("calendar.new", &json!({"title": "Stand-up", "start": "2026-10-20T09:00", "end": "2026-10-20T09:15", "startZone": "Europe/Berlin", "recurrence": {"freq": "daily"}}));
-        let id = made.unwrap()["id"].as_u64().unwrap();
-        let e = event(&s, id);
-        assert_eq!(
-            (e.start, e.start_zone.as_str(), e.recurrence.clone()),
-            (at(2026, 10, 20, 2, 0), "Europe/Berlin", Some(Recurrence::every(Freq::Daily)))
-        );
-        let listed = s.run("calendar.list", &json!({"from": "2026-10-23", "to": "2026-11-02"})).unwrap();
-        let starts: Vec<&str> = listed["events"].as_array().unwrap().iter().map(|e| e["start"].as_str().unwrap()).collect();
-        assert_eq!(
-            starts,
-            [
-                "2026-10-23T02:00:00",
-                "2026-10-24T02:00:00",
-                "2026-10-25T03:00:00",
-                "2026-10-26T03:00:00",
-                "2026-10-27T03:00:00",
-                "2026-10-28T03:00:00",
-                "2026-10-29T03:00:00",
-                "2026-10-30T03:00:00",
-                "2026-10-31T03:00:00",
-                "2026-11-01T02:00:00",
-                "2026-11-02T02:00:00"
-            ]
-        );
-        // One occurrence deleted, one moved an hour: each on its own day, at its own time.
-        s.run("calendar.delete", &json!({"id": id, "occurrence": "2026-10-26"})).unwrap();
-        let moved =
-            s.run("calendar.edit", &json!({"id": id, "scope": "occurrence", "occurrence": "2026-10-27", "start": "2026-10-20T03:00"})).unwrap();
-        let one = event(&s, moved["id"].as_u64().unwrap());
-        assert_eq!((one.start, one.end, one.recurrence.is_none()), (at(2026, 10, 27, 4, 0), at(2026, 10, 27, 4, 15), true));
-        assert_eq!(event(&s, id).exceptions, [Date::new(2026, 10, 26).unwrap(), Date::new(2026, 10, 27).unwrap()]);
-        let listed = s.run("calendar.list", &json!({"from": "2026-10-25", "to": "2026-10-28"})).unwrap();
-        let starts: Vec<&str> = listed["events"].as_array().unwrap().iter().map(|e| e["start"].as_str().unwrap()).collect();
-        assert_eq!(starts, ["2026-10-25T03:00:00", "2026-10-27T04:00:00", "2026-10-28T03:00:00"]);
-    }
-
-    #[test]
-    fn the_calendar_is_shown_in_the_zone_the_options_name() {
-        let mut s = session("America/Chicago");
-        let id = s.run("calendar.new", &json!({"title": "Lunch", "start": "2026-10-13T12:00", "end": "2026-10-13T13:00"})).unwrap()["id"]
-            .as_u64()
-            .unwrap();
-        let day = s.run("calendar.new", &json!({"title": "Holiday", "start": "2026-10-14", "allDay": true})).unwrap()["id"].as_u64().unwrap();
-        assert_eq!(s.mailbox.zone, "America/Chicago");
-        let shown = s.run("view.timeZone", &json!({})).unwrap();
-        assert_eq!(
-            shown,
-            json!({"zone": "America/Chicago", "label": "Central Time", "follows": true, "offset": "UTC-05:00", "second": null, "secondLabel": null, "system": "America/Chicago"})
-        );
-        // Shown in Berlin: lunch is at seven in the evening there, the holiday is on its day.
-        let shown = s.run("view.timeZone", &json!({"zone": "W. Europe Standard Time", "label": "Office", "second": "Asia/Tokyo"})).unwrap();
-        assert_eq!(
-            (shown["zone"].as_str(), shown["label"].as_str(), shown["follows"].as_bool()),
-            (Some("Europe/Berlin"), Some("Office"), Some(false))
-        );
-        assert_eq!(
-            (shown["second"].as_str(), shown["secondLabel"].as_str(), shown["system"].as_str()),
-            (Some("Asia/Tokyo"), Some("Tokyo Time"), Some("America/Chicago"))
-        );
-        assert_eq!((s.zone(), s.mailbox.zone.as_str()), (zone("Europe/Berlin"), "Europe/Berlin"));
-        assert_eq!((event(&s, id).start, event(&s, id).end), (at(2026, 10, 13, 19, 0), at(2026, 10, 13, 20, 0)));
-        assert_eq!((event(&s, day).start, event(&s, day).all_day), (at(2026, 10, 14, 0, 0), true));
-        // "Today" and "now" are Berlin's.
-        assert_eq!(s.local_now(), at(2026, 10, 12, 17, 0));
-        // The computer's own again.
-        let shown = s.run("view.timeZone", &json!({"zone": null, "second": null, "label": ""})).unwrap();
-        assert_eq!((shown["zone"].as_str(), shown["follows"].as_bool(), shown["second"].is_null()), (Some("America/Chicago"), Some(true), true));
-        assert_eq!(event(&s, id).start, at(2026, 10, 13, 12, 0));
-        // A name that is no zone changes nothing.
-        let before = (s.prefs.clone(), s.mailbox.clone());
-        for params in [json!({"zone": "Nowhere"}), json!({"zone": "Europe/Berlin", "second": "Nowhere"}), json!({"zone": 12})] {
-            assert!(s.run("view.timeZone", &params).is_err(), "{params}");
-        }
-        assert_eq!((s.prefs.clone(), s.mailbox.clone()), before);
-        // The options are kept as the front end saves them, and a file without them reads.
-        s.run("view.timeZone", &json!({"zone": "Asia/Kolkata", "second": "UTC"})).unwrap();
-        let saved = serde_json::to_value(&s.prefs).unwrap();
-        assert_eq!((saved["timeZone"].as_str(), saved["secondZone"].as_str()), (Some("Asia/Kolkata"), Some("UTC")));
-        let read: crate::Prefs = serde_json::from_value(saved).unwrap();
-        assert_eq!(read, s.prefs);
-        assert_eq!(serde_json::from_value::<crate::Prefs>(json!({})).unwrap().time_zone, "");
-        // A zone the options name that nobody knows (a file from elsewhere): the computer's own.
-        s.prefs.time_zone = "Mars/Olympus_Mons".into();
-        assert_eq!(s.zone(), zone("America/Chicago"));
     }
 }

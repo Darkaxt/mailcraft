@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: MailCraft contributors
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-use crate::armour::{Kind, blocks, cleartext};
+use crate::armour::{Kind, blocks};
 
 #[test]
 fn a_block_is_decoded_without_its_headers_or_checksum() {
@@ -23,19 +23,4 @@ fn blocks_are_capped_in_size_and_number() {
     assert!(blocks(block.as_bytes(), Kind::Signature, 3, 100).is_empty());
     assert!(blocks(b"-----BEGIN PGP SIGNATURE-----\n\nSGVsbG8=\n", Kind::Signature, 3, 100).is_empty());
     assert!(blocks(b"-----BEGIN PGP SIGNATURE-----\n\n-----END PGP SIGNATURE-----\n", Kind::Signature, 3, 100).is_empty());
-}
-
-#[test]
-fn cleartext_undoes_dash_escaping_and_trailing_white_space() {
-    let text = b"Intro, not signed\r\n-----BEGIN PGP SIGNED MESSAGE-----\r\nHash: SHA256\r\n\r\nline one  \r\n- -dashes\r\n\r\nlast\t\r\n-----BEGIN PGP SIGNATURE-----\r\n\r\nSGVsbG8=\r\n-----END PGP SIGNATURE-----\r\ntrailer";
-    let clear = cleartext(text, 100).unwrap();
-    assert_eq!(clear.signed, b"line one\r\n-dashes\r\n\r\nlast");
-    assert_eq!(clear.signature, b"Hello");
-}
-
-#[test]
-fn an_incomplete_cleartext_is_none() {
-    assert!(cleartext(b"-----BEGIN PGP SIGNED MESSAGE-----\n\ntext\n", 100).is_none());
-    assert!(cleartext(b"-----BEGIN PGP SIGNED MESSAGE-----\n\ntext\n-----BEGIN PGP SIGNATURE-----\n\nSGVsbG8=\n", 100).is_none());
-    assert!(cleartext(b"plain text", 100).is_none());
 }

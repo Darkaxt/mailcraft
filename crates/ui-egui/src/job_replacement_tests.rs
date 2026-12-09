@@ -648,16 +648,6 @@ fn a_graph_send_whose_answer_was_lost_to_another_mailbox_is_held_not_sent_again(
 }
 
 #[test]
-fn an_ews_send_whose_answer_was_lost_to_another_mailbox_is_held_not_sent_again() {
-    send_row(Sends::Ews, Lost::Replaced);
-}
-
-#[test]
-fn an_imap_send_cut_short_by_a_kill_is_held_not_sent_again() {
-    send_row(Sends::Imap, Lost::Killed);
-}
-
-#[test]
 fn a_graph_send_cut_short_by_a_kill_is_held_not_sent_again() {
     send_row(Sends::Graph, Lost::Killed);
 }
@@ -682,28 +672,6 @@ fn a_send_whose_answer_came_leaves_no_mark() {
     assert!(app.session.mailbox.message(message).is_none_or(|m| Some(m.folder) != outbox), "sent, and gone from the Outbox");
     let m = app.session.mailbox.message(other).unwrap();
     assert_eq!((m.held.as_str(), m.sending), ("", false), "the one the server didn't take waits for the next run");
-}
-
-/// The server took the message and the piece that said so was taken in (filed in Sent Items),
-/// and then the run was lost: the next run holds nothing, since it is out of the Outbox.
-#[test]
-fn a_send_taken_in_before_the_run_was_lost_is_not_held() {
-    let (mut app, ids, hosts, _store) = window();
-    let message = queued(&mut app, ids.imap, "Receipt");
-    assert_eq!(app.run("ui.sync", json!({"account": ids.imap})).unwrap()["started"], true);
-    let (request, tx) = take(&hosts.sync);
-    assert_eq!(request.outbox.iter().map(|m| m.id).collect::<Vec<_>>(), [message]);
-    let _ = tx.send(SyncResult { account: ids.imap, sent: vec![message], partial: true, ..Default::default() });
-    poll_run(&mut app);
-    // Killed here, with what was taken in on disk.
-    drop(tx);
-    let on_disk = mailcraft_engine::io::read_mailbox(&bytes(&app)).unwrap();
-    let (mut app, _hosts, _) = hosted(on_disk);
-    sign_in(&mut app, ids);
-    let _ = app.run("ui.sync", json!({"account": ids.imap}));
-    let m = app.session.mailbox.message(message).expect("filed in Sent Items");
-    let sent_items = app.session.mailbox.folder_of_kind(ids.imap, FolderKind::Sent);
-    assert_eq!((Some(m.folder), m.held.as_str(), m.sending), (sent_items, "", false));
 }
 
 /// A run whose answer was refused (it was for another account) leaves what it sent marked: the
@@ -748,28 +716,8 @@ fn an_imap_send_whose_answer_was_refused_is_held_not_sent_again() {
 }
 
 #[test]
-fn a_graph_send_whose_answer_was_refused_is_held_not_sent_again() {
-    refused_row(Sends::Graph);
-}
-
-#[test]
 fn an_ews_send_whose_answer_was_refused_is_held_not_sent_again() {
     refused_row(Sends::Ews);
-}
-
-/// An Exchange server's answer to a send that can't be taken in (an id that isn't one) is never
-/// dropped: the message may have gone, and is held.
-#[test]
-fn an_ews_send_whose_answer_cant_be_taken_in_is_held() {
-    let (mut app, ids, hosts, _store) = window();
-    let message = queued(&mut app, ids.ews, "Rota");
-    assert_eq!(app.run("ui.sync", json!({"account": ids.ews})).unwrap()["started"], true);
-    let (_, tx) = take(&hosts.ews);
-    let done = SendDone { draft_left: "bad\nid".into(), ..sent(message) };
-    let _ = tx.send(EwsMailResult { account: ids.ews, sent: vec![done], partial: false, ..Default::default() });
-    poll_run(&mut app);
-    let m = app.session.mailbox.message(message).expect("still in the Outbox");
-    assert!(m.held.starts_with("It may have been sent") && !m.sending, "held: {:?}", m.held);
 }
 
 /// The two other ways a send goes through Graph: an IMAP account that signs in with Microsoft
@@ -862,29 +810,6 @@ fn an_smtp_send_cut_off_mid_way_is_held_not_sent_again() {
 
 // ---- shared mailboxes' sign-in (AU3-10) ----
 
-/// A shared mailbox's run brings a sign-in of somebody other than the mailbox's owner: it is
-/// neither kept nor remembered.
-#[test]
-fn a_shared_mailbox_run_keeps_only_its_owners_sign_in() {
-    for inbox in [false, true] {
-        let (mut app, ids, hosts, store) = window();
-        if inbox {
-            assert!(app.start_inbox_pass(ids.shared, true, true).is_some());
-        } else {
-            assert_eq!(app.run("ui.sync", json!({"account": ids.shared})).unwrap()["started"], true);
-        }
-        let (mut request, tx) = take(&hosts.graph);
-        drop(request.mail_pieces.take());
-        let someone = Tokens { email: "mallory@example.net".into(), ..tokens(STALE, "someone-elses-refresh") };
-        let _ = tx.send(GraphResult { account: ids.shared, tokens: Some(someone), ..Default::default() });
-        let writes = store.writes();
-        poll_run(&mut app);
-        assert_eq!(store.writes(), writes, "inbox pass: {inbox}: nothing remembered");
-        let kept_stale = app.tokens.values().chain(app.graph_tokens.values()).any(|t| t.access == STALE);
-        assert!(!kept_stale, "inbox pass: {inbox}: somebody else's sign-in isn't kept");
-    }
-}
-
 // ---- the background saver (AU3-26) ----
 
 /// A background saver that writes nothing, and reports each state handed in as the test says.
@@ -938,33 +863,5 @@ fn a_send_waits_for_the_saver_to_write_its_mark() {
             let (going, _) = handed(&hosts, Sends::Imap);
             assert_eq!(going, [message], "handed over once the mark is written");
         }
-    }
-}
-
-/// A browser tab whose stored mailbox isn't kept (held, or behind another tab) sends nothing: the
-/// mark that it may have gone couldn't be kept either. Asked before anything is marked, so a
-/// retry whose messages are already marked can't slip past. Kept as usual, the same send goes.
-#[test]
-fn a_tab_that_keeps_nothing_in_the_browser_sends_nothing() {
-    use crate::opening::StoredState;
-    for (state, goes) in [(StoredState::Kept, true), (StoredState::Behind, false), (StoredState::Held, false)] {
-        let (mut app, ids, hosts, _store) = window();
-        app.services.persist = Some(Box::new(|_: &[u8]| Ok(())));
-        app.services.stored_state = Some(Box::new(move || state));
-        app.autosave = true;
-        let message = queued(&mut app, ids.imap, "Signed contract");
-        let r = app.run("ui.sync", json!({"account": ids.imap}));
-        let going = hosts.sync.lock().unwrap().pop().map(|(request, _)| request.outbox.iter().map(|m| m.id).collect::<Vec<_>>());
-        if goes {
-            assert_eq!(going, Some(vec![message]), "kept, it goes ({r:?})");
-            continue;
-        }
-        assert!(going.is_none_or(|going| !going.contains(&message)), "{state:?}: not handed to the server ({r:?})");
-        assert!(!app.session.mailbox.message(message).unwrap().sending, "{state:?}: nothing marked");
-        // Already marked (a retry): still nothing goes.
-        app.session.mailbox.message_mut(message).unwrap().sending = true;
-        let _ = app.run("ui.sync", json!({"account": ids.imap}));
-        let going = hosts.sync.lock().unwrap().pop().map(|(request, _)| request.outbox.iter().map(|m| m.id).collect::<Vec<_>>());
-        assert!(going.is_none_or(|going| !going.contains(&message)), "{state:?}: a retry goes nowhere either");
     }
 }

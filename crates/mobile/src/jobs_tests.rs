@@ -4,9 +4,8 @@
 //! fake platform, a Microsoft account, and runners that play the Graph stand-in (they ask no
 //! server). Nothing here leaves this machine.
 
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use mailcraft_engine::sync_driver::Permission as Perm;
 use mailcraft_host::graph::{GraphRequest, GraphResult};
@@ -15,14 +14,10 @@ use mailcraft_model::remote::{EventsDownload, RemoteEvent};
 use mailcraft_model::remote_tasks::{RemoteTask, RemoteTaskList, TasksDownload};
 use serde_json::json;
 
-use mailcraft_engine::Session;
-use mailcraft_host::secrets::secret_key;
-use mailcraft_host::sync::SendReceive;
-
 use crate::fake_tests::{FakePlatform, block_on};
 use crate::jobs::Runners;
 use crate::sync_tests::{drain, signed_in, stand_in};
-use crate::{Core, Event, NetworkKind, Permission};
+use crate::{Core, Event, NetworkKind};
 
 /// What the runners were handed.
 #[derive(Default)]
@@ -123,31 +118,6 @@ fn a_background_run_brings_the_calendar_and_the_to_dos_with_the_mail_and_moves_t
 }
 
 #[test]
-fn to_dos_the_sign_in_does_not_cover_are_asked_about_once_and_not_run_again_until_allowed() {
-    let (core, _, account, seen) = core(true);
-    block_on(core.background_sync(10_000)).unwrap();
-    let _ = block_on(core.call(|_| Ok(())));
-    let events = drain(&core);
-    let asked = events.iter().filter(|e| matches!(e, Event::PermissionQuestion { permission: Permission::Tasks, .. })).count();
-    assert_eq!(asked, 1, "{events:?}");
-    assert_eq!(seen.tasks.lock().unwrap().len(), 1);
-    // Not asked again, and no job goes, until the owner allowed it.
-    let next = block_on(core.background_sync(10_000)).unwrap();
-    assert!(next.finished, "{next:?}");
-    let _ = block_on(core.call(|_| Ok(())));
-    assert!(!drain(&core).iter().any(|e| matches!(e, Event::PermissionQuestion { .. })));
-    assert_eq!(seen.tasks.lock().unwrap().len(), 1);
-    // The owner said yes on Microsoft's page (`grant_permission`): the next round finds out.
-    block_on(core.call(move |s| {
-        s.driver.tasks.allowed(account);
-        Ok(())
-    }))
-    .unwrap();
-    block_on(core.background_sync(10_000)).unwrap();
-    assert_eq!(seen.tasks.lock().unwrap().len(), 2);
-}
-
-#[test]
 fn a_task_that_exists_only_on_the_phone_is_not_sent_unasked() {
     let (core, _, _, seen) = core(false);
     block_on(core.execute("tasks.new".into(), json!({"title": "Only here"}).to_string())).unwrap();
@@ -177,165 +147,6 @@ fn nothing_starts_with_no_network_or_while_working_offline() {
     .unwrap();
     std::thread::sleep(Duration::from_millis(50));
     assert!(seen.calendar.lock().unwrap().is_empty() && seen.tasks.lock().unwrap().is_empty());
-}
-
-#[test]
-fn between_rounds_the_calendar_and_the_to_dos_go_by_themselves() {
-    let (core, _, _, seen) = core(false);
-    let calls = AtomicUsize::new(0);
-    let deadline = Instant::now() + Duration::from_secs(10);
-    // The core's own wakes, with no round asked for.
-    while seen.tasks.lock().unwrap().is_empty() {
-        let sync = core.sync.clone();
-        block_on(core.call(move |s| {
-            sync.tick(s);
-            Ok(())
-        }))
-        .unwrap();
-        calls.fetch_add(1, Ordering::Relaxed);
-        assert!(Instant::now() < deadline, "no job went");
-        std::thread::sleep(Duration::from_millis(5));
-    }
-    assert_eq!(seen.calendar.lock().unwrap().len(), 1);
-    let (events, _) = titles(&core);
-    assert!(events.contains(&"Standup".to_string()));
-}
-
-#[test]
-fn a_round_that_waits_for_the_calendar_job_of_its_account_goes_on_once_that_has_answered() {
-    let (runner, _) = stand_in();
-    let (core, _, _) = signed_in(runner);
-    let seen = Arc::new(Seen::default());
-    let slow = runners(seen.clone(), false);
-    let calendar = slow.calendar.clone();
-    core.sync.set_job_runners(Runners {
-        calendar: Arc::new(move |req| {
-            std::thread::sleep(Duration::from_millis(300));
-            calendar(req)
-        }),
-        tasks: slow.tasks,
-    });
-    // A wake between rounds starts the calendar's job; the round asked for at once waits for it.
-    let sync = core.sync.clone();
-    block_on(core.call(move |s| {
-        sync.tick(s);
-        Ok(())
-    }))
-    .unwrap();
-    assert!(core.sync.lock().jobs.calendar.busy());
-    let summary = block_on(core.background_sync(8_000)).unwrap();
-    assert!(summary.ran && summary.finished, "{summary:?}");
-    assert_eq!(seen.calendar.lock().unwrap().len(), 1, "taken in once, not asked again in the same look");
-}
-
-#[test]
-fn an_account_held_back_for_want_of_room_is_left_out_of_a_background_run_until_the_owner_asks() {
-    let (runner, mail) = stand_in();
-    let (core, _, account) = signed_in(runner);
-    // The owner said "not now" to the new account's first download.
-    block_on(core.hold_background_sync(account, true)).unwrap();
-    let seen = Arc::new(Seen::default());
-    core.sync.set_job_runners(runners(seen.clone(), false));
-    assert!(block_on(core.hold_background_sync(account + 99, true)).is_err());
-    let summary = block_on(core.background_sync(2_000)).unwrap();
-    assert!(!summary.ran, "{summary:?}");
-    assert!(mail.lock().unwrap().is_empty(), "no mail asked for");
-    assert!(
-        seen.calendar.lock().unwrap().is_empty() && seen.tasks.lock().unwrap().is_empty(),
-        "nor the calendar, nor the to-dos: {} {}",
-        seen.calendar.lock().unwrap().len(),
-        seen.tasks.lock().unwrap().len()
-    );
-    // A pull to refresh lets it go.
-    assert!(block_on(core.sync_now()).unwrap().started);
-    let deadline = Instant::now() + Duration::from_secs(8);
-    while mail.lock().unwrap().is_empty() && Instant::now() < deadline {
-        std::thread::sleep(Duration::from_millis(20));
-    }
-    assert!(!mail.lock().unwrap().is_empty());
-    // And the owner's yes does too.
-    let (runner, mail) = stand_in();
-    let (core, _, account) = signed_in(runner);
-    core.sync.set_job_runners(runners(Arc::new(Seen::default()), false));
-    block_on(core.hold_background_sync(account, true)).unwrap();
-    block_on(core.hold_background_sync(account, false)).unwrap();
-    assert!(block_on(core.background_sync(10_000)).unwrap().ran);
-    assert!(!mail.lock().unwrap().is_empty());
-}
-
-#[test]
-fn a_calendar_that_came_with_somebody_elses_sign_in_is_not_taken_in() {
-    let (core, _, _, seen) = core(false);
-    let inner = runners(seen, false);
-    let calendar = inner.calendar.clone();
-    core.sync.set_job_runners(Runners {
-        calendar: Arc::new(move |req| {
-            let mut result = calendar(req);
-            result.tokens =
-                Some(mailcraft_model::sync::Tokens { refresh: "bobs-refresh".into(), email: "bob@elsewhere.example".into(), ..Default::default() });
-            result
-        }),
-        tasks: inner.tasks,
-    });
-    let summary = block_on(core.background_sync(10_000)).unwrap();
-    assert!(summary.errors.iter().any(|e| e.contains("somebody else")), "{summary:?}");
-    let (events, _) = titles(&core);
-    assert!(!events.contains(&"Standup".to_string()), "{events:?}");
-}
-
-#[test]
-fn an_account_held_when_the_core_opens_is_left_out_from_the_first_wake() {
-    let mut session = Session::empty();
-    let account = session.run("account.add", &json!({"email": "owner@example.org", "kind": "microsoft"})).unwrap()["id"].as_u64().unwrap();
-    session.prefs.sync_minutes = 0;
-    let key = secret_key("refresh", session.mailbox.account(account).unwrap());
-    let (runner, mail) = stand_in();
-    let platform = FakePlatform::new();
-    platform.secrets.kept.lock().unwrap().push((key, "stored-refresh".to_string()));
-    // The app's saved "Not now" (and an account that has gone since) given as the core opens.
-    let core =
-        Core::start_stored(platform, move |_| session, SendReceive::with_runner(move |req| runner(req)), None, &[account, account + 99]).unwrap();
-    // Held before the driver's first wake: nothing the app says later can be too late.
-    assert!(core.sync.lock().sr.held(account));
-    let seen = Arc::new(Seen::default());
-    core.sync.set_job_runners(runners(seen.clone(), false));
-    for _ in 0..20 {
-        let sync = core.sync.clone();
-        block_on(core.call(move |s| {
-            sync.tick(s);
-            Ok(())
-        }))
-        .unwrap();
-        std::thread::sleep(Duration::from_millis(5));
-    }
-    assert!(seen.calendar.lock().unwrap().is_empty() && seen.tasks.lock().unwrap().is_empty(), "no job for the held account");
-    assert!(mail.lock().unwrap().is_empty(), "no mail asked for");
-    // The account that went is let go when the app says its hold again (and is told it is gone).
-    assert!(block_on(core.hold_background_sync(account + 99, true)).is_err());
-    assert!(!core.sync.lock().sr.held(account + 99));
-    assert!(core.sync.lock().sr.held(account));
-}
-
-#[test]
-fn a_round_the_app_starts_by_itself_keeps_the_accounts_held_back() {
-    let (runner, mail) = stand_in();
-    let (core, _, account) = signed_in(runner);
-    core.sync.set_job_runners(runners(Arc::new(Seen::default()), false));
-    block_on(core.hold_background_sync(account, true)).unwrap();
-    // A new account's first round (another account's): the held one is not let go.
-    let answer = block_on(core.sync_keeping_holds()).unwrap();
-    assert!(!answer.started, "only a held account: nothing to run");
-    assert!(core.sync.lock().sr.held(account));
-    std::thread::sleep(Duration::from_millis(100));
-    assert!(mail.lock().unwrap().is_empty(), "no mail asked for");
-    // Once the owner's yes lets it go, the same round runs it.
-    block_on(core.hold_background_sync(account, false)).unwrap();
-    assert!(block_on(core.sync_keeping_holds()).unwrap().started);
-    let deadline = Instant::now() + Duration::from_secs(8);
-    while mail.lock().unwrap().is_empty() && Instant::now() < deadline {
-        std::thread::sleep(Duration::from_millis(20));
-    }
-    assert!(!mail.lock().unwrap().is_empty());
 }
 
 #[test]

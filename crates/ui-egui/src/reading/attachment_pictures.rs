@@ -492,12 +492,6 @@ impl Thumbs {
         let _ = ctx;
     }
 
-    /// How many bytes were compared by content in `frame`.
-    #[cfg(test)]
-    pub fn compared_in(&self, frame: u64) -> usize {
-        if self.compared.0 == frame { self.compared.1 } else { 0 }
-    }
-
     /// How many pictures are kept, and how many of them are decoded.
     #[cfg(test)]
     pub fn counts(&self) -> (usize, usize) {

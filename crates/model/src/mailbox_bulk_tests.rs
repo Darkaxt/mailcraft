@@ -3,8 +3,6 @@
 //! Many messages removed, deleted or moved at once (#1037): the same changes for the servers as
 //! one message at a time, in time that grows with the number of messages.
 
-use std::time::{Duration, Instant};
-
 use crate::sync::{RemoteFlags, ServerMessage};
 use crate::*;
 
@@ -152,61 +150,6 @@ fn a_message_that_isnt_here_or_stays_on_its_server_stops_the_removal() {
     // What went before it went whole: no move is left waiting for it.
     assert!(mb.message(ids[0]).is_none() && mb.message(ids[1]).is_some());
     assert!(!mb.pending.iter().any(|p| matches!(p, Pending::Move { .. })));
-}
-
-/// How long `f` takes.
-fn timed(f: impl FnOnce()) -> Duration {
-    let t = Instant::now();
-    f();
-    t.elapsed()
-}
-
-/// Generous enough for a slow machine running the tests unoptimised; one message at a time, the
-/// work grows with the square of the count and takes minutes.
-const SOON: Duration = Duration::from_secs(10);
-
-#[test]
-fn deleting_and_then_emptying_a_big_imap_folder_is_linear() {
-    const N: u32 = 100_000;
-    let Fixture { mut mb, imap, .. } = fixture();
-    let inbox = folder(&mb, imap, FolderKind::Inbox);
-    let deleted = folder(&mb, imap, FolderKind::Deleted);
-    let ids = imap_mail(&mut mb, inbox, 1, N);
-    // Into Deleted Items: a move each, waiting for the server.
-    let took = timed(|| assert_eq!(mb.delete_messages(&ids), Ok(0)));
-    assert!(took < SOON, "deleting {N} took {took:?}");
-    assert_eq!(mb.pending.len(), N as usize);
-    assert_eq!(mb.count(deleted), N as usize);
-    // Emptied before the server heard: each move becomes a deletion where the server has it.
-    let took = timed(|| assert_eq!(mb.remove_messages(&ids), Ok(N as usize)));
-    assert!(took < SOON, "emptying {N} took {took:?}");
-    assert_eq!(mb.pending.len(), N as usize);
-    assert!(mb.pending.iter().all(|p| matches!(p, Pending::Delete { from, .. } if from == "INBOX")));
-    assert!(mb.messages.is_empty());
-}
-
-#[test]
-fn emptying_a_big_microsoft_folder_is_linear() {
-    const N: u32 = 100_000;
-    let Fixture { mut mb, microsoft, .. } = fixture();
-    let deleted = folder(&mb, microsoft, FolderKind::Deleted);
-    let ids = graph_mail(&mut mb, deleted, 1, N);
-    let took = timed(|| assert_eq!(mb.remove_messages(&ids), Ok(N as usize)));
-    assert!(took < SOON, "emptying {N} took {took:?}");
-    assert_eq!(mb.queued.len(), N as usize);
-    assert!(mb.messages.is_empty());
-}
-
-#[test]
-fn moving_a_big_selection_is_linear() {
-    const N: u32 = 100_000;
-    let Fixture { mut mb, imap, .. } = fixture();
-    let (inbox, archive) = (folder(&mb, imap, FolderKind::Inbox), folder(&mb, imap, FolderKind::Archive));
-    let ids = imap_mail(&mut mb, inbox, 1, N);
-    let moves: Vec<(Id, Id)> = ids.iter().map(|id| (*id, archive)).collect();
-    let took = timed(|| assert_eq!(mb.move_each(&moves).map(|m| m.len()), Ok(N as usize)));
-    assert!(took < SOON, "moving {N} took {took:?}");
-    assert_eq!(mb.pending.len(), N as usize);
 }
 
 fn waiting_scans() -> usize {

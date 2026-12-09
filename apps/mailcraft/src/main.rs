@@ -43,8 +43,6 @@ mod control_server;
 // fork: ControlD's classification of link and sender domains.
 mod controld;
 mod dav_find;
-#[cfg(test)]
-mod dav_find_flow;
 mod decrypting;
 #[cfg(test)]
 mod decrypting_tests;

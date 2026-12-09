@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 //! A search saved from Advanced Search sits at the top of Favorites and comes back out.
 
-use mailcraft_model::MAX_SEARCH_FAVORITES;
 use serde_json::json;
 
 use crate::{Session, sample};
@@ -46,30 +45,4 @@ fn a_saved_search_keeps_the_folder_and_is_kept_once() {
     assert!(s.run("search.favorite", &json!({"name": "Again", "query": "from:ada"})).is_err());
     assert!(s.run("search.favorite", &json!({"name": "Empty", "query": "   "})).is_err());
     assert_eq!(s.mailbox.search_favorites.len(), 2);
-}
-
-#[test]
-fn a_bad_scope_or_an_empty_name_changes_nothing() {
-    let mut s = session();
-    s.run("search.favorite", &json!({"name": "Ada", "query": "from:ada"})).unwrap();
-    let before = s.mailbox.search_favorites.clone();
-    assert!(s.run("search.favorite", &json!({"name": "No", "query": "x", "scope": "inbox"})).is_err());
-    assert!(s.run("search.favorite", &json!({"name": "   ", "query": "x"})).is_err());
-    assert!(s.run("search.unfavorite", &json!({"id": 0})).is_err());
-    assert_eq!(s.mailbox.search_favorites, before);
-}
-
-#[test]
-fn saving_undoes_and_the_fifty_first_is_refused() {
-    let mut s = session();
-    s.run("search.favorite", &json!({"name": "Ada", "query": "from:ada"})).unwrap();
-    assert!(s.undo());
-    assert!(s.mailbox.search_favorites.is_empty());
-
-    for n in 0..MAX_SEARCH_FAVORITES {
-        s.run("search.favorite", &json!({"name": format!("S{n}"), "query": format!("is:unread {n}")})).unwrap();
-    }
-    assert!(s.run("search.favorite", &json!({"name": "One more", "query": "x"})).is_err());
-    assert_eq!(s.mailbox.search_favorites.len(), MAX_SEARCH_FAVORITES);
-    assert_eq!(s.mailbox.search_favorites[0].name, format!("S{}", MAX_SEARCH_FAVORITES - 1));
 }

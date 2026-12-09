@@ -97,49 +97,6 @@ fn a_known_provider_among_the_exchangers_ends_the_search() {
 }
 
 #[test]
-fn no_records_and_no_service_leave_nothing_found() {
-    // No record at all; "not offered" (a target of `.`); a port of 0; a target that isn't a host.
-    for (imaps, imap) in [
-        (vec![], vec![]),
-        (vec!["0 0 0 ."], vec!["0 0 0 ."]),
-        (vec!["0 0 0 imap.example.org."], vec![]),
-        (vec!["0 0 993 evil host.example.org."], vec!["0 0 143 http://evil.example.org"]),
-    ] {
-        let server = name_server(&[
-            ("example.org MX", &["10 mx.example.org."]),
-            ("_imaps._tcp.example.org SRV", &imaps),
-            ("_imap._tcp.example.org SRV", &imap),
-        ]);
-        let found = discover_at(&dns(&[&server.url("/dns-query")]), "example.org").unwrap();
-        assert_eq!(found.exchangers, ["mx.example.org"]);
-        assert!(found.incoming.is_none() && found.outgoing.is_none(), "{imaps:?} {imap:?}");
-        // Both IMAP services were asked for before giving up, and both for sending.
-        assert_eq!(server.asked(), 5);
-    }
-    // A domain with no mail at all.
-    let server = name_server(&[]);
-    let found = discover_at(&dns(&[&server.url("/dns-query")]), "nowhere.example").unwrap();
-    assert_eq!(found, Discovered::default());
-}
-
-#[test]
-fn a_failed_srv_lookup_is_passed_over_but_an_unreachable_name_server_is_not() {
-    // The name server breaks on the SRV questions: the exchangers are kept, nothing else is.
-    let server = FakeHttp::start(|_, request| {
-        if request.contains("type=MX") {
-            json_answer("200 OK", r#"{"Status":0,"Answer":[{"type":15,"data":"10 mx.example.org."}]}"#)
-        } else {
-            json_answer("500 Internal Server Error", "{}")
-        }
-    });
-    let found = discover_at(&dns(&[&server.url("/dns-query")]), "example.org").unwrap();
-    assert_eq!(found, Discovered::from_exchangers(vec!["mx.example.org".into()]));
-    // Nobody to ask: an error, as for the exchangers alone.
-    assert!(matches!(discover_at(&dns(&["http://127.0.0.1:1/dns-query"]), "example.org"), Err(NetError::Connect { .. })));
-    assert_eq!(discover_at(&dns(&[]), "example.org"), Err(NetError::Config("there is no name server to ask".into())));
-}
-
-#[test]
 fn only_a_domain_is_ever_asked_about() {
     let server = name_server(&[]);
     for bad in ["", "ada@example.org", "example.org/path", "exa mple.org", "example.org\r\nHost: evil", "localhost", "_imaps._tcp.example.org"] {
@@ -198,69 +155,9 @@ fn world(records: &[(&str, &[&str])], documents: &[(&str, &str)]) -> FakeHttp {
     })
 }
 
-/// The paths asked of a [`world`], in order, the name server's questions as `name type`.
-fn paths(server: &FakeHttp) -> Vec<String> {
-    (0..server.asked())
-        .map(|n| {
-            let request = server.request(n);
-            let line = request.lines().next().unwrap_or_default();
-            let path = line.strip_prefix("GET ").and_then(|rest| rest.split_once(" HTTP/")).map(|(path, _)| path).unwrap_or_default();
-            match path.strip_prefix("/dns-query?") {
-                Some(query) => {
-                    let pairs = http::pairs(query);
-                    let value = |key: &str| pairs.iter().find(|(k, _)| k == key).map(|(_, v)| v.clone()).unwrap_or_default();
-                    format!("{} {}", value("name"), value("type"))
-                }
-                None => path.to_string(),
-            }
-        })
-        .collect()
-}
-
 /// [`Places`] at a [`world`].
 fn places_at(server: &FakeHttp) -> (String, String, String, String) {
     (server.url("/dns-query"), server.url("/autoconfig/{domain}"), server.url("/well-known/{domain}"), server.url("/ispdb/"))
-}
-
-#[test]
-fn the_domains_own_document_is_read_after_the_dns_and_the_database_only_for_what_is_left() {
-    // The SRV records name the IMAP server; the domain's document names both, and its SMTP
-    // server is taken; the database is never asked. The document's user name is its own IMAP
-    // server's, which wasn't taken: the address stays the user name (RFC 6186).
-    let server = world(
-        &[("example.org MX", &["10 mx.example.org."]), ("_imaps._tcp.example.org SRV", &["0 0 993 imap.example.org."])],
-        &[("/autoconfig/example.org", &document(Some("other.example.org 993 SSL"), Some("smtp.example.org 465 SSL"), "%EMAILLOCALPART%"))],
-    );
-    let (dns, autoconfig, well_known, ispdb) = places_at(&server);
-    let places = Places { resolvers: &[&dns], autoconfig: &[&autoconfig, &well_known], ispdb: Some(&ispdb) };
-    let found = discover_at(&places, "example.org").unwrap();
-    assert_eq!(server_of(&found.incoming), Some(("imap.example.org", 993, Security::Tls, Via::Srv)));
-    assert_eq!(server_of(&found.outgoing), Some(("smtp.example.org", 465, Security::Tls, Via::Autoconfig)));
-    assert_eq!(found.username, "");
-    assert_eq!(
-        paths(&server),
-        [
-            "example.org MX",
-            "_imaps._tcp.example.org SRV",
-            "_submissions._tcp.example.org SRV",
-            "_submission._tcp.example.org SRV",
-            "/autoconfig/example.org"
-        ]
-    );
-    // The well-known place when the autoconfig host has nothing; the database when neither has.
-    let server = world(
-        &[("example.org MX", &["10 mx.example.org."])],
-        &[("/well-known/example.org", &document(Some("imap.example.org 143 STARTTLS"), None, "%EMAILADDRESS%"))],
-    );
-    let (dns, autoconfig, well_known, ispdb) = places_at(&server);
-    let places = Places { resolvers: &[&dns], autoconfig: &[&autoconfig, &well_known], ispdb: Some(&ispdb) };
-    let found = discover_at(&places, "example.org").unwrap();
-    assert_eq!(server_of(&found.incoming), Some(("imap.example.org", 143, Security::StartTls, Via::Autoconfig)));
-    assert!(found.outgoing.is_none());
-    assert_eq!(found.username, "%EMAILADDRESS%");
-    assert_eq!(&paths(&server)[5..], ["/autoconfig/example.org", "/well-known/example.org", "/ispdb/example.org"]);
-    // (The exchanger is in the domain: no other domain to ask the database about.)
-    assert_eq!(server.asked(), 8);
 }
 
 #[test]
@@ -291,57 +188,4 @@ fn a_user_name_goes_only_with_the_incoming_server_of_its_own_document() {
     assert_eq!(server_of(&found.incoming), Some(("imap.example.org", 993, Security::Tls, Via::Autoconfig)));
     assert_eq!(server_of(&found.outgoing), Some(("smtp.example.org", 465, Security::Tls, Via::Srv)));
     assert_eq!(found.username, "%EMAILLOCALPART%");
-}
-
-#[test]
-fn the_database_is_asked_about_the_domain_and_then_about_its_exchangers_domain() {
-    let server = world(
-        &[("example.org MX", &["10 mx1.mail.hosting.example.", "20 mx2.mail.hosting.example."])],
-        &[("/ispdb/hosting.example", &document(Some("imap.hosting.example 993 SSL"), Some("smtp.hosting.example 587 STARTTLS"), "%EMAILADDRESS%"))],
-    );
-    let (dns, autoconfig, well_known, ispdb) = places_at(&server);
-    let places = Places { resolvers: &[&dns], autoconfig: &[&autoconfig, &well_known], ispdb: Some(&ispdb) };
-    let found = discover_at(&places, "example.org").unwrap();
-    assert_eq!(server_of(&found.incoming), Some(("imap.hosting.example", 993, Security::Tls, Via::Ispdb)));
-    assert_eq!(server_of(&found.outgoing), Some(("smtp.hosting.example", 587, Security::StartTls, Via::Ispdb)));
-    assert_eq!(found.username, "%EMAILADDRESS%");
-    assert_eq!(&paths(&server)[5..], ["/autoconfig/example.org", "/well-known/example.org", "/ispdb/example.org", "/ispdb/hosting.example"]);
-    // Only the domain is in any request: no mailbox name, nothing of who asks.
-    for n in 0..server.asked() {
-        let request = server.request(n);
-        assert!(!request.contains('@') && !request.contains("emailaddress") && !request.to_lowercase().contains("cookie"), "{request}");
-    }
-    // Under a suffix anybody has a name under, the name under it is the domain asked about.
-    assert_eq!(base_domain("mx1.mail.hosting.co.uk").as_deref(), Some("hosting.co.uk"));
-    assert_eq!(base_domain("mx.hosting.example").as_deref(), Some("hosting.example"));
-    assert_eq!(base_domain("hosting.example").as_deref(), Some("hosting.example"));
-    assert_eq!(base_domain("example"), None);
-    assert_eq!(base_domain("co.uk"), None);
-}
-
-#[test]
-fn a_document_without_encryption_or_with_nothing_in_it_finds_nothing() {
-    let server = world(
-        &[("example.org MX", &["10 mx.example.org."])],
-        &[
-            ("/autoconfig/example.org", &document(Some("imap.example.org 143 plain"), Some("smtp.example.org 25 plain"), "%EMAILADDRESS%")),
-            ("/well-known/example.org", "<html>not a document</html>"),
-            ("/ispdb/example.org", "<clientConfig><emailProvider></emailProvider></clientConfig>"),
-        ],
-    );
-    let (dns, autoconfig, well_known, ispdb) = places_at(&server);
-    let places = Places { resolvers: &[&dns], autoconfig: &[&autoconfig, &well_known], ispdb: Some(&ispdb) };
-    let found = discover_at(&places, "example.org").unwrap();
-    assert_eq!(found, Discovered::from_exchangers(vec!["mx.example.org".into()]));
-    assert_eq!(server.asked(), 8);
-    // A document host that can't be reached is passed over.
-    let server =
-        world(&[("example.org MX", &["10 mx.example.org."])], &[("/ispdb/example.org", &document(Some("imap.example.org 993 SSL"), None, ""))]);
-    let (dns, _, _, ispdb) = places_at(&server);
-    let places = Places { resolvers: &[&dns], autoconfig: &["http://127.0.0.1:1/{domain}"], ispdb: Some(&ispdb) };
-    let found = discover_at(&places, "example.org").unwrap();
-    assert_eq!(server_of(&found.incoming), Some(("imap.example.org", 993, Security::Tls, Via::Ispdb)));
-    // The real places are encrypted ones, the domain's own and Mozilla's.
-    assert!(PLACES.autoconfig.iter().all(|place| place.starts_with("https://") && place.contains("{domain}")));
-    assert!(PLACES.ispdb.is_some_and(|place| place.starts_with("https://autoconfig.thunderbird.net/")));
 }

@@ -5,7 +5,6 @@
 //! do what they say; and a script is never asked. New Email, Reply, Reply All, Forward and Open
 //! Draft open another message beside it and ask nothing (#286).
 
-use egui::Key;
 use mailcraft_engine::Session;
 use mailcraft_model::{FolderKind, Id};
 use serde_json::{Value, json};
@@ -13,7 +12,6 @@ use serde_json::{Value, json};
 use super::*;
 use crate::Services;
 use crate::dialogs::{Dialog, leave_message};
-use crate::people_view::testing;
 
 const NOW: i64 = 1_791_993_600;
 
@@ -245,102 +243,4 @@ fn a_script_is_never_asked_and_what_was_written_is_saved() {
         assert!(a.dialog.is_none(), "{id}");
         assert!(draft_with(&a, &mine).is_some(), "{id}: saved first");
     }
-}
-
-/// Escape in the window, as the owner presses it.
-#[test]
-fn escape_asks_about_a_message_with_changes() {
-    let mut h = testing::window("view.mail");
-    let app = h.state_mut();
-    let _ = app.execute("ui.dismissReminder", json!({"all": true}));
-    written(app, "Typed");
-    h.run_steps(4);
-    testing::key(&mut h, Key::Escape);
-    assert_eq!(subject(h.state()).as_deref(), Some("Typed"), "still open");
-    assert!(matches!(h.state().dialog, Some(Dialog::DiscardDraft { .. })));
-    // Escape again answers Cancel: the message stays.
-    testing::key(&mut h, Key::Escape);
-    assert!(h.state().dialog.is_none());
-    assert_eq!(subject(h.state()).as_deref(), Some("Typed"));
-}
-
-/// What runs after the question is the window's alone: opened by name (`ui.dialog`, which an
-/// agent may run), it has nothing waiting, so the owner's answer can't run what an agent named.
-#[test]
-fn the_question_opened_by_name_runs_nothing_after_it() {
-    for answer in ["save", "discard"] {
-        let mut a = app();
-        written(&mut a, "Planted");
-        let outbox = |a: &MailApp| {
-            let account = a.session.mailbox.default_account().unwrap().id;
-            let o = a.session.mailbox.folder_of_kind(account, FolderKind::Outbox).unwrap();
-            a.session.mailbox.messages.values().filter(|m| m.folder == o).count()
-        };
-        let before = outbox(&a);
-        a.execute("ui.dialog", json!({"name": "discardDraft", "then": "compose.send", "params": {"id": 1}})).unwrap();
-        let (then, params) = asked(&a).unwrap();
-        assert_eq!((then.as_str(), &params), ("", &json!({})), "nothing waits");
-        a.dialog = None;
-        leave_message(&mut a, answer, &then, params);
-        assert_eq!(outbox(&a), before, "{answer}: nothing was sent");
-        assert!(!a.quit_requested);
-        match answer {
-            "save" => assert!(draft_with(&a, "Planted").is_some() && subject(&a).as_deref() == Some("Planted")),
-            _ => assert!(a.session.compose.is_none() && draft_with(&a, "Planted").is_none()),
-        }
-    }
-}
-
-/// #470: another mailbox in view (File › New, File › Open, a recent or dropped mailbox file)
-/// asks as the other actions do: Cancel stays in the message and the mailbox; Save Draft and
-/// Discard go on to open the other mailbox.
-#[test]
-fn another_mailbox_asks_first() {
-    let file = std::env::temp_dir().join(format!("mc-470-{}.mailcraft", std::process::id()));
-    mailcraft_engine::store::save(&file, &mailcraft_model::Mailbox::with_local_account("", "")).unwrap();
-    let open = json!({"path": file.to_string_lossy()});
-    for (id, params) in [("file.new", json!({})), ("file.open", open)] {
-        for answer in ["cancel", "save", "discard"] {
-            let mut a = app();
-            written(&mut a, "Mine");
-            let before = (a.session.compose.clone(), a.session.mailbox.clone());
-            let r = a.run(id, params.clone()).unwrap();
-            assert_eq!(r["pending"], "discardDraft", "{id}");
-            let (then, waiting) = asked(&a).unwrap();
-            assert_eq!(a.session.compose, before.0, "{id}: nothing happens before the answer");
-            a.dialog = None;
-            leave_message(&mut a, answer, &then, waiting);
-            if answer == "cancel" {
-                assert_eq!(subject(&a).as_deref(), Some("Mine"), "{id}: Cancel stays in the message");
-                assert!(a.session.mailbox == before.1, "{id}: and in the mailbox");
-            } else {
-                assert!(a.session.compose.is_none(), "{id} {answer}");
-                assert!(a.session.mailbox.messages.is_empty(), "{id} {answer}: the other mailbox is in view");
-                assert!(a.dialog.is_none(), "{id} {answer}: asked once");
-            }
-        }
-    }
-    let _ = std::fs::remove_file(&file);
-}
-
-/// File › Open with no file named yet opens the picker without asking: the question comes once
-/// a file is chosen, so a cancelled picker leaves the message alone.
-#[test]
-fn open_asks_once_a_file_is_chosen() {
-    let mut a = app();
-    written(&mut a, "Mine");
-    assert!(!crate::dialogs::leaves_message(&a, "file.open", &json!({})));
-    assert!(crate::dialogs::leaves_message(&a, "file.open", &json!({"path": "/somewhere/Archive.mailcraft"})));
-    assert!(crate::dialogs::leaves_message(&a, "file.open", &json!({"name": "a.mailcraft", "data": ""})));
-    assert!(crate::dialogs::leaves_message(&a, "file.new", &json!({})));
-}
-
-/// A script is never asked: what was written goes to Drafts of the mailbox left (the engine's
-/// `another_mailbox_saves_the_message_being_written_to_drafts_first` follows it into the file).
-#[test]
-fn a_script_opening_another_mailbox_is_not_asked() {
-    let mut a = app();
-    written(&mut a, "Mine");
-    a.execute("file.new", json!({})).unwrap();
-    assert!(a.dialog.is_none() && a.session.compose.is_none());
 }

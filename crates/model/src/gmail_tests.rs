@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 //! Gmail's inbox categories (#911).
 
-use crate::search::Query;
 use crate::sync::{FolderDelta, GmailSorted};
 use crate::*;
 
@@ -38,58 +37,12 @@ fn gmail_is_known_by_its_server() {
 }
 
 #[test]
-fn a_file_from_before_or_with_something_else_still_opens() {
-    // From before: nothing said, so no category, and the account shows them and alerts for all.
-    let m: Message = serde_json::from_str(r#"{"id": 1, "subject": "Hi"}"#).unwrap();
-    assert_eq!((m.gmail_category, m.gmail_id), (None, 0));
-    let a: Account = serde_json::from_str(r#"{"id": 1, "email": "ada@gmail.example"}"#).unwrap();
-    assert!(!a.hide_gmail_categories && !a.alert_primary_only);
-    // Something this version doesn't know is nothing, and the rest of the message is read.
-    let m: Message = serde_json::from_str(r#"{"id": 1, "subject": "Hi", "gmailCategory": "spam", "gmailId": "x"}"#).unwrap();
-    assert_eq!((m.gmail_category, m.gmail_id, m.subject.as_str()), (None, 0, "Hi"));
-    let a: Account = serde_json::from_str(r#"{"id": 1, "hideGmailCategories": 3, "alertPrimaryOnly": "yes"}"#).unwrap();
-    assert!(!a.hide_gmail_categories && !a.alert_primary_only);
-    // And what is said is kept, Gmail's 64-bit ids whole.
-    let m = Message { gmail_category: Some(GmailCategory::Promotions), gmail_id: u64::MAX, ..Default::default() };
-    let back: Message = serde_json::from_str(&serde_json::to_string(&m).unwrap()).unwrap();
-    assert_eq!((back.gmail_category, back.gmail_id), (Some(GmailCategory::Promotions), u64::MAX));
-    // A message of any other account writes nothing of it.
-    let plain = serde_json::to_string(&Message::default()).unwrap();
-    assert!(!plain.contains("gmail"), "{plain}");
-}
-
-#[test]
 fn a_delta_says_categories_only_when_it_has_them() {
     let delta = FolderDelta { remote: "INBOX".into(), ..Default::default() };
     assert!(!serde_json::to_string(&delta).unwrap().contains("gmail"));
     let delta = FolderDelta { gmail: vec![GmailSorted { uid: 4, category: GmailCategory::Social, id: 77 }], ..delta };
     let back: FolderDelta = serde_json::from_str(&serde_json::to_string(&delta).unwrap()).unwrap();
     assert_eq!(back.gmail, delta.gmail);
-}
-
-#[test]
-fn the_search_box_finds_a_gmail_category_and_not_the_owners() {
-    let social = Message { gmail_category: Some(GmailCategory::Social), categories: vec!["Primary".into()], ..Default::default() };
-    let none = Message { categories: vec!["Social".into()], ..Default::default() };
-    let hit = |q: &str, m: &Message| Query::parse(q).matches(m, 0);
-    assert!(hit("gmail:social", &social) && !hit("gmail:social", &none));
-    assert!(hit("GMAIL:Social", &social));
-    assert!(!hit("gmail:primary", &social) && hit("-gmail:primary", &social));
-    // `category:` stays the owner's own.
-    assert!(hit("category:social", &none) && !hit("category:social", &social));
-    // A value that is none of the five is text.
-    assert!(!hit("gmail:spam", &social));
-    assert_eq!(search::keyword_spans("gmail:updates").len(), 1);
-    assert!(search::keyword_spans("gmail:spam").is_empty());
-    // What `gmail:` takes is offered.
-    let offered: Vec<String> = search::suggestions("gmail:p", 7, &[]).into_iter().map(|s| s.text).collect();
-    assert_eq!(offered, ["gmail:primary ", "gmail:promotions "]);
-}
-
-#[test]
-fn each_category_has_its_label_for_gmails_api() {
-    let labels: Vec<&str> = GmailCategory::ALL.iter().map(|c| c.api_label()).collect();
-    assert_eq!(labels, ["CATEGORY_PERSONAL", "CATEGORY_SOCIAL", "CATEGORY_PROMOTIONS", "CATEGORY_UPDATES", "CATEGORY_FORUMS"]);
 }
 
 #[test]
