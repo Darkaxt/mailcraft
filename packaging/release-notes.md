@@ -1,3 +1,11 @@
+**MailCraft 0.17.0** — the original project's 0.17.0 (signing and encryption, printing, Exchange calendars and contacts), Writing styles, several accounts at once, choosier alerts
+- From the original project: Digitally sign and Encrypt mail with S/MIME or OpenPGP and read Encrypted mail you receive; File › Print and Save as PDF for mail, calendar, contacts and tasks; Exchange server accounts keep calendars (preview) and contacts in step and get Automatic Replies; JMAP accounts in the desktop app; a To-Do List with your flagged mail; saved searches in Favorites; Right-click › Details shows where a message came from; Rules › Create Rule… from a message; Mail to keep offline for Gmail and other IMAP accounts; a message dragged to the desktop is saved as an .eml file; SVG pictures in mail are shown.
+- Writing styles: the composer's Letter button lays out a message as a letter (off until you turn it on for an account).
+- File › Options › Mail › "Send and receive several accounts at once" runs up to three accounts together (off until you turn it on).
+- Desktop alerts can be limited to For you mail or to words you choose (off until you turn it on).
+- For you no longer keeps a conversation for an older unread message once its newest is read; an expanded conversation stays in For you with its messages under it.
+- Updates still come only from this fork and only when you click Update now. Everything from 0.16.1 stays.
+
 **MailCraft 0.16.1** — now numbered after the original project (0.16), three additions from the OuroMail fork, and the newest fixes from the original project
 - Version numbers now follow the original project's: this release contains everything up to its 0.16.0 and newer, so it is 0.16.1. Updating from 0.12.55 works as usual.
 - Calendar: File › Options › Calendar can turn off the reminder pop-ups (on as before). View › Reminders still shows everything due.
