@@ -6450,7 +6450,7 @@ impl MailApp {
     /// pieces too; the Inbox checked by itself gives way), a run beside the first, or the send gate
     /// held. What offers to start one (Sign In Again, #971) isn't offered meanwhile.
     pub(crate) fn sync_would_wait(&self) -> bool {
-        self.sync_rx.is_some() || (self.graph_rx.is_some() && !self.inbox_check.under_way()) || self.ews_extra_syncing() || self.send_gate.is_some()
+        self.sync_rx.is_some() || (self.graph_rx.is_some() && !self.inbox_check.under_way()) || self.extra_runs_syncing() || self.send_gate.is_some()
     }
 
     /// Whether a job of Microsoft Graph is under way for an account.
