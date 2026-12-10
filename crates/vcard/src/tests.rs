@@ -114,15 +114,6 @@ EMAIL;PREF;INTERNET:jm@example.org\r\nADR;HOME:;;Gartenweg 12, Hinterhaus;Berlin
     assert_eq!(round_trip(&first), first.iter().map(as_read).collect::<Vec<_>>());
 }
 
-/// One line of text as a contact field holds it: printable, trimmed.
-fn line() -> impl Strategy<Value = String> {
-    prop_oneof!["(\\PC|[;,\\\\:\"^=.]){0,24}", "[ -~]{0,60}", Just(String::new())].prop_map(|s| s.trim().to_string())
-}
-
-fn label(known: &'static [&'static str]) -> impl Strategy<Value = String> {
-    prop_oneof![proptest::sample::select(known).prop_map(str::to_string), Just(String::new()), line()]
-}
-
 fn valid_text() -> String {
     write(&sample_contacts().iter().collect::<Vec<_>>())
 }

@@ -6,7 +6,6 @@
 use std::sync::atomic::AtomicBool;
 
 use mailcraft_model::auto_replies::{AutoReplies, AutoReplyStatus, ExternalAudience, ZonedTime};
-use proptest::prelude::*;
 
 use crate::soap::{MESSAGES, SOAP, TYPES};
 use crate::standin::{AUTHORIZATION, Hostile, StandIn, block_on};

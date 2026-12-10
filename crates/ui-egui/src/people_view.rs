@@ -165,13 +165,6 @@ impl<G: Copy + PartialEq> Layout<G> {
         self.rows.get(first..end.max(first)).unwrap_or(&[])
     }
 
-    /// The row `step` rows from `current`; the first row (the last when going up) when nothing
-    /// in the list is selected.
-    #[cfg(test)]
-    pub fn neighbour(&self, current: Option<Id>, step: i64) -> Option<Id> {
-        self.neighbour_row(current.map(|id| (id, 0)), step).map(|(id, _)| id)
-    }
-
     /// [`neighbour`](Self::neighbour) from one of an item's rows (`(id, copy)`), to a row.
     pub fn neighbour_row(&self, current: Option<(Id, u16)>, step: i64) -> Option<(Id, u16)> {
         let last = self.rows.len().checked_sub(1)?;

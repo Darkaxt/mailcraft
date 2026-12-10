@@ -1,6 +1,6 @@
 // SPDX-FileCopyrightText: MailCraft contributors
 // SPDX-License-Identifier: MIT OR Apache-2.0
-use mailcraft_model::{Action, Condition, FlagStatus, FolderKind, Id, Importance, Keep, Message};
+use mailcraft_model::{Action, Condition, FlagStatus, FolderKind, Id, Importance, Keep};
 use mailcraft_time::{Date, DateTime};
 use serde_json::{Value, json};
 

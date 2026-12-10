@@ -5,7 +5,6 @@
 //! real relay or GitHub.
 
 use mailcraft_model::report::{Field, NotSent, ProblemReport};
-use proptest::prelude::*;
 use serde_json::Value;
 
 use crate::fake::{FakeHttp, json_answer};

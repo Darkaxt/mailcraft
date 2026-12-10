@@ -5,6 +5,7 @@
 //! server refuses because the item changed there leaves the server's version.
 
 use std::collections::VecDeque;
+use std::future::{Future, ready};
 use std::sync::Mutex;
 
 use mailcraft_model::Response;

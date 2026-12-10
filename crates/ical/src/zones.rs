@@ -704,6 +704,14 @@ TZOFFSETFROM:-0500\r\nTZOFFSETTO:-0400\r\nEND:DAYLIGHT\r\nEND:VTIMEZONE\r\n";
         assert!(said.unwrap().contains("is like none that is known: its times are kept at UTC+03:17."));
     }
 
+    /// What a written definition says, read back.
+    fn written(zone: Zone, from: i32, to: i32) -> (String, FileZone) {
+        let mut out = String::new();
+        write_zone(&mut out, zone, from, to);
+        let read = only(&out);
+        (out, read)
+    }
+
     proptest::proptest! {
         #[test]
         fn a_written_definition_reads_as_the_zone_it_was_written_for(index in 0usize..200, year in 1971i32..2090, span in 0i32..4, minutes in 0i64..365 * 24 * 60) {

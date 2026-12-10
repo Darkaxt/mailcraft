@@ -255,12 +255,6 @@ impl Look {
         self.dark
     }
 
-    /// What each media list said, for tests.
-    #[cfg(test)]
-    pub fn verdicts(&self) -> &[bool] {
-        &self.verdicts
-    }
-
     fn of(lists: &[String], env: Env) -> Look {
         Look { verdicts: mailcraft_html::media_verdicts(lists, &env), dark: env.dark() }
     }
@@ -443,12 +437,6 @@ impl Store {
         entry.used = frame;
         Some(entry)
     }
-}
-
-/// The message's display blocks, kept from one frame to the next.
-#[cfg(test)]
-pub fn doc(ctx: &egui::Context, message: &Arc<Message>, place: Place) -> Arc<Doc> {
-    doc_where(ctx, message, place, false)
 }
 
 /// The same, for a window that can download pictures or not ([`Doc::of_where`]), in a wide pane

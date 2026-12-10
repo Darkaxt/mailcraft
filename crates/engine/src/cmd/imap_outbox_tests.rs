@@ -5,7 +5,7 @@
 
 use mailcraft_model::sync::ServerMessage;
 use mailcraft_model::sync::{FolderDelta, SyncResult};
-use mailcraft_model::{Address, Folder, FolderKind, Id, Message, Queued, ServerFolder};
+use mailcraft_model::{Address, Folder, FolderKind, Id, Message, ServerFolder};
 use serde_json::json;
 
 use crate::Session;

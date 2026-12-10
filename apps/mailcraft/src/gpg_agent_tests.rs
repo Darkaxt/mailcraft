@@ -9,7 +9,7 @@ use std::path::PathBuf;
 
 use mailcraft_assuan::{Keygrip, PinentryHints};
 
-use super::gpg_agent::{Gpgconf, Unavailable, open, socket_from_output};
+use super::gpg_agent::{Unavailable, open, socket_from_output};
 
 const GRIP: &str = "0123456789ABCDEF0123456789ABCDEF01234567";
 

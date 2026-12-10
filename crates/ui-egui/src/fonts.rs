@@ -151,14 +151,6 @@ impl Store {
         *store = Store { index: IndexState::Ready(Arc::new(index)), inline: true, ..Store::default() };
     }
 
-    /// The faces read for messages, and their bytes: for tests.
-    #[cfg(test)]
-    pub fn counts(ctx: &egui::Context) -> (usize, u64) {
-        let store = Store::of(ctx);
-        let store = store.lock().unwrap_or_else(|e| e.into_inner());
-        (store.read, store.bytes)
-    }
-
     fn index(&self) -> Option<Arc<FontIndex>> {
         match &self.index {
             IndexState::Ready(index) => Some(index.clone()),

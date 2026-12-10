@@ -6,8 +6,6 @@
 
 use std::time::{Duration, Instant};
 
-use proptest::prelude::*;
-
 use super::*;
 use crate::graph::standin::{StandIn, TOKEN};
 

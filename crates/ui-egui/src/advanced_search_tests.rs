@@ -181,10 +181,6 @@ fn the_command_takes_true_or_false_and_says_what_is_wrong() {
     assert!(run(&mut w, json!({"open": true})).is_err());
 }
 
-fn long(iso: &str) -> String {
-    crate::dates::long(mailcraft_time::Date::parse_iso(iso).unwrap())
-}
-
 #[test]
 fn saving_the_search_puts_it_above_the_favorite_folders() {
     let mut w = window();

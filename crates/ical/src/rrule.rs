@@ -179,7 +179,6 @@ fn format(r: &Recurrence, start: Option<(DateTime, bool)>, until_at: Option<Time
 #[cfg(test)]
 mod tests {
     use mailcraft_time::Date;
-    use proptest::prelude::*;
 
     use super::*;
 

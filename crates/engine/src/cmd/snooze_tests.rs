@@ -8,7 +8,6 @@
 use mailcraft_model::{FolderKind, Id, Mailbox, Message};
 use serde_json::json;
 
-use super::snooze;
 use crate::{Clock, Session};
 
 const NOON: i64 = 1_800_000_000;

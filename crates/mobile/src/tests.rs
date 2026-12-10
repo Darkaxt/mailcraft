@@ -85,25 +85,6 @@ fn a_message_is_read_as_display_blocks() {
     assert!(matches!(block_on(core.message(u64::MAX, 390.0, false)), Err(CoreError::Failed { .. })));
 }
 
-/// Base 64 for the test's own picture, without a dependency for it.
-mod base64_free {
-    pub fn encode(bytes: &[u8]) -> String {
-        const A: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-        let mut out = String::new();
-        for chunk in bytes.chunks(3) {
-            let n = chunk.iter().enumerate().fold(0u32, |n, (i, b)| n | (u32::from(*b) << (16 - 8 * i)));
-            for i in 0..4 {
-                if i <= chunk.len() {
-                    out.push(char::from(A[((n >> (18 - 6 * i)) & 63) as usize]));
-                } else {
-                    out.push('=');
-                }
-            }
-        }
-        out
-    }
-}
-
 #[test]
 fn records_stay_bounded_for_a_deep_and_wide_message() {
     let html = format!("{}x{}", "<table><tr><td>".repeat(40), "</td></tr></table>".repeat(40));

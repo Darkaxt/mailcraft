@@ -8,7 +8,7 @@ use mailcraft_model::remote::{
     CalendarsDownload, EventChangeKind, EventFields, EventOp, EventOutcome, EventResult, EventsDownload, EventsUpload, EventsUploaded,
     RemoteCalendar, RemoteEvent,
 };
-use mailcraft_model::{Address, Attendee, Event, Id, Importance, OnlineMeeting, OnlineProvider, Response, ResponseOptions};
+use mailcraft_model::{Address, Attendee, Event, Id, Importance, OnlineMeeting, OnlineProvider, ResponseOptions};
 use mailcraft_time::{Date, DateTime, Timestamp};
 use serde_json::{Value, json};
 

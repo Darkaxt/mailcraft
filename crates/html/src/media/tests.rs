@@ -99,18 +99,6 @@ proptest::proptest! {
         let html = format!("<style>@media {text}{{p{{color:red}}}}</style><style media=\"{}\">p{{color:blue}}</style><p>x</p>", text.replace('"', ""));
         let _ = parse_in(&html, &at(600.0, true));
     }
-}
-
-proptest::proptest! {
-    #[test]
-    fn any_bytes_are_a_media_list(bytes in proptest::collection::vec(proptest::num::u8::ANY, 0..700)) {
-        let text = String::from_utf8_lossy(&bytes);
-        for dark in [false, true] {
-            let _ = test(&text, &at(480.0, dark));
-        }
-        let html = format!("<style>@media {text}{{p{{color:red}}}}</style><style media=\"{}\">p{{color:blue}}</style><p>x</p>", text.replace('"', ""));
-        let _ = parse_in(&html, &at(600.0, true));
-    }
 
     #[test]
     fn any_query_like_text_is_a_media_list(list in "[a-z(): ,0-9.\\-]{0,300}") {

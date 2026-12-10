@@ -850,23 +850,6 @@ pub(crate) fn selected_spelling(app: &MailApp, ctx: &egui::Context, locale: &str
     Some((issue.clone(), start))
 }
 
-/// Squiggles drawn in the last paint of this message, for tests.
-#[cfg(test)]
-pub(crate) fn spelling_marks(ctx: &egui::Context, app: &MailApp) -> usize {
-    store(ctx, id(app)).lock().map_or(0, |layout| layout.spelling_marks)
-}
-
-/// Paragraphs the last paint sent to the spelling host, for tests.
-#[cfg(test)]
-pub(crate) fn spelling_checks(ctx: &egui::Context, app: &MailApp) -> usize {
-    store(ctx, id(app)).lock().map_or(0, |layout| layout.spelling_checks)
-}
-
-#[cfg(test)]
-pub(crate) fn preedit(app: &MailApp, ctx: &egui::Context) -> String {
-    ctx.data(|data| data.get_temp::<State>(id(app).with("state"))).map_or_else(String::new, |state| state.preedit)
-}
-
 pub(crate) fn reveal_spelling(app: &MailApp, ctx: &egui::Context) {
     ctx.data_mut(|data| data.insert_temp(id(app).with("reveal-spelling"), true));
 }
@@ -892,12 +875,6 @@ pub(crate) fn spelling_selection_rect(app: &MailApp, ctx: &egui::Context, from: 
 #[cfg(test)]
 pub(crate) fn laid(ctx: &egui::Context, app: &MailApp) -> usize {
     store(ctx, id(app)).lock().map_or(0, |l| l.laid)
-}
-
-/// Where the link under a point of the body (from its top left corner) leads; for tests.
-#[cfg(test)]
-pub(crate) fn link_under(ctx: &egui::Context, app: &MailApp, which: Which, at: Vec2) -> Option<String> {
-    store(ctx, which.id(app)).lock().ok()?.link_at(at)
 }
 
 /// A picture's corner being dragged: the picture, the corner (top left, top right, bottom left,
@@ -1924,16 +1901,6 @@ fn key_press(layout: &Layout, st: &mut State, sel: Selection, plain: bool, key: 
     (asked, false)
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn words_are_letters_and_digits() {
-        assert_eq!([class(' '), class(','), class('é'), class('7')], [0, 1, 2, 2]);
-    }
-}
-
 /// The HTML is one picture and nothing else that reads (a browser's Copy Image, #1217). A table
 /// or a rule (whose words `Block::text` doesn't hold) or a second picture is more than the one
 /// picture the clipboard has beside it.
@@ -1947,4 +1914,14 @@ fn pictures_only(html: &str) -> bool {
             BlockKind::Table(_) | BlockKind::Rule => false,
             _ => b.text().trim().is_empty(),
         })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn words_are_letters_and_digits() {
+        assert_eq!([class(' '), class(','), class('é'), class('7')], [0, 1, 2, 2]);
+    }
 }

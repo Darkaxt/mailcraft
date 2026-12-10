@@ -9,6 +9,7 @@ use mailcraft_model::search::Query;
 use super::*;
 
 const PNG: &[u8] = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR";
+const CID: &str = "image001.png@01DB0000.0000AAAA";
 
 /// A message with a long HTML body that draws its one picture, `picture` of type `kind`, sent
 /// as an attachment.

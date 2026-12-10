@@ -8,7 +8,7 @@ use mailcraft_model::remote_rules::{RemoteRule, RuleOp, RuleOpKind, RuleOutcome,
 use mailcraft_model::{Action, Address, Condition, FolderKind, Id, Keep, Message, Rule, ServerFolder};
 use serde_json::{Value, json};
 
-use super::rules_remote::{apply_rule_changes, apply_rules, mark_sent, merge_rules, rule_upload};
+use super::rules_remote::{apply_rule_changes, mark_sent, merge_rules, rule_upload};
 use crate::Session;
 
 const EMAIL: &str = "owner@example.org";

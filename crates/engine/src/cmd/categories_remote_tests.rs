@@ -9,7 +9,6 @@ use serde_json::json;
 
 use crate::Session;
 use crate::agent::{Class, Verdict, check};
-use crate::cmd::remote;
 
 const NOW: i64 = 1_800_000_000;
 /// Outlook's red, green and blue (`preset0`, `preset4`, `preset7`).

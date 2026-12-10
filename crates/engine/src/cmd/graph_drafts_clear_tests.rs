@@ -7,7 +7,7 @@ use mailcraft_model::sync::{ClearCopies, LATE_SAVE, ServerDraft, ServerMessage};
 use mailcraft_model::{FolderKind, Id, Message};
 use serde_json::json;
 
-use super::{add_marker, clear_copies_done, marker};
+use super::{clear_copies_done, marker};
 use crate::Session;
 
 const NOW: i64 = 1_900_000_000;

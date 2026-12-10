@@ -13,7 +13,6 @@ use mailcraft_ui_egui::own_keys::{Imported, KeyFile, OwnKeysAnswer, OwnKeysJob, 
 use zeroize::Zeroizing;
 
 use super::fixtures_tests::{CAROL_SECRET, DAN_SECRET, EC_P12, ERIN_SECRET, LIST_KEYS};
-#[cfg(any(target_os = "linux", target_os = "freebsd"))]
 use super::gnupg::valid_in;
 
 #[derive(Default)]

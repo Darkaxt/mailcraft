@@ -491,10 +491,4 @@ impl Thumbs {
         #[cfg(target_arch = "wasm32")]
         let _ = ctx;
     }
-
-    /// How many pictures are kept, and how many of them are decoded.
-    #[cfg(test)]
-    pub fn counts(&self) -> (usize, usize) {
-        (self.entries.len(), self.entries.iter().filter(|e| matches!(e.state, State::Ready(_))).count())
-    }
 }

@@ -10,7 +10,7 @@ use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
 
 use mailcraft_engine::Session;
-use mailcraft_model::sync::{GraphMailRequest, GraphMailResult, SyncRequest, SyncResult, Tokens};
+use mailcraft_model::sync::{GraphMailRequest, GraphMailResult, Tokens};
 use mailcraft_model::{FolderKind, Id};
 use serde_json::json;
 

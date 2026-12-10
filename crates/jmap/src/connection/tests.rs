@@ -3,7 +3,6 @@
 //! Connecting over a scripted exchange: the address asked for, the redirects followed and not, the sessions
 //! refused, and what a request's answer is held to.
 
-use proptest::prelude::*;
 use serde_json::{Value, json};
 
 use super::*;
@@ -47,12 +46,6 @@ fn connect(answers: Vec<Result<HttpResponse, TransportError>>, typed: &str) -> (
         Err(_) => Vec::new(),
     };
     (connected, sent.iter().map(|request| request.url().to_string()).collect())
-}
-
-fn connected(more: Vec<Result<HttpResponse, TransportError>>) -> Connection<FakeExchange> {
-    let mut answers = vec![json_answer(200, &session())];
-    answers.extend(more);
-    connect(answers, "https://jmap.example.org/jmap/session").0.unwrap()
 }
 
 #[test]

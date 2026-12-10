@@ -79,7 +79,7 @@ pub(crate) fn mime(subject: &str, body: &str) -> Vec<u8> {
 #[derive(Debug, Clone)]
 pub(crate) enum Asked {
     Fetch { held: bool, refresh: String, request: GraphFetchRequest },
-    Search { next: String },
+    Search,
 }
 
 /// How the fake server answers a fetch.
@@ -106,7 +106,7 @@ impl Fake {
             .iter()
             .filter_map(|a| match a {
                 Asked::Fetch { held, refresh, request } => Some((*held, refresh.clone(), request.clone())),
-                Asked::Search { .. } => None,
+                Asked::Search => None,
             })
             .collect()
     }
@@ -124,7 +124,7 @@ pub(crate) fn runner(serve: Arc<Serve>, found: Arc<Find>, open: bool) -> (FetchR
         };
         match &work {
             Work::Messages(request) => log.lock().unwrap().push(Asked::Fetch { held, refresh, request: request.clone() }),
-            Work::Search(request) => log.lock().unwrap().push(Asked::Search { next: request.next.clone() }),
+            Work::Search(_) => log.lock().unwrap().push(Asked::Search),
         }
         {
             let (lock, cv) = &*held_gate;

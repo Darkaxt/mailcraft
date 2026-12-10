@@ -12,7 +12,7 @@ use mailcraft_model::Mailbox;
 
 use crate::CoreError;
 use crate::fake_tests::block_on;
-use crate::fetch_tests::{core_with, id_of, message, nothing_found, runner, session, whole};
+use crate::fetch_tests::{core_with, id_of, nothing_found, runner, session, whole};
 
 #[test]
 fn a_call_that_waits_for_a_message_when_the_core_shuts_down_ends_and_does_not_wait_for_ever() {

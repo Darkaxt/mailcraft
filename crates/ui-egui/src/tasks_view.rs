@@ -205,17 +205,6 @@ enum Heading {
     NoCategory,
 }
 
-#[cfg(test)]
-impl Heading {
-    /// When the tasks under it are due, for a heading arranged by due date.
-    fn due(self) -> Option<Bucket> {
-        match self {
-            Heading::Due(bucket) => Some(bucket),
-            Heading::Category(_) | Heading::NoCategory => None,
-        }
-    }
-}
-
 /// The counts beside the filters and the list in view. Sorting every task five times is the slow
 /// part, so the result is kept until the mailbox, the day, the zone or the filter changes. (A
 /// flagged message's due day is read on this computer's clock: another zone can move it to

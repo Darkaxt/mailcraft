@@ -10,7 +10,6 @@ use std::sync::{Arc, Mutex};
 use mailcraft_model::Labeled;
 use mailcraft_model::contact_sync::{ContactChangeKind, ContactField, ContactFolder, ContactOp, ContactResult, ContactsUpload};
 use mailcraft_model::remote::RemoteContact;
-use proptest::prelude::*;
 use serde_json::{Value, json};
 
 use super::contacts::{push_contacts_at, read_contacts_at};

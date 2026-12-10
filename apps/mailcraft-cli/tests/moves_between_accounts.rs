@@ -19,7 +19,7 @@ use fake::{Fake, FakeImap, FakeMailbox, FakeMessage, ImapWorld};
 use mailcraft_engine::Session;
 use mailcraft_engine::cmd::account::{apply_sync, sync_request};
 use mailcraft_engine::cmd::graph_mail::{apply_graph_fetch, apply_graph_mail, graph_fetch_request, graph_mail_request};
-use mailcraft_model::{FolderKind, Id, Mailbox, Message};
+use mailcraft_model::{FolderKind, Id, Mailbox};
 use mailcraft_net::graph::standin::{StandIn, TOKEN};
 use serde_json::{Value, json};
 

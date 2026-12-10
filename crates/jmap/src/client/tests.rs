@@ -4,7 +4,6 @@ use super::*;
 use crate::address::AddressError;
 use crate::session::tests::{EXAMPLE, session_address};
 use crate::test_support::{FakeExchange, block_on, made_secret};
-use serde_json::json;
 
 fn credentials() -> Credentials {
     Credentials::basic("john@example.com", &made_secret("open-sesame-42")).unwrap()

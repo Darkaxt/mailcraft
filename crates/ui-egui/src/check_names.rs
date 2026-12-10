@@ -248,12 +248,6 @@ impl MailApp {
 }
 
 impl NameChoice {
-    /// A choice among `people` for `name` in the message `compose`, for a test that draws it.
-    #[cfg(test)]
-    pub(crate) fn sample(compose: u64, name: &str, people: Vec<Value>) -> Self {
-        Self { compose, names: VecDeque::from([(name.to_string(), people)]), selected: 0, more: Vec::new(), error: String::new() }
-    }
-
     /// The message being written it is for.
     pub(crate) fn compose(&self) -> u64 {
         self.compose

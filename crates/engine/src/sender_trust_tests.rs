@@ -12,7 +12,6 @@
 use mailcraft_model::auth_results::{failed_check, vouched};
 use mailcraft_model::sync::{FolderDelta, FolderListing, GraphFolder, GraphMailResult, SyncResult};
 use mailcraft_model::{Address, FolderKind, Id, JunkList, Message};
-use mailcraft_pst::test_writer as w;
 use serde_json::json;
 
 use crate::Session;

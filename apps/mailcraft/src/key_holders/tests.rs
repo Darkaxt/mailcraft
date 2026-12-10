@@ -12,17 +12,16 @@ thread_local! {
 }
 
 use x509_cert::der::asn1::{BitString, Ia5String, ObjectIdentifier, OctetString};
-use x509_cert::der::{Any, Decode, Encode, Reader, Tag};
+use x509_cert::der::{Any, Encode, Tag};
 use x509_cert::ext::Extension;
 use x509_cert::ext::pkix::name::GeneralName;
 use x509_cert::ext::pkix::{ExtendedKeyUsage, KeyUsage, KeyUsages, SubjectAltName};
 use x509_cert::name::Name;
 use x509_cert::spki::{AlgorithmIdentifierOwned, SubjectPublicKeyInfoOwned};
 
-use super::certificate::sha256;
 use super::{
-    DigestAlgorithm, HeldCertificate, KeyHolderError, KeyKind, MAX_CERTIFICATE_LEN, MIN_RSA_BITS, Pin, SignatureScheme, TokenRef, UnwrappedKey,
-    check_for_decrypting, check_for_signing, usable,
+    HeldCertificate, KeyHolderError, KeyKind, MAX_CERTIFICATE_LEN, MIN_RSA_BITS, Pin, SignatureScheme, TokenRef, UnwrappedKey, check_for_decrypting,
+    check_for_signing, usable,
 };
 
 const RSA: &str = "1.2.840.113549.1.1.1";

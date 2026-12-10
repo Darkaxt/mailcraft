@@ -6,7 +6,7 @@
 
 use egui::accesskit::Role;
 use egui::vec2;
-use egui_kittest::kittest::{NodeT as _, Queryable as _};
+use egui_kittest::kittest::Queryable as _;
 use mailcraft_engine::Session;
 use mailcraft_model::{FolderKind, Id};
 use serde_json::json;

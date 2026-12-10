@@ -5,7 +5,7 @@
 //! its Content-ID; anything else is left out, as before. The pictures are invented.
 
 use super::*;
-use crate::Picture;
+use crate::{MAX_DATA_PICTURES, Picture};
 
 // The test PNG and base64 are the ones the `data:` tests use.
 use crate::data_tests::{PNG, b64};

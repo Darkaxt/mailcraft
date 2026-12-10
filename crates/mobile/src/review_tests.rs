@@ -10,7 +10,7 @@ use std::task::{Context, Poll, Wake, Waker};
 
 use mailcraft_engine::Session;
 
-use crate::fake_tests::{FakePlatform, block_on, now, sample_core};
+use crate::fake_tests::{FakePlatform, block_on, sample_core};
 use crate::queue::{MOST_QUEUED, Queue};
 use crate::{CoreError, Event};
 

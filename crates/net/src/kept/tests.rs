@@ -6,8 +6,6 @@
 use std::io::{Read, Write};
 use std::time::{Duration, Instant};
 
-use proptest::prelude::*;
-
 use super::*;
 use crate::fake::{FakeKeptHttp, Kept, kept_answer};
 use crate::http::{MAX_BODY, read_reply_kept};

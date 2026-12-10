@@ -720,18 +720,6 @@ mod tests {
         assert_eq!(boundaries.len(), 3);
     }
 
-    /// An iCalendar text of `method`, as the answer to an invitation has it.
-    fn calendar(method: &str) -> Attachment {
-        let text = format!("BEGIN:VCALENDAR\r\nVERSION:2.0\r\n{method}BEGIN:VEVENT\r\nUID:uid-1\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n");
-        Attachment {
-            name: "response.ics".into(),
-            mime: "text/calendar".into(),
-            inline: true,
-            data: std::sync::Arc::new(text.into_bytes()),
-            ..Attachment::default()
-        }
-    }
-
     #[test]
     fn file_names() {
         assert_eq!(file_name_params("report.pdf"), "; filename=\"report.pdf\"");

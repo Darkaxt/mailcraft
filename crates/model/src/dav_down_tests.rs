@@ -1,6 +1,5 @@
 // SPDX-FileCopyrightText: MailCraft contributors
 // SPDX-License-Identifier: MIT OR Apache-2.0
-use super::*;
 use crate::DavServer;
 
 fn server(separate: bool) -> DavServer {

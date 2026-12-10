@@ -6,14 +6,12 @@
 
 use mailcraft_model::sync::{SendDone, SendOutcome, SendUp};
 use mailcraft_model::{Address, Body, Message};
-use proptest::prelude::*;
 use serde_json::json;
 
 use super::changes_tests::{
     Answer, FAKE_SESSION, Fake, ME, Reply, api_reply, asks, is_upload, json_reply, last, reading, run_fake, sent_of, session_reply,
 };
 use super::*;
-use crate::standin::StandIn;
 use crate::{CAPABILITY_CORE as CORE, CAPABILITY_MAIL as MAIL, CAPABILITY_SUBMISSION as SUBMISSION, HttpRequest, Method};
 
 /// Wednesday 2026-10-14 16:00 UTC.
@@ -41,10 +39,6 @@ fn message(to: &[&str], cc: &[&str], bcc: &[&str]) -> Message {
 
 fn outbox(id: u64, message: Message) -> SendUp {
     SendUp { message: id, draft: None, mime: Some(Box::new(message)), discard: String::new() }
-}
-
-fn lost() -> SendOutcome {
-    SendOutcome::Held { lost: true, why: String::new() }
 }
 
 fn is(message: u64, outcome: SendOutcome) -> SendDone {
@@ -91,11 +85,6 @@ fn sender_but(f: impl Fn(&HttpRequest, usize) -> Option<Reply> + 'static) -> Fak
 
 fn send_fake(fake: &Fake, sends: Vec<SendUp>) -> Vec<JmapMailResult> {
     run_fake(fake, &JmapMailRequest { sends, ..asks(FAKE_SESSION) })
-}
-
-/// The paths of the uploads the stand-in was sent.
-fn uploads(stand_in: &StandIn) -> usize {
-    stand_in.seen().iter().filter(|seen| seen.path.starts_with("/jmap/upload/")).count()
 }
 
 #[test]

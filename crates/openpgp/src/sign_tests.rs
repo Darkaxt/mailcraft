@@ -10,7 +10,7 @@ use pgp::composed::{EncryptionCaps, KeyType, SecretKeyParamsBuilder, SignedPubli
 use pgp::crypto::ecc_curve::ECCCurve;
 use pgp::packet::{SignatureType, SubpacketData};
 use pgp::ser::Serialize;
-use pgp::types::{Duration, KeyDetails, KeyVersion, Password, SignatureBytes, SigningKey as _};
+use pgp::types::{Duration, KeyVersion, Password, SignatureBytes, SigningKey as _};
 use proptest::prelude::*;
 use rand::SeedableRng;
 use rand::rngs::StdRng;

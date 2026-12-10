@@ -71,7 +71,3 @@ fn a_cut_between_characters_keeps_each_letter_whole() {
     let texts = cut_after(MAX_BLOCK_CHARS - 2, "🇬🇧🇫🇷bbbb");
     assert!(texts.get(1).is_some_and(|t| t.starts_with("🇫🇷")), "{:?}", texts.get(1));
 }
-
-fn texts(views: &[BlockView]) -> Vec<String> {
-    views.iter().map(|v| v.spans.iter().map(|s| s.text.as_str()).collect()).collect()
-}

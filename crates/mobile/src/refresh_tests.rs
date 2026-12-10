@@ -77,8 +77,6 @@ struct Two {
     platform: Arc<FakePlatform>,
     a: u64,
     b: u64,
-    /// Every account, in the mailbox's order (`a` and `b` are the first two).
-    ids: Vec<u64>,
     calls: Calls,
     hold: Arc<Mutex<Option<u64>>>,
     entered: Arc<AtomicBool>,
@@ -114,7 +112,7 @@ fn accounts(signed: &[bool]) -> Two {
         }
     }
     let all: Vec<u64> = ids.iter().map(|(id, _)| *id).collect();
-    Two { core, platform, a: all[0], b: all[1], ids: all, calls, hold, entered }
+    Two { core, platform, a: all[0], b: all[1], calls, hold, entered }
 }
 
 /// A pull to refresh as the app makes it: the ask, then the wait for its mail when it started.

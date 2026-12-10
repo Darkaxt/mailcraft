@@ -4,18 +4,14 @@
 //! requests, the pieces it comes in, how it ends, and what a hostile server makes of it. The reading of a
 //! mailbox list and of an email has tests of its own, beside each (`folders`, `message`).
 
-use std::cell::RefCell;
-use std::rc::Rc;
 use std::sync::atomic::AtomicBool;
 
 use mailcraft_model::FlagStatus;
 use mailcraft_model::sync::JmapKnown;
-use proptest::prelude::*;
-use serde_json::json;
 
 use super::*;
 use crate::standin::{SESSION, StandIn, TOKEN};
-use crate::{Credentials, HttpRequest, HttpResponse, block_on};
+use crate::{Credentials, block_on};
 
 const ME: &str = "ada@example.org";
 const ID: u64 = 3;
@@ -291,41 +287,4 @@ fn the_second_run_reads_the_keywords_of_what_the_engine_has_and_the_headers_of_w
     let pieces = run(&stand_in, &elsewhere);
     assert_eq!(stand_in.calls(), ["Mailbox/get", "Email/query", "Email/get", "Email/get"]);
     assert!(page_of(&pieces, &ids.inbox).messages.iter().all(|m| !m.subject.is_empty()));
-}
-
-/// What a scripted server answers to one request.
-type Reply = Result<HttpResponse, TransportError>;
-
-/// A server that answers as a function says, and keeps what it was sent.
-#[derive(Clone)]
-struct Fake {
-    answer: Rc<dyn Fn(&HttpRequest) -> Reply>,
-    sent: Rc<RefCell<Vec<HttpRequest>>>,
-}
-
-impl Fake {
-    fn new(answer: impl Fn(&HttpRequest) -> Reply + 'static) -> Fake {
-        Fake { answer: Rc::new(answer), sent: Rc::default() }
-    }
-}
-
-impl HttpExchange for Fake {
-    async fn exchange(&self, req: &HttpRequest) -> Reply {
-        self.sent.borrow_mut().push(req.clone());
-        (self.answer)(req)
-    }
-}
-/// The emails `ids`, whole, in `M1`.
-fn emails(ids: &[&str]) -> Value {
-    let list: Vec<Value> = ids
-        .iter()
-        .map(|id| {
-            json!({
-                "id": id, "blobId": format!("B{id}"), "keywords": {"$seen": true}, "mailboxIds": {"M1": true}, "size": 100,
-                "receivedAt": "2026-10-15T07:30:00Z", "hasAttachment": false, "preview": format!("About {id}"),
-                "headers": [{"name": "Subject", "value": format!(" Subject of {id}")}, {"name": "From", "value": " Zoe <zoe@example.org>"}],
-            })
-        })
-        .collect();
-    json!({"accountId": "A1", "state": "1", "list": list, "notFound": []})
 }

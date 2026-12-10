@@ -9,7 +9,6 @@ use std::rc::Rc;
 use std::sync::atomic::AtomicBool;
 
 use mailcraft_model::sync::{JmapChange, JmapChangeDone, JmapOutcome, SendDone};
-use proptest::prelude::*;
 use serde_json::json;
 
 use super::changes::set_arguments;
@@ -86,7 +85,6 @@ pub(super) fn json_reply(status: u16, body: &Value) -> Reply {
 /// What a scripted server says to one method call.
 pub(super) enum Answer {
     Is(Value),
-    Error(&'static str, String),
     Missing,
 }
 
@@ -121,7 +119,6 @@ pub(super) fn api_reply(req: &HttpRequest, f: impl Fn(&str, &Value) -> Answer) -
         let (name, id) = (call[0].as_str().unwrap_or_default(), call[2].clone());
         match f(name, &call[1]) {
             Answer::Is(value) => responses.push(json!([name, value, id])),
-            Answer::Error(kind, description) => responses.push(json!(["error", {"type": kind, "description": description}, id])),
             Answer::Missing => {}
         }
     }

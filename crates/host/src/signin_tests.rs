@@ -129,37 +129,6 @@ fn a_store_that_refuses_to_forget_is_said_and_the_other_kinds_still_go() {
     assert_eq!(store.get("password:ada@lumen.example|graph"), None);
 }
 
-/// A phone whose browser sends the owner straight back: the first time with a refusal of the
-/// optional consent, the second with a code. Each address goes in through the same `SignIns`
-/// slot the app's link handler uses.
-struct Bouncing {
-    signins: Arc<SignIns>,
-    opened: Mutex<usize>,
-    gave_up: Arc<std::sync::atomic::AtomicBool>,
-}
-
-impl Platform for Bouncing {
-    fn redirect(&self) -> Redirect {
-        Redirect::CustomScheme("work.mailcraft.android".to_string())
-    }
-
-    fn open_sign_in_page(&self, url: &str) -> Result<(), PlatformError> {
-        let state = url.split(['?', '&']).find_map(|f| f.strip_prefix("state=")).unwrap_or_default().to_string();
-        let n = {
-            let mut opened = self.opened.lock().unwrap_or_else(PoisonError::into_inner);
-            *opened += 1;
-            *opened
-        };
-        let tail = if n == 1 { "error=invalid_scope".to_string() } else { "code=second-code".to_string() };
-        let taken = self.signins.deliver(format!("work.mailcraft.android://oauth2redirect?{tail}&state={state}"));
-        if !taken {
-            // (Nobody waits for this address: the sign-in would sit out its five minutes.)
-            self.gave_up.store(true, std::sync::atomic::Ordering::Release);
-        }
-        Ok(())
-    }
-}
-
 /// A token endpoint on this machine that answers one request with tokens, after `meanwhile`;
 /// gives its port and, joined, the request it was sent.
 // (A helper, not a test: clippy counts only test functions as tests.)

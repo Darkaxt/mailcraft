@@ -126,20 +126,6 @@ fn a_message_moved_to_trash_is_not_the_deleted_one() {
     assert!(all.pages.iter().any(|p| p.messages.iter().any(|m| m.server.id == trashed.to_string() && m.server.folder == "3")));
 }
 
-struct Edited {
-    server: StandIn,
-    edit: Box<dyn Fn(&mut serde_json::Value)>,
-}
-
-impl crate::http::HttpExchange for Edited {
-    async fn exchange(&self, request: &crate::http::HttpRequest) -> Result<crate::http::HttpResponse, crate::http::TransportError> {
-        let response = self.server.exchange(request).await?;
-        let mut body: serde_json::Value = serde_json::from_slice(response.body()).unwrap();
-        (self.edit)(&mut body);
-        Ok(crate::http::HttpResponse::new(response.status(), body.to_string().into_bytes()))
-    }
-}
-
 #[test]
 fn the_token_goes_in_the_header_or_a_cookie_and_never_in_an_address() {
     let token = Secret::new(TOKEN);
@@ -162,93 +148,4 @@ fn the_token_goes_in_the_header_or_a_cookie_and_never_in_an_address() {
     assert_eq!(sent.pointer("/Body/AuthRequest/account/_content").and_then(serde_json::Value::as_str), Some("adaX: y"));
     assert!(crate::auth::request("http://zimbra.example.org", "ada", &Secret::new(PASSWORD)).is_err());
     assert!(crate::fetch::request(URL, &token, "1&zauthtoken=x").is_err());
-}
-
-/// A server whose answer of one operation is replaced before it is read: `operation` names the
-/// SOAP answer (`SearchResponse`, `SyncResponse`, `GetFolderResponse`); for the folder listing the
-/// first folder's children take the replacement, for the others the `m` list.
-struct Altered {
-    server: StandIn,
-    operation: &'static str,
-    replacement: serde_json::Value,
-}
-
-impl crate::http::HttpExchange for Altered {
-    async fn exchange(&self, request: &crate::http::HttpRequest) -> Result<crate::http::HttpResponse, crate::http::TransportError> {
-        let response = self.server.exchange(request).await?;
-        let mut body: serde_json::Value = serde_json::from_slice(response.body()).unwrap_or_default();
-        if let Some(answer) = body.pointer_mut(&format!("/Body/{}", self.operation)) {
-            if self.operation == "GetFolderResponse" {
-                answer["folder"][0]["folder"] = self.replacement.clone();
-            } else {
-                answer["m"] = self.replacement.clone();
-            }
-        }
-        Ok(crate::http::HttpResponse::new(response.status(), body.to_string().into_bytes()))
-    }
-}
-
-#[derive(Clone, Copy)]
-enum InjectedFailure {
-    Unreadable,
-    Fault(&'static str),
-    Busy,
-    Transport(crate::http::TransportError),
-}
-
-impl InjectedFailure {
-    fn error(self) -> crate::Error {
-        match self {
-            Self::Unreadable => crate::Error::Unreadable,
-            Self::Fault(code) => crate::error::from_code(code),
-            Self::Busy => crate::Error::Busy(120),
-            Self::Transport(error) => crate::Error::Transport(error),
-        }
-    }
-}
-
-struct FailsAt {
-    server: StandIn,
-    operation: &'static str,
-    failure: InjectedFailure,
-}
-
-impl crate::http::HttpExchange for FailsAt {
-    async fn exchange(&self, request: &crate::http::HttpRequest) -> Result<crate::http::HttpResponse, crate::http::TransportError> {
-        let body: serde_json::Value = serde_json::from_slice(request.body()).unwrap_or_default();
-        let asks = |operation| body.get("Body").and_then(serde_json::Value::as_object).is_some_and(|b| b.contains_key(operation));
-        if self.operation == "GetMsgRequest" && asks("SearchRequest") {
-            return Ok(crate::http::HttpResponse::new(200, br#"{"Body":{"SearchResponse":{"m":[]}}}"#.to_vec()));
-        }
-        if asks(self.operation) || (self.operation == "MIME" && request.method() == crate::http::Method::Get) {
-            return match self.failure {
-                InjectedFailure::Unreadable => Ok(crate::http::HttpResponse::new(200, b"synthetic-private-marker".to_vec())),
-                InjectedFailure::Fault(code) => {
-                    let fault = serde_json::json!({"Body":{"Fault":{"Reason":{"Text":"synthetic-private-marker"},"Detail":{"Error":{"Code":code}}}}});
-                    let status = if request.method() == crate::http::Method::Get { 401 } else { 500 };
-                    Ok(crate::http::HttpResponse::new(status, fault.to_string().into_bytes()))
-                }
-                InjectedFailure::Busy => Ok(crate::http::HttpResponse::new(503, Vec::new()).with_field("Retry-After", "120")),
-                InjectedFailure::Transport(error) => Err(error),
-            };
-        }
-        self.server.exchange(request).await
-    }
-}
-
-struct DeltaPatch {
-    server: StandIn,
-    more: bool,
-}
-
-impl crate::http::HttpExchange for DeltaPatch {
-    async fn exchange(&self, request: &crate::http::HttpRequest) -> Result<crate::http::HttpResponse, crate::http::TransportError> {
-        let response = self.server.exchange(request).await?;
-        let mut body: serde_json::Value = serde_json::from_slice(response.body()).unwrap();
-        if let Some(answer) = body.pointer_mut("/Body/SyncResponse") {
-            answer["token"] = serde_json::json!("42");
-            answer["more"] = serde_json::json!(self.more);
-        }
-        Ok(crate::http::HttpResponse::new(response.status(), body.to_string().into_bytes()))
-    }
 }

@@ -125,11 +125,6 @@ pub(crate) fn key_for_name(app: &MailApp, name: &str) -> Option<String> {
     Some(format!("{}|signature|{}", mailbox.display(), signature.name.to_ascii_lowercase()))
 }
 
-#[cfg(test)]
-pub(crate) fn setting(app: &MailApp, account: mailcraft_model::Id) -> Setting {
-    app.session.mailbox.account(account).map(|a| setting_for_name(app, &a.signature)).unwrap_or_default()
-}
-
 pub(crate) fn setting_for_name(app: &MailApp, name: &str) -> Setting {
     if cfg!(target_arch = "wasm32") {
         return Setting::default();

@@ -5,7 +5,6 @@
 
 use mailcraft_charset::base64::STANDARD;
 use mailcraft_model::{Contact, ContactKey, KeyKind};
-use proptest::prelude::*;
 
 use crate::{parse, write};
 

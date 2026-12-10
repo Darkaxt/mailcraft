@@ -14,7 +14,7 @@ use mailcraft_model::remote::{EventsDownload, RemoteEvent};
 use mailcraft_model::remote_tasks::{RemoteTask, RemoteTaskList, TasksDownload};
 use serde_json::json;
 
-use crate::fake_tests::{FakePlatform, block_on};
+use crate::fake_tests::block_on;
 use crate::jobs::Runners;
 use crate::sync_tests::{drain, signed_in, stand_in};
 use crate::{Core, Event, NetworkKind};

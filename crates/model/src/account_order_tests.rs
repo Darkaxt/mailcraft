@@ -3,8 +3,6 @@
 //! The order the owner puts their accounts in (#702): kept apart from the accounts, followed by
 //! the folder pane's list, and never the default account's say.
 
-use serde_json::json;
-
 use crate::*;
 
 /// Four accounts of the owner's own, A to D in the order they were added, and a shared mailbox

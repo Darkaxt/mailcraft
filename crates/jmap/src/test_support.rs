@@ -46,10 +46,6 @@ impl FakeExchange {
         Self { answers: Mutex::new(answers.into()), sent: Mutex::new(Vec::new()), capping: false }
     }
 
-    pub(crate) fn capping(answers: Vec<Result<HttpResponse, TransportError>>) -> Self {
-        Self { capping: true, ..Self::new(answers) }
-    }
-
     pub(crate) fn sent(&self) -> Vec<HttpRequest> {
         self.sent.lock().unwrap().clone()
     }

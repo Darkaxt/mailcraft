@@ -11,7 +11,7 @@ use mailcraft_model::{Account, AccountKind, Address, FlagStatus, FolderKind, Id,
 use mailcraft_proto::ProtoError;
 
 use crate::fake::{Fake, FakeImap, FakeMailbox, FakeMessage, FakeSmtp, ImapWorld, SmtpWorld};
-use crate::sync::{Host, Limits, sync_as};
+use crate::sync::{Host, Limits, sync_as, sync_within};
 use crate::transport::Patience;
 use crate::{NetError, send, sync, test_account};
 

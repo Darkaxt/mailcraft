@@ -10,7 +10,6 @@ use serde_json::json;
 
 use super::graph_mail::{apply_graph_mail, graph_mail_request};
 use super::graph_up::tests::{NOW, setup as graph_setup};
-use super::snooze;
 use crate::{Clock, Session};
 
 fn at(s: &mut Session, now: i64) {

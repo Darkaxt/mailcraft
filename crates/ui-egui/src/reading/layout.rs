@@ -797,13 +797,6 @@ fn text_job(
 }
 
 /// The spans cut into pieces of about [`PIECE_CHARS`] characters, at white space where there is
-/// some. A line break or a space a piece ends at is dropped: the next piece starts a new line anyway.
-#[cfg(test)]
-pub fn pieces(spans: &[Span]) -> Vec<Vec<Span>> {
-    cut(spans).into_iter().map(|(piece, _)| piece).collect()
-}
-
-/// The spans cut into pieces of about [`PIECE_CHARS`] characters, at white space where there is
 /// some, each with the white space that was dropped in front of it, for a copy to put back.
 pub fn cut(spans: &[Span]) -> Vec<(Vec<Span>, Glue)> {
     let total: usize = spans.iter().map(|s| s.text.len()).sum();

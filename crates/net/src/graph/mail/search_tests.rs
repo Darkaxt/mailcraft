@@ -8,7 +8,6 @@ use std::time::Duration;
 
 use mailcraft_model::sync::{GraphSearchRequest, GraphSearchResult, SharedRefusal};
 use proptest::prelude::*;
-use serde_json::json;
 
 use super::search::{search_messages_with, search_value};
 use crate::fake::FakeHttp;

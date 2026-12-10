@@ -3,7 +3,7 @@
 //! Report a Problem: what goes into GitHub's address (and what never does), the file of
 //! diagnostics, and the window.
 
-use egui_kittest::kittest::{NodeT as _, Queryable as _};
+use egui_kittest::kittest::Queryable as _;
 use mailcraft_engine::Session;
 
 use super::*;
