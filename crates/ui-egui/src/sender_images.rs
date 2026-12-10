@@ -316,17 +316,20 @@ fn luma(p: [u8; 4]) -> u32 {
     (2126 * u32::from(p[0]) + 7152 * u32::from(p[1]) + 722 * u32::from(p[2])) / 10_000
 }
 
-/// The shade of a site's icon: [`Shade::Dark`] when nine tenths of what it draws is dark,
-/// [`Shade::Light`] when nine tenths is light, else [`Shade::Mixed`].
+/// The shade of a site's icon: [`Shade::Dark`] when nine tenths of what it draws is dark (no
+/// channel bright: a vivid red is dark by luma yet reads on a dark pane), [`Shade::Light`] when
+/// nine tenths is light (no channel dim), else [`Shade::Mixed`].
 pub(crate) fn shade(image: &egui::ColorImage) -> Shade {
-    let ink: Vec<u32> = image.pixels.iter().map(|c| c.to_srgba_unmultiplied()).filter(|p| p[3] >= 128).map(luma).collect();
+    let ink: Vec<[u8; 4]> = image.pixels.iter().map(|c| c.to_srgba_unmultiplied()).filter(|p| p[3] >= 128).collect();
     let n = ink.len();
     if n == 0 {
         return Shade::Mixed;
     }
-    if ink.iter().filter(|&&l| l <= 80).count() * 10 >= n * 9 {
+    let dark = |p: &&[u8; 4]| luma(**p) <= 80 && p[0].max(p[1]).max(p[2]) <= 100;
+    let light = |p: &&[u8; 4]| luma(**p) >= 200 && p[0].min(p[1]).min(p[2]) >= 170;
+    if ink.iter().filter(dark).count() * 10 >= n * 9 {
         Shade::Dark
-    } else if ink.iter().filter(|&&l| l >= 200).count() * 10 >= n * 9 {
+    } else if ink.iter().filter(light).count() * 10 >= n * 9 {
         Shade::Light
     } else {
         Shade::Mixed
