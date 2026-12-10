@@ -30,8 +30,6 @@ const NOW: i64 = 1_791_993_600;
 pub(crate) enum Mode {
     Basic,
     Ntlm,
-    /// Offers Negotiate and nothing else.
-    Kerberos,
 }
 
 /// What the server does to a connection, to see what the program does about it.
@@ -159,15 +157,10 @@ fn connection(
         let offered: Vec<String> = match mode {
             Mode::Basic => vec!["Basic realm=\"exchange\"".into()],
             Mode::Ntlm => vec!["Negotiate".into(), "NTLM".into()],
-            Mode::Kerberos => vec!["Negotiate".into()],
         };
         let mut proceed = mode == Mode::Basic;
         match mode {
             Mode::Basic => {}
-            Mode::Kerberos => {
-                write_answer(&mut stream, 401, &offered, b"", true)?;
-                continue;
-            }
             Mode::Ntlm => {
                 if let Some(token) = authorization.strip_prefix("NTLM ").filter(|_| !signed_in) {
                     if challenge.is_empty() {

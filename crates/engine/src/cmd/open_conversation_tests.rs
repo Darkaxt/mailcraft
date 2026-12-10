@@ -52,21 +52,6 @@ fn under(s: &mut Session, head: Id) -> Vec<(Id, u16)> {
     s.rows().iter().filter(|r| r.under == Some(head)).map(|r| (r.id, r.copy)).collect()
 }
 
-/// The messages of the rows drawn selected, a closed conversation's row standing for its
-/// messages, which are what Delete and Move take; sorted.
-fn drawn(s: &mut Session) -> Vec<Id> {
-    let rows = s.rows();
-    let drawn = s.drawn(&rows);
-    let mut ids: Vec<Id> =
-        rows.iter().filter(|r| drawn.shows(r)).flat_map(|r| if r.under.is_none() && !r.open { r.members.clone() } else { vec![r.id] }).collect();
-    ids.sort_unstable();
-    ids.dedup();
-    let mut acting = s.acting_on();
-    acting.sort_unstable();
-    assert_eq!(ids, acting, "what is drawn selected is what Delete takes");
-    ids
-}
-
 #[test]
 fn a_conversation_row_counts_its_reply_in_sent_items_as_the_reading_pane_does() {
     let (mut s, newer, older, reply) = release_checklist();

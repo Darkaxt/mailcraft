@@ -5,7 +5,6 @@
 
 use mailcraft_i18n::Lang;
 use mailcraft_time::{Date, DateTime};
-use serde_json::Value;
 
 use super::writing_tools::{DATE_TIME_FORMATS, date_time_choices, date_time_text};
 use crate::{Session, sample};
@@ -45,8 +44,4 @@ fn the_date_is_in_the_interface_language_and_its_clock() {
     assert_eq!(date_time_text(&s, "time", s.now()).unwrap(), "16:05");
     // ISO is the same in every language.
     assert_eq!(date_time_text(&s, "iso", s.now()).unwrap(), "2026-10-14");
-}
-
-fn issue<'a>(r: &'a Value, word: &str) -> &'a Value {
-    r["issues"].as_array().unwrap().iter().find(|issue| issue["word"] == word).unwrap_or_else(|| panic!("no {word} in {r}"))
 }

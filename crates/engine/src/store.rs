@@ -1652,11 +1652,6 @@ pub fn remove_unwritten(path: &Path) -> usize {
     removed
 }
 
-#[cfg(test)]
-pub(crate) fn end_session_for_test(path: &Path) {
-    lock(&shared(path).ahead).clear();
-}
-
 /// Which of the 256 folders of two digits are folders of their own (not links to somewhere
 /// else), each looked at once however many files are read from it; and whether the content
 /// folder is whole ([`Folders::whole`]), looked at once too.
@@ -4978,11 +4973,6 @@ fn forget_with_cap(path: &Path, rev: u64, refs: impl IntoIterator<Item = Content
         }
     }
     left_over
-}
-
-#[cfg(test)]
-pub(crate) fn forget_with_cap_for_test(path: &Path, rev: u64, refs: Vec<ContentRef>, cap: usize) -> usize {
-    forget_with_cap(path, rev, refs, cap)
 }
 
 /// The mailbox at `path` was saved as it was in state `rev`: the content let go of up to then

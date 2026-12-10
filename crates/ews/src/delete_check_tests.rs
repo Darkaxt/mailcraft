@@ -113,25 +113,3 @@ fn a_check_that_fails_deletes_nothing() {
     assert!(standin.state().deletes.is_empty());
     assert!(still_there(&standin, &top));
 }
-
-/// A server that can't be reached.
-struct Away;
-
-impl HttpExchange for Away {
-    fn exchange(&self, _: &HttpRequest) -> impl Future<Output = Result<HttpResponse, TransportError>> {
-        std::future::ready(Err(TransportError::Unreachable))
-    }
-}
-
-/// A server whose answer to a page of more than one change is too heavy to read (#964's kind).
-struct Heavy<'a>(&'a StandIn);
-
-impl HttpExchange for Heavy<'_> {
-    fn exchange(&self, request: &HttpRequest) -> impl Future<Output = Result<HttpResponse, TransportError>> {
-        let body = String::from_utf8_lossy(request.body());
-        if body.contains("SyncFolderItems") && !body.contains("<m:MaxChangesReturned>1</m:MaxChangesReturned>") {
-            return std::future::ready(Err(TransportError::BodyTooLarge));
-        }
-        std::future::ready(block_on(self.0.exchange(request)).unwrap())
-    }
-}

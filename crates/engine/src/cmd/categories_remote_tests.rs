@@ -308,10 +308,6 @@ fn a_rename_deletes_the_old_name_only_once_the_server_has_the_new_one() {
     assert!(changes(&mut s, a).is_empty());
 }
 
-fn outcome(kind: CategoryChangeKind, name: &str, color: Rgb, result: CategoryResult) -> CategoryOutcome {
-    CategoryOutcome { kind, name: name.into(), color, result, error: String::new(), found: false }
-}
-
 /// A Microsoft account whose list came across with "Old local", kept on this computer only.
 fn rig_with_local() -> (Session, Id) {
     let mut s = Session::at(Mailbox::with_local_account("", ""), NOW, 0);

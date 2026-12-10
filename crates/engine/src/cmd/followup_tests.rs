@@ -15,9 +15,6 @@ const DAY: i64 = 86_400;
 
 struct World {
     s: Session,
-    account: Id,
-    inbox: Id,
-    sent: Id,
     /// A message received.
     got: Id,
     /// A message the owner sent to bob@ and carol@.
@@ -60,7 +57,7 @@ fn world() -> World {
             ..Default::default()
         })
         .unwrap();
-    World { s, account, inbox, sent, got, mine }
+    World { s, got, mine }
 }
 
 impl World {

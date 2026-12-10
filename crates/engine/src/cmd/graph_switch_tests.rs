@@ -23,16 +23,9 @@ fn scratch(name: &str) -> std::path::PathBuf {
 struct Ids {
     account: Id,
     local: Id,
-    inbox: Id,
-    drafts: Id,
-    projects: Id,
     old: Id,
-    notes: Id,
     on_server: Id,
     server_draft: Id,
-    unsent: Id,
-    loose: Id,
-    in_notes: Id,
     local_message: Id,
 }
 
@@ -82,12 +75,12 @@ fn mailbox() -> (Session, Ids) {
     let flagged = Some(RemoteFlags { uid: 5, flagged: true, ..Default::default() });
     let on_server = mb.add_message(Message { flag: FlagStatus::Flagged, synced: flagged, ..message(inbox, "Quarterly figures", 5) }).unwrap();
     let server_draft = mb.add_message(Message { draft: true, ..message(drafts, "Written elsewhere", 7) }).unwrap();
-    let unsent = mb.add_message(Message { draft: true, ..message(drafts, "Not sent yet", 0) }).unwrap();
-    let loose = mb.add_message(message(inbox, "Brought in by hand", 0)).unwrap();
-    let in_notes = mb.add_message(message(notes, "A note", 0)).unwrap();
+    mb.add_message(Message { draft: true, ..message(drafts, "Not sent yet", 0) }).unwrap();
+    mb.add_message(message(inbox, "Brought in by hand", 0)).unwrap();
+    mb.add_message(message(notes, "A note", 0)).unwrap();
     let mut s = Session::at(mb, 1_800_000_000, 0);
     s.view.folder = projects;
-    (s, Ids { account, local, inbox, drafts, projects, old, notes, on_server, server_draft, unsent, loose, in_notes, local_message })
+    (s, Ids { account, local, old, on_server, server_draft, local_message })
 }
 
 fn answer(s: &mut Session, account: Id, answer: &str) -> Result<Value, CmdError> {

@@ -3,32 +3,12 @@
 //! Exchange server accounts, the skeleton (#252, E1): what the commands refuse, and a mailbox that
 //! holds one opening.
 
-use std::path::PathBuf;
-
 use mailcraft_model::{AccountKind, EwsServer, FolderKind, Id};
 use serde_json::{Value, json};
 
 use crate::Session;
 
 const URL: &str = "https://exchange.example.org/EWS/Exchange.asmx";
-
-/// A folder of its own under the system's temporary one, removed when the test is over.
-struct Temp(PathBuf);
-
-impl Temp {
-    fn new(name: &str) -> Temp {
-        let dir = std::env::temp_dir().join(format!("mailcraft-ews-{}-{name}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        Temp(dir)
-    }
-}
-
-impl Drop for Temp {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
 
 fn exchange(email: &str) -> Value {
     json!({"email": email, "kind": "exchange", "ews": {"url": URL, "username": "CORP\\ada"}})

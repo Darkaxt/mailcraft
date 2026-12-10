@@ -19,13 +19,17 @@ use x509_cert::ext::pkix::{ExtendedKeyUsage, KeyUsage, KeyUsages, SubjectAltName
 use x509_cert::name::Name;
 use x509_cert::spki::{AlgorithmIdentifierOwned, SubjectPublicKeyInfoOwned};
 
+use super::certificate::hex;
+use super::encoding::digest_info;
 use super::{
-    HeldCertificate, KeyHolderError, KeyKind, MAX_CERTIFICATE_LEN, MIN_RSA_BITS, Pin, SignatureScheme, TokenRef, UnwrappedKey, check_for_decrypting,
-    check_for_signing, usable,
+    DigestAlgorithm, HeldCertificate, KeyHolderError, KeyKind, MAX_CERTIFICATE_LEN, MIN_RSA_BITS, Pin, RsaPadding, SignatureScheme, TokenRef,
+    UnwrappedKey, check_for_decrypting, check_for_signing, now, usable,
 };
 
 const RSA: &str = "1.2.840.113549.1.1.1";
+#[cfg(any(target_os = "linux", target_os = "freebsd"))]
 const EC: &str = "1.2.840.10045.2.1";
+#[cfg(any(target_os = "linux", target_os = "freebsd"))]
 const P256: &str = "1.2.840.10045.3.1.7";
 const EMAIL_PROTECTION: &str = "1.3.6.1.5.5.7.3.4";
 const SERVER_AUTH: &str = "1.3.6.1.5.5.7.3.1";
@@ -91,12 +95,14 @@ fn rsa_key() -> SubjectPublicKeyInfoOwned {
     rsa_key_of(2048)
 }
 
+#[cfg(any(target_os = "linux", target_os = "freebsd"))]
 fn ec_point() -> Vec<u8> {
     let mut point = vec![0x04];
     point.extend([0x11; 64]);
     point
 }
 
+#[cfg(any(target_os = "linux", target_os = "freebsd"))]
 fn ec_key(curve: &str) -> SubjectPublicKeyInfoOwned {
     SubjectPublicKeyInfoOwned {
         algorithm: AlgorithmIdentifierOwned { oid: oid(EC), parameters: Some(Any::encode_from(&oid(curve)).unwrap()) },
@@ -195,6 +201,41 @@ fn a_weak_rsa_key_is_neither_listed_nor_used() {
 }
 
 #[test]
+fn expired_certificates_are_listed_marked_and_only_decrypt() {
+    let mut spec = Spec::new("CN=Ivan", rsa_key(), mail_extensions());
+    spec.validity = ("200101000000Z", "210101000000Z");
+    let expired = certificate(spec);
+    let listed = usable([expired.clone()], IN_DATE);
+    assert_eq!(listed.len(), 1);
+    let held = listed.into_iter().next().unwrap();
+    assert!(!held.in_date);
+    assert_eq!(check_for_signing(&held, SignatureScheme::RsaPkcs1v15), Err(KeyHolderError::NotAllowed("it is expired or not valid yet")));
+    assert_eq!(check_for_decrypting(&held), Ok(()));
+
+    let mut spec = Spec::new("CN=Ivan", rsa_key(), mail_extensions());
+    spec.validity = ("400101000000Z", "410101000000Z");
+    let early = read(certificate(spec));
+    assert!(!early.in_date);
+    assert!(check_for_signing(&early, SignatureScheme::RsaPss).is_err());
+
+    // A clock that can't say signs nothing.
+    assert!(!HeldCertificate::read(alice_rsa(), None).unwrap().in_date);
+    assert!(now().is_some());
+
+    // Not for mail: refused at use as at listing, whatever the dates.
+    let web = read(certificate(Spec::new("CN=www.example.org", rsa_key(), vec![eku(&[SERVER_AUTH])])));
+    assert_eq!(check_for_signing(&web, SignatureScheme::RsaPkcs1v15), Err(KeyHolderError::NotAllowed("not a certificate for mail")));
+    assert_eq!(check_for_decrypting(&web), Err(KeyHolderError::NotAllowed("not a certificate for mail")));
+
+    // Usage and scheme.
+    let sign_only = read(certificate(Spec::new("CN=Dan", rsa_key(), vec![key_usage(KeyUsages::DigitalSignature.into())])));
+    assert!(matches!(check_for_decrypting(&sign_only), Err(KeyHolderError::NotAllowed(_))));
+    assert!(matches!(check_for_signing(&sign_only, SignatureScheme::Ecdsa), Err(KeyHolderError::Unsupported(_))));
+    let unwrap_only = read(certificate(Spec::new("CN=Dan", rsa_key(), vec![key_usage(KeyUsages::KeyEncipherment.into())])));
+    assert!(matches!(check_for_signing(&unwrap_only, SignatureScheme::RsaPkcs1v15), Err(KeyHolderError::NotAllowed(_))));
+}
+
+#[test]
 fn hostile_certificates_never_panic() {
     let der = alice_rsa();
     // Every truncation, and every byte flipped in turn.
@@ -211,6 +252,35 @@ fn hostile_certificates_never_panic() {
         }
     }
     let _ = usable([Vec::new(), vec![0x30], vec![0x30, 0x84, 0xff, 0xff, 0xff, 0xff]], IN_DATE);
+}
+#[test]
+fn digest_info_is_rfc_8017s() {
+    let digest = [0xab; 32];
+    let info = digest_info(DigestAlgorithm::Sha256, &digest).unwrap();
+    assert_eq!(hex(info.get(..19).unwrap()), "3031300d060960864801650304020105000420");
+    assert_eq!(info.get(19..), Some(&digest[..]));
+    assert_eq!(hex(digest_info(DigestAlgorithm::Sha384, &[0; 48]).unwrap().get(..19).unwrap()), "3041300d060960864801650304020205000430");
+    assert_eq!(hex(digest_info(DigestAlgorithm::Sha512, &[0; 64]).unwrap().get(..19).unwrap()), "3051300d060960864801650304020305000440");
+    assert!(digest_info(DigestAlgorithm::Sha256, &[0; 48]).is_err());
+    assert_eq!(digest_info(DigestAlgorithm::Sha512, &[0; 64]).unwrap().len(), 83);
+}
+
+#[test]
+fn digests_must_be_their_hashs_length() {
+    assert!(DigestAlgorithm::Sha256.check(&[0; 32]).is_ok());
+    assert!(DigestAlgorithm::Sha256.check(&[0; 20]).is_err());
+    assert!(DigestAlgorithm::Sha384.check(&[0; 48]).is_ok());
+    assert!(DigestAlgorithm::Sha512.check(&[]).is_err());
+}
+
+#[test]
+fn schemes_fit_their_keys() {
+    let rsa = KeyKind::Rsa { bits: 2048 };
+    assert!(SignatureScheme::RsaPkcs1v15.fits(rsa) && SignatureScheme::RsaPss.fits(rsa) && !SignatureScheme::Ecdsa.fits(rsa));
+    assert!(SignatureScheme::Ecdsa.fits(KeyKind::EcP256) && SignatureScheme::Ecdsa.fits(KeyKind::EcP384));
+    assert!(!SignatureScheme::RsaPss.fits(KeyKind::EcP256) && !SignatureScheme::Ecdsa.fits(KeyKind::Other));
+    assert_ne!(RsaPadding::Pkcs1v15, RsaPadding::OaepSha256);
+    assert_ne!(RsaPadding::OaepSha1, RsaPadding::OaepSha256);
 }
 
 fn example_token() -> TokenRef {

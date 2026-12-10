@@ -163,15 +163,3 @@ fn a_shared_mailbox_closed_wipes_its_content_too() {
 
     assert_eq!(blobs(&path), 0);
 }
-
-fn titles(s: &Session) -> Vec<String> {
-    let mut titles: Vec<String> = s.mailbox.events.values().map(|e| e.title.clone()).collect();
-    titles.sort();
-    titles
-}
-
-fn people(s: &Session) -> Vec<String> {
-    let mut people: Vec<String> = s.mailbox.contacts.values().map(|c| c.display_name.clone()).collect();
-    people.sort();
-    people
-}

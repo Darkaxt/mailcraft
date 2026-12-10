@@ -3107,13 +3107,7 @@ fn tally(rows: &mut HashMap<String, Tally>, full: &mut bool, a: &Address, date: 
     }
 }
 
-impl SendCounts {
-    /// How many addresses are counted.
-    #[cfg(test)]
-    pub(crate) fn len(&self) -> usize {
-        self.by_address.len()
-    }
-}
+impl SendCounts {}
 
 /// Each valid address a message was sent to, lower-cased, once however often it is named (To and
 /// Cc, another spelling).

@@ -225,13 +225,6 @@ pub(crate) fn dead_links(cache: &ThreadsCache, clear: bool) -> usize {
     kept.seen.iter_mut().flat_map(|c| c.messages.iter_mut()).map(|seen| crate::memory::shell(&mut seen.message, clear)).sum()
 }
 
-/// The messages `same`, all of one [`Topic`] and in order of id, put by their topic itself (of
-/// which there is one, unless two topics share the hash), each in order of id.
-#[cfg(test)]
-pub(crate) fn by_topic<'a>(same: Vec<(&'a Message, String)>, into: &mut Vec<Vec<&'a Message>>) {
-    by_topic_of(same, false, into);
-}
-
 /// The messages `same` put by their topic, as `by_topic` puts them, by the accounts
 /// [`account_of`] gives with `origins`.
 fn by_topic_of<'a>(same: Vec<(&'a Message, String)>, origins: bool, into: &mut Vec<Vec<&'a Message>>) {
@@ -581,12 +574,6 @@ impl Session {
     }
 }
 
-/// Whether the conversations of `before` are those of `after`, as [`Session::threads`] checks.
-#[cfg(test)]
-pub(crate) fn grouping_kept(before: &Mailbox, after: &Mailbox) -> bool {
-    bring_in_step(&mut kept_of(before, None, 0, false), after) == Some(false)
-}
-
 /// The conversations of `after`, worked out on `threads` threads over `before` and then brought
 /// in step with `after` (or worked out afresh over it, past [`most_changed`]).
 #[cfg(test)]
@@ -600,21 +587,6 @@ pub(crate) fn threads_on(before: &Mailbox, after: &Mailbox, threads: usize) -> A
 
 #[cfg(test)]
 impl Session {
-    /// How many messages the checks of what is kept hashed again, and whether what is kept points
-    /// at every chunk and every message as it is now (holds nothing of one that was).
-    pub(crate) fn threads_checked(&self) -> (u64, bool) {
-        let cache = self.threads_cache.lock().unwrap_or_else(PoisonError::into_inner);
-        let Some(kept) = cache.as_ref() else { return (0, false) };
-        let chunks = self.mailbox.messages.chunks();
-        let current = kept.seen.len() == chunks.len()
-            && kept.seen.iter().zip(chunks).all(|(seen, (_, chunk))| {
-                std::ptr::eq(seen.chunk.as_ptr(), Arc::as_ptr(chunk))
-                    && seen.messages.len() == chunk.len()
-                    && seen.messages.iter().zip(chunk.iter()).all(|(was, (_, now))| std::ptr::eq(was.message.as_ptr(), Arc::as_ptr(now)))
-            });
-        (kept.rehashed, current)
-    }
-
     /// How many times the conversations were worked out over every message (#1897).
     pub(crate) fn threads_built(&self) -> u64 {
         self.threads_cache.lock().unwrap_or_else(PoisonError::into_inner).as_ref().map_or(0, |kept| kept.built)

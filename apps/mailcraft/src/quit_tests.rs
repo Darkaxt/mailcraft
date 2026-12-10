@@ -84,6 +84,16 @@ fn the_question_answered_closes_and_then_quits() {
     assert!(commands.contains(&ViewportCommand::CancelClose), "eframe must not close the window as well");
 }
 
+#[test]
+fn the_menus_quit_asks_the_window_to_close() {
+    let ctx = Context::default();
+    let mut handled = (false, true);
+    let out = ctx.run_logic(&RawInput::default(), |ctx| handled = (on_menu_event(ctx, QUIT_MENU_ID), on_menu_event(ctx, "other")));
+    assert_eq!(handled, (true, false));
+    let commands = out.viewport_commands.get(&ViewportId::ROOT).cloned().unwrap_or_default();
+    assert_eq!(commands.iter().filter(|c| **c == ViewportCommand::Close).count(), 1);
+}
+
 fn tray_frame(ctx: &Context, app: &mut MailApp, close: bool, available: bool) -> (bool, Vec<ViewportCommand>) {
     app.ui.close_to_tray_notice_seen = true;
     let mut input = RawInput::default();

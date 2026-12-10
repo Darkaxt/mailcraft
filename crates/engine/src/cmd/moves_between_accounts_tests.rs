@@ -619,10 +619,6 @@ fn a_message_refused_after_leaving_an_outbox_comes_back_held_and_isnt_sent() {
     assert!(sync_request(&s, a).unwrap().outbox.is_empty(), "it would go to everybody it names");
 }
 
-fn marker(s: &Session, id: Id) -> String {
-    s.mailbox.message(id).unwrap().placed.clone()
-}
-
 /// Delete `folder` for good: into Deleted Items first when it isn't there yet. An IMAP account's
 /// folder goes at once and its mail into Deleted Items (v0.12.14): that mail is deleted for good
 /// from there.
@@ -903,12 +899,4 @@ fn a_rule_files_new_microsoft_mail_into_gmail_once_it_has_come_down_whole() {
     assert_eq!(at(&s, rota), (a, gmail, 40));
     let changes = graph_mail_request(&s, ms).unwrap().messages;
     assert!(changes.iter().any(|c| matches!(c, MessageChange::MovedOut { message, id, .. } if *message == rota && id == "R1")), "{changes:?}");
-}
-
-/// A message of the Microsoft account `ms`, whole here, that its server has as `id` in its Inbox.
-fn receipt(s: &mut Session, ms: Id, id: &str) -> Id {
-    let folder = s.mailbox.folder_of_kind(ms, FolderKind::Inbox).unwrap();
-    let server = ServerMessage { id: id.into(), folder: "in".into(), ..Default::default() };
-    let body = Body { text: "Paid.".into(), html: None };
-    s.mailbox.add_message(Message { folder, subject: "Receipt".into(), body, server: Some(server), ..Default::default() }).unwrap()
 }

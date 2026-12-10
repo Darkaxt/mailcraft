@@ -1780,12 +1780,6 @@ impl Sheet {
         self.keep = true;
     }
 
-    /// How many answers are kept, for the tests.
-    #[cfg(test)]
-    pub fn kept(&self) -> usize {
-        self.kept.len()
-    }
-
     /// Whether a colour or a background the rules `found` (by specificity and order) give is the
     /// one of a rule for dark windows: the declaration that wins for the property is from one
     /// (`!important` over the rest, then the last).

@@ -83,12 +83,6 @@ impl<'a> Look<'a> {
         self.sheet.as_ref().is_some_and(|s| s.dark_design)
     }
 
-    /// How many answers of the sheet are kept.
-    #[cfg(test)]
-    pub fn kept(&self) -> usize {
-        self.sheet.as_ref().map_or(0, Sheet::kept)
-    }
-
     /// Whether the holder holds nothing but boxes and white space.
     pub fn only_boxes(&mut self, holder: &Holder) -> bool {
         if let Some(verdict) = self.verdicts.get(&holder.id) {

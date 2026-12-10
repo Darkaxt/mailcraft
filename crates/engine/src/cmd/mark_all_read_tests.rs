@@ -15,7 +15,6 @@ const NOW: i64 = 1_791_993_600;
 /// of the owner's own.
 struct Setup {
     s: Session,
-    inbox: Id,
     other: Id,
     here: Id,
     there: Id,
@@ -29,7 +28,7 @@ fn setup() -> Setup {
     let other = s.mailbox.add_folder(account, None, "Later").unwrap();
     let here = s.mailbox.add_message(Message { folder: inbox, account, subject: "Here".into(), ..Default::default() }).unwrap();
     let there = s.mailbox.add_message(Message { folder: other, account, subject: "There".into(), ..Default::default() }).unwrap();
-    Setup { s, inbox, other, here, there }
+    Setup { s, other, here, there }
 }
 
 #[test]

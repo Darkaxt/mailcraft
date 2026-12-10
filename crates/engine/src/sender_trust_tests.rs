@@ -26,9 +26,6 @@ const ARC_PASS: &str = "i=1; mx.lumen.example; dmarc=pass header.from=bank.examp
 
 struct World {
     s: Session,
-    imap: Id,
-    microsoft: Id,
-    kept: Id,
 }
 
 /// A local account, Avery's IMAP account at Lumen (its Inbox and Junk E-mail on the server,
@@ -36,7 +33,7 @@ struct World {
 /// the bank's address among its Safe Senders, and Ada's Microsoft account at Lumen.
 fn world(delivered: Vec<Message>, junk: Vec<Message>) -> World {
     let mut s = Session::empty();
-    let local = s.run("account.add", &json!({"email": "local@example.org"})).unwrap()["id"].as_u64().unwrap();
+    s.run("account.add", &json!({"email": "local@example.org"})).unwrap();
     let servers = json!({"email": "avery@lumen.example", "incoming": {"host": "imap.lumen.example"}, "outgoing": {"host": "smtp.lumen.example"}});
     let imap = s.run("account.add", &servers).unwrap()["id"].as_u64().unwrap();
     let folder = |remote: &str, kind, uid_validity, new: Vec<Message>| FolderDelta {
@@ -69,8 +66,7 @@ fn world(delivered: Vec<Message>, junk: Vec<Message>) -> World {
         ..Default::default()
     };
     apply_graph_mail(&mut s, listing).unwrap();
-    let kept = s.mailbox.folder_of_kind(local, FolderKind::Inbox).unwrap();
-    World { s, imap, microsoft, kept }
+    World { s }
 }
 
 /// A message from the bank's address as its server hands it over, with `headers`.

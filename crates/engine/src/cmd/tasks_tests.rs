@@ -223,15 +223,3 @@ fn private_task_placement_remains_prompt_free_when_the_list_changes() {
     assert_eq!(s.view.task_account, AccountChoice::Account(home));
     assert_eq!(classify(&s, "tasks.new", &json!({"title": "From an agent"})), ask);
 }
-
-/// Every `key` in `value`, at any depth, taken out: what a build that doesn't know it writes.
-fn without(value: &mut Value, key: &str) {
-    match value {
-        Value::Object(map) => {
-            map.remove(key);
-            map.values_mut().for_each(|v| without(v, key));
-        }
-        Value::Array(items) => items.iter_mut().for_each(|v| without(v, key)),
-        _ => {}
-    }
-}

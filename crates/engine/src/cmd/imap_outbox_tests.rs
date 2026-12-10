@@ -129,22 +129,3 @@ fn a_message_moved_from_a_microsoft_account_into_the_outbox_is_not_sent() {
     assert_eq!(s.mailbox.message(m).unwrap().folder, outbox, "it is in the IMAP Outbox");
     assert!(to_send(&s, a).is_empty(), "nothing is sent that was only moved there");
 }
-
-/// A Microsoft account whose Inbox and Outbox follow folders of its server: the account, its
-/// Inbox and its Outbox.
-fn microsoft(s: &mut Session) -> (Id, Id, Id) {
-    let ms = s.run("account.add", &json!({"email": "owner@example.org", "kind": "microsoft"})).unwrap()["id"].as_u64().unwrap();
-    let (inbox, outbox) = (s.mailbox.folder_of_kind(ms, FolderKind::Inbox).unwrap(), s.mailbox.folder_of_kind(ms, FolderKind::Outbox).unwrap());
-    s.mailbox.folder_mut(inbox).unwrap().server = Some(ServerFolder { id: "F-in".into(), name: "Inbox".into(), ..Default::default() });
-    s.mailbox.folder_mut(outbox).unwrap().server = Some(ServerFolder { id: "F-ou".into(), name: "Outbox".into(), ..Default::default() });
-    (ms, inbox, outbox)
-}
-
-/// A message queued with Send to an IMAP account: the session, the account, the message.
-fn queued() -> (Session, Id, Id) {
-    let (mut s, a, _) = imap();
-    s.run("mail.new", &json!({"to": "bo@example.org", "subject": "Files", "account": a})).unwrap();
-    let id = s.run("compose.send", &json!({})).unwrap()["id"].as_u64().unwrap();
-    assert_eq!(to_send(&s, a), vec![id]);
-    (s, a, id)
-}

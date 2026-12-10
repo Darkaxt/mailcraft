@@ -26,11 +26,6 @@ fn read_back(recurrence: &str) -> Option<Recurrence> {
     page.items.into_iter().next().unwrap().recurrence
 }
 
-/// A rule's pattern, counted from `first` with no end.
-fn pattern(pattern: &str, first: &str) -> Option<Recurrence> {
-    read_back(&format!("<t:Recurrence>{pattern}<t:NoEndRecurrence><t:StartDate>{first}</t:StartDate></t:NoEndRecurrence></t:Recurrence>"))
-}
-
 fn rule(freq: Freq, interval: u32, by_day: &[Weekday], nth: Option<i8>) -> Recurrence {
     Recurrence { freq, interval, by_day: by_day.to_vec(), nth, ..Recurrence::default() }
 }

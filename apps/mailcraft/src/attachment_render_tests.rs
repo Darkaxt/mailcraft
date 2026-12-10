@@ -12,6 +12,7 @@ fn only_absolute_executables_are_considered() {
 
 /// A helper written at `file`, which may be run or not (on Unix, whether its execute bits are
 /// set), as its canonical path.
+#[cfg(unix)]
 fn helper(file: &Path, runs: bool) -> PathBuf {
     fs::write(file, b"").unwrap();
     #[cfg(unix)]

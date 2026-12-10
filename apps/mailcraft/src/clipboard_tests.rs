@@ -12,6 +12,35 @@ fn a_picture_on_the_clipboard_is_kept_as_png() {
     assert_eq!(super::png(MAX_SIDE + 1, 1, &[0; 4 * (MAX_SIDE + 1)]), None);
 }
 
+#[test]
+fn fallback_html_is_reused_only_for_matching_text_and_cleared_on_mismatch() {
+    let cached = FallbackHtml::default();
+    cached.remember("A", "<b>A</b>");
+    assert_eq!(cached.matching("A").as_deref(), Some("<b>A</b>"));
+    assert_eq!(cached.matching("B"), None);
+    assert_eq!(cached.matching("A"), None);
+}
+
+#[test]
+fn native_html_offer_clears_cached_fallback_before_the_next_plain_text_match() {
+    let cached = FallbackHtml::default();
+    cached.remember("A", "<a href=\"https://old.example\"><b>A</b></a>");
+
+    // Model observing a native HTML offer: it must invalidate the fallback, not merely
+    // return the newly read HTML while leaving the old fallback available afterward.
+    cached.clear();
+    assert_eq!(cached.matching("A"), None);
+}
+
+#[test]
+fn replacing_cached_fallback_html_replaces_the_old_offer() {
+    let cached = FallbackHtml::default();
+    cached.remember("A", "<b>A</b>");
+    cached.remember("B", "<i>B</i>");
+    assert_eq!(cached.matching("B").as_deref(), Some("<i>B</i>"));
+    assert_eq!(cached.matching("A"), None);
+}
+
 /// The real clipboard of the machine the test runs on: HTML put there comes back, and its
 /// text is there for programs that take text. Run by hand, in each kind of session
 /// (`WAYLAND_DISPLAY` unset for X11): `cargo test -p mailcraft clipboard -- --ignored`.

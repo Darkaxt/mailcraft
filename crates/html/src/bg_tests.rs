@@ -2,8 +2,6 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 //! #601: pictures behind a box (`background="…"`, `background-image` and the rest).
 
-use crate::bg::BgCss;
-use crate::style::Css;
 use crate::{BgPicture, BlockKind, bg_pictures, parse, quotable};
 
 /// The pictures behind the boxes of `html`, in reading order.
@@ -13,10 +11,6 @@ fn backs(html: &str) -> Vec<BgPicture> {
 
 fn srcs(html: &str) -> Vec<String> {
     backs(html).into_iter().map(|b| b.src).collect()
-}
-
-fn bg(style: &str) -> BgCss {
-    Css::parse(style).bg
 }
 
 /// Every way a box can be given a picture from the web, on a table, a cell, a block and the body.

@@ -3,7 +3,6 @@
 //! Connections kept open: reused when the answer leaves them fit, dropped otherwise, and a
 //! request that would happen twice never asked on one that waited, nor asked again.
 
-use std::io::{Read, Write};
 use std::time::{Duration, Instant};
 
 use super::*;
@@ -109,32 +108,6 @@ fn an_answer_that_is_still_to_come_is_never_read_as_the_next_ones() {
     assert_eq!(reply.body, b"{\"n\":1}".to_vec());
     assert_eq!(server.connections(), 2);
     assert!(kept_after(b"HTTP/1.1 100 Continue\r\n\r\n".repeat(5).as_slice()).is_none());
-}
-
-/// Bytes to read and a place to write, as a connection.
-struct Wire {
-    input: Vec<u8>,
-    at: usize,
-}
-
-impl Read for Wire {
-    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
-        let rest = &self.input[self.at..];
-        let n = rest.len().min(buf.len()).min(7);
-        buf[..n].copy_from_slice(&rest[..n]);
-        self.at += n;
-        Ok(n)
-    }
-}
-
-impl Write for Wire {
-    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
-        Ok(buf.len())
-    }
-
-    fn flush(&mut self) -> std::io::Result<()> {
-        Ok(())
-    }
 }
 
 /// A connection is kept after an answer only when the reader knows where it ended.

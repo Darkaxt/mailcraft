@@ -1270,7 +1270,6 @@ fn delete_answered(s: &mut Session, v: &Value) -> CmdResult {
 
 #[cfg(test)]
 mod tests {
-    use mailcraft_model::remote::RemoteEvent;
 
     use super::*;
 
@@ -1327,23 +1326,6 @@ mod tests {
             ..Default::default()
         };
         s.mailbox.add_message(message).unwrap()
-    }
-
-    /// Bo's meeting as a server has it, with the owner invited.
-    pub(super) fn theirs(id: &str, uid: &str, start: DateTime) -> RemoteEvent {
-        let start = start.to_timestamp(0);
-        RemoteEvent {
-            id: id.into(),
-            change_key: "ck-1".into(),
-            uid: uid.into(),
-            title: "Design review".into(),
-            start,
-            end: start + 3_600,
-            organizer: Some(Address::new("Bo Marsh", "bo@example.org")),
-            attendees: vec![Attendee { address: Address::new("Ada", "ada@example.org"), ..Default::default() }],
-            is_organizer: Some(false),
-            ..Default::default()
-        }
     }
 
     pub(super) fn outbox(s: &Session, account: Id) -> Vec<(String, String)> {

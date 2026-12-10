@@ -35,12 +35,6 @@ fn came(s: &mut Session, calendar: Id, text: &str, etag: &str) -> Value {
     s.run("sync.applySubscription", &json!({"calendar": calendar, "outcome": outcome})).unwrap()
 }
 
-fn titles(s: &Session, calendar: Id) -> Vec<String> {
-    let mut titles: Vec<String> = s.mailbox.events.values().filter(|e| e.calendar == calendar).map(|e| e.title.clone()).collect();
-    titles.sort();
-    titles
-}
-
 #[test]
 fn a_subscription_is_a_read_only_calendar_under_other_calendars_and_nothing_is_fetched() {
     let mut s = session();

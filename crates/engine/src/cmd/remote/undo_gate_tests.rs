@@ -123,8 +123,6 @@ struct World {
     account: Id,
     second: Option<Id>,
     sub: Option<Id>,
-    /// A calendar subscribed after the step ([`Since`]): the step's mailbox has none such.
-    late: Option<Id>,
 }
 
 fn world(old_sub: bool) -> World {
@@ -140,7 +138,7 @@ fn world(old_sub: bool) -> World {
         id
     });
     s.forget_history();
-    World { s, account, second: None, sub, late: None }
+    World { s, account, second: None, sub }
 }
 
 fn local_event(s: &Session) -> Id {
@@ -230,37 +228,6 @@ fn zone(w: &mut World, moved: Moved) {
             s.clock.zone = london;
             s.settle_zone();
             s.clock.zone = new_york;
-        }
-    }
-}
-
-/// What is done to the subscriptions between the step and the undo. Subscribing and unsubscribing
-/// are no steps of the history (`calendar.subscribe` and `calendar.unsubscribe` are pure), so a
-/// calendar subscribed then is one the step's mailbox has not, and the undo keeps it all the same.
-#[derive(Clone, Copy, Debug)]
-enum Since {
-    Nothing,
-    /// Another calendar subscribed, and its file come down.
-    SubscribedAnother,
-    /// The old calendar unsubscribed, and its address subscribed to again, its file come down.
-    Resubscribed,
-}
-
-fn since(w: &mut World, since: Since) {
-    let s = &mut w.s;
-    match since {
-        Since::Nothing => {}
-        Since::SubscribedAnother => {
-            let id = run(s, "calendar.subscribe", json!({"address": "webcal://cal.example.org/cup/basic.ics"}))["id"].as_u64().unwrap();
-            came(s, id, &ics(&[("c-1", "Cup one", "20261017T100000Z")]), "\"c\"");
-            w.late = Some(id);
-        }
-        Since::Resubscribed => {
-            let old = w.sub.unwrap();
-            run(s, "calendar.unsubscribe", json!({"id": old}));
-            let id = run(s, "calendar.subscribe", json!({"address": ADDRESS}))["id"].as_u64().unwrap();
-            came(s, id, &ics(&[("u-1", "Match one", "20261015T100000Z")]), "\"r\"");
-            (w.sub, w.late) = (Some(id), Some(id));
         }
     }
 }

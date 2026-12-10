@@ -104,8 +104,6 @@ impl FakeHttp {
 pub(crate) enum Kept {
     /// Write these bytes and wait for the next request on the same connection.
     Answer(Vec<u8>),
-    /// Write these bytes and close the connection, saying nothing of it.
-    AnswerAndClose(Vec<u8>),
     /// Close the connection without a word of an answer.
     Hang,
 }
@@ -154,10 +152,6 @@ impl FakeKeptHttp {
                                 if stream.write_all(&bytes).is_err() {
                                     return;
                                 }
-                            }
-                            Kept::AnswerAndClose(bytes) => {
-                                let _ = stream.write_all(&bytes);
-                                return;
                             }
                             Kept::Hang => return,
                         }

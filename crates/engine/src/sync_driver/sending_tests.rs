@@ -109,12 +109,3 @@ fn a_refused_piece_leaves_the_marks_for_the_next_run_to_hold() {
     s.send_run_answered(account);
     assert!(!marked(&s, b));
 }
-
-/// A session with a shared mailbox opened through a Microsoft account, and a message in it.
-fn shared() -> (Session, Id, Id) {
-    let (mut s, owner, _) = session();
-    let shared = s.run("account.addSharedMailbox", &json!({"account": owner, "address": "team@example.org"})).unwrap()["id"].as_u64().unwrap();
-    let outbox = s.mailbox.folder_of_kind(shared, FolderKind::Outbox).unwrap();
-    let message = queued(&mut s, shared, outbox, "Hello");
-    (s, shared, message)
-}

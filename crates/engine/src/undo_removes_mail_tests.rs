@@ -138,10 +138,6 @@ fn accounts_changed_since(s: &mut Session) {
     }
 }
 
-fn subject(s: &Session, id: Id) -> String {
-    format!("\u{201c}{}\u{201d}", s.mailbox.message(id).unwrap().subject.trim())
-}
-
 #[test]
 fn a_step_that_reverts_account_metadata_and_takes_mail_only_needs_delete() {
     // Account metadata is reversible; taking away the copied message needs Delete.

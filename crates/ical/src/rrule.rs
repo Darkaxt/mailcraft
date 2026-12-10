@@ -178,13 +178,8 @@ fn format(r: &Recurrence, start: Option<(DateTime, bool)>, until_at: Option<Time
 
 #[cfg(test)]
 mod tests {
-    use mailcraft_time::Date;
 
     use super::*;
-
-    fn d(y: i32, m: u8, day: u8) -> Date {
-        Date::new(y, m, day).unwrap()
-    }
 
     fn rule(freq: Freq) -> Recurrence {
         Recurrence::every(freq)

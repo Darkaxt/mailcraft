@@ -256,16 +256,6 @@ proptest::proptest! {
 
 // ---- review of #598 ----
 
-/// Styles every element of `html` and gives the work done and the time it took.
-fn styled(html: &str) -> (Sheet, std::time::Duration) {
-    let started = std::time::Instant::now();
-    let Some(mut sheet) = Sheet::read(html) else { panic!("no sheet") };
-    for n in 0..sheet.dom.len().saturating_sub(1) {
-        sheet.style_for(n, false);
-    }
-    (sheet, started.elapsed())
-}
-
 // ---- round 2 of the review of #598 ----
 
 /// What a hostile message may spend on its look, in steps: matching, and the looks it builds.

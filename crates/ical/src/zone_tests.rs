@@ -4,9 +4,8 @@
 //! read, what is written in zones reads back the same, and no zone, however odd, panics or
 //! silently moves an event.
 
-use mailcraft_model::{Event, Freq, Recurrence};
+use mailcraft_model::Event;
 use mailcraft_time::{Date, DateTime, Zone};
-use proptest::prelude::*;
 
 use crate::{IcsFile, parse};
 
@@ -130,18 +129,4 @@ fn zones_nobody_knows_are_said_and_nothing_is_guessed() {
     let many: String = (0..500).map(|n| format!("BEGIN:VEVENT\r\nDTSTART;TZID=Nowhere {n}:20261012T160000\r\nEND:VEVENT\r\n")).collect();
     let file = read_in(&many, chicago);
     assert_eq!((file.events.len(), file.notes.len()), (500, 20));
-}
-
-fn rule() -> impl Strategy<Value = Option<Recurrence>> {
-    let freq = proptest::sample::select(vec![Freq::Daily, Freq::Weekly, Freq::Monthly, Freq::Yearly]);
-    let until = proptest::option::of(0i64..800);
-    proptest::option::of((freq, 1u32..4, until, proptest::option::of(1u32..30)))
-        .prop_map(|rule| rule.map(|(freq, interval, until, count)| (Recurrence { freq, interval, count, ..Default::default() }, until)))
-        .prop_map(|rule| {
-            rule.map(|(rule, until)| Recurrence {
-                until: until.map(|days| d(2026, 1, 1).add_days(days)),
-                count: rule.count.filter(|_| until.is_none()),
-                ..rule
-            })
-        })
 }

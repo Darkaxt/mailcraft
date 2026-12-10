@@ -28,10 +28,9 @@ fn mail(subject: &str, n: usize) -> Vec<u8> {
 }
 
 /// The stand-in served on a loopback port of its own, a connection at a time, until the test ends:
-/// its session's address, and how many requests it took.
+/// its session's address.
 struct Served {
     session: String,
-    requests: Arc<AtomicUsize>,
 }
 
 fn serve(server: &StandIn) -> Served {
@@ -48,7 +47,7 @@ fn serve(server: &StandIn) -> Served {
             });
         }
     });
-    Served { session: format!("http://127.0.0.1:{port}/jmap/session"), requests }
+    Served { session: format!("http://127.0.0.1:{port}/jmap/session") }
 }
 
 /// One request on `stream`, answered by the stand-in, and the connection closed.

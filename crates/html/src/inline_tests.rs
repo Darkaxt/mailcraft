@@ -15,17 +15,6 @@ fn boxes(blocks: &[Block]) -> Vec<&Table> {
         .collect()
 }
 
-/// The boxes at any depth: in the cells of tables and in other boxes.
-fn all_boxes(blocks: &[Block]) -> usize {
-    blocks
-        .iter()
-        .map(|b| match &b.kind {
-            BlockKind::Table(t) => usize::from(t.inline) + t.rows.iter().flat_map(|r| &r.cells).map(|c| all_boxes(&c.blocks)).sum::<usize>(),
-            _ => 0,
-        })
-        .sum()
-}
-
 #[test]
 fn boxes_are_capped_and_nesting_is_bounded() {
     let many = "<span style='display:inline-block;padding:2px'>b</span>".repeat(MAX_INLINE_BOXES * 3);

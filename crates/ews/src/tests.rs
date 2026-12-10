@@ -142,13 +142,4 @@ fn what_xml_forbids_never_reaches_the_tree() {
 
 // ---- the second review ----
 
-/// Whether every vector in the tree holds exactly what it has in it.
-fn tight(node: &xml::Node) -> bool {
-    node.children.capacity() == node.children.len()
-        && node.namespaces.capacity() == node.namespaces.len()
-        && node.attributes.capacity() == node.attributes.len()
-        && node.text.capacity() == node.text.len()
-        && node.children.iter().all(tight)
-}
-
 // ---- real answers fit ----

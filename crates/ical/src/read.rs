@@ -780,13 +780,6 @@ mod tests {
         parse(text, &|_| 0)
     }
 
-    /// One event from the properties of a `VEVENT`.
-    fn event(properties: &str) -> Event {
-        let file = utc(&format!("BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\n{properties}\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"));
-        assert_eq!(file.events.len(), 1, "{properties}");
-        file.events.into_iter().next().unwrap()
-    }
-
     /// A meeting invitation the way the big mail programs write one.
     const INVITATION: &str = "BEGIN:VCALENDAR\r\n\
 PRODID:-//Example Corp//Example Calendar 16.0//EN\r\n\

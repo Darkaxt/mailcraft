@@ -16,7 +16,7 @@ use mailcraft_model::sync::Tokens;
 use mailcraft_model::{FolderKind, Id, Mailbox};
 use mailcraft_net::graph::standin as graph;
 use mailcraft_net::oauth::GraphTokens;
-use mailcraft_ui_egui::favorites_sync::{NEEDS_APPROVAL, REFUSED_FOR_ACCOUNT};
+use mailcraft_ui_egui::favorites_sync::NEEDS_APPROVAL;
 use mailcraft_ui_egui::{GraphRequest, MailApp, Services, SignInRequest};
 use serde_json::{Value, json};
 
@@ -36,8 +36,6 @@ enum Page {
     Agrees,
     /// The organisation keeps the permission for its administrators to give.
     NeedsApproval,
-    /// This kind of account has no such permission.
-    NoSuchThing,
 }
 
 /// What the owner has agreed to, as Microsoft's token endpoint knows, and what its page does.
@@ -126,7 +124,6 @@ impl Flow {
                     Ok(fresh(graph::TOKEN, &directory))
                 }
                 Page::NeedsApproval => Err(NEEDS_APPROVAL.to_string()),
-                Page::NoSuchThing => Err(REFUSED_FOR_ACCOUNT.to_string()),
             };
             let (tx, rx) = std::sync::mpsc::channel();
             let _ = tx.send(answer);

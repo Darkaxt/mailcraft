@@ -24,11 +24,6 @@ impl Script {
     fn new(steps: Vec<Step>) -> Self {
         Self { steps: steps.into(), sent: Vec::new(), quiet: false }
     }
-
-    /// A server that takes the request and says nothing, ever.
-    fn quiet() -> Self {
-        Self { steps: VecDeque::new(), sent: Vec::new(), quiet: true }
-    }
 }
 
 impl Read for Script {

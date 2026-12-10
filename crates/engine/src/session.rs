@@ -4908,22 +4908,6 @@ impl Session {
         }
     }
 
-    /// A .pst import that came in a batch at a time, kept as one step to undo: the mailbox as it
-    /// is without the messages `added`, without the folders `made` that are empty then, and with
-    /// the categories as they were (#815). What the owner did meanwhile stays as it is: a folder
-    /// of the import that holds mail or a folder of the owner's stays, with them in it.
-    #[cfg(test)]
-    pub(crate) fn keep_import_step(
-        &mut self,
-        label: &'static str,
-        added: &[Id],
-        contacts: &[Id],
-        made: &[Id],
-        categories: Vec<mailcraft_model::Category>,
-    ) {
-        self.keep_import_step_with(label, added, contacts, &ImportedPlans::default(), made, categories);
-    }
-
     /// As [`Session::keep_import_step`], for an import that brought events and to-dos too.
     pub(crate) fn keep_import_step_with(
         &mut self,

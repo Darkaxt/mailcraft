@@ -25,9 +25,6 @@ struct Run {
     outcome: Outcome,
     asked: Vec<(String, ConsentReason)>,
     srv: Vec<String>,
-    /// The hosts in the domain the owner was asked to send the sign-in to (AU3-V1), when they
-    /// are answered yes by themselves ([`run_with`]).
-    sign_in: Vec<String>,
 }
 
 /// A whole search, where a host in the domain that asks for the sign-in is agreed to without
@@ -37,7 +34,7 @@ fn run_with(standin: &AutodiscoverStandIn, search: Autodiscover, srv: Option<Vec
 }
 
 fn run_as(standin: &AutodiscoverStandIn, mut search: Autodiscover, srv: Option<Vec<&str>>, yes: &[bool], sign_in_yes: bool) -> Run {
-    let (mut asked, mut looked, mut sign_in, mut at) = (Vec::new(), Vec::new(), Vec::new(), 0usize);
+    let (mut asked, mut looked, mut at) = (Vec::new(), Vec::new(), 0usize);
     let srv = srv.map(|hosts| hosts.into_iter().map(|host| (host.to_owned(), 443)).collect::<Vec<_>>());
     let outcome = block_on(search.run(
         standin,
@@ -47,7 +44,6 @@ fn run_as(standin: &AutodiscoverStandIn, mut search: Autodiscover, srv: Option<V
         },
         |consent| {
             if sign_in_yes && consent.reason() == ConsentReason::SignIn {
-                sign_in.push(consent.host().to_owned());
                 return true;
             }
             asked.push((consent.host().to_owned(), consent.reason()));
@@ -56,7 +52,7 @@ fn run_as(standin: &AutodiscoverStandIn, mut search: Autodiscover, srv: Option<V
         },
     ))
     .unwrap();
-    Run { outcome, asked, srv: looked, sign_in }
+    Run { outcome, asked, srv: looked }
 }
 
 fn go(standin: &AutodiscoverStandIn, srv: Option<Vec<&str>>, yes: &[bool]) -> Run {

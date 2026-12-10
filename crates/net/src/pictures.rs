@@ -1406,18 +1406,6 @@ mod tests {
         }
     }
 
-    /// An answer whose body goes out in chunks of `size` bytes.
-    fn chunked(headers: &str, body: &[u8], size: usize) -> Vec<u8> {
-        let mut out = format!("HTTP/1.1 200 OK\r\n{headers}Transfer-Encoding: chunked\r\nConnection: close\r\n\r\n").into_bytes();
-        for chunk in body.chunks(size.max(1)) {
-            out.extend(format!("{:x};note=ignored\r\n", chunk.len()).bytes());
-            out.extend_from_slice(chunk);
-            out.extend(b"\r\n");
-        }
-        out.extend(b"0\r\nX-Trailer: 1\r\n\r\n");
-        out
-    }
-
     #[test]
     fn what_a_packed_answer_unpacks_to_is_bounded() {
         // A few hundred bytes that unpack to twenty million: no more than the limit is taken out.

@@ -1729,9 +1729,3 @@ fn run_whole(s: &mut Session, v: &Value) -> Result<Value, CmdError> {
     };
     finish(s, &place, outcome, false)
 }
-
-/// How many bytes the import under way has added to memory (for the tests).
-#[cfg(test)]
-pub(crate) fn resident_of(s: &Session) -> Option<u64> {
-    s.pst_running.as_ref().map(|r| r.resident)
-}

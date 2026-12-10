@@ -153,47 +153,6 @@ fn sample_calendar_round_trips() {
     assert_eq!(parse(&again, &|_| 0), back);
 }
 
-fn text() -> impl Strategy<Value = String> {
-    prop_oneof![
-        // Anything printable, with the characters the format gives a meaning to.
-        "(\\PC|[\n\t;,\\\\:\"^=]){0,40}",
-        "[ -~]{0,120}",
-        Just(String::new()),
-    ]
-}
-
-fn name() -> impl Strategy<Value = String> {
-    "(\\PC|[;,\\\\:\"^'=]){0,20}"
-}
-
-fn date() -> impl Strategy<Value = Date> {
-    (1900i32..2200, 1u8..=12, 1u8..=31).prop_map(|(y, m, day)| Date::new(y, m, day).unwrap_or(d(y, m, 28)))
-}
-
-fn address() -> impl Strategy<Value = Address> {
-    (name(), "[a-z0-9._+-]{1,12}@[a-z0-9-]{1,8}\\.example\\.org").prop_map(|(name, email)| Address::new(name, email))
-}
-
-fn show_as() -> impl Strategy<Value = ShowAs> {
-    proptest::sample::select(ShowAs::ALL.to_vec())
-}
-
-/// A rule the model gives a meaning to, as an event that starts on `start` holds it.
-fn recurrence() -> impl Strategy<Value = Recurrence> {
-    let freq = proptest::sample::select(vec![Freq::Daily, Freq::Weekly, Freq::Monthly, Freq::Yearly]);
-    let days = proptest::sample::subsequence(Weekday::ALL.to_vec(), 1..=7).prop_shuffle();
-    let nth = proptest::option::of(prop_oneof![1i8..=5, Just(-1i8)]);
-    (freq, 1u32..=400, days, any::<bool>(), nth, proptest::option::of(any::<u32>()), proptest::option::of(date())).prop_map(
-        |(freq, interval, days, with_days, nth, count, until)| {
-            let monthly = matches!(freq, Freq::Monthly | Freq::Yearly);
-            let nth = if monthly { nth } else { None };
-            // A position always has its weekdays; the model ignores the days of a monthly rule without one.
-            let by_day = if (monthly && nth.is_some()) || (!monthly && with_days) { days } else { Vec::new() };
-            Recurrence { freq, interval, by_day, nth, count, until }
-        },
-    )
-}
-
 /// A valid calendar with everything in it, to damage.
 fn valid_text() -> String {
     let (events, tasks) = (sample_events(), sample_tasks());

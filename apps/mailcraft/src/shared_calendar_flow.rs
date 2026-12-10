@@ -28,9 +28,6 @@ struct Flow {
     server: StandIn,
     shared: Id,
     at: f64,
-    /// Whether the owner has allowed sending from shared mailboxes yet, as the provider says when a
-    /// token for it is asked for; and how often one was asked for.
-    allowed: Arc<Mutex<(bool, usize)>>,
     _route: mailcraft_net::graph::standin::Routed,
 }
 
@@ -84,7 +81,7 @@ fn flow(access: CalendarAccess) -> Flow {
     let shared = app.execute("account.addSharedMailbox", json!({"address": SHARED})).unwrap()["id"].as_u64().unwrap();
     app.seed_shared_calendar_token(shared, fresh);
     app.execute("view.calendar", json!({})).unwrap();
-    let mut flow = Flow { app, server, shared, at: mailcraft_ui_egui::now_ms(), allowed, _route: route };
+    let mut flow = Flow { app, server, shared, at: mailcraft_ui_egui::now_ms(), _route: route };
     // The owner's own calendar comes down first (nothing of it is what these look at).
     assert!(flow.look());
     flow.take_in();

@@ -91,16 +91,6 @@ impl AgentStream {
             AgentStream::Tcp(s) => s.set_write_timeout(Some(wait)),
         }
     }
-
-    /// How long a read waits now.
-    #[cfg(test)]
-    pub(crate) fn read_timeout(&self) -> io::Result<Option<Duration>> {
-        match self {
-            #[cfg(unix)]
-            AgentStream::Unix(s) => s.read_timeout(),
-            AgentStream::Tcp(s) => s.read_timeout(),
-        }
-    }
 }
 
 impl Read for AgentStream {

@@ -38,20 +38,11 @@ struct Here {
     team: Id,
 }
 
-/// The same folders on the server, by what the server calls them.
-struct There {
-    inbox: String,
-    sent: String,
-    projects: String,
-    team: String,
-}
-
 struct Flow {
     app: MailApp,
     server: StandIn,
     account: Id,
     here: Here,
-    there: There,
     /// Whether the owner has agreed to the Favorites' permissions, as the token endpoint knows.
     consented: Arc<AtomicBool>,
     /// The tokens the host asked for: whether each was to be good for the Favorites.
@@ -69,7 +60,7 @@ impl Flow {
     /// Items and Team Lumen, among entries for folders that are long gone.
     fn start() -> Flow {
         let server = StandIn::start().unwrap();
-        let there = {
+        {
             let mut state = server.state();
             state.owner = "avery@mail.example".into();
             let (inbox, sent) = (state.well_known("inbox"), state.well_known("sentitems"));
@@ -88,8 +79,7 @@ impl Flow {
                 let gone = format!("AAMkAGFub3RoZXItbWFpbGJveC1leGFtcGxlLm9yZwAuAAAAAAB7Q+x/Lm9SnT4qB3L0d9EBAFh2c/Kp+0aTmWvN4uYx1RoAAAIB{n:04}AAAA=");
                 listed.push(Favorite { name: "Inbox".into(), index: Some(n), kind: "Folder".into(), folder_id: gone });
             }
-            There { inbox, sent, projects, team }
-        };
+        }
         let route = server.route();
         let consented = Arc::new(AtomicBool::new(true));
         let renewals: Arc<Mutex<Vec<bool>>> = Default::default();
@@ -143,7 +133,7 @@ impl Flow {
         // The owner's own favourites of that account: its Inbox (as every account's is) and Projects.
         app.execute("folder.favorite", json!({"id": projects, "value": true})).unwrap();
         let here = Here { inbox, sent, projects, launch, receipts, team };
-        Flow { app, server, account, here, there, consented, renewals, sign_ins, at: mailcraft_ui_egui::now_ms(), _route: route }
+        Flow { app, server, account, here, consented, renewals, sign_ins, at: mailcraft_ui_egui::now_ms(), _route: route }
     }
 
     /// Look at the account's server `ms` on: a job starts when one is due, and its answer is

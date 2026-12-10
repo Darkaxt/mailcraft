@@ -54,8 +54,3 @@ fn the_window_s_labels_and_paper_are_used() {
     assert!(text.contains("/MediaBox [0 0 612 792]"));
     assert!(s.run("file.saveAsPdf", &json!({"id": id, "paper": "a3"})).is_err());
 }
-
-fn page_text(s: &Session, request: &Request) -> String {
-    let docs = s.print_docs(request).unwrap();
-    mailcraft_print::page_text(&docs, &s.print_fonts().unwrap(), &mailcraft_print::Options::default()).unwrap().join("\n")
-}

@@ -397,12 +397,6 @@ pub fn replay(r: impl Read, file_len: u64) -> Result<Replayed, String> {
     replay_within(r, file_len, MAX_RECORDS, None)
 }
 
-/// [`replay`], with at most `max_records` records held at once.
-#[cfg(test)]
-pub fn replay_capped(r: impl Read, file_len: u64, max_records: usize) -> Result<Replayed, String> {
-    replay_within(r, file_len, max_records, None)
-}
-
 /// What a record held in memory costs over its bytes, at the least: its place in the list of a
 /// save and then in the map of items (the key, the item, the room a growing map keeps), and the
 /// allocation of its bytes.

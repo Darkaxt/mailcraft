@@ -154,13 +154,6 @@ fn theirs(s: &Session, shared: Id) -> Vec<Id> {
     all
 }
 
-/// Whole here, as fetching it makes it.
-fn whole(s: &mut Session, id: Id) {
-    if let Ok(m) = s.mailbox.message_mut(id) {
-        m.unfetched = false;
-    }
-}
-
 // ---- where it shows: search, unread counts, Favorites (#70, second slice) ----
 
 /// The owner's rules leave a shared mailbox's mail alone however they are run, as arriving mail

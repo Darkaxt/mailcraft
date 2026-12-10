@@ -51,25 +51,6 @@ fn graph_error(code: &str, message: &str) -> String {
     json!({"error": {"code": code, "message": message, "innerError": {"date": "2026-10-12T08:00:00", "request-id": "1234"}}}).to_string()
 }
 
-/// One page of a list, naming the next one when there is one.
-fn page(entries: Vec<Value>, next: Option<String>) -> Vec<u8> {
-    let mut page = json!({"@odata.context": "https://graph.example.org/v1.0/$metadata#users('ada')/calendarView", "value": entries});
-    if let Some(next) = next {
-        page["@odata.nextLink"] = json!(next);
-    }
-    json_answer("200 OK", &page.to_string())
-}
-
-/// An event with no more than it needs.
-fn event(id: &str, subject: &str) -> Value {
-    json!({
-        "id": id,
-        "subject": subject,
-        "start": {"dateTime": "2026-10-12T13:00:00.0000000", "timeZone": "UTC"},
-        "end": {"dateTime": "2026-10-12T14:00:00.0000000", "timeZone": "UTC"},
-    })
-}
-
 /// The message in a request to send: what its body is the base64 of.
 fn sent_message(request: &str) -> Vec<u8> {
     STANDARD.decode(request.split_once("\r\n\r\n").unwrap().1).unwrap()
@@ -233,41 +214,6 @@ fn only_graph_itself_is_ever_followed_to() {
     ] {
         assert_eq!(next(&astray), Err(nonsense(ASTRAY)), "{astray}");
     }
-}
-
-/// A meeting with everything about it that is read.
-fn meeting() -> Value {
-    json!({
-        "@odata.etag": "W/\"ZlnW4RIAV06KYYwlrfNZvQAALfZeRQ==\"",
-        "id": "AAMkAGI1-meeting_1=",
-        "iCalUId": "040000008200E00074C5B7101A82E00800000000",
-        "changeKey": "ZlnW4RIAV06KYYwlrfNZvQAALfZeRQ==",
-        "subject": "Budget review",
-        "bodyPreview": "Agenda: 1. Numbers",
-        "body": {"contentType": "text", "content": "Agenda:\r\n1. Numbers\r\n2. Questions\r\n"},
-        "start": {"dateTime": "2026-10-12T13:00:00.0000000", "timeZone": "UTC"},
-        "end": {"dateTime": "2026-10-12T14:30:00.0000000", "timeZone": "UTC"},
-        "isAllDay": false,
-        "isCancelled": false,
-        "location": {"displayName": "Room 4", "locationType": "default", "uniqueId": "Room 4"},
-        "organizer": {"emailAddress": {"name": "Bo Marsh", "address": "bo@example.org"}},
-        "attendees": [
-            {"type": "required", "status": {"response": "none", "time": "0001-01-01T00:00:00Z"}, "emailAddress": {"name": "Ada Lovelace", "address": "ada@example.org"}},
-            {"type": "optional", "status": {"response": "tentativelyAccepted", "time": "2026-10-02T09:00:00Z"}, "emailAddress": {"name": "Cy", "address": "cy@example.org"}},
-            {"type": "required", "status": {"response": "declined"}, "emailAddress": {"name": "Dee", "address": "dee@example.org"}},
-            {"type": "resource", "status": {"response": "accepted"}, "emailAddress": {"name": "Room 4", "address": "room4@example.org"}},
-            {"type": "required", "status": {"response": "notResponded"}, "emailAddress": {"name": "Bo Marsh", "address": "bo@example.org"}},
-        ],
-        "responseStatus": {"response": "accepted", "time": "2026-10-01T08:00:00Z"},
-        "showAs": "tentative",
-        "sensitivity": "private",
-        "type": "occurrence",
-        "seriesMasterId": "AAMkAGI1-series=",
-        "lastModifiedDateTime": "2026-10-01T08:00:05.1234567Z",
-        "isReminderOn": true,
-        "reminderMinutesBeforeStart": 15,
-        "webLink": "https://outlook.example.org/owa/?itemid=AAMk",
-    })
 }
 
 /// JSON of any shape, with the names Graph uses among its keys and the words it uses among its values.
@@ -511,35 +457,6 @@ fn events_made_changed_and_deleted_here_are_written_to_graph() {
     assert_eq!(uploaded.outcomes.iter().map(|o| o.op.clone()).collect::<Vec<_>>(), ops);
 }
 
-/// A series as Graph has it, repeating as `recurrence` says.
-fn series(id: &str, subject: &str, recurrence: Value) -> Value {
-    let mut entry = event(id, subject);
-    entry["type"] = json!("seriesMaster");
-    entry["recurrence"] = recurrence;
-    entry
-}
-
-/// One occurrence of the series `of`, an hour from `hour` on a day of October 2026.
-fn occurrence(id: &str, of: &str, day: u8, hour: u8, kind: &str) -> Value {
-    json!({
-        "id": id,
-        "subject": "Stand-up",
-        "type": kind,
-        "seriesMasterId": of,
-        "start": {"dateTime": format!("2026-10-{day:02}T{hour:02}:00:00.0000000"), "timeZone": "UTC"},
-        "end": {"dateTime": format!("2026-10-{day:02}T{:02}:00:00.0000000", hour + 1), "timeZone": "UTC"},
-        "originalStart": format!("2026-10-{day:02}T13:00:00Z"),
-        "categories": ["Team", "Team", 7, " Red category "],
-    })
-}
-
-fn weekly() -> Value {
-    json!({
-        "pattern": {"type": "weekly", "interval": 2, "daysOfWeek": ["wednesday", "monday"], "firstDayOfWeek": "sunday", "index": "first", "month": 0, "dayOfMonth": 0},
-        "range": {"type": "endDate", "startDate": "2026-10-05", "endDate": "2026-12-23", "recurrenceTimeZone": "Eastern Standard Time", "numberOfOccurrences": 0},
-    })
-}
-
 #[test]
 fn meetings_series_and_answers_are_written_as_graph_takes_them() {
     let server = FakeHttp::start(|n, _| match n {
@@ -646,10 +563,6 @@ fn meetings_series_and_answers_are_written_as_graph_takes_them() {
 }
 
 // ---- time zones ----
-
-fn clock(year: i32, month: u8, day: u8, hour: u8, minute: u8) -> DateTime {
-    DateTime::new(Date::new(year, month, day).unwrap(), hour, minute, 0).unwrap()
-}
 
 /// Graph's requests go on connections kept open (#276): reads one after another on one, and
 /// what would happen twice on a new one of its own, with the token on every request.
