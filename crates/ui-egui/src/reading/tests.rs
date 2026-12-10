@@ -663,8 +663,9 @@ fn the_reading_pane_names_nothing_that_could_fetch() {
         }
         checked += 1;
     }
+    // (The fork: 29 since the test trim deleted twelve of the test files listed here.)
     assert_eq!(
-        checked, 41,
+        checked, 29,
         "reading.rs and its complete local inventory (fork files included): the attachment list tests, attachment pictures (and its tests), backdrop (and its tests), colors (and its tests), copy_html (and its tests), encrypted (and its tests), the font faces test, header tests, images (and its tests), picture_rgba tests, invitation, layout, remote, react (and its tests), scroll keys tests, select, sharing (and its tests), signature (and its tests), svg (and its tests), unsubscribe (and its tests), view (and its zoom tests) and warnings (and its tests)"
     );
 }

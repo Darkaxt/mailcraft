@@ -331,7 +331,7 @@ fn cmd_ci() -> Result<(), String> {
             "clippy",
             Box::new(|| {
                 let mut c = cargo();
-                c.args(["clippy", "--locked", "--keep-going", "--workspace", "--all-targets", "--", "-D", "warnings"]);
+                c.args(["clippy", "--locked", "--workspace", "--all-targets", "--", "-D", "warnings"]);
                 run(c, "cargo clippy --locked --workspace --all-targets -- -D warnings")
             }),
         ),
