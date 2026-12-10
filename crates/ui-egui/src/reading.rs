@@ -625,27 +625,23 @@ fn header(app: &mut MailApp, ui: &mut Ui, m: &Arc<Message>, place: Place, pictur
             fields.add(ui, select::Field::Subject, egui::Label::new(egui::RichText::new(subject).font(semibold(17.0)).color(t.text)).wrap());
         };
         if place == Place::Pane {
-            let spacing = 4.0;
-            let buttons = ACTIONS.iter().map(|(_, label, _)| crate::widgets::icon_text_width(ui, tl!(label))).sum::<f32>()
-                + if m.id == 0 { 3.0 * spacing } else { crate::widgets::icon_text_width(ui, react::label()) + 4.0 * spacing }
-                // fork: the Close button after them (`widgets::icon_button` at 17: 25 wide).
-                + 25.0
-                + spacing;
+            // fork (owner, 2026-12-10): the actions are icons only, at the right end of the row
+            // (upstream #2024 labels them and puts them on the left when the subject is long).
+            // Each `widgets::icon_button` at 17 is 25 wide: the actions, React and Close.
+            let spacing = 2.0;
+            let count = ACTIONS.len() + usize::from(m.id != 0) + 1;
+            let buttons = count as f32 * 25.0 + (count - 1) as f32 * spacing;
             let show_actions = |ui: &mut Ui| {
                 ui.spacing_mut().item_spacing.x = spacing;
                 for (icon, label, id) in ACTIONS {
                     if id == "mail.delete" && m.id != 0 {
-                        // Reserve the whole button before its ID scope, so a wrapped row moves it together.
-                        let size = vec2(crate::widgets::icon_text_width(ui, react::label()), 24.0);
-                        ui.allocate_ui_with_layout(size, egui::Layout::left_to_right(egui::Align::Center), |ui| {
-                            ui.push_id(("react", m.id), |ui| react::button(app, ui, m));
-                        });
+                        ui.push_id(("react", m.id), |ui| react::button(app, ui, m));
                     }
                     let label = tl!(label);
                     let key = crate::widgets::shortcut_text(app, id);
-                    let button = crate::widgets::icon_text_button(ui, icon, label, true);
+                    let tip = if key.is_empty() { label.to_owned() } else { format!("{label} ({key})") };
+                    let button = crate::widgets::icon_button(ui, icon, &tip, 17.0, true);
                     button.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label));
-                    let button = if key.is_empty() { button } else { button.on_hover_text(format!("{label} ({key})")) };
                     if button.clicked() {
                         let _ = app.run(id, json!({}));
                     }
@@ -672,7 +668,9 @@ fn header(app: &mut MailApp, ui: &mut Ui, m: &Arc<Message>, place: Place, pictur
                 });
             } else {
                 show_subject(ui);
-                ui.horizontal_wrapped(show_actions);
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Min), |ui| {
+                    ui.allocate_ui_with_layout(vec2(buttons, 24.0), egui::Layout::left_to_right(egui::Align::Center), show_actions);
+                });
             }
         } else {
             show_subject(ui);

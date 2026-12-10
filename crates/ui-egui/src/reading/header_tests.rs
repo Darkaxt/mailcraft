@@ -58,7 +58,8 @@ fn a_compact_pane_gives_the_address_its_own_line() {
 }
 
 #[test]
-fn reading_actions_keep_their_labels_on_narrow_and_wide_panes() {
+// (The fork: the actions are icons only, right-aligned; upstream #2024 labels them.)
+fn reading_actions_are_icons_on_narrow_and_wide_panes() {
     use egui_kittest::kittest::Queryable as _;
     for width in [960.0, 1600.0] {
         let message = super::tests::web_message(0, "sender@example.org", "A readable subject", &[]);
@@ -77,7 +78,7 @@ fn reading_actions_keep_their_labels_on_narrow_and_wide_panes() {
             })
             .collect();
         for (index, rect) in actions.iter().enumerate() {
-            assert!(rect.right() <= width && rect.width() > 30.0);
+            assert!(rect.right() <= width && rect.width() <= 26.0, "{rect:?}");
             assert!(!rect.intersects(react));
             assert!(actions[index + 1..].iter().all(|other| !rect.intersects(*other)));
         }
@@ -114,6 +115,8 @@ fn reading_actions_share_a_short_subject_row_and_follow_a_long_subject() {
             }
             if below {
                 assert!(action.top() >= subject_rect.bottom(), "{subject_rect:?} {action:?}");
+                // (The fork: right-aligned under the subject, not at its left edge.)
+                assert!(action.left() > subject_rect.left() + 40.0, "{subject_rect:?} {action:?}");
             } else {
                 assert!(action.center().y >= subject_rect.top() && action.center().y <= subject_rect.bottom(), "{subject_rect:?} {action:?}");
             }
