@@ -1260,7 +1260,7 @@ fn paint_folder_prefix(
         (Some(site), _) => {
             let rect = Rect::from_min_size(pos2(x, at.y - ICON / 2.0), vec2(ICON, ICON));
             // On the row itself, as in the folder pane.
-            p.image(site.texture.id(), rect, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), site.tint(t.text));
+            site.paint(p, rect, t.text);
             x += ICON + GAP;
         }
         (None, Some(tag)) => x += paint_clipped(p, at, 3.0 * ICON, tag, regular(LIST_TEXT), t.text) + GAP,
@@ -2078,7 +2078,7 @@ fn message_row_content(app: &mut MailApp, ui: &mut Ui, row: &Row, rect: Rect, lo
                 // fork: its site's icon before it, as a folder's before its name (v0.12.47).
                 if let Some(site) = crate::sender_images::sender_icon(app, ui.ctx(), &m) {
                     let at = Rect::from_min_size(pos2(who_x, line1 - 6.0), vec2(12.0, 12.0));
-                    p.image(site.texture.id(), at, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), site.tint(t.text));
+                    site.paint(p, at, t.text);
                     app.hit.add("messageSenderIcon", row.id, at);
                     who_x += 16.0;
                 }

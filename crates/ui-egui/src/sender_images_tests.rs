@@ -401,3 +401,27 @@ fn a_sites_icon_loses_its_white_margin_and_a_one_tone_logo_takes_the_texts_colou
     site_look(&mut ring);
     assert_eq!(ring.pixels[8 * 16 + 8].a(), 255, "the white inside the ring is kept");
 }
+
+/// (The fork: a dark icon in colour, a navy logo, vanished on the dark theme's pane.) A dark one
+/// gets a light tile on the dark theme, a light one a dark tile on the light theme; a mixed one,
+/// and one of one tone (painted in the text's colour), none.
+#[test]
+fn a_dark_sites_icon_gets_a_tile_on_the_dark_theme() {
+    let navy = egui::Color32::from_rgb(20, 24, 60);
+    let pale = egui::Color32::from_rgb(240, 236, 210);
+    let red = egui::Color32::from_rgb(200, 30, 30);
+    let of = |ink| icon_of(16, move |x, y| if (4..12).contains(&x) && (4..12).contains(&y) { ink } else { egui::Color32::TRANSPARENT });
+    assert_eq!(shade(&of(navy)), Shade::Dark);
+    assert_eq!(shade(&of(pale)), Shade::Light);
+    assert_eq!(shade(&of(red)), Shade::Mixed);
+
+    let ctx = egui::Context::default();
+    let texture = ctx.load_texture("t", of(navy), egui::TextureOptions::LINEAR);
+    let (light_text, dark_text) = (egui::Color32::from_gray(230), egui::Color32::from_gray(30));
+    let icon = |mono, shade| SiteIcon { texture: texture.clone(), mono, shade };
+    assert!(icon(false, Shade::Dark).backdrop(light_text).is_some());
+    assert!(icon(false, Shade::Dark).backdrop(dark_text).is_none());
+    assert!(icon(false, Shade::Light).backdrop(dark_text).is_some());
+    assert!(icon(false, Shade::Mixed).backdrop(light_text).is_none());
+    assert!(icon(true, Shade::Mixed).backdrop(light_text).is_none());
+}

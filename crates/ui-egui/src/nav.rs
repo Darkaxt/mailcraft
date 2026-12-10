@@ -851,7 +851,8 @@ fn folder_row(app: &mut MailApp, ui: &mut Ui, f: &Folder, depth: usize, has_chil
     if let Some(icon) = icon {
         let at = Rect::from_center_size(pos2(name_x + FOLDER_ICON / 2.0, y), vec2(FOLDER_ICON, FOLDER_ICON));
         // On the pane itself, as a tag's emoji is (v0.12.38: no white tile behind it).
-        egui::Image::from_texture(egui::load::SizedTexture::from_handle(&icon.texture)).tint(icon.tint(t.text)).corner_radius(2.0).paint_at(ui, at);
+        // fork: a tile behind a dark one on the dark theme, which would vanish on the pane.
+        icon.paint(ui.painter(), at, t.text);
         app.hit.add("folderIcon", f.id, at);
         name_x += FOLDER_ICON + 6.0;
     } else if !f.tag.is_empty() {
@@ -1941,10 +1942,7 @@ fn favorite_button(app: &mut MailApp, ui: &mut Ui, r: Rect, f: &Folder, t: &Toke
     resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &name));
     let inner = Rect::from_center_size(r.center(), vec2(16.0, 16.0));
     if let Some(icon) = crate::sender_images::folder_icon(app, ui.ctx(), f.id) {
-        egui::Image::from_texture(egui::load::SizedTexture::from_handle(&icon.texture))
-            .tint(icon.tint(t.text))
-            .corner_radius(2.0)
-            .paint_at(ui, inner);
+        icon.paint(ui.painter(), inner, t.text);
     } else if !f.tag.is_empty() {
         let galley = ui.painter().layout_no_wrap(f.tag.clone(), regular(13.0), t.text);
         ui.painter().galley(r.center() - galley.size() / 2.0, galley, t.text);

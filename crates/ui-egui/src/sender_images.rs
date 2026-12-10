@@ -69,7 +69,8 @@ enum Look {
     /// Its bytes, not decoded yet: one picture is decoded in a frame.
     Came(Vec<u8>),
     /// Decoded; `true`: a site's icon of one tone ([`site_look`]), painted in the text's colour.
-    Ready(egui::TextureHandle, bool),
+    /// The shade of a site's icon in colour ([`shade`]).
+    Ready(egui::TextureHandle, bool, Shade),
     /// There is none to be had: the initials stay.
     // shortcut: not asked about again until the program restarts, even when the network was down.
     Missing,
@@ -194,7 +195,7 @@ pub fn picture(app: &mut MailApp, ctx: &egui::Context, m: &Message, who: &Addres
     if !is_known(app, &address) && !(sender && crate::reading::remote::access(app, m) == crate::reading::Access::Allowed) {
         return None;
     }
-    look(app, ctx, address).map(|(texture, _)| texture)
+    look(app, ctx, address).map(|(texture, ..)| texture)
 }
 
 /// The picture to show for one of the contacts in People, in place of their initials. Their
@@ -208,7 +209,7 @@ pub fn contact_picture(app: &mut MailApp, ctx: &egui::Context, who: &Address) ->
     if !is_known(app, &address) {
         return None;
     }
-    look(app, ctx, address).map(|(texture, _)| texture)
+    look(app, ctx, address).map(|(texture, ..)| texture)
 }
 
 /// The icon of the site folder `id`'s mail comes from (`mailcraft_model::folder_sites`), while
@@ -220,8 +221,8 @@ pub fn folder_icon(app: &mut MailApp, ctx: &egui::Context, id: mailcraft_model::
     }
     let site = app.session.folder_site(id)?;
     tick(app, ctx);
-    let (texture, mono) = look(app, ctx, format!("{}{site}", mailcraft_model::folder_sites::ICON_KEY))?;
-    Some(SiteIcon { texture, mono })
+    let (texture, mono, shade) = look(app, ctx, format!("{}{site}", mailcraft_model::folder_sites::ICON_KEY))?;
+    Some(SiteIcon { texture, mono, shade })
 }
 
 /// The icon of the site `m` is from, before its sender on a row led by its sender (Folder &
@@ -262,8 +263,8 @@ pub fn sender_icon(app: &mut MailApp, ctx: &egui::Context, m: &Message) -> Optio
         }
     };
     tick(app, ctx);
-    let (texture, mono) = look(app, ctx, format!("{ICON_KEY}{site}"))?;
-    Some(SiteIcon { texture, mono })
+    let (texture, mono, shade) = look(app, ctx, format!("{ICON_KEY}{site}"))?;
+    Some(SiteIcon { texture, mono, shade })
 }
 
 /// A site's icon, as it is shown before a folder's name: on the list itself, as an emoji is, with
@@ -273,12 +274,62 @@ pub struct SiteIcon {
     /// Of one tone (a black or a white logo): painted in the text's colour, so that it reads in
     /// either theme.
     pub mono: bool,
+    /// How dark one in colour is: a dark one (a navy logo) would vanish on the dark theme's pane.
+    pub shade: Shade,
+}
+
+/// How dark a site's icon in colour is, nearly all of what it draws ([`shade`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Shade {
+    Mixed,
+    Dark,
+    Light,
 }
 
 impl SiteIcon {
     /// What to tint it with: the text's colour for one of one tone, else nothing.
     pub fn tint(&self, text: egui::Color32) -> egui::Color32 {
         if self.mono { text } else { egui::Color32::WHITE }
+    }
+
+    /// The tile to put behind it, only where it would vanish: a dark one in colour on the dark
+    /// theme, a light one on the light theme (fork). The theme is told by the text's colour.
+    pub fn backdrop(&self, text: egui::Color32) -> Option<egui::Color32> {
+        let dark_theme = luma(text.to_srgba_unmultiplied()) >= 128;
+        match (self.mono, self.shade, dark_theme) {
+            (false, Shade::Dark, true) => Some(egui::Color32::from_gray(225)),
+            (false, Shade::Light, false) => Some(egui::Color32::from_gray(60)),
+            _ => None,
+        }
+    }
+
+    /// Paints it in `rect`: its tile first when it needs one ([`Self::backdrop`]).
+    pub fn paint(&self, p: &egui::Painter, rect: Rect, text: egui::Color32) {
+        if let Some(tile) = self.backdrop(text) {
+            p.rect_filled(rect.expand(1.5), 3.0, tile);
+        }
+        p.image(self.texture.id(), rect, Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), self.tint(text));
+    }
+}
+
+fn luma(p: [u8; 4]) -> u32 {
+    (2126 * u32::from(p[0]) + 7152 * u32::from(p[1]) + 722 * u32::from(p[2])) / 10_000
+}
+
+/// The shade of a site's icon: [`Shade::Dark`] when nine tenths of what it draws is dark,
+/// [`Shade::Light`] when nine tenths is light, else [`Shade::Mixed`].
+pub(crate) fn shade(image: &egui::ColorImage) -> Shade {
+    let ink: Vec<u32> = image.pixels.iter().map(|c| c.to_srgba_unmultiplied()).filter(|p| p[3] >= 128).map(luma).collect();
+    let n = ink.len();
+    if n == 0 {
+        return Shade::Mixed;
+    }
+    if ink.iter().filter(|&&l| l <= 80).count() * 10 >= n * 9 {
+        Shade::Dark
+    } else if ink.iter().filter(|&&l| l >= 200).count() * 10 >= n * 9 {
+        Shade::Light
+    } else {
+        Shade::Mixed
     }
 }
 
@@ -349,7 +400,7 @@ fn key(who: &Address) -> Option<String> {
 
 /// The picture of `address` (in lower case), once its look-up has brought one; one that is still
 /// to be looked up is noted, and asked for at the next frame.
-fn look(app: &mut MailApp, ctx: &egui::Context, address: String) -> Option<(egui::TextureHandle, bool)> {
+fn look(app: &mut MailApp, ctx: &egui::Context, address: String) -> Option<(egui::TextureHandle, bool, Shade)> {
     let frame = images::frame(ctx);
     let offline = app.offline();
     let state = &mut app.sender_images;
@@ -373,14 +424,16 @@ fn look(app: &mut MailApp, ctx: &egui::Context, address: String) -> Option<(egui
         state.decoded = Some(frame);
         *look = match images::decode_icon(bytes, SIDE) {
             Some(mut image) => {
-                let mono = address.starts_with(mailcraft_model::folder_sites::ICON_KEY) && site_look(&mut image);
-                Look::Ready(ctx.load_texture("mailcraft-sender-image", image, egui::TextureOptions::LINEAR), mono)
+                let site = address.starts_with(mailcraft_model::folder_sites::ICON_KEY);
+                let mono = site && site_look(&mut image);
+                let shade = if site && !mono { shade(&image) } else { Shade::Mixed };
+                Look::Ready(ctx.load_texture("mailcraft-sender-image", image, egui::TextureOptions::LINEAR), mono, shade)
             }
             None => Look::Missing,
         };
     }
     match look {
-        Look::Ready(texture, mono) => Some((texture.clone(), *mono)),
+        Look::Ready(texture, mono, shade) => Some((texture.clone(), *mono, *shade)),
         _ => None,
     }
 }
