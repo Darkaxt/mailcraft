@@ -1,3 +1,9 @@
+**MailCraft 0.17.1** — the original project's 0.17.1 (signing in with your own identity provider, Clean Up › Senders, smoother Exchange folders) and clearer site icons
+- From the original project: IMAP accounts can sign in with your own identity provider (OAuth, found from its address); Folder › Clean Up › Senders lists a folder's senders to unsubscribe from, delete or move their mail; Exchange server folders show what is on screen first; Archive and Move in a message's own window; a delay before a message counts as read and a choice of which message is selected after one is removed; signatures can be written in Basic Text; Google sign-ins are given back when an account is removed, and a removed Microsoft account says so; a refused SMTP sign-in no longer deletes the saved password.
+- Reading-pane actions are icons only, on the right.
+- Dark site icons in the message list get a light tile so they show on a dark theme.
+- Updates still come only from this fork and only when you click Update now. Everything from 0.17.0 stays.
+
 **MailCraft 0.17.0** — the original project's 0.17.0 (signing and encryption, printing, Exchange calendars and contacts), Writing styles, several accounts at once, choosier alerts
 - From the original project: Digitally sign and Encrypt mail with S/MIME or OpenPGP and read Encrypted mail you receive; File › Print and Save as PDF for mail, calendar, contacts and tasks; Exchange server accounts keep calendars (preview) and contacts in step and get Automatic Replies; JMAP accounts in the desktop app; a To-Do List with your flagged mail; saved searches in Favorites; Right-click › Details shows where a message came from; Rules › Create Rule… from a message; Mail to keep offline for Gmail and other IMAP accounts; a message dragged to the desktop is saved as an .eml file; SVG pictures in mail are shown.
 - Writing styles: the composer's Letter button lays out a message as a letter (off until you turn it on for an account).
