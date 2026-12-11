@@ -4,7 +4,7 @@
 
 use mailcraft_model::ClientAuth;
 
-use super::discovery::{addresses, may_redirect, read};
+use super::discovery::{may_redirect, read};
 use crate::NetError;
 
 const ISSUER: &str = "https://id.example.org/realms/mail";
