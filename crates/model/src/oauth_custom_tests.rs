@@ -3,7 +3,6 @@
 //! Signing in with an own identity provider: the settings, how they are written and read, and
 //! what is refused.
 
-use crate::oauth::scopes;
 use crate::{OAuth, OAuthProvider, SaslChoice};
 
 fn own() -> OAuth {
