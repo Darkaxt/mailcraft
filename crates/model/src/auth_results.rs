@@ -53,6 +53,15 @@ pub fn forget_stamps(m: &mut Message) {
     m.remove_header("ARC-Authentication-Results");
 }
 
+/// (The fork: [`forget_stamps`] as MailCraft files `m` onto another account's server, keeping
+/// what they said in [`Message::filing_source_vouched`]: whether `from`, the account it leaves,
+/// vouched for its sender ([`vouched`]). Mail of one account filed into another's folders
+/// keeps its sender label, picture and one-click unsubscribe.)
+pub fn forget_stamps_filed(m: &mut Message, from: Option<&Account>) {
+    m.filing_source_vouched = vouched(from, m);
+    forget_stamps(m);
+}
+
 /// The header a receiving server writes its verdict in (RFC 8601).
 const RESULTS: &str = "Authentication-Results";
 /// The authserv-id Exchange Online writes its own `Authentication-Results` with.
@@ -568,6 +577,10 @@ fn result(words: &[String]) -> Option<(String, String)> {
 /// Mail Exchange Online says came from inside the owner's own organisation ([`internal`]) is
 /// vouched for too, unless the server says it failed its checks ([`failed_check`]).
 pub fn vouched(account: Option<&Account>, m: &Message) -> bool {
+    // (The fork: the account it was filed out of vouched for it, [`forget_stamps_filed`].)
+    if m.filing_source_vouched {
+        return true;
+    }
     if internal(account, m) {
         // An organisation's connector may call a partner's mail internal: the server's word wins,
         // and a word cut short may have hidden a failure.

@@ -877,6 +877,8 @@ pub(crate) fn take_mime(mb: &mut Mailbox, here: Id, account: Id, mime: &[u8], al
     // Its header as it came, only for the mail of an account a rule looks for words in its header
     // for (#566).
     let keeps_header = mb.message(here).is_some_and(|m| mb.keeps_header_as_it_came(m.account));
+    // (The fork: the account it is fetched from, which may vouch for its sender as it goes.)
+    let source = mb.account(account).cloned();
     let m = mb.message_mut(here).ok()?;
     // Check again asked for the bytes it came as alone (#30), or a move asked the copy it came
     // from for them: nothing else of it changes. Unless the server has had another version of it
@@ -943,7 +945,7 @@ pub(crate) fn take_mime(mb: &mut Mailbox, here: Id, account: Id, mime: &[u8], al
     m.headers_cut = read.headers_cut || listing_cut;
     // Fetched to go on to another account's server: this server's stamps stay behind (#781).
     if m.account != account {
-        mailcraft_model::auth_results::forget_stamps(m);
+        mailcraft_model::auth_results::forget_stamps_filed(m, source.as_ref());
     }
     // What it is now is all of it: nothing the mailbox kept on disk of its preview is its body.
     m.kept = None;

@@ -3877,6 +3877,8 @@ impl Mailbox {
             let from = waited.unwrap_or(here_only.then_some(m.folder));
             self.place_called_off(id, to_account, waits);
             let marker = self.place_marker(id, source.as_ref().map_or("", |s| s.id.as_str()));
+            // (The fork: what the server it leaves said of its sender, kept as its stamps go.)
+            let source_vouched = self.message(id).is_some_and(|m| crate::auth_results::vouched(self.account(from_account), m));
             let (uid, synced) = self.imap_side(id, folder, to_account, remote, waits)?;
             let m = self.message_mut(id)?;
             // Being moved out of where it lay first, it goes on being moved out of there.
@@ -3891,6 +3893,7 @@ impl Mailbox {
             }
             m.server = None;
             crate::auth_results::forget_stamps(m);
+            m.filing_source_vouched = source_vouched;
             m.lies_in(folder, to_account, uid, synced);
             self.queued.push(Queued::PlaceMessage { account: to_account, message: id, marker, copy: false, from });
             return Ok(true);
@@ -4006,7 +4009,7 @@ impl Mailbox {
             copy.placed.clear();
             copy.vanished = false;
             copy.left_gmail_inbox();
-            crate::auth_results::forget_stamps(&mut copy);
+            crate::auth_results::forget_stamps_filed(&mut copy, self.account(from_account));
             // (A copy is not the message sent, whose server's copy is to come.)
             copy.sent_clear = false;
             hold_if_put_in_outbox(&mut copy, self.is_imap_outbox(folder));

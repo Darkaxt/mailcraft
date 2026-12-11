@@ -463,6 +463,13 @@ pub struct Message {
     /// header below it would seem to carry on the run. Set and carried as [`Message::hops_kept`].
     #[serde(skip_serializing_if = "is_false")]
     pub results_ends_kept: bool,
+    /// (The fork:) whether the account `filing_source_account` names vouched for the sender
+    /// ([`crate::auth_results::vouched`]) when MailCraft filed this message onto another
+    /// account's server, where that server's stamps stay behind
+    /// ([`crate::auth_results::forget_stamps_filed`]). Set only as MailCraft files it; like
+    /// [`Message::hops_kept`], a mailbox file or a result given to `sync.apply` can say true.
+    #[serde(skip_serializing_if = "is_false")]
+    pub filing_source_vouched: bool,
     /// The message's UID in the server mailbox of the folder it is in (IMAP); 0 for a message
     /// that isn't on the server there (yet).
     #[serde(skip_serializing_if = "is_zero")]

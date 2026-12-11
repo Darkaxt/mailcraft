@@ -451,6 +451,8 @@ fn parse_found(mut w: Walk, top: String, count_only: bool, progress: &Progress) 
             // No server of the owner's read it: its hops may all be the file's giver's (#2059).
             m.hops_kept = false;
             m.results_ends_kept = false;
+            // (The fork: nor did one of the owner\'s accounts vouch for it as MailCraft filed it.)
+            m.filing_source_vouched = false;
             if !count_only {
                 messages.push(m);
             }

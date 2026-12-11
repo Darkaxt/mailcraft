@@ -6,7 +6,7 @@
 //!
 //! The headers are shaped as Exchange Online writes them, with invented hosts, addresses and ids.
 
-use crate::auth_results::{AUTH_AS, Failed, dkim_passed, failed_check, forget_stamps, summary, vouched};
+use crate::auth_results::{AUTH_AS, Failed, dkim_passed, failed_check, forget_stamps, forget_stamps_filed, summary, vouched};
 use crate::{Account, AccountKind, Address, Message, Security, Server};
 
 /// Ada's Microsoft 365 account at Lumen.
@@ -161,6 +161,21 @@ fn a_message_placed_on_a_server_by_mailcraft_forgets_every_verdict_it_carried() 
     // The rest stays as it was, in order.
     assert!(names.contains(&"Received-SPF") && names.contains(&"DKIM-Signature") && names.contains(&"Subject"));
     assert!(!vouched(Some(&microsoft()), &m));
+}
+
+/// (The fork: mail filed into another account's folders keeps what the account it left said of its
+/// sender, and only that: a failure there stays one.)
+#[test]
+fn mail_filed_into_another_account_keeps_its_first_servers_word() {
+    let mut m = message("alerts@example.org", external(OWN_PASS, Vec::new()));
+    assert!(vouched(Some(&microsoft()), &m));
+    forget_stamps_filed(&mut m, Some(&microsoft()));
+    assert!(m.headers.iter().all(|(name, _)| !name.eq_ignore_ascii_case("Authentication-Results")));
+    assert!(m.filing_source_vouched && vouched(Some(&microsoft_imap()), &m));
+
+    let mut failed = message("alerts@example.org", external(OWN_FAIL, Vec::new()));
+    forget_stamps_filed(&mut failed, Some(&microsoft()));
+    assert!(!failed.filing_source_vouched && !vouched(Some(&microsoft_imap()), &failed));
 }
 
 /// Mail from outside relayed to Exchange Online through another service, in the shape such mail
