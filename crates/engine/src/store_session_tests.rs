@@ -321,6 +321,62 @@ fn rules_that_wait_read_the_body_kept_on_disk_when_the_mailbox_is_opened_again()
     assert_eq!(s.mailbox.messages.values().filter(|m| m.folder == archive).count(), 2);
 }
 
+#[test]
+fn waiting_rules_count_saved_body_loads_against_the_period_budget() {
+    use mailcraft_model::{Body, FlagStatus, FolderKind, RulesWaiting};
+
+    let tmp = Temp::new("waiting-rules-load-budget");
+    let path = tmp.file();
+    let mut session = Session::empty();
+    let added = session.run("account.add", &json!({"email": "ada@example.org", "incoming": {"host": "imap.example.org"}})).unwrap();
+    let account = added["id"].as_u64().unwrap();
+    let inbox = session.mailbox.folder_of_kind(account, FolderKind::Inbox).unwrap();
+    // A rule that used to need the body was removed while these messages waited.
+    session
+        .run(
+            "rules.add",
+            &json!({"name": "Flag reports", "conditions": [{"type": "subjectContains", "value": "Report"}], "actions": [{"type": "flag"}]}),
+        )
+        .unwrap();
+    let line = "Routine status update.\n";
+    let body = Body { text: line.repeat(INLINE_MAX / line.len() + 1), html: None };
+    let [first, second] = ["Report one", "Report two"].map(|subject| {
+        let waiting = RulesWaiting { folder: inbox, deferred: true, ..Default::default() };
+        session
+            .mailbox
+            .add_message(Message {
+                folder: inbox,
+                account,
+                subject: subject.into(),
+                body: body.clone(),
+                rules_waiting: Some(Box::new(waiting)),
+                ..Default::default()
+            })
+            .unwrap()
+    });
+    save(&path, &session.mailbox).unwrap();
+    clear_cache();
+    let mut session = session_without_bodies(&path);
+    let bytes = body.text.len() as u64;
+    assert_eq!(session.mailbox.message(first).unwrap().kept_body_bytes(), Some(bytes));
+    assert_eq!(session.mailbox.message(second).unwrap().kept_body_bytes(), Some(bytes));
+    (session.rule_work, session.rule_period) = (bytes + bytes / 2, Duration::ZERO);
+
+    session.rules_tick();
+    let done = session.mailbox.message(first).unwrap();
+    assert_eq!(done.flag, FlagStatus::Flagged);
+    assert!(done.rules_waiting.is_none());
+    let still_waiting = session.mailbox.message(second).unwrap();
+    assert!(still_waiting.body_is_kept() && still_waiting.rules_waiting.is_some());
+
+    // A fresh period always lets the first body through, even when it exceeds the budget.
+    session.rule_work = 1;
+    session.rules_tick();
+    let done = session.mailbox.message(second).unwrap();
+    assert_eq!(done.flag, FlagStatus::Flagged);
+    assert!(done.rules_waiting.is_none());
+}
+
 /// One whose body on disk can't be read: its rules wait on, at every turn, and never read the
 /// notice put in the body's place (which doesn't say "quixotic": "Bin" would delete it). It is
 /// not here whole (`Message::partly_here`) until a read succeeds.

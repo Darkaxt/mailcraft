@@ -1979,6 +1979,7 @@ fn folder_pane_in(app: &mut MailApp, ui: &mut Ui, peek: bool) {
     let panel = if peek {
         egui::Panel::left("folders_peek").exact_size(ui.max_rect().width()).resizable(false)
     } else {
+        crate::mail_view::restore_pane_width(ui, "folders", app.ui.folder_pane_width);
         egui::Panel::left("folders").default_size(app.ui.folder_pane_width).size_range(160.0..=420.0).resizable(true)
     };
     let panel = panel
@@ -2308,7 +2309,7 @@ fn folder_pane_in(app: &mut MailApp, ui: &mut Ui, peek: bool) {
         drag_ghost(app, ui);
     });
     if !peek {
-        app.ui.folder_pane_width = shown.response.rect.width();
+        crate::mail_view::keep_pane_width(ui, "folders", &mut app.ui.folder_pane_width, shown.response.rect.width());
     }
 }
 

@@ -971,6 +971,11 @@ msgid "A short note with the link to that page, to paste into mail or chat. Mail
 msgstr "Krátká poznámka s odkazem na tu stránku, kterou vložíte do pošty nebo chatu. MailCraft sám nic neodesílá."
 
 #. interface
+#: crates/ui-egui/src/account_setup/oauth_settings.rs
+msgid "A sign-in with your own identity provider is never sent to Microsoft's or Google's mail servers: change the servers above to your own."
+msgstr ""
+
+#. interface
 #: crates/ui-egui/src/signature_files.rs
 #, fuzzy
 msgid "A text signature file is at most 10,000 characters."
@@ -1577,10 +1582,23 @@ msgid "After Send, a message waits in the Outbox for this long and shows Undo. O
 msgstr "Po odeslání zpráva po tuto dobu čeká ve složce Pošta k odeslání a nabízí Zpět. Vypnuto odešle zprávu při dalším Odeslat/přijmout."
 
 #. interface
+#: crates/ui-egui/src/backstage.rs
+msgid "After moving or deleting"
+msgstr ""
+
+#. interface
 #: crates/ui-egui/src/reading/invitation.rs
 #, fuzzy
 msgid "After you accept, tentatively accept or decline a meeting request in the mail, or take a cancelled meeting out of your calendar, the message goes to Deleted Items. Left off, it stays where it is and says what you answered."
 msgstr "Když v poště přijmete, předběžně přijmete nebo odmítnete žádost o schůzku nebo odeberete zrušenou schůzku z kalendáře, zpráva se přesune do Odstraněné pošty. Pokud je volba vypnutá, zůstane, kde je, a uvádí, jak jste odpověděli."
+
+#. interface
+#: crates/ui-egui/src/backstage.rs
+msgid "After {n} second"
+msgid_plural "After {n} seconds"
+msgstr[0] ""
+msgstr[1] ""
+msgstr[2] ""
 
 #. interface
 #: crates/ui-egui/src/for_you_view.rs
@@ -1592,6 +1610,11 @@ msgstr ""
 #, fuzzy
 msgid "Agenda"
 msgstr "Agenda"
+
+#. interface
+#: crates/ui-egui/src/account_setup/oauth_settings.rs
+msgid "Agree to the addresses outside your identity provider's domain, or enter others"
+msgstr ""
 
 #. interface
 #: crates/ui-egui/src/translate.rs
@@ -2175,7 +2198,7 @@ msgid "Appearance"
 msgstr "Vzhled"
 
 #. interface
-#: crates/ui-egui/src/account_setup.rs
+#: crates/ui-egui/src/account_setup.rs crates/ui-egui/src/account_setup/oauth_settings.rs
 #, fuzzy
 msgid "Application (client) ID"
 msgstr "ID aplikace (klienta)"
@@ -2596,6 +2619,16 @@ msgid "Asked first"
 msgstr "Nejdřív se zeptat"
 
 #. interface
+#: crates/ui-egui/src/account_setup/oauth_settings.rs
+msgid "Asked for alone, without openid email offline_access"
+msgstr ""
+
+#. interface
+#: crates/ui-egui/src/account_setup/oauth_settings.rs
+msgid "Asked for besides {scopes}"
+msgstr ""
+
+#. interface
 #: crates/ui-egui/src/scheduling.rs
 #, fuzzy
 msgid "Asking about other people's time stopped unexpectedly"
@@ -2666,6 +2699,11 @@ msgstr "Odebírat lze nejvýše {n} kalendářů: nejprve jeden přestaňte odeb
 #, fuzzy
 msgid "At most {n} requests by mail go at once."
 msgstr "Najednou lze odeslat nejvýše {n} žádostí e-mailem."
+
+#. interface
+#: crates/ui-egui/src/backstage.rs
+msgid "At once"
+msgstr ""
 
 #. interface
 #: crates/ui-egui/src/backstage.rs crates/ui-egui/src/forms.rs crates/ui-egui/src/ribbon.rs
@@ -2834,10 +2872,15 @@ msgid "AutoArchive"
 msgstr "Automatická archivace"
 
 #. interface
-#: crates/ui-egui/src/backstage.rs crates/ui-egui/src/calendar_view.rs crates/ui-egui/src/ribbon.rs crates/ui-egui/src/spelling.rs
+#: crates/ui-egui/src/account_setup/oauth_settings.rs crates/ui-egui/src/backstage.rs crates/ui-egui/src/calendar_view.rs crates/ui-egui/src/ribbon.rs crates/ui-egui/src/spelling.rs
 #, fuzzy
 msgid "Automatic"
 msgstr "Automaticky"
+
+#. interface
+#: crates/ui-egui/src/account_setup/oauth_settings.rs
+msgid "Automatic (OAUTHBEARER, else XOAUTH2)"
+msgstr ""
 
 #. interface
 #: crates/ui-egui/src/backstage.rs
@@ -3381,6 +3424,11 @@ msgstr "Podle velikosti"
 #, fuzzy
 msgid "By Subject"
 msgstr "Podle předmětu"
+
+#. interface
+#: crates/ui-egui/src/senders.rs
+msgid "By mail"
+msgstr ""
 
 #. android, command label, interface, name, ribbon, ribbon location, what a command says
 #: apps/mailcraft-android/app/src/main/kotlin/work/mailcraft/android/CalendarEditor.kt apps/mailcraft-android/app/src/main/kotlin/work/mailcraft/android/Navigation.kt crates/engine/src/cmd/calendar.rs crates/engine/src/cmd/calendar/selection.rs crates/engine/src/cmd/calendar/share.rs crates/engine/src/cmd/calendar_settings.rs crates/engine/src/cmd/view.rs crates/engine/src/session.rs crates/ui-egui/src/backstage.rs crates/ui-egui/src/calendar_view.rs crates/ui-egui/src/forms.rs crates/ui-egui/src/lib.rs crates/ui-egui/src/printing.rs crates/ui-egui/src/reading/invitation.rs crates/ui-egui/src/ribbon.rs
@@ -4385,7 +4433,7 @@ msgid "Classify links with ControlD"
 msgstr ""
 
 #. ribbon, ribbon location
-#: crates/engine/src/cmd/folder.rs crates/engine/src/cmd/imported_dupes.rs crates/engine/src/cmd/mail.rs crates/engine/src/cmd/rules.rs crates/ui-egui/src/ribbon.rs
+#: crates/engine/src/cmd/folder.rs crates/engine/src/cmd/imported_dupes.rs crates/engine/src/cmd/mail.rs crates/engine/src/cmd/rules.rs crates/engine/src/cmd/unsubscribe.rs crates/ui-egui/src/ribbon.rs
 #, fuzzy
 msgid "Clean Up"
 msgstr "Vyčistit"
@@ -4499,6 +4547,21 @@ msgstr ""
 msgid "Click, then press the new keys"
 msgstr ""
 
+#. interface
+#: crates/ui-egui/src/account_setup/oauth_settings.rs
+msgid "Client ID"
+msgstr ""
+
+#. interface
+#: crates/ui-egui/src/account_setup/oauth_settings.rs
+msgid "Client secret (optional)"
+msgstr ""
+
+#. interface
+#: crates/ui-egui/src/account_setup/oauth_settings.rs
+msgid "Client secret sent"
+msgstr ""
+
 #. ribbon, ribbon location
 #: crates/engine/src/cmd/edit.rs crates/engine/src/cmd/format.rs crates/ui-egui/src/ribbon.rs
 #, fuzzy
@@ -4512,7 +4575,7 @@ msgid "Clock"
 msgstr "Hodiny"
 
 #. android, command label, interface, ribbon
-#: apps/mailcraft-android/app/src/main/kotlin/work/mailcraft/android/AttachmentsView.kt apps/mailcraft-android/app/src/main/kotlin/work/mailcraft/android/CalendarEditor.kt apps/mailcraft-android/app/src/main/kotlin/work/mailcraft/android/IncomingLayers.kt crates/ui-egui/src/account_setup.rs crates/ui-egui/src/account_setup/exchange.rs crates/ui-egui/src/compose.rs crates/ui-egui/src/dialogs.rs crates/ui-egui/src/filing.rs crates/ui-egui/src/find_replace.rs crates/ui-egui/src/folder_properties.rs crates/ui-egui/src/forms.rs crates/ui-egui/src/import_pst.rs crates/ui-egui/src/lib.rs crates/ui-egui/src/meeting_dialogs.rs crates/ui-egui/src/meeting_dialogs/share.rs crates/ui-egui/src/merge_contacts.rs crates/ui-egui/src/reading.rs crates/ui-egui/src/reminders.rs crates/ui-egui/src/report_problem.rs crates/ui-egui/src/ribbon.rs crates/ui-egui/src/search_index_ui.rs crates/ui-egui/src/spelling_dialog.rs crates/ui-egui/src/symbol.rs crates/ui-egui/src/sync_panel.rs crates/ui-egui/src/tasks_view.rs crates/ui-egui/src/updates.rs crates/ui-egui/src/view_source.rs crates/ui-egui/src/window_chrome.rs
+#: apps/mailcraft-android/app/src/main/kotlin/work/mailcraft/android/AttachmentsView.kt apps/mailcraft-android/app/src/main/kotlin/work/mailcraft/android/CalendarEditor.kt apps/mailcraft-android/app/src/main/kotlin/work/mailcraft/android/IncomingLayers.kt crates/ui-egui/src/account_setup.rs crates/ui-egui/src/account_setup/exchange.rs crates/ui-egui/src/compose.rs crates/ui-egui/src/dialogs.rs crates/ui-egui/src/filing.rs crates/ui-egui/src/find_replace.rs crates/ui-egui/src/folder_properties.rs crates/ui-egui/src/forms.rs crates/ui-egui/src/import_pst.rs crates/ui-egui/src/lib.rs crates/ui-egui/src/meeting_dialogs.rs crates/ui-egui/src/meeting_dialogs/share.rs crates/ui-egui/src/merge_contacts.rs crates/ui-egui/src/reading.rs crates/ui-egui/src/reminders.rs crates/ui-egui/src/report_problem.rs crates/ui-egui/src/ribbon.rs crates/ui-egui/src/search_index_ui.rs crates/ui-egui/src/senders.rs crates/ui-egui/src/spelling_dialog.rs crates/ui-egui/src/symbol.rs crates/ui-egui/src/sync_panel.rs crates/ui-egui/src/tasks_view.rs crates/ui-egui/src/updates.rs crates/ui-egui/src/view_source.rs crates/ui-egui/src/window_chrome.rs
 #, fuzzy
 msgid "Close"
 msgstr "Zavřít"
@@ -5698,6 +5761,11 @@ msgid ""
 "Permanently"
 msgstr ""
 
+#. interface
+#: crates/ui-egui/src/senders.rs
+msgid "Delete All"
+msgstr ""
+
 #. command label
 #: crates/engine/src/cmd/calendar.rs
 #, fuzzy
@@ -6086,6 +6154,11 @@ msgstr "Zahodit"
 #. interface
 #: crates/ui-egui/src/backstage.rs
 msgid "Disconnect To Do"
+msgstr ""
+
+#. interface
+#: crates/ui-egui/src/account_setup/oauth_settings.rs
+msgid "Discover"
 msgstr ""
 
 #. android, interface
@@ -6667,6 +6740,11 @@ msgstr "Každá podmínka a výjimka musí mít, co hledat."
 #, fuzzy
 msgid "Each sender gets one automatic reply, with the message below:"
 msgstr "Každý odesílatel dostane jednu automatickou odpověď s touto zprávou:"
+
+#. interface
+#: crates/ui-egui/src/senders.rs
+msgid "Each ticked sender's newest message says how: MailCraft asks first."
+msgstr ""
 
 #. android, interface, name, ribbon
 #: apps/mailcraft-android/app/src/main/kotlin/work/mailcraft/android/CalendarEditor.kt crates/ui-egui/src/menubar.rs crates/ui-egui/src/people_view.rs crates/ui-egui/src/ribbon.rs crates/ui-egui/src/tasks_view.rs
@@ -7384,6 +7462,11 @@ msgid "External"
 msgstr "Externí"
 
 #. interface
+#: crates/ui-egui/src/account_setup/oauth_settings.rs
+msgid "Extra scopes"
+msgstr ""
+
+#. interface
 #: crates/ui-egui/src/calendar_sync.rs
 #, fuzzy
 msgid "FAILED"
@@ -7598,10 +7681,25 @@ msgid "Find signs in to one server at a time: leave one of the two addresses emp
 msgstr "Hledání se přihlašuje vždy jen k jednomu serveru: jednu z obou adres nechte prázdnou, nebo nastavení uložte a heslo každého serveru zadejte v Soubor › Informace."
 
 #. interface
+#: crates/ui-egui/src/account_setup/oauth_settings.rs
+msgid "Find the sign-in and token addresses from the identity provider's address. Only that address is sent."
+msgstr ""
+
+#. interface
 #: crates/ui-egui/src/find_replace.rs
 #, fuzzy
 msgid "Find what"
 msgstr "Najít"
+
+#. interface
+#: crates/ui-egui/src/account_setup/oauth_settings.rs
+msgid "Find your identity provider's addresses with Discover, or enter them"
+msgstr ""
+
+#. interface
+#: crates/ui-egui/src/account_setup/oauth_settings.rs
+msgid "Finding the addresses stopped unexpectedly"
+msgstr ""
 
 #. interface
 #: crates/ui-egui/src/account_setup.rs
@@ -7749,7 +7847,7 @@ msgid "Folded"
 msgstr "Sbaleno"
 
 #. interface, name, ribbon location
-#: crates/engine/src/cmd/calendar.rs crates/engine/src/cmd/calendar_opened.rs crates/engine/src/cmd/calendar_subscribed.rs crates/engine/src/cmd/folder.rs crates/engine/src/cmd/imported_dupes.rs crates/engine/src/cmd/mail.rs crates/engine/src/cmd/rules.rs crates/engine/src/cmd/search_folders.rs crates/model/src/mailbox.rs crates/ui-egui/src/folder_properties.rs crates/ui-egui/src/lib.rs crates/ui-egui/src/mail_view.rs crates/ui-egui/src/mail_view/columns.rs crates/ui-egui/src/menubar.rs
+#: crates/engine/src/cmd/calendar.rs crates/engine/src/cmd/calendar_opened.rs crates/engine/src/cmd/calendar_subscribed.rs crates/engine/src/cmd/folder.rs crates/engine/src/cmd/imported_dupes.rs crates/engine/src/cmd/mail.rs crates/engine/src/cmd/rules.rs crates/engine/src/cmd/search_folders.rs crates/engine/src/cmd/unsubscribe.rs crates/model/src/mailbox.rs crates/ui-egui/src/folder_properties.rs crates/ui-egui/src/lib.rs crates/ui-egui/src/mail_view.rs crates/ui-egui/src/mail_view/columns.rs crates/ui-egui/src/menubar.rs
 #, fuzzy
 msgid "Folder"
 msgstr "Složka"
@@ -8013,6 +8111,11 @@ msgstr "Zapomenout důvěryhodný certifikát"
 msgid "Forget all"
 msgstr ""
 
+#. interface
+#: crates/ui-egui/src/account_setup/oauth_settings.rs
+msgid "Forget the client secret"
+msgstr ""
+
 #. android, interface
 #: apps/mailcraft-android/app/src/main/kotlin/work/mailcraft/android/PicturesSettings.kt crates/ui-egui/src/reading/remote.rs
 #, fuzzy
@@ -8146,6 +8249,11 @@ msgid_plural "Found {n} folders"
 msgstr[0] "Nalezena {n} složka"
 msgstr[1] "Nalezeny {n} složky"
 msgstr[2] "Nalezeno {n} složek"
+
+#. interface
+#: crates/ui-egui/src/account_setup/oauth_settings.rs
+msgid "Found: sign-in at {signIn}, tokens from {token}."
+msgstr ""
 
 #. name
 #: crates/model/src/calendar.rs
@@ -8583,6 +8691,16 @@ msgid "Go to the folder"
 msgstr "Přejít do složky"
 
 #. interface
+#: crates/ui-egui/src/backstage.rs
+msgid "Go to the message above"
+msgstr ""
+
+#. interface
+#: crates/ui-egui/src/backstage.rs
+msgid "Go to the message below"
+msgstr ""
+
+#. interface
 #: crates/ui-egui/src/reading/view.rs
 #, fuzzy
 msgid "Goes to {host}"
@@ -8611,6 +8729,11 @@ msgstr "Zlatá"
 #, fuzzy
 msgid "Google"
 msgstr "Google"
+
+#. interface
+#: crates/ui-egui/src/account_setup/oauth_settings.rs
+msgid "Google (built in)"
+msgstr ""
 
 #. command label
 #: crates/ui-egui/src/lib.rs
@@ -9058,6 +9181,11 @@ msgid "High on top"
 msgstr "Vysoká nahoře"
 
 #. interface
+#: crates/ui-egui/src/signatures.rs
+msgid "Highlight"
+msgstr ""
+
+#. interface
 #: crates/ui-egui/src/translate.rs
 msgid "Hindi"
 msgstr ""
@@ -9127,6 +9255,11 @@ msgid "How this account signs was saved, but whether it encrypts couldn't be cha
 msgstr "Způsob podepisování tohoto účtu byl uložen, ale zda šifruje, se změnit nepodařilo."
 
 #. interface
+#: crates/ui-egui/src/senders.rs
+msgid "How to unsubscribe"
+msgstr ""
+
+#. interface
 #: crates/ui-egui/src/gnome_accounts.rs
 #, fuzzy
 msgid "How would you like to add it?"
@@ -9148,6 +9281,11 @@ msgstr "Kopii mám: otevřít"
 #, fuzzy
 msgid "I Have the Copy: Replace It"
 msgstr "Kopii mám: nahradit"
+
+#. interface
+#: crates/ui-egui/src/account_setup/oauth_settings.rs
+msgid "I trust these addresses"
+msgstr ""
 
 #. command label
 #: crates/ui-egui/src/lib.rs
@@ -9177,6 +9315,16 @@ msgstr ""
 #, fuzzy
 msgid "Icons"
 msgstr "Ikony"
+
+#. interface
+#: crates/ui-egui/src/account_setup/oauth_settings.rs
+msgid "Identity provider"
+msgstr ""
+
+#. interface
+#: crates/ui-egui/src/account_setup/oauth_settings.rs
+msgid "Identity provider (issuer)"
+msgstr ""
 
 #. interface
 #: crates/ui-egui/src/account_setup/help.rs
@@ -9248,6 +9396,11 @@ msgstr "Pokud ne, nic se tam neodešle a hledání pokračuje jinde, nebo skonč
 #, fuzzy
 msgid "If you don't, nothing is sent, and you can change the servers in Server settings."
 msgstr "Pokud ne, nic se neodešle a servery můžete změnit v Nastavení serveru."
+
+#. interface
+#: crates/ui-egui/src/account_setup.rs
+msgid "If you go on, you sign in on your identity provider's page and the access token it gives is sent to {hosts}. Go on only if you know it is your provider's."
+msgstr ""
 
 #. interface
 #: crates/ui-egui/src/account_setup.rs
@@ -9588,6 +9741,16 @@ msgid "In line with text"
 msgstr "Na řádku s textem"
 
 #. interface
+#: crates/ui-egui/src/senders.rs
+msgid "In one click"
+msgstr ""
+
+#. interface
+#: crates/ui-egui/src/account_setup/oauth_settings.rs
+msgid "In the Authorization header (client_secret_basic)"
+msgstr ""
+
+#. interface
 #: crates/ui-egui/src/for_you_view.rs
 msgid "In the Inbox, with the unread mail your rules file into other folders"
 msgstr ""
@@ -9609,6 +9772,11 @@ msgstr "Ve složce Pošta k odeslání: čeká na svůj čas"
 #, fuzzy
 msgid "In the folder pane's order"
 msgstr "V pořadí podokna složek"
+
+#. interface
+#: crates/ui-egui/src/account_setup/oauth_settings.rs
+msgid "In the form (client_secret_post)"
+msgstr ""
 
 #. interface
 #: crates/ui-egui/src/dialogs.rs
@@ -9959,6 +10127,11 @@ msgstr "Na server se dostane, jakmile MailCraft smí měnit pravidla na serveru 
 #, fuzzy
 msgid "It goes with the next Send/Receive; the list then takes you off it."
 msgstr "Odejde při dalším Odeslat/přijmout; konference vás pak ze seznamu odebere."
+
+#. interface
+#: crates/ui-egui/src/account_setup/oauth_settings.rs
+msgid "It hands out no refresh tokens: you'll be asked to sign in again each time a sign-in runs out."
+msgstr ""
 
 #. interface
 #: crates/ui-egui/src/account_setup.rs
@@ -10406,6 +10579,11 @@ msgid "Keep on the server of {address}"
 msgstr "Uchovávat na serveru účtu {address}"
 
 #. interface
+#: crates/ui-egui/src/account_setup/oauth_settings.rs
+msgid "Keep the built-in settings"
+msgstr ""
+
+#. interface
 #: crates/ui-egui/src/import_pst.rs
 #, fuzzy
 msgid "Keep the notes and journal entries"
@@ -10515,6 +10693,11 @@ msgid "Kept in this browser's storage, saved as you go. Use Open & Export to kee
 msgstr "Uchováváno v úložišti tohoto prohlížeče, ukládá se průběžně. Chcete-li kopii jako soubor, použijte Otevřít a exportovat."
 
 #. interface
+#: crates/ui-egui/src/account_setup/oauth_settings.rs
+msgid "Kept in your system's credential store, never in the mailbox. A desktop program can't really keep it secret from you."
+msgstr ""
+
+#. interface
 #: crates/ui-egui/src/backstage.rs
 #, fuzzy
 msgid "Kept in {path}, saved as you go."
@@ -10554,6 +10737,11 @@ msgstr "Uchováváno jen v tomto počítači"
 #, fuzzy
 msgid "Kept on this computer only: invitations and repeating events aren't sent to the server yet"
 msgstr "Uchováváno jen v tomto počítači: pozvánky a opakované události se zatím na server neodesílají"
+
+#. interface
+#: crates/ui-egui/src/account_setup/oauth_settings.rs
+msgid "Kept: type a new one to replace it"
+msgstr ""
 
 #. interface
 #: crates/ui-egui/src/reading/signature.rs
@@ -10656,6 +10844,11 @@ msgstr "Poslední commit"
 #, fuzzy
 msgid "Last name"
 msgstr "Příjmení"
+
+#. interface
+#: crates/ui-egui/src/senders.rs
+msgid "Last received"
+msgstr ""
 
 #. interface, name
 #: crates/ui-egui/src/graph_switch.rs crates/ui-egui/src/sign_in_notice.rs crates/ui-egui/src/tasks_view.rs crates/ui-egui/src/updates.rs
@@ -11435,6 +11628,11 @@ msgstr "MailCraft zatím nepřejmenovává ani nepřesouvá složky účtu JMAP:
 msgid "MailCraft doesn't support POP yet. Use your provider's IMAP server instead (usually imap.<your domain>, port 993)."
 msgstr "MailCraft zatím nepodporuje POP. Použijte místo toho IMAP server svého poskytovatele (obvykle imap.<vaše doména>, port 993)."
 
+#. interface
+#: crates/ui-egui/src/microsoft_removed.rs
+msgid "MailCraft has forgotten the sign-in of {address} on this computer. Microsoft keeps it until it expires; to end it now, remove MailCraft's access on Microsoft's page."
+msgstr ""
+
 #. what a command says
 #: crates/engine/src/cmd/rules.rs
 #, fuzzy
@@ -11864,6 +12062,11 @@ msgstr "Označit jako nedokončené"
 msgid "Mark Key Verified"
 msgstr "Označit klíč jako ověřený"
 
+#. command label
+#: crates/engine/src/cmd/mail.rs
+msgid "Mark Shown Message Read"
+msgstr ""
+
 #. interface
 #: crates/ui-egui/src/backstage.rs
 #, fuzzy
@@ -11899,6 +12102,11 @@ msgstr "Označit jako nepřečtené"
 #, fuzzy
 msgid "Mark as verified"
 msgstr "Označit jako ověřený"
+
+#. interface
+#: crates/ui-egui/src/backstage.rs
+msgid "Mark it as read"
+msgstr ""
 
 #. android
 #: apps/mailcraft-android/app/src/main/kotlin/work/mailcraft/android/NoticeActions.kt
@@ -11938,6 +12146,11 @@ msgstr ""
 #, fuzzy
 msgid "May"
 msgstr "května"
+
+#. interface
+#: crates/ui-egui/src/account_setup/oauth_settings.rs
+msgid "Mechanism"
+msgstr ""
 
 #. command label, interface, ribbon, ribbon location
 #: crates/engine/src/cmd/calendar.rs crates/engine/src/cmd/calendar/invitation.rs crates/engine/src/cmd/calendar/meeting.rs crates/engine/src/cmd/calendar/share.rs crates/engine/src/cmd/people.rs crates/ui-egui/src/forms.rs crates/ui-egui/src/lib.rs crates/ui-egui/src/ribbon.rs
@@ -12087,7 +12300,7 @@ msgid "Message {message}, after {completed} actions: {why}"
 msgstr ""
 
 #. interface, ribbon, ribbon location
-#: crates/engine/src/cmd/view.rs crates/engine/src/cmd/view/display.rs crates/ui-egui/src/folder_properties.rs crates/ui-egui/src/nav.rs crates/ui-egui/src/ribbon.rs
+#: crates/engine/src/cmd/view.rs crates/engine/src/cmd/view/display.rs crates/ui-egui/src/folder_properties.rs crates/ui-egui/src/nav.rs crates/ui-egui/src/ribbon.rs crates/ui-egui/src/senders.rs
 #, fuzzy
 msgid "Messages"
 msgstr "Zprávy"
@@ -12192,6 +12405,11 @@ msgstr "Microsoft 365"
 #, fuzzy
 msgid "Microsoft 365 mail is added as a Microsoft account: you sign in on Microsoft's own page in your browser, and MailCraft never sees your password."
 msgstr "Pošta Microsoft 365 se přidává jako účet Microsoft: přihlásíte se na vlastní stránce Microsoftu v prohlížeči a MailCraft vaše heslo nikdy neuvidí."
+
+#. interface
+#: crates/ui-egui/src/account_setup/oauth_settings.rs
+msgid "Microsoft 365 or Outlook.com (built in)"
+msgstr ""
 
 #. command label
 #: crates/ui-egui/src/lib.rs
@@ -12610,6 +12828,11 @@ msgid "Move All and Send Invitations"
 msgstr "Přesunout vše a odeslat pozvánky"
 
 #. interface
+#: crates/ui-egui/src/senders.rs
+msgid "Move All…"
+msgstr ""
+
+#. interface
 #: crates/ui-egui/src/nav.rs
 #, fuzzy
 msgid "Move Down"
@@ -12783,7 +13006,7 @@ msgid "Move to Contacts Folder…"
 msgstr "Přesunout do složky kontaktů…"
 
 #. command label, interface, ribbon
-#: crates/engine/src/cmd/mail.rs crates/ui-egui/src/lib.rs crates/ui-egui/src/opened_message.rs crates/ui-egui/src/ribbon.rs
+#: crates/engine/src/cmd/mail.rs crates/ui-egui/src/lib.rs crates/ui-egui/src/opened_message.rs crates/ui-egui/src/ribbon.rs crates/ui-egui/src/windows.rs
 #, fuzzy
 msgid "Move to Folder"
 msgstr "Přesunout do složky"
@@ -13526,6 +13749,11 @@ msgstr "Zatím žádný účet: Soubor › Přidat účet"
 msgid "No account's server keeps a calendar here yet, so there is nowhere to move these to."
 msgstr "Server žádného účtu zde zatím neuchovává kalendář, takže je není kam přesunout."
 
+#. interface
+#: crates/ui-egui/src/account_setup/oauth_settings.rs
+msgid "No addresses found: {reason}"
+msgstr ""
+
 #. android, what a command says
 #: apps/mailcraft-android/app/src/main/kotlin/work/mailcraft/android/AttachmentsView.kt crates/mobile/src/attachments.rs
 #, fuzzy
@@ -13788,6 +14016,11 @@ msgstr "Žádná poštovní schránka ani stávající přihlašovací údaje se
 #, fuzzy
 msgid "No message is being read there"
 msgstr "Nečte se tam žádná zpráva"
+
+#. interface
+#: crates/ui-egui/src/senders.rs
+msgid "No messages in this folder."
+msgstr ""
 
 #. android
 #: apps/mailcraft-android/app/src/main/kotlin/work/mailcraft/android/MailListScreen.kt
@@ -14330,6 +14563,11 @@ msgid "Not supported yet"
 msgstr "Zatím není podporováno"
 
 #. interface
+#: crates/ui-egui/src/senders.rs
+msgid "Not unsubscribed"
+msgstr ""
+
+#. interface
 #: crates/ui-egui/src/reading/unsubscribe.rs
 #, fuzzy
 msgid "Not unsubscribed."
@@ -14370,6 +14608,11 @@ msgstr "Z přihlašovací stránky Microsoftu se nic nevrátilo. Možná byla za
 #, fuzzy
 msgid "Nothing came back from the sign-in page in time."
 msgstr "Z přihlašovací stránky se nic nevrátilo včas."
+
+#. interface
+#: crates/ui-egui/src/account_setup/help.rs
+msgid "Nothing came back from your identity provider's sign-in page"
+msgstr ""
 
 #. android
 #: apps/mailcraft-android/app/src/main/kotlin/work/mailcraft/android/TodayScreen.kt
@@ -14522,6 +14765,11 @@ msgid "Nothing was copied or cut: copy or cut an appointment first"
 msgstr "Nic nebylo zkopírováno ani vyjmuto: nejprve zkopírujte nebo vyjměte událost"
 
 #. interface
+#: crates/ui-egui/src/senders.rs
+msgid "Nothing was done: these senders have {n} messages in this folder, and Delete All and Move All take at most {max} at once. Tick fewer senders, or delete or move some of their messages from the message list first."
+msgstr ""
+
+#. interface
 #: crates/ui-egui/src/agent_gate.rs
 #, fuzzy
 msgid "Nothing was done: what the agent asked about changed after you were asked."
@@ -14611,8 +14859,18 @@ msgstr "Číslovaný seznam"
 msgid "Numbering"
 msgstr "Číslování"
 
+#. command label
+#: crates/engine/src/cmd/account.rs
+msgid "OAuth Built-in Settings"
+msgstr ""
+
+#. interface
+#: crates/ui-egui/src/account_setup/oauth_settings.rs
+msgid "OAuth settings"
+msgstr ""
+
 #. android, interface
-#: apps/mailcraft-android/app/src/main/kotlin/work/mailcraft/android/AboutPages.kt apps/mailcraft-android/app/src/main/kotlin/work/mailcraft/android/AccountDialogs.kt apps/mailcraft-android/app/src/main/kotlin/work/mailcraft/android/CalendarScreen.kt apps/mailcraft-android/app/src/main/kotlin/work/mailcraft/android/TaskEditorScreen.kt crates/ui-egui/src/auto_replies.rs crates/ui-egui/src/calendar_sync.rs crates/ui-egui/src/check_names.rs crates/ui-egui/src/dav_password_ask.rs crates/ui-egui/src/dialogs.rs crates/ui-egui/src/digital_signatures.rs crates/ui-egui/src/forms.rs crates/ui-egui/src/merge_contacts.rs crates/ui-egui/src/move_items.rs crates/ui-egui/src/reminder_dialog.rs crates/ui-egui/src/send_later.rs crates/ui-egui/src/settings_notice.rs crates/ui-egui/src/software.rs
+#: apps/mailcraft-android/app/src/main/kotlin/work/mailcraft/android/AboutPages.kt apps/mailcraft-android/app/src/main/kotlin/work/mailcraft/android/AccountDialogs.kt apps/mailcraft-android/app/src/main/kotlin/work/mailcraft/android/CalendarScreen.kt apps/mailcraft-android/app/src/main/kotlin/work/mailcraft/android/TaskEditorScreen.kt crates/ui-egui/src/auto_replies.rs crates/ui-egui/src/calendar_sync.rs crates/ui-egui/src/check_names.rs crates/ui-egui/src/dav_password_ask.rs crates/ui-egui/src/dialogs.rs crates/ui-egui/src/digital_signatures.rs crates/ui-egui/src/forms.rs crates/ui-egui/src/merge_contacts.rs crates/ui-egui/src/microsoft_removed.rs crates/ui-egui/src/move_items.rs crates/ui-egui/src/reminder_dialog.rs crates/ui-egui/src/send_later.rs crates/ui-egui/src/senders.rs crates/ui-egui/src/settings_notice.rs crates/ui-egui/src/software.rs
 #, fuzzy
 msgid "OK"
 msgstr "OK"
@@ -14657,6 +14915,11 @@ msgstr "Vypnuto: obrázky se drží jen v paměti a stahují se znovu, když jso
 #, fuzzy
 msgid "Offline"
 msgstr "Offline"
+
+#. interface
+#: crates/ui-egui/src/account_setup/oauth_settings.rs
+msgid "Often longer than the provider's host, with a realm's or an application's path: enter it as your provider shows it, to the last slash."
+msgstr ""
 
 #. interface
 #: crates/ui-egui/src/backstage.rs
@@ -14705,6 +14968,11 @@ msgstr "Zapnuto"
 #, fuzzy
 msgid "On Wayland, restart MailCraft after enabling this option. A reachable X11/XWayland server and a system tray are required."
 msgstr "Ve Waylandu po zapnutí této možnosti MailCraft restartujte. Je nutný dostupný server X11/XWayland a oznamovací oblast."
+
+#. interface
+#: crates/ui-egui/src/senders.rs
+msgid "On its own page"
+msgstr ""
 
 #. interface
 #: crates/ui-egui/src/forms.rs
@@ -14939,6 +15207,11 @@ msgstr "Jen tentokrát, a odeslat"
 #, fuzzy
 msgid "Only if nobody replies"
 msgstr "Jen pokud nikdo neodpoví"
+
+#. interface
+#: crates/ui-egui/src/account_setup/oauth_settings.rs
+msgid "Only if your provider gave one"
+msgstr ""
 
 #. interface
 #: crates/ui-egui/src/account_setup.rs
@@ -15190,6 +15463,11 @@ msgid "Open Mailbox File"
 msgstr "Otevřít soubor poštovní schránky"
 
 #. interface
+#: crates/ui-egui/src/microsoft_removed.rs
+msgid "Open Microsoft's page"
+msgstr ""
+
+#. interface
 #: crates/ui-egui/src/dialogs.rs
 #, fuzzy
 msgid "Open Recurring Item"
@@ -15269,6 +15547,11 @@ msgstr "Otevírat nové zprávy, odpovědi a přeposlání v novém okně"
 #, fuzzy
 msgid "Open on GitHub"
 msgstr "Otevřít na GitHubu"
+
+#. interface
+#: crates/ui-egui/src/senders.rs
+msgid "Open one of its messages to unsubscribe there."
+msgstr ""
 
 #. interface
 #: crates/ui-egui/src/reading/signature.rs
@@ -15775,6 +16058,11 @@ msgstr "O stránku dolů"
 #, fuzzy
 msgid "Page Up"
 msgstr "O stránku nahoru"
+
+#. interface
+#: crates/ui-egui/src/senders.rs
+msgid "Page opened"
+msgstr ""
 
 #. interface
 #: crates/ui-egui/src/reading/unsubscribe.rs
@@ -16908,6 +17196,11 @@ msgstr "Opakování"
 msgid "Red category"
 msgstr "Červená kategorie"
 
+#. interface
+#: crates/ui-egui/src/account_setup/oauth_settings.rs
+msgid "Redirect port"
+msgstr ""
+
 #. command label, name
 #: crates/engine/src/cmd/edit.rs crates/ui-egui/src/menubar.rs
 #, fuzzy
@@ -16947,6 +17240,11 @@ msgstr "Aktualizovat vaše certifikáty a klíče"
 #. interface
 #: crates/ui-egui/src/forms.rs
 msgid "Regex"
+msgstr ""
+
+#. interface
+#: crates/ui-egui/src/account_setup/oauth_settings.rs
+msgid "Register http://127.0.0.1 with any port (or the one above) as the redirect address."
 msgstr ""
 
 #. ribbon
@@ -17402,6 +17700,11 @@ msgstr "Přejmenování kategorie na serveru: {done} z {total} zpráv"
 msgid "Renewing the sign-in…"
 msgstr "Obnovuji přihlášení…"
 
+#. interface
+#: crates/ui-egui/src/lib.rs
+msgid "Renewing the sign-in… If it can't be renewed, sign in on the page that opens in your browser."
+msgstr ""
+
 #. why a mail server couldn't be used
 #: apps/mailcraft/src/gnome_accounts.rs
 #, fuzzy
@@ -17597,6 +17900,11 @@ msgid "Request a Read Receipt"
 msgstr "Požádat o potvrzení o přečtení"
 
 #. interface
+#: crates/ui-egui/src/senders.rs
+msgid "Request in your Outbox"
+msgstr ""
+
+#. interface
 #: crates/ui-egui/src/reading/unsubscribe.rs
 #, fuzzy
 msgid "Request in your Outbox."
@@ -17697,6 +18005,11 @@ msgstr "Možnosti odpovědi jsou pro schůzku: nejprve někoho pozvěte."
 msgid "Restore"
 msgstr ""
 
+#. command label
+#: crates/engine/src/cmd/account.rs
+msgid "Restore Default OAuth Settings"
+msgstr ""
+
 #. android
 #: apps/mailcraft-android/app/src/main/kotlin/work/mailcraft/android/AccountScreens.kt
 #, fuzzy
@@ -17769,6 +18082,11 @@ msgstr "Zkontrolovat certifikát…"
 #. command label
 #: crates/engine/src/cmd/filing.rs
 msgid "Review sender filing"
+msgstr ""
+
+#. interface
+#: crates/ui-egui/src/account_setup/oauth_settings.rs
+msgid "Revocation address (optional)"
 msgstr ""
 
 #. interface
@@ -18469,6 +18787,11 @@ msgstr ""
 msgid "Scanning…"
 msgstr ""
 
+#. interface
+#: crates/ui-egui/src/account_setup/oauth_settings.rs
+msgid "Scopes"
+msgstr ""
+
 #. ribbon
 #: crates/ui-egui/src/ribbon.rs
 #, fuzzy
@@ -19082,7 +19405,7 @@ msgid "Send your password to another server?"
 msgstr "Odeslat heslo na jiný server?"
 
 #. interface
-#: crates/ui-egui/src/account_setup/exchange.rs
+#: crates/ui-egui/src/account_setup.rs crates/ui-egui/src/account_setup/exchange.rs
 #, fuzzy
 msgid "Send your sign-in to another server?"
 msgstr "Odeslat přihlášení na jiný server?"
@@ -19137,7 +19460,7 @@ msgid "Send/Receive couldn't start. Try again."
 msgstr "Odeslat/přijmout se nepodařilo spustit. Zkuste to znovu."
 
 #. interface
-#: crates/ui-egui/src/ews_mail.rs crates/ui-egui/src/lib.rs
+#: crates/ui-egui/src/ews_folder_look.rs crates/ui-egui/src/ews_mail.rs crates/ui-egui/src/lib.rs
 #, fuzzy
 msgid "Send/Receive is already running"
 msgstr "Odeslat/přijmout už probíhá"
@@ -19190,6 +19513,11 @@ msgstr "Odeslat/přijmout přes Microsoft Graph"
 msgid "Send/Receive with Zimbra"
 msgstr "Odeslat/přijmout pro Zimbru"
 
+#. interface
+#: crates/ui-egui/src/senders.rs
+msgid "Sender"
+msgstr ""
+
 #. command label
 #: crates/engine/src/cmd/senders.rs
 #, fuzzy
@@ -19231,6 +19559,16 @@ msgstr "IP adresa odesílatele (jak ho uvedl odesílatel)"
 msgid "Sender's address contains"
 msgstr "Adresa odesílatele obsahuje"
 
+#. command label, interface, ribbon
+#: crates/engine/src/cmd/unsubscribe.rs crates/ui-egui/src/dialogs.rs crates/ui-egui/src/ribbon.rs
+msgid "Senders"
+msgstr ""
+
+#. interface
+#: crates/ui-egui/src/senders.rs
+msgid "Senders in {folder}"
+msgstr ""
+
 #. interface
 #: crates/ui-egui/src/for_you_view.rs
 msgid "Senders whose links you open, over"
@@ -19248,7 +19586,7 @@ msgid "Sending"
 msgstr "Odesílání"
 
 #. interface
-#: crates/ui-egui/src/chrome.rs crates/ui-egui/src/ews_mail.rs crates/ui-egui/src/inbox_pass.rs crates/ui-egui/src/jmap_mail.rs crates/ui-egui/src/lib.rs crates/ui-egui/src/shared_mailboxes.rs
+#: crates/ui-egui/src/chrome.rs crates/ui-egui/src/ews_folder_look.rs crates/ui-egui/src/ews_mail.rs crates/ui-egui/src/inbox_pass.rs crates/ui-egui/src/jmap_mail.rs crates/ui-egui/src/lib.rs crates/ui-egui/src/shared_mailboxes.rs
 #, fuzzy
 msgid "Sending and receiving…"
 msgstr "Odesílám a přijímám…"
@@ -20352,10 +20690,20 @@ msgid "Sign in with Send/Receive to see when other people are busy."
 msgstr "Chcete-li vidět, kdy jsou ostatní zaneprázdněni, přihlaste se pomocí Odeslat/přijmout."
 
 #. interface
+#: crates/ui-egui/src/account_setup.rs
+msgid "Sign in with your identity provider (OAuth 2.0) instead"
+msgstr ""
+
+#. interface
 #: crates/ui-egui/src/digital_signatures.rs
 #, fuzzy
 msgid "Sign with"
 msgstr "Podepsat pomocí"
+
+#. interface
+#: crates/ui-egui/src/account_setup/oauth_settings.rs
+msgid "Sign-in address"
+msgstr ""
 
 #. interface
 #: crates/ui-egui/src/lib.rs
@@ -20448,6 +20796,11 @@ msgid "Signing in happens on Microsoft's page in a web browser, and none could b
 msgstr "Přihlášení probíhá na stránce Microsoftu ve webovém prohlížeči a v tomto počítači se žádný nepodařilo spustit. Zkontrolujte, zda je nastaven výchozí prohlížeč, a zkuste to znovu."
 
 #. interface
+#: crates/ui-egui/src/account_setup/help.rs
+msgid "Signing in happens on your identity provider's page in a web browser, and none could be started on this computer. Check that it has a default browser, then try again."
+msgstr ""
+
+#. interface
 #: crates/ui-egui/src/lib.rs
 #, fuzzy
 msgid "Signing in stopped unexpectedly"
@@ -20460,10 +20813,20 @@ msgid "Signing in to {server}"
 msgstr "Přihlašuji se k {server}"
 
 #. interface
+#: crates/ui-egui/src/account_setup/help.rs
+msgid "Signing in with your own identity provider does not use Microsoft's administrator consent flow"
+msgstr ""
+
+#. interface
 #: crates/ui-egui/src/account_setup.rs
 #, fuzzy
 msgid "Signs in on the {provider} page in your browser"
 msgstr "Přihlašuje se na stránce {provider} v prohlížeči"
+
+#. interface
+#: crates/ui-egui/src/account_setup.rs
+msgid "Signs in on your identity provider's page in your browser"
+msgstr ""
 
 #. interface
 #: crates/ui-egui/src/account_setup.rs
@@ -20482,6 +20845,11 @@ msgstr "Přihlašuje se přes Microsoft · složky synchronizované přes Micros
 #, fuzzy
 msgid "Signs in with a password"
 msgstr "Přihlašuje se heslem"
+
+#. interface
+#: crates/ui-egui/src/backstage.rs
+msgid "Signs in with your identity provider"
+msgstr ""
 
 #. interface
 #: crates/ui-egui/src/backstage.rs
@@ -20556,6 +20924,11 @@ msgstr "Velikost je mezi bere dvě velikosti v KB, menší první."
 #, fuzzy
 msgid "Skip"
 msgstr "Přeskočit"
+
+#. interface
+#: crates/ui-egui/src/account_setup.rs
+msgid "Skip uploading sent copies"
+msgstr ""
 
 #. interface
 #: crates/ui-egui/src/sync_panel.rs
@@ -20941,7 +21314,7 @@ msgid "Status:"
 msgstr "Stav:"
 
 #. android, interface
-#: apps/mailcraft-android/app/src/main/kotlin/work/mailcraft/android/SettingsPages.kt crates/ui-egui/src/sync_panel.rs
+#: apps/mailcraft-android/app/src/main/kotlin/work/mailcraft/android/SettingsPages.kt crates/ui-egui/src/senders.rs crates/ui-egui/src/sync_panel.rs
 #, fuzzy
 msgid "Stop"
 msgstr "Zastavit"
@@ -21018,7 +21391,7 @@ msgid "Stopped; carries on from here next time"
 msgstr "Zastaveno; příště bude pokračovat odsud"
 
 #. interface
-#: crates/ui-egui/src/chrome.rs crates/ui-egui/src/lib.rs
+#: crates/ui-egui/src/chrome.rs crates/ui-egui/src/ews_folder_look.rs crates/ui-egui/src/lib.rs
 #, fuzzy
 msgid "Stopping…"
 msgstr "Zastavuji…"
@@ -21483,7 +21856,7 @@ msgid "Telugu"
 msgstr ""
 
 #. interface
-#: crates/ui-egui/src/account_setup.rs
+#: crates/ui-egui/src/account_setup/oauth_settings.rs
 #, fuzzy
 msgid "Tenant"
 msgstr "Tenant"
@@ -22346,6 +22719,21 @@ msgid "The chosen key names no e-mail address, so it isn't for {account}: recipi
 msgstr "Vybraný klíč neuvádí žádnou e-mailovou adresu, takže nepatří k účtu {account}: příjemci uvidí podepisujícího jako neověřeného."
 
 #. interface
+#: crates/ui-egui/src/account_setup/oauth_settings.rs
+msgid "The client secret can only be letters, digits and punctuation"
+msgstr ""
+
+#. interface
+#: crates/ui-egui/src/lib.rs
+msgid "The client secret for {account} isn't stored on this computer: enter it again in Account Settings (File › Info)"
+msgstr ""
+
+#. interface
+#: crates/ui-egui/src/account_setup/oauth_settings.rs
+msgid "The client secret is kept for the settings as they were: enter it again to use it with these, or it is forgotten when you save."
+msgstr ""
+
+#. interface
 #: crates/ui-egui/src/source_pane.rs
 msgid "The complete message could not be downloaded. Check Send/Receive before trying again."
 msgstr ""
@@ -22776,6 +23164,11 @@ msgid "The list's server took the request. Mail from it may take a few days to s
 msgstr "Server konference žádost přijal. Než pošta od ní přestane chodit, může to trvat několik dní."
 
 #. interface
+#: crates/ui-egui/src/senders.rs
+msgid "The lists not yet asked aren't asked; the one being asked still is."
+msgstr ""
+
+#. interface
 #: crates/ui-egui/src/attachment_preview.rs
 #, fuzzy
 msgid "The local program receives the selected attachment and runs with your permissions."
@@ -23055,10 +23448,15 @@ msgid "The notes are too long to edit here."
 msgstr "Poznámky jsou příliš dlouhé na úpravu zde."
 
 #. interface
-#: crates/ui-egui/src/account_setup.rs
+#: crates/ui-egui/src/account_setup/oauth_settings.rs
 #, fuzzy
 msgid "The one in File › Options"
 msgstr "Ten v Soubor › Možnosti"
+
+#. interface
+#: crates/ui-egui/src/account_setup/oauth_settings.rs
+msgid "The one registered for MailCraft"
+msgstr ""
 
 #. interface
 #: crates/ui-egui/src/backstage.rs
@@ -23226,6 +23624,11 @@ msgstr "Rozsah potřebuje den, kterým začíná"
 #, fuzzy
 msgid "The recipients changed while you were asked: it wasn't sent. Press Send again."
 msgstr "Příjemci se změnili, zatímco jste byli dotázáni: zpráva nebyla odeslána. Stiskněte znovu Odeslat."
+
+#. interface
+#: crates/ui-egui/src/account_setup/oauth_settings.rs
+msgid "The redirect port is a number from 1 to 65535, or empty for any free one"
+msgstr ""
 
 #. interface
 #: crates/ui-egui/src/server_search.rs
@@ -23834,6 +24237,11 @@ msgstr "Přihlášení neprošlo."
 msgid "The sign-in didn't work. Try again."
 msgstr "Přihlášení nefungovalo. Zkuste to znovu."
 
+#. interface
+#: crates/ui-egui/src/account_setup/oauth_settings.rs
+msgid "The sign-in is only sent to: {servers}"
+msgstr ""
+
 #. interface, what a command says
 #: crates/engine/src/sync_driver/calendar_plan.rs crates/ui-egui/src/shared_mailboxes.rs
 #, fuzzy
@@ -24240,6 +24648,11 @@ msgid "Thesaurus"
 msgstr "Synonyma"
 
 #. interface
+#: crates/ui-egui/src/account_setup/oauth_settings.rs
+msgid "These addresses are outside your identity provider's domain: {hosts}"
+msgstr ""
+
+#. interface
 #: crates/ui-egui/src/dialogs.rs
 #, fuzzy
 msgid "These are meetings somebody else organizes; you are invited to them. Deleting them takes them out of your calendar only, and the organizer is not told that you won't come. Declining them tells the organizer, if you choose."
@@ -24286,6 +24699,11 @@ msgstr "Tyto servery mají vlastní heslo"
 #, fuzzy
 msgid "These settings can't be used as they are: check the addresses (https://) and the user name."
 msgstr "Tato nastavení nelze použít tak, jak jsou: zkontrolujte adresy (https://) a uživatelské jméno."
+
+#. interface
+#: crates/ui-egui/src/account_setup/oauth_settings.rs
+msgid "These settings will no longer be {provider}'s: MailCraft will treat this account as one with your own identity provider, starting from the values above, and you'll sign in again."
+msgstr ""
 
 #. interface
 #: crates/ui-egui/src/task_sync.rs
@@ -25496,6 +25914,16 @@ msgid "Tick at least one more contact to merge into the kept one."
 msgstr "Zaškrtněte ještě aspoň jeden kontakt ke sloučení do ponechaného."
 
 #. interface
+#: crates/ui-egui/src/senders.rs
+msgid "Tick every sender listed"
+msgstr ""
+
+#. interface
+#: crates/ui-egui/src/senders.rs
+msgid "Tick senders to unsubscribe from their lists, or to delete or move all their messages in this folder."
+msgstr ""
+
+#. interface
 #: crates/ui-egui/src/merge_contacts.rs
 #, fuzzy
 msgid "Tick the contacts that are the same person, and choose the one to keep:"
@@ -25702,6 +26130,11 @@ msgstr ""
 "Dokud to nepovolíte, nic z těchto schránek a kalendářů se nečte, pošta a odpovědi na schůzky ze sdílené schránky čekají v tomto počítači a nic se místo nich neodešle z vaší vlastní adresy."
 
 #. interface
+#: crates/ui-egui/src/account_setup/oauth_settings.rs
+msgid "To sign in with your own identity provider, first change the incoming and outgoing servers to your own: a sign-in from it is never sent to {provider}'s servers."
+msgstr ""
+
+#. interface
 #: crates/ui-egui/src/account_setup.rs
 #, fuzzy
 msgid "To switch, first save Google's standard IMAP and SMTP servers and an email-matching user name."
@@ -25753,6 +26186,11 @@ msgstr "Dnes"
 #, fuzzy
 msgid "Today could not be read."
 msgstr "Dnešek se nepodařilo přečíst."
+
+#. interface
+#: crates/ui-egui/src/account_setup/oauth_settings.rs
+msgid "Token address"
+msgstr ""
 
 #. android, interface, name, ribbon
 #: apps/mailcraft-android/app/src/main/kotlin/work/mailcraft/android/DueDates.kt apps/mailcraft-android/app/src/main/kotlin/work/mailcraft/android/TaskEditorScreen.kt crates/ui-egui/src/forms.rs crates/ui-egui/src/ribbon.rs crates/ui-egui/src/tasks_view.rs
@@ -26151,7 +26589,7 @@ msgid "Unpin"
 msgstr "Odepnout"
 
 #. android, interface, name
-#: apps/mailcraft-android/app/src/main/kotlin/work/mailcraft/android/MailListModel.kt apps/mailcraft-android/app/src/main/kotlin/work/mailcraft/android/MailRowParts.kt crates/engine/src/session.rs crates/ui-egui/src/advanced_search.rs crates/ui-egui/src/folder_properties.rs
+#: apps/mailcraft-android/app/src/main/kotlin/work/mailcraft/android/MailListModel.kt apps/mailcraft-android/app/src/main/kotlin/work/mailcraft/android/MailRowParts.kt crates/engine/src/session.rs crates/ui-egui/src/advanced_search.rs crates/ui-egui/src/folder_properties.rs crates/ui-egui/src/senders.rs
 #, fuzzy
 msgid "Unread"
 msgstr "Nepřečtené"
@@ -26212,7 +26650,7 @@ msgid "Unsaved Message"
 msgstr "Neuložená zpráva"
 
 #. command label, interface
-#: crates/engine/src/cmd/unsubscribe.rs crates/ui-egui/src/backstage.rs crates/ui-egui/src/calendar_view.rs crates/ui-egui/src/dialogs.rs crates/ui-egui/src/lib.rs crates/ui-egui/src/mail_view.rs crates/ui-egui/src/reading/unsubscribe.rs
+#: crates/engine/src/cmd/unsubscribe.rs crates/ui-egui/src/backstage.rs crates/ui-egui/src/calendar_view.rs crates/ui-egui/src/dialogs.rs crates/ui-egui/src/lib.rs crates/ui-egui/src/mail_view.rs crates/ui-egui/src/reading/unsubscribe.rs crates/ui-egui/src/senders.rs
 #, fuzzy
 msgid "Unsubscribe"
 msgstr "Odhlásit odběr"
@@ -26257,6 +26695,11 @@ msgid "Unsubscribe on the list's page in your browser."
 msgstr "Odhlaste odběr na stránce konference v prohlížeči."
 
 #. interface
+#: crates/ui-egui/src/senders.rs
+msgid "Unsubscribed"
+msgstr ""
+
+#. interface
 #: crates/ui-egui/src/reading/unsubscribe.rs
 #, fuzzy
 msgid "Unsubscribed."
@@ -26267,6 +26710,14 @@ msgstr "Odběr odhlášen."
 #, fuzzy
 msgid "Unsubscribing: {click} in one click, {mail} by mail, {pages} to do on their own page, {left} left out."
 msgstr "Odhlašování: {click} jedním kliknutím, {mail} e-mailem, {pages} k provedení na vlastní stránce, {left} vynecháno."
+
+#. interface
+#: crates/ui-egui/src/senders.rs
+msgid "Unsubscribing: {n} list left."
+msgid_plural "Unsubscribing: {n} lists left."
+msgstr[0] ""
+msgstr[1] ""
+msgstr[2] ""
 
 #. interface
 #: crates/ui-egui/src/reading/unsubscribe.rs
@@ -26461,6 +26912,11 @@ msgid "Use a Google app password, not your everyday Google account password."
 msgstr "Použijte heslo aplikace Google, ne každodenní heslo k účtu Google."
 
 #. interface
+#: crates/ui-egui/src/account_setup.rs
+msgid "Use a password instead"
+msgstr ""
+
+#. interface
 #: crates/ui-egui/src/account_setup.rs crates/ui-egui/src/account_setup/help.rs
 #, fuzzy
 msgid "Use an app password"
@@ -26482,6 +26938,16 @@ msgstr ""
 #, fuzzy
 msgid "Use https:// instead"
 msgstr "Místo toho použijte https://"
+
+#. interface
+#: crates/ui-egui/src/account_setup/oauth_settings.rs
+msgid "Use it"
+msgstr ""
+
+#. interface
+#: crates/ui-egui/src/account_setup/oauth_settings.rs
+msgid "Use my own identity provider"
+msgstr ""
 
 #. interface
 #: crates/ui-egui/src/calendar_view.rs
@@ -26512,6 +26978,11 @@ msgid "Use the unified filing tree"
 msgstr ""
 
 #. interface
+#: crates/ui-egui/src/account_setup.rs
+msgid "Use this if your server already saves messages sent through SMTP."
+msgstr ""
+
+#. interface
 #: crates/ui-egui/src/encryption.rs
 #, fuzzy
 msgid "Use this key"
@@ -26520,6 +26991,11 @@ msgstr "Použít tento klíč"
 #. interface
 #: crates/ui-egui/src/keys.rs
 msgid "Use two keys or more, such as Ctrl+D: a key alone is too easy to press by accident"
+msgstr ""
+
+#. interface
+#: crates/ui-egui/src/account_setup/oauth_settings.rs
+msgid "Use your own identity provider instead…"
 msgstr ""
 
 #. interface
@@ -26665,6 +27141,11 @@ msgid "Wait for the other attachment preview to finish."
 msgstr "Počkejte, až skončí náhled jiné přílohy."
 
 #. interface
+#: crates/ui-egui/src/account_setup/oauth_settings.rs
+msgid "Wait for your identity provider's addresses"
+msgstr ""
+
+#. interface
 #: crates/ui-egui/src/sync_panel.rs
 #, fuzzy
 msgid "Waiting"
@@ -26687,6 +27168,11 @@ msgstr "Čeká se, až se nejdřív otevře jiná zpráva…"
 #, fuzzy
 msgid "Waiting for the approval stopped unexpectedly"
 msgstr "Čekání na schválení se nečekaně zastavilo"
+
+#. interface
+#: crates/ui-egui/src/lib.rs
+msgid "Waiting for the system's credential store…"
+msgstr ""
 
 #. interface
 #: crates/ui-egui/src/chrome.rs
@@ -27351,6 +27837,11 @@ msgid "You came back from Microsoft's page without having signed in: you said no
 msgstr "Vrátili jste se ze stránky Microsoftu bez přihlášení: buď jste tam odmítli, nebo vás stránka poslala zpět."
 
 #. interface
+#: crates/ui-egui/src/account_setup/help.rs
+msgid "You came back from your identity provider's page without having signed in: you said no there, or the page sent you back."
+msgstr ""
+
+#. interface
 #: crates/ui-egui/src/reading/encrypted.rs
 #, fuzzy
 msgid "You closed the question for your PIN or passphrase."
@@ -27532,6 +28023,11 @@ msgid "Your data was removed"
 msgstr "Vaše data byla odstraněna"
 
 #. interface
+#: crates/ui-egui/src/account_setup/oauth_settings.rs
+msgid "Your domain names {issuer} for signing in."
+msgstr ""
+
+#. interface
 #: crates/ui-egui/src/account_setup/exchange.rs
 #, fuzzy
 msgid "Your domain's DNS couldn't be asked. Check the network connection and search again."
@@ -27548,6 +28044,16 @@ msgstr "DNS vaší domény neuvádí žádný server pro automatické nastavení
 #, fuzzy
 msgid "Your domain's DNS points its autodiscover name at {host}, but doesn't name it in the record for Exchange's automatic setup. It may be a web host rather than your organisation's mail server."
 msgstr "DNS vaší domény směruje název autodiscover na {host}, ale neuvádí ho v záznamu pro automatické nastavení Exchange. Může jít spíš o webhosting než o poštovní server vaší organizace."
+
+#. interface
+#: crates/ui-egui/src/account_setup/help.rs
+msgid "Your identity provider's page came back without signing you in"
+msgstr ""
+
+#. interface
+#: crates/ui-egui/src/account_setup/help.rs
+msgid "Your identity provider's sign-in page is open in your browser"
+msgstr ""
 
 #. interface
 #: crates/ui-egui/src/security.rs
@@ -27756,6 +28262,11 @@ msgstr "Pravidla vaší organizace to pro váš účet nedovolují. Jde o zásad
 #, fuzzy
 msgid "Your own certificates and keys are used by MailCraft's desktop program: here Digital signatures are checked, and nothing is signed or decrypted."
 msgstr "Vaše vlastní certifikáty a klíče používá desktopový program MailCraftu: zde se digitální podpisy ověřují a nic se nepodepisuje ani nedešifruje."
+
+#. interface
+#: crates/ui-egui/src/account_setup/oauth_settings.rs
+msgid "Your own identity provider"
+msgstr ""
 
 #. interface
 #: crates/ui-egui/src/security.rs
@@ -28253,6 +28764,31 @@ msgstr "adresu sdílené poštovní schránky nelze změnit: odeberte ji a přid
 msgid "a shared mailbox's rules are its own: this version doesn't make them"
 msgstr "sdílená poštovní schránka má vlastní pravidla: tato verze je nevytváří"
 
+#. why a mail server couldn't be used
+#: crates/net/src/sync.rs
+msgid "a sign-in with your identity provider is never sent to Microsoft's or Google's mail servers"
+msgstr ""
+
+#. why a mail server couldn't be used
+#: crates/net/src/sync.rs
+msgid "a sign-in with your identity provider is only sent to a mail server on this computer in a test"
+msgstr ""
+
+#. why a mail server couldn't be used
+#: crates/net/src/sync.rs
+msgid "a sign-in with your identity provider is only used with this account's own mail servers"
+msgstr ""
+
+#. why a mail server couldn't be used
+#: crates/net/src/oauth.rs
+msgid "a sign-in with your own identity provider is for mail only, not Microsoft Graph"
+msgstr ""
+
+#. why a mail server couldn't be used
+#: crates/net/src/oauth.rs
+msgid "a sign-in with {provider} comes back through a loopback port only"
+msgstr ""
+
 #. why a command can't run
 #: crates/engine/src/cmd/quote_edit.rs
 #, fuzzy
@@ -28291,6 +28827,11 @@ msgstr ""
 #. what a command says
 #: crates/engine/src/cmd/compose_style.rs
 msgid "a writing style is for new mail; replies and forwards are written as they are"
+msgstr ""
+
+#. why a mail server couldn't be used
+#: crates/net/src/oauth/custom.rs
+msgid "access was refused on the sign-in page"
 msgstr ""
 
 #. what a command says
@@ -28389,6 +28930,11 @@ msgid "an event needs a title"
 msgstr "událost potřebuje název"
 
 #. what a command says
+#: crates/model/src/oauth.rs
+msgid "an identity provider that names itself when it sends you back needs its address (issuer), to check that name against"
+msgstr ""
+
+#. what a command says
 #: crates/model/src/mailbox.rs
 #, fuzzy
 msgid "an online archive stays under its mailbox: move that account"
@@ -28417,6 +28963,14 @@ msgid_plural "and {n} more folders"
 msgstr[0] "a {n} další složka"
 msgstr[1] "a {n} další složky"
 msgstr[2] "a {n} dalších složek"
+
+#. interface
+#: crates/ui-egui/src/senders.rs
+msgid "and {n} more sender, with fewer messages"
+msgid_plural "and {n} more senders, with fewer messages"
+msgstr[0] ""
+msgstr[1] ""
+msgstr[2] ""
 
 #. interface
 #: crates/ui-egui/src/merge_contacts.rs
@@ -28594,6 +29148,11 @@ msgid "couldn't make a secure connection to {host}: {reason}"
 msgstr "nepodařilo se navázat zabezpečené připojení k {host}: {reason}"
 
 #. why a mail server couldn't be used
+#: crates/net/src/oauth.rs
+msgid "couldn't open a port on this computer for the sign-in to come back to"
+msgstr ""
+
+#. why a mail server couldn't be used
 #: crates/net/src/lib.rs
 #, fuzzy
 msgid "couldn't reach {host}: {reason}"
@@ -28645,6 +29204,16 @@ msgstr "k přihlášení zadejte heslo"
 msgid "enter a user name to sign in"
 msgstr "k přihlášení zadejte uživatelské jméno"
 
+#. what a command says
+#: crates/model/src/oauth.rs
+msgid "enter the client id registered for MailCraft at your identity provider"
+msgstr ""
+
+#. why a mail server couldn't be used
+#: crates/net/src/oauth/discovery.rs
+msgid "enter your identity provider's address (its issuer)"
+msgstr ""
+
 #. interface
 #: crates/ui-egui/src/reading/remote.rs
 #, fuzzy
@@ -28670,6 +29239,11 @@ msgstr "hledaný i náhradní text musí být na jednom řádku"
 #. what a command says
 #: crates/engine/src/cmd/filing.rs
 msgid "filing review is stale; preview the current rules/messages again before any change"
+msgstr ""
+
+#. what a command says
+#: crates/model/src/oauth.rs
+msgid "find your identity provider's sign-in addresses (Discover), or enter them"
 msgstr ""
 
 #. interface
@@ -29448,7 +30022,7 @@ msgid "no folder \"{path}\""
 msgstr "žádná složka „{path}“"
 
 #. what a command says
-#: crates/engine/src/cmd/file.rs crates/engine/src/cmd/folder.rs crates/engine/src/cmd/imported_dupes.rs crates/engine/src/cmd/mail.rs crates/engine/src/cmd/rules.rs crates/engine/src/import_pst.rs crates/engine/src/io.rs
+#: crates/engine/src/cmd/file.rs crates/engine/src/cmd/folder.rs crates/engine/src/cmd/imported_dupes.rs crates/engine/src/cmd/mail.rs crates/engine/src/cmd/rules.rs crates/engine/src/cmd/unsubscribe.rs crates/engine/src/import_pst.rs crates/engine/src/io.rs
 #, fuzzy
 msgid "no folder with id {id}"
 msgstr "žádná složka s id {id}"
@@ -29874,6 +30448,11 @@ msgstr "osobní"
 msgid "pictures from the web are not downloaded: save the picture and add it from the file"
 msgstr "obrázky z webu se nestahují: obrázek uložte a přidejte ho ze souboru"
 
+#. why a mail server couldn't be used
+#: crates/net/src/oauth.rs
+msgid "port {port} on this computer is in use: choose another redirect port, or automatic"
+msgstr ""
+
 #. what a command says
 #: crates/engine/src/print_views.rs
 #, fuzzy
@@ -29950,6 +30529,11 @@ msgstr ""
 #, fuzzy
 msgid "replies can go to at most {n} addresses"
 msgstr "odpovědi mohou jít nejvýše na {n} adres"
+
+#. why a mail server couldn't be used
+#: crates/net/src/oauth/discovery.rs
+msgid "revocation"
+msgstr ""
 
 #. name
 #: crates/engine/src/agent.rs
@@ -30122,6 +30706,11 @@ msgid "sign in to {who} first"
 msgstr "nejprve se přihlaste k {who}"
 
 #. why a mail server couldn't be used
+#: crates/net/src/oauth/discovery.rs
+msgid "sign-in"
+msgstr ""
+
+#. why a mail server couldn't be used
 #: crates/proto/src/lib.rs
 #, fuzzy
 msgid "sign-in failed: {reason}"
@@ -30285,6 +30874,11 @@ msgstr "ta zpráva tu není"
 #, fuzzy
 msgid "that message isn't waiting in the Outbox"
 msgstr "ta zpráva nečeká ve složce Pošta k odeslání"
+
+#. why a mail server couldn't be used
+#: crates/net/src/oauth.rs
+msgid "that redirect port can't be used: choose another, or automatic"
+msgstr ""
 
 #. what a command says
 #: crates/engine/src/cmd/view.rs
@@ -30517,6 +31111,16 @@ msgstr "změněný výskyt už neexistuje"
 #, fuzzy
 msgid "the check stopped unexpectedly"
 msgstr "kontrola se nečekaně zastavila"
+
+#. what a command says
+#: crates/model/src/oauth.rs
+msgid "the client id can only be letters, digits and punctuation, at most 200 of them"
+msgstr ""
+
+#. why a mail server couldn't be used
+#: crates/net/src/oauth/custom.rs
+msgid "the client secret can only be letters, digits and punctuation"
+msgstr ""
 
 #. why a command can't run
 #: crates/engine/src/cmd/search_server.rs
@@ -30775,6 +31379,86 @@ msgid "the heading \"{group}\" is longer than 254 characters"
 msgstr "nadpis „{group}“ je delší než 254 znaků"
 
 #. what a command says
+#: crates/model/src/oauth.rs
+msgid "the identity provider (issuer) address can't have a query or a fragment"
+msgstr ""
+
+#. why a mail server couldn't be used
+#: crates/net/src/oauth/discovery.rs
+msgid "the identity provider doesn't describe itself at the usual addresses: check its address, which is often longer than its host (a realm's or an application's), or enter its sign-in addresses"
+msgstr ""
+
+#. why a mail server couldn't be used
+#: crates/net/src/oauth/discovery.rs
+msgid "the identity provider sent its description on through too many redirects"
+msgstr ""
+
+#. why a mail server couldn't be used
+#: crates/net/src/oauth/discovery.rs
+msgid "the identity provider sent its description on to an address on this computer, a private network or without https"
+msgstr ""
+
+#. why a mail server couldn't be used
+#: crates/net/src/oauth/discovery.rs
+msgid "the identity provider's address can't have a query or a fragment"
+msgstr ""
+
+#. why a mail server couldn't be used
+#: crates/net/src/oauth/discovery.rs
+msgid "the identity provider's address {why}"
+msgstr ""
+
+#. why a mail server couldn't be used
+#: crates/net/src/oauth/discovery.rs
+msgid "the identity provider's description couldn't be fetched: {other}"
+msgstr ""
+
+#. why a mail server couldn't be used
+#: crates/net/src/oauth/discovery.rs
+msgid "the identity provider's description gives a {what} address that {why}"
+msgstr ""
+
+#. why a mail server couldn't be used
+#: crates/net/src/oauth/discovery.rs
+msgid "the identity provider's description has no {what} address"
+msgstr ""
+
+#. why a mail server couldn't be used
+#: crates/net/src/oauth/discovery.rs
+msgid "the identity provider's description is too long"
+msgstr ""
+
+#. why a mail server couldn't be used
+#: crates/net/src/oauth/discovery.rs
+msgid "the identity provider's description isn't the JSON it should be"
+msgstr ""
+
+#. why a mail server couldn't be used
+#: crates/net/src/oauth/discovery.rs
+msgid "the identity provider's description names another issuer than the address entered: check the address, character for character"
+msgstr ""
+
+#. why a mail server couldn't be used
+#: crates/net/src/oauth/discovery.rs
+msgid "the identity provider's description names another issuer, {named}, than the address entered: check the address, character for character"
+msgstr ""
+
+#. why a mail server couldn't be used
+#: crates/net/src/oauth/discovery.rs
+msgid "the identity provider's description points to an address on this computer or a private network, which its own address isn't on"
+msgstr ""
+
+#. why a mail server couldn't be used
+#: crates/net/src/oauth/discovery.rs
+msgid "the identity provider's description says it doesn't sign people in on its page (authorization code)"
+msgstr ""
+
+#. why a mail server couldn't be used
+#: crates/net/src/oauth/discovery.rs
+msgid "the identity provider's description says it doesn't take the protected sign-in (PKCE with S256) MailCraft uses"
+msgstr ""
+
+#. what a command says
 #: crates/engine/src/import_pst.rs
 #, fuzzy
 msgid "the import couldn't account for every item of {path}"
@@ -30791,6 +31475,11 @@ msgstr "import nemá složku, do které by dal poštu"
 #, fuzzy
 msgid "the import was stopped"
 msgstr "import byl zastaven"
+
+#. interface
+#: crates/ui-egui/src/account_setup/oauth_settings.rs
+msgid "the incoming and outgoing servers above"
+msgstr ""
 
 #. what a command says
 #: crates/engine/src/cmd/keys.rs
@@ -30821,6 +31510,16 @@ msgstr "seznam není zobrazen ve skupinách"
 #, fuzzy
 msgid "the list shows every account's folder: open one account's folder, or name the folder"
 msgstr "seznam zobrazuje složky všech účtů: otevřete složku jednoho účtu, nebo složku pojmenujte"
+
+#. why a mail server couldn't be used
+#: crates/proto/src/oauthbearer.rs
+msgid "the mail server says the sign-in doesn't allow MailCraft to use the mail: sign in again, and allow all it asks for"
+msgstr ""
+
+#. why a mail server couldn't be used
+#: crates/proto/src/oauthbearer.rs
+msgid "the mail server's name can't be sent with a sign-in"
+msgstr ""
 
 #. what a command says
 #: crates/engine/src/cmd/file.rs
@@ -31048,6 +31747,11 @@ msgid "the receiving account is no longer configured; restore it or compose a ne
 msgstr ""
 
 #. what a command says
+#: crates/model/src/oauth.rs
+msgid "the redirect port must be between 1 and 65535, or automatic"
+msgstr ""
+
+#. what a command says
 #: crates/model/src/mailbox_followup.rs
 #, fuzzy
 msgid "the reminder time must be in the future"
@@ -31088,6 +31792,11 @@ msgstr "výsledek by vedl k tomu, že tento účet uchovává víc stavu synchro
 #, fuzzy
 msgid "the result {why}"
 msgstr "výsledek {why}"
+
+#. why a mail server couldn't be used
+#: crates/net/src/oauth/custom.rs
+msgid "the revocation address {why}"
+msgstr ""
 
 #. what a command says
 #: crates/engine/src/cmd/calendar/selection.rs
@@ -31317,6 +32026,16 @@ msgid "the server doesn't take a password on this connection"
 msgstr "server na tomto připojení nepřijímá heslo"
 
 #. why a mail server couldn't be used
+#: crates/net/src/sync.rs
+msgid "the server doesn't take a token with OAUTHBEARER, which this account's OAuth settings ask for"
+msgstr ""
+
+#. why a mail server couldn't be used
+#: crates/net/src/sync.rs
+msgid "the server doesn't take a token with XOAUTH2, which this account's OAuth settings ask for"
+msgstr ""
+
+#. why a mail server couldn't be used
 #: crates/proto/src/imap/mod.rs
 #, fuzzy
 msgid "the server ended the command early"
@@ -31379,6 +32098,11 @@ msgstr "server nenabízí žádný způsob přihlášení heslem"
 #, fuzzy
 msgid "the server offers no way to sign in with an access token"
 msgstr "server nenabízí žádný způsob přihlášení přístupovým tokenem"
+
+#. why a mail server couldn't be used
+#: crates/net/src/sync.rs
+msgid "the server offers no way to sign in with an access token (neither OAUTHBEARER nor XOAUTH2)"
+msgstr ""
 
 #. why a mail server couldn't be used
 #: crates/net/src/transport.rs
@@ -31524,6 +32248,16 @@ msgstr "odpověď serveru je vnořena příliš hluboko"
 msgid "the server's response is too long"
 msgstr "odpověď serveru je příliš dlouhá"
 
+#. why a mail server couldn't be used
+#: crates/net/src/oauth/custom.rs
+msgid "the sign-in came back from another identity provider than the one asked: nothing of it was used"
+msgstr ""
+
+#. why a mail server couldn't be used
+#: crates/net/src/oauth/custom.rs
+msgid "the sign-in came back without your identity provider's name, which it says it always gives: nothing of it was used"
+msgstr ""
+
 #. what a command says
 #: crates/engine/src/cmd/signature.rs
 #, fuzzy
@@ -31606,13 +32340,13 @@ msgid "the translation stopped"
 msgstr ""
 
 #. why a mail server couldn't be used
-#: crates/proto/src/lib.rs
+#: crates/proto/src/lib.rs crates/proto/src/oauthbearer.rs
 #, fuzzy
 msgid "the user name or access token has a character that can't be sent"
 msgstr "uživatelské jméno nebo přístupový token obsahuje znak, který nelze odeslat"
 
 #. why a mail server couldn't be used
-#: crates/proto/src/lib.rs
+#: crates/proto/src/lib.rs crates/proto/src/oauthbearer.rs
 #, fuzzy
 msgid "the user name or access token is too long to be sent"
 msgstr "uživatelské jméno nebo přístupový token je příliš dlouhý na odeslání"
@@ -31719,7 +32453,7 @@ msgid "there is no Public key for {recipients}, so the message can't be Encrypte
 msgstr "pro {recipients} není veřejný klíč, takže zprávu nelze zašifrovat: odeberte je, importujte jejich klíče, nebo odešlete nezašifrovaně"
 
 #. why a mail server couldn't be used
-#: crates/proto/src/lib.rs
+#: crates/proto/src/lib.rs crates/proto/src/oauthbearer.rs
 #, fuzzy
 msgid "there is no access token to sign in with"
 msgstr "není žádný přístupový token, kterým se přihlásit"
@@ -31735,6 +32469,11 @@ msgstr "není žádný účet"
 #, fuzzy
 msgid "there is no account to remove"
 msgstr "není žádný účet k odebrání"
+
+#. why a mail server couldn't be used
+#: crates/net/src/oauth/custom.rs
+msgid "there is no earlier sign-in to renew"
+msgstr ""
 
 #. what a command says
 #: crates/engine/src/cmd/graph_switch.rs
@@ -31807,6 +32546,11 @@ msgstr "toto Odeslat/přijmout bylo pro jiný účet, ne pro {name}"
 #, fuzzy
 msgid "this Send/Receive was for the server {name} named before"
 msgstr "toto Odeslat/přijmout bylo pro server, který {name} uváděl dříve"
+
+#. why a mail server couldn't be used
+#: crates/net/src/oauth/custom.rs
+msgid "this account doesn't sign in with your own identity provider"
+msgstr ""
 
 #. what a command says
 #: crates/engine/src/cmd/compose.rs crates/engine/src/cmd/send_later.rs
@@ -32117,6 +32861,11 @@ msgstr "pro {people}"
 msgid "to {recipient}"
 msgstr "pro {recipient}"
 
+#. why a mail server couldn't be used
+#: crates/net/src/oauth/discovery.rs
+msgid "token"
+msgstr ""
+
 #. what a command says
 #: crates/engine/src/cmd/tasks.rs
 #, fuzzy
@@ -32146,6 +32895,11 @@ msgstr "zadejte adresu, například nekdo@example.org, nebo doménu, například
 #, fuzzy
 msgid "unexpected server response: {reason}"
 msgstr "neočekávaná odpověď serveru: {reason}"
+
+#. what a command says
+#: crates/model/src/oauth.rs
+msgid "use common, consumers, organizations, or a directory's id or domain as the tenant"
+msgstr ""
 
 #. interface
 #: crates/ui-egui/src/digital_signatures.rs crates/ui-egui/src/security.rs
@@ -32317,6 +33071,46 @@ msgstr "přihlásili jste se jako někdo jiný"
 #, fuzzy
 msgid "you@example.org"
 msgstr "vy@example.org"
+
+#. name
+#: crates/model/src/mailbox.rs
+msgid "your identity provider"
+msgstr ""
+
+#. why a mail server couldn't be used
+#: crates/net/src/oauth/custom.rs
+msgid "your identity provider answered with status {status}"
+msgstr ""
+
+#. why a mail server couldn't be used
+#: crates/net/src/oauth/custom.rs
+msgid "your identity provider can't sign anybody in just now: try again later"
+msgstr ""
+
+#. why a mail server couldn't be used
+#: crates/net/src/oauth/custom.rs
+msgid "your identity provider doesn't know this client id, or its client secret: check the OAuth settings"
+msgstr ""
+
+#. why a mail server couldn't be used
+#: crates/net/src/oauth/custom.rs
+msgid "your identity provider no longer takes this sign-in: sign in again"
+msgstr ""
+
+#. why a mail server couldn't be used
+#: crates/net/src/oauth/custom.rs
+msgid "your identity provider refused the sign-in"
+msgstr ""
+
+#. why a mail server couldn't be used
+#: crates/net/src/oauth/custom.rs
+msgid "your identity provider won't give what was asked for: check the extra scopes in the OAuth settings"
+msgstr ""
+
+#. why a mail server couldn't be used
+#: crates/net/src/oauth/custom.rs
+msgid "your identity provider's addresses must start with https://"
+msgstr ""
 
 #. interface
 #: crates/ui-egui/src/view_source.rs
@@ -32555,6 +33349,11 @@ msgstr "{days} (celý den)"
 #, fuzzy
 msgid "{day} at {time}"
 msgstr "{day} v {time}"
+
+#. interface
+#: crates/ui-egui/src/account_setup.rs
+msgid "{domain} says its mail signs in with an identity provider (OAuth 2.0)."
+msgstr ""
 
 #. interface
 #: crates/ui-egui/src/import_pst.rs crates/ui-egui/src/sync_panel.rs

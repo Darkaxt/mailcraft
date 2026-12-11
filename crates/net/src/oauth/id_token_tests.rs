@@ -18,11 +18,11 @@ const PERSONAL: &str = "9188040d-6c67-4c5b-b112-36a304b66dad";
 const MARK: &str = "zq-secret-mark";
 
 fn microsoft() -> Expected<'static> {
-    Expected { provider: OAuthProvider::Microsoft, client_id: CLIENT }
+    Expected { provider: OAuthProvider::Microsoft, client_id: CLIENT, issuer: "" }
 }
 
 fn google() -> Expected<'static> {
-    Expected { provider: OAuthProvider::Google, client_id: CLIENT }
+    Expected { provider: OAuthProvider::Google, client_id: CLIENT, issuer: "" }
 }
 
 fn token(claims: &Value) -> String {

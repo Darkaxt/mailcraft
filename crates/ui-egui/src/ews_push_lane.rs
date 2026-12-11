@@ -399,7 +399,7 @@ impl MailApp {
     fn hand_extra(&mut self, account: Id, request: EwsMailRequest, secret: String, push_only: bool, quiet: bool, baseline: usize) -> bool {
         let cancel = Arc::new(AtomicBool::new(false));
         let sent = Some(secret.clone());
-        let job = EwsJob { request, secret, cancel: cancel.clone() };
+        let job = EwsJob { request, secret, cancel: cancel.clone(), on_screen: self.ews_on_screen.clone() };
         let Ok(pieces) = self.hand_ews(account, job) else { return false };
         self.push_extra(account, ExtraKind::Ews { pieces }, cancel, sent, push_only, quiet, baseline);
         true
@@ -653,7 +653,7 @@ impl MailApp {
         }
         let run = &mut self.extra_runs[at];
         let (totals, refused, sent) = (std::mem::take(&mut run.state.totals), run.refused, run.sent.take());
-        self.end_imap_run(account, totals, refused, sent, None, false);
+        self.end_imap_run(account, totals, refused, sent, None, false, false);
     }
 
     /// Take in a piece of the run at `at`; the last one ends it.
@@ -665,12 +665,15 @@ impl MailApp {
         if piece.server_answered() {
             self.keep_extra_password(at);
         }
+        let mut saw = false;
         if !push_only {
             self.note_read_piece(at, &piece);
+            saw = self.folder_look_saw(account, &piece);
         }
         let stretch = piece.directory.as_deref().and_then(crate::ews_calendar::read_stretch);
         match apply_ews_mail(&mut self.session, piece) {
             Ok(said) => {
+                self.folder_look_taken(saw);
                 // (The days of the calendar it read count as read, as for the first run's, #2418.)
                 self.ews_calendar_run_read(stretch, &said);
                 // (A rule's desktop alert for mail this run took in, as for the first run's.)

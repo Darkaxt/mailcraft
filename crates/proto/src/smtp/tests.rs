@@ -30,6 +30,7 @@ fn a_whole_session() {
             auth_plain: true,
             auth_login: true,
             auth_xoauth2: true,
+            auth_oauthbearer: false,
             size: Some(35_882_577),
             eight_bit_mime: true,
             dsn: false

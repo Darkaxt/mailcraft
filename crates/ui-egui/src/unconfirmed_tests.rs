@@ -212,9 +212,11 @@ fn every_host_an_account_sends_a_secret_to_is_shown_and_fingerprinted() {
         outgoing_without_sign_in: _,
         outgoing_username: _,
         outgoing_own_sign_in: _,
+        skip_sent_append: _,
         signature: _,
         reply_signature: _,
-        // Tokens go only to the provider's own fixed hosts, and to the mail servers above.
+        // Tokens go only to the provider's own fixed hosts (an own identity provider's: the ones
+        // its settings name, shown and fingerprinted), and to the mail servers above.
         oauth: _,
         // GNOME keeps the credentials, and says where they go: the account names the GNOME one.
         goa: _,
@@ -277,7 +279,27 @@ fn every_host_an_account_sends_a_secret_to_is_shown_and_fingerprinted() {
     let DavServer { calendar_homes: _, contact_homes: _, username: _, trusted: _, separate_password: _, collections: _, other: _ } =
         DavServer::default();
     let GoaAccount { id: _, provider: _ } = GoaAccount { id: String::new(), provider: String::new() };
-    let OAuth { provider: _, client_id: _, tenant: _, directory: _ } = OAuth::default();
+    // (An own identity provider's addresses, client, scopes and checks: shown and fingerprinted
+    // in `an_own_providers_sign_in_is_shown_and_fingerprinted`. `directory`, `mechanism`,
+    // `client_auth`, `redirect_port`: how, not where, a sign-in or a token goes; `tenant` and the
+    // rest of a Microsoft or Google sign-in: their tokens go to their own fixed hosts, #1844 review.)
+    let OAuth {
+        provider: _,
+        client_id: _,
+        tenant: _,
+        directory: _,
+        issuer: _,
+        authorize: _,
+        token: _,
+        revoke: _,
+        scopes: _,
+        base_scopes: _,
+        mechanism: _,
+        redirect_port: _,
+        has_secret: _,
+        client_auth: _,
+        issuer_in_response: _,
+    } = OAuth::default();
 
     let print = |a: &Account| {
         let mut mailbox = Mailbox::default();

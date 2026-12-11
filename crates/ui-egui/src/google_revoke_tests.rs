@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: MailCraft contributors
 // SPDX-License-Identifier: MIT OR Apache-2.0
-//! Removing a Google account revokes its refresh token(s) at Google, and the removal never
-//! depends on it (#2196). Tokens and addresses are invented; the host's call is a recorder.
+//! Removing a Google account revokes its refresh token(s) and access token at Google (#2633),
+//! and the removal never depends on it (#2196). Tokens and addresses are invented; the host's call is a recorder.
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, mpsc};
@@ -73,11 +73,16 @@ fn add(app: &mut MailApp, email: &str, google: bool) -> Id {
 fn tokens(email: &str, refresh: &str) -> Tokens {
     Tokens {
         email: email.into(),
-        access: "revoke-test-access".into(),
+        access: format!("{refresh}-access"),
         refresh: refresh.into(),
         expires_at: mailcraft_time::now() + 3600,
         ..Default::default()
     }
+}
+
+/// What is sent for the tokens [`tokens`] makes: the refresh token and its access token, each once.
+fn both(refresh: &str) -> Vec<String> {
+    vec![refresh.to_string(), format!("{refresh}-access")]
 }
 
 fn said(a: &MailApp) -> String {
@@ -91,7 +96,7 @@ fn removal_revokes_the_token_and_says_nothing_when_google_agrees() {
     let id = add(&mut a, "one@example.org", true);
     a.adopt_tokens(id, tokens("one@example.org", "revoke-test-refresh-1"));
     a.execute("account.remove", json!({"id": id})).unwrap();
-    assert_eq!(*sent.lock().unwrap(), vec!["revoke-test-refresh-1".to_string()]);
+    assert_eq!(*sent.lock().unwrap(), both("revoke-test-refresh-1"));
     a.poll_revoking();
     assert!(said(&a).is_empty(), "{}", said(&a));
     assert!(store.0.lock().unwrap().is_empty());
@@ -113,7 +118,7 @@ fn removal_clears_every_local_secret_even_when_revocation_fails_and_tells_the_ow
         assert!(!a.tokens.contains_key(&id) && !a.passwords.contains_key(&id));
         assert_eq!(store.0.lock().unwrap().values().collect::<Vec<_>>(), vec!["revoke-test-refresh-2"]);
         assert!(!a.secret_cache.values().any(|v| v == "revoke-test-refresh-1"));
-        assert_eq!(*sent.lock().unwrap(), vec!["revoke-test-refresh-1".to_string()]);
+        assert_eq!(*sent.lock().unwrap(), both("revoke-test-refresh-1"));
         a.poll_revoking();
         let notice = said(&a);
         assert!(notice.contains("Google Account") && notice.contains("Third-party connections"), "{notice}");
@@ -227,6 +232,7 @@ fn pending(a: &mut MailApp, account: Id) -> (mpsc::Sender<Result<Tokens, String>
         directory: false,
         browser: true,
         opening: a.session.openings(),
+        client: String::new(),
         rx,
         cancel: cancel.clone(),
     });
@@ -242,7 +248,7 @@ fn a_sign_in_answered_but_not_yet_read_is_revoked() {
     tx.send(Ok(tokens("one@example.org", "revoke-test-queued"))).unwrap();
     a.execute("account.remove", json!({"id": id})).unwrap();
     assert!(cancel.load(std::sync::atomic::Ordering::Relaxed) && a.signing_in.is_none());
-    assert_eq!(*sent.lock().unwrap(), vec!["revoke-test-queued".to_string()]);
+    assert_eq!(*sent.lock().unwrap(), both("revoke-test-queued"));
 }
 
 #[test]
@@ -256,7 +262,7 @@ fn a_sign_in_that_answers_after_removal_is_revoked_never_adopted() {
     tx.send(Ok(tokens("one@example.org", "revoke-test-late"))).unwrap();
     a.poll_sign_in();
     a.poll_revoking();
-    assert_eq!(*sent.lock().unwrap(), vec!["revoke-test-late".to_string()]);
+    assert_eq!(*sent.lock().unwrap(), both("revoke-test-late"));
     assert!(!a.tokens.contains_key(&id));
     assert!(a.revoking_sign_ins.is_empty());
     assert!(store.0.lock().unwrap().is_empty());

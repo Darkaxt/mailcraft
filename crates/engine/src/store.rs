@@ -3429,6 +3429,7 @@ pub fn load_whole(id: Id, m: &Message, take: &mut dyn FnMut(&ContentRef) -> Resu
             n += 1;
         }
         a.kept = None;
+        a.meeting_when_kept = false;
     }
     // An original that can't be read leaves the copy without one (#30): the message is whole
     // without it, and is written from its parts.
@@ -3626,6 +3627,7 @@ pub fn evictable(path: &Path, id: Id, m: &Message) -> Option<Message> {
         let key = Arc::as_ptr(&a.data) as usize;
         let known = st.hashes.get(&key).filter(|(of, _)| std::ptr::eq(of.as_ptr(), Arc::as_ptr(&a.data))).map(|(_, hash)| *hash);
         if known.unwrap_or_else(|| Digest::of(&a.data)) == p.r.hash {
+            note_kept_meeting(a);
             a.data = Arc::default();
             a.kept = Some(p.r.to_model());
             any = true;
@@ -3892,6 +3894,7 @@ fn lean(m: &Message, parts: &Parts) -> Message {
     let nothing: Arc<Vec<u8>> = Arc::default();
     for (a, part) in lean.attachments.iter_mut().zip(&parts.attachments) {
         if part.is_some() {
+            note_kept_meeting(a);
             a.data = nothing.clone();
         }
     }
@@ -3924,6 +3927,13 @@ pub fn backup_fingerprint(id: Id, m: &Arc<Message>) -> Result<Digest, String> {
     bytes.extend_from_slice(&id.to_le_bytes());
     bytes.extend_from_slice(&prepared.refs);
     Ok(Digest::of(&bytes))
+}
+
+/// Remember what the message-list paperclip needs to know before putting the bytes on disk.
+pub(crate) fn note_kept_meeting(a: &mut mailcraft_model::Attachment) {
+    if !a.data.is_empty() {
+        a.meeting_when_kept = a.is_calendar() && crate::columns::is_meeting_mail(&a.data);
+    }
 }
 
 /// A mailbox file never names content that isn't beside it: a part whose bytes aren't in memory

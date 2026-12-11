@@ -110,19 +110,29 @@ fn nothing_goes_without_ids_a_token_or_room() {
 fn a_403_about_speed_is_busy_and_any_other_is_lasting() {
     let standin = standin();
     let _routed = standin.route();
-    for (reason, lasting) in [
-        ("rateLimitExceeded", false),
-        ("userRateLimitExceeded", false),
-        ("quotaExceeded", false),
-        ("accessNotConfigured", true),
-        ("insufficientPermissions", true),
-        ("", true),
+    for (reason, detail_reason, kind, needle) in [
+        ("rateLimitExceeded", "", "busy", "busy"),
+        ("userRateLimitExceeded", "", "busy", "busy"),
+        ("quotaExceeded", "", "busy", "busy"),
+        ("", "RATE_LIMIT_EXCEEDED", "busy", "busy"),
+        ("accessNotConfigured", "", "forbidden", "Gmail's API isn't switched on for MailCraft's sign-in"),
+        ("", "SERVICE_DISABLED", "forbidden", "Gmail's API isn't switched on for MailCraft's sign-in"),
+        ("insufficientPermissions", "", "forbidden", "this Google sign-in lacks permission for Gmail; sign in again"),
+        ("", "ACCESS_TOKEN_SCOPE_INSUFFICIENT", "forbidden", "this Google sign-in lacks permission for Gmail; sign in again"),
+        ("forbidden", "", "forbidden", "this account may not move mail between Gmail's categories"),
+        ("", "", "forbidden", "this account may not move mail between Gmail's categories"),
     ] {
         standin.state().reason = reason.into();
+        standin.state().detail_reason = detail_reason.into();
         standin.state().faults.push_back(403);
         let e = batch_modify(TOKEN, &[ID], GmailCategory::Forums).unwrap_err();
-        assert_eq!(matches!(e, NetError::Forbidden(_)), lasting, "{reason}: {e:?}");
-        assert_eq!(matches!(e, NetError::Busy { .. }), !lasting, "{reason}: {e:?}");
+        let label = format!("reason={reason:?}, detail_reason={detail_reason:?}: {e:?}");
+        if kind == "busy" {
+            assert!(matches!(e, NetError::Busy { .. }), "{label}");
+        } else {
+            assert!(matches!(e, NetError::Forbidden(_)), "{label}");
+        }
+        assert!(e.to_string().contains(needle), "{label}");
     }
 }
 
