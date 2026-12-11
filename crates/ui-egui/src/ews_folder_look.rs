@@ -206,7 +206,7 @@ impl MailApp {
         let busy = self.job_busy();
         if busy.blocks(Start::InboxCheck, signer)
             || self.run_under_way()
-            || self.ews_extra_syncing()
+            || self.extra_runs_syncing()
             || self.send_gate.is_some()
             || self.dialog.is_some()
             || self.calendar_job_for(account)
@@ -237,7 +237,7 @@ impl MailApp {
 
     /// Whether a run of every folder of `account` is under way (it reads the folder on screen next).
     fn full_run_of(&self, account: Id) -> bool {
-        (self.own_run(account) && self.ews_run_follows) || self.ews_extra.iter().any(|run| run.account == account && !run.push_only)
+        (self.own_run(account) && self.ews_run_follows) || self.extra_runs.iter().any(|run| run.account == account && !run.push_only)
     }
 
     /// A piece of a run of `account` that reads, about to be taken in: whether it read the folder
@@ -286,7 +286,7 @@ impl MailApp {
     /// Any other word in the status line stays, and so does a Send/Receive's waiting for it
     /// (#2367 review).
     pub(crate) fn folder_look_quiet_end(&mut self) {
-        if self.ews_extra.is_empty() && self.session.sync_status == tl!("Stopping…") {
+        if self.extra_runs.is_empty() && self.session.sync_status == tl!("Stopping…") {
             self.session.sync_status.clear();
         }
     }
@@ -313,7 +313,7 @@ impl MailApp {
 
     /// Whether the one run under way is a light run of the folder on screen (nothing beside it).
     fn folder_look_alone(&self) -> bool {
-        self.folder_look.running.is_some_and(|account| self.own_run(account)) && !self.ews_extra_syncing() && self.send_gate.is_none()
+        self.folder_look.running.is_some_and(|account| self.own_run(account)) && !self.extra_runs_syncing() && self.send_gate.is_none()
     }
 
     /// A change of the owner's waits to go up while the light run of the folder on screen is
