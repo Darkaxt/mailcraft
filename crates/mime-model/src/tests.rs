@@ -284,6 +284,7 @@ fn message() -> impl Strategy<Value = Message> {
             folder: 5,
             filing_source_account: 9,
             filing_source_alias: Some("private-alias@example.org".into()),
+            filing_source_vouched: true,
             filing_override: Some(15),
             rule_processing: Some(Box::new(mailcraft_model::RuleProcessing::WaitingForContent)),
             uid: 11,
