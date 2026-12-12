@@ -51,6 +51,12 @@ pub(super) fn dark(app: &MailApp, ctx: &egui::Context, place: Place) -> bool {
     choice(app, place).dark(Tokens::get(ctx).dark)
 }
 
+/// (The fork:) whether the reader's messages are shown dark (its appearance button's choice), which
+/// an attachment's document pages follow.
+pub(crate) fn reader_dark(app: &MailApp, ctx: &egui::Context) -> bool {
+    dark(app, ctx, Place::Pane)
+}
+
 pub(crate) fn command(app: &mut MailApp, params: &Value) -> Result<Value, String> {
     let object = params.as_object().ok_or("expected message display options")?;
     if object.keys().any(|key| !matches!(key.as_str(), "target" | "value")) {

@@ -250,3 +250,22 @@ fn a_page_that_fits_is_unchanged() {
     // Nothing is ever asked to be less than one pixel.
     assert_eq!(fit_texture(page, 0).size, [1, 1]);
 }
+
+/// (The fork:) a document's page in dark colours turns lightness over and keeps hue and alpha:
+/// white paper goes black, black text goes white, and a pure red stays the same red.
+#[test]
+fn a_dark_page_turns_lightness_over_and_keeps_colour() {
+    use egui::Color32;
+    let page = egui::ColorImage::new(
+        [4, 1],
+        vec![Color32::WHITE, Color32::BLACK, Color32::from_rgb(255, 0, 0), Color32::from_rgba_unmultiplied(255, 255, 255, 128)],
+    );
+    let dark = dark_page(&page);
+    assert_eq!(dark.size, page.size);
+    assert_eq!(dark.pixels[0], Color32::BLACK);
+    assert_eq!(dark.pixels[1], Color32::WHITE);
+    assert_eq!(dark.pixels[2], Color32::from_rgb(255, 0, 0));
+    let [r, g, b, a] = dark.pixels[3].to_srgba_unmultiplied();
+    assert_eq!(a, 128);
+    assert!(r.max(g).max(b) < 3, "see-through white goes see-through black");
+}

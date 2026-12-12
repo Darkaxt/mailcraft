@@ -367,6 +367,14 @@ pub(crate) struct Preview {
     retry_at: Option<f64>,
     cancel: Arc<AtomicBool>,
     texture: Option<egui::TextureHandle>,
+    /// (The fork:) a document's page as drawn, to make its dark copy from ([`dark_page`]); none
+    /// for a picture, which is shown as it is.
+    page_image: Option<Arc<egui::ColorImage>>,
+    /// (The fork:) the page in dark colours, made when the message appearance is dark.
+    dark_texture: Option<egui::TextureHandle>,
+    /// (The fork:) where what is shown starts, below the name and the page controls: the
+    /// message appearance button stands there, clear of them.
+    body_top: Option<f32>,
     content: Option<Content>,
     error: Option<Error>,
     zoom: f32,
@@ -602,6 +610,9 @@ pub(crate) fn open_in(app: &mut MailApp, viewport: egui::ViewportId, origin: Ori
         retry_at: None,
         cancel: Arc::new(AtomicBool::new(false)),
         texture: None,
+        page_image: None,
+        dark_texture: None,
+        body_top: None,
         content: None,
         error: None,
         zoom: 1.0,
@@ -639,6 +650,7 @@ impl Preview {
     fn start(&mut self, host: &Host, page: u32) {
         self.page = page;
         self.texture = None;
+        (self.page_image, self.dark_texture) = (None, None);
         self.error = None;
         self.retries = 0;
         self.retry_at = None;
@@ -718,6 +730,9 @@ impl Preview {
             Ok(page) if (self.page..=MAX_PAGES).contains(&page.pages) => {
                 self.pages = Some(page.pages);
                 let image = fit_texture(page.image, ctx.input(|i| i.max_texture_side));
+                // (The fork: a document's page gets a dark copy when the message appearance is dark.)
+                self.page_image = (self.render != Some(Render::Picture)).then(|| Arc::new(image.clone()));
+                self.dark_texture = None;
                 self.texture = Some(ctx.load_texture("attachment-preview", image, egui::TextureOptions::LINEAR));
             }
             Ok(_) => self.error = Some(Error::Invalid),
@@ -954,6 +969,7 @@ fn show_pane(app: &mut MailApp, ui: &mut egui::Ui) {
 /// the message's body, with the way back to it; else in the Preview Pane, with a way to close it.
 fn draw(app: &mut MailApp, ui: &mut egui::Ui, in_place: bool) {
     let tokens = Tokens::get(ui.ctx());
+    let reader_dark = crate::reading::appearance::reader_dark(app, ui.ctx());
     let Some(preview) = app.attachment_preview.as_mut() else { return };
     let key = preview.origin.key();
     let mut turn = None;
@@ -1008,9 +1024,19 @@ fn draw(app: &mut MailApp, ui: &mut egui::Ui, in_place: bool) {
         preview.start(host, page);
     }
     // What is shown is copied out: showing a message or an HTML file needs the app.
-    let (texture, content, error, zoom, index) = (preview.texture.clone(), preview.content.clone(), preview.error, preview.zoom, preview.index);
+    // (The fork: a document's page follows the message appearance: dark pages when it is dark.)
+    let dark = preview.page_image.is_some() && preview.texture.is_some() && reader_dark;
+    if dark
+        && preview.dark_texture.is_none()
+        && let Some(image) = &preview.page_image
+    {
+        preview.dark_texture = Some(ui.ctx().load_texture("attachment-preview-dark", dark_page(image), egui::TextureOptions::LINEAR));
+    }
+    let texture = if dark { preview.dark_texture.clone() } else { preview.texture.clone() };
+    let (content, error, zoom, index) = (preview.content.clone(), preview.error, preview.zoom, preview.index);
     let busy = preview.pending.is_some() || preview.retry_at.is_some();
     ui.separator();
+    preview.body_top = Some(ui.cursor().min.y);
     if let Some(error) = error {
         egui::Frame::NONE.inner_margin(12).show(ui, |ui| {
             ui.colored_label(if error == Error::Unsupported { tokens.text_dim } else { tokens.red }, error.text());
@@ -1093,6 +1119,22 @@ fn draw(app: &mut MailApp, ui: &mut egui::Ui, in_place: bool) {
     }
 }
 
+/// (The fork:) a document's page in dark colours: each pixel's lightness turned over, its hue and
+/// saturation kept (black text on white becomes light text on black; a red stamp stays red).
+pub(crate) fn dark_page(image: &egui::ColorImage) -> egui::ColorImage {
+    let pixels = image
+        .pixels
+        .iter()
+        .map(|c| {
+            let [r, g, b, a] = c.to_srgba_unmultiplied();
+            let shift = 255 - i32::from(r.max(g).max(b)) - i32::from(r.min(g).min(b));
+            let turn = |v: u8| u8::try_from((i32::from(v) + shift).clamp(0, 255)).unwrap_or(0);
+            egui::Color32::from_rgba_unmultiplied(turn(r), turn(g), turn(b), a)
+        })
+        .collect();
+    egui::ColorImage { size: image.size, source_size: image.source_size, pixels }
+}
+
 /// A short line over what is shown (how much of it is).
 fn note(ui: &mut egui::Ui, said: Option<String>) {
     let Some(said) = said else { return };
@@ -1160,6 +1202,16 @@ pub(crate) fn follow_message(app: &mut MailApp, window: u64, id: Option<Id>) {
 
 /// Show Message is useful only while a preview hides this window's message body (the Preview
 /// Pane off).
+/// (The fork:) where what the preview shown in place of message `id`'s body in `ui`'s window
+/// starts, below its name and page controls; none while no such preview is shown.
+pub(crate) fn body_top(app: &MailApp, ui: &egui::Ui, id: Id) -> Option<f32> {
+    let (viewport, spot) = (ui.ctx().viewport_id(), app.hit.window());
+    let preview = app.attachment_preview.as_ref()?;
+    (!app.session.view.preview_pane && preview.viewport == viewport && preview.spot == spot && preview.origin == Origin::Message(id))
+        .then_some(preview.body_top)
+        .flatten()
+}
+
 pub(crate) fn can_show_message(app: &MailApp) -> bool {
     !app.session.view.preview_pane && app.attachment_preview.as_ref().is_some_and(|p| matches!(p.origin, Origin::Message(_)))
 }

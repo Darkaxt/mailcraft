@@ -164,7 +164,7 @@ pub fn show_file_message(app: &mut MailApp, ui: &mut Ui, m: &Arc<Message>, place
             });
         });
     });
-    controls::overlay(app, ui, room, m, place, false, None);
+    controls::overlay(app, ui, room, m, place, false, None, true);
 }
 
 /// An HTML file in an attachment's preview (v0.12.14): read-only through the display blocks, as a
@@ -268,7 +268,7 @@ pub fn show_message(app: &mut MailApp, ui: &mut Ui, m: &Arc<Message>, place: Pla
         header(app, ui, m, place, |_, _, _| {});
         let room = ui.available_rect_before_wrap().intersect(ui.clip_rect());
         crate::source_pane::show(app, ui);
-        controls::overlay(app, ui, room, m, place, source, None);
+        controls::overlay(app, ui, room, m, place, source, None, true);
         return;
     }
     // A window shows its own copy of the message: what the mailbox keeps on disk is brought in
@@ -362,7 +362,12 @@ pub fn show_message(app: &mut MailApp, ui: &mut Ui, m: &Arc<Message>, place: Pla
     // preview is the owner's own, and has none.
     if matches!(place, Place::Pane | Place::Window(_)) {
         let trackers = controls::Trackers { count: doc.trackers.len(), kept: doc.trackers_kept };
-        controls::overlay(app, ui, room, m, place, source, Some(trackers));
+        // (The fork:) an attachment previewed in its place keeps only the appearance button, below
+        // the preview's name, size and page controls rather than over them.
+        match crate::attachment_preview::body_top(app, ui, m.id) {
+            Some(top) => controls::overlay(app, ui, room.intersect(Rect::everything_below(top)), m, place, false, None, false),
+            None => controls::overlay(app, ui, room, m, place, source, Some(trackers), true),
+        }
     }
     select::settle(app, ui, place);
 }

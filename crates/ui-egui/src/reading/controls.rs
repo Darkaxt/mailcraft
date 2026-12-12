@@ -37,13 +37,16 @@ pub(super) struct Trackers {
 
 /// The bar over the top-right corner of `room` (where the body or the source is shown). `m` is
 /// the message read; `source` offers the source toggle; `trackers` shows the shield.
-pub(super) fn overlay(app: &mut MailApp, ui: &mut Ui, room: Rect, m: &Message, place: Place, source: bool, trackers: Option<Trackers>) {
+// (The fork: `tools` false keeps only the appearance button: an attachment previewed in place of
+// the body, whose pages follow it while the message's own tools have nothing to act on.)
+pub(super) fn overlay(app: &mut MailApp, ui: &mut Ui, room: Rect, m: &Message, place: Place, source: bool, trackers: Option<Trackers>, tools: bool) {
+    let (source, trackers) = (source && tools, trackers.filter(|_| tools));
     let t = Tokens::get(ui.ctx());
     let trackers = trackers.filter(|tr| tr.count > 0);
     let count_text = trackers.map(|tr| tr.count.min(999).to_string());
     let shield_width = count_text.as_ref().map(|text| 30.0 + ui.fonts_mut(|f| f.layout_no_wrap(text.clone(), semibold(12.0), t.text).size().x));
     // fork: Translate (0.12.50): the globe, for mail in a language the owner doesn't read.
-    let globe = if source && app.source_pane.showing(m.id) { None } else { crate::translate::tool_state(app, m) };
+    let globe = if !tools || (source && app.source_pane.showing(m.id)) { None } else { crate::translate::tool_state(app, m) };
     let widths: Vec<f32> = [shield_width, globe.map(|_| BUTTON), source.then_some(BUTTON), Some(BUTTON + 10.0)].into_iter().flatten().collect();
     let width = widths.iter().sum::<f32>() + 2.0 * (widths.len().saturating_sub(1)) as f32 + 2.0 * PAD;
     // Clear of the scroll bar, wherever it is drawn (a floating one widens when pointed at).
