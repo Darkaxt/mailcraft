@@ -192,13 +192,23 @@ fn plan(s: &Session, v: &Value) -> Result<Plan, crate::CmdError> {
             }
             // An exception (its own list or an Unless among its conditions) that leaves out
             // every selected sender keeps it from competing.
+            // (The fork: `From` matches exact addresses too, like `FromAddresses`; and a
+            // sender-text rule that reads addresses alone can't pick a sender whose address holds
+            // none of its words. Without these every imported "from X" rule of every folder was
+            // listed as where any mail "usually goes".)
+            let named = |addresses: &[String], sender: &str| addresses.iter().any(|a| a.trim().eq_ignore_ascii_case(sender));
             let spared = r.all_exceptions().any(|part| {
-                matches!(part,Condition::FromAddresses(addresses)
-                if senders.iter().all(|sender|addresses.iter().any(|a|a.eq_ignore_ascii_case(sender))))
+                matches!(part,Condition::FromAddresses(addresses) | Condition::From(addresses)
+                if senders.iter().all(|sender|named(addresses, sender)))
             });
+            let addresses_only = s.mailbox.rule_reads_addresses(r);
             !spared
                 && !r.conditions.iter().any(|condition| match condition {
-                    Condition::FromAddresses(addresses) => !addresses.iter().any(|a| senders.iter().any(|b| a.eq_ignore_ascii_case(b))),
+                    Condition::FromAddresses(addresses) | Condition::From(addresses) => !senders.iter().any(|b| named(addresses, b)),
+                    Condition::FromContains(words) | Condition::FromAny(words) if addresses_only => !words.iter().any(|w| {
+                        let w = w.trim().to_lowercase();
+                        !w.is_empty() && senders.iter().any(|b| b.contains(&w))
+                    }),
                     _ => false,
                 })
         })

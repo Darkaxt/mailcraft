@@ -360,3 +360,19 @@ fn incomplete_selected_content_rolls_back_the_entire_rule_and_move_transaction()
     assert!(s.run("filing.apply", &json!({"ids":[good,unavailable],"folder":new,"review":report["review"]})).is_err());
     assert_eq!(s.mailbox, before, "no partial sender rule, move, placement or origin marker survives failure");
 }
+
+/// (The fork:) a rule that files other exact senders by "from" (as imported Outlook rules do)
+/// doesn't compete with filing a sender it doesn't name: an amazon.it order mail dragged into
+/// Amazon must not list every other sender's folder as where it "usually goes".
+#[test]
+fn a_from_rule_for_other_senders_is_no_filing_conflict() {
+    let (mut s, a, new, old) = setup();
+    let id = add_rule(&mut s, old, &["billing@example.org"]);
+    if let Some(rule) = s.mailbox.rules.iter_mut().find(|r| r.id == id) {
+        rule.conditions = vec![Condition::From(vec!["no-reply@post.example".into(), "info@esim.example".into()])];
+    }
+    let one = mail(&mut s, a[1], "conferma-ordine@shop.example");
+    assert_eq!(review(&mut s, &[one], new)["conflicts"], json!([]));
+    let named = mail(&mut s, a[1], "info@esim.example");
+    assert_eq!(review(&mut s, &[named], new)["conflicts"].as_array().map(Vec::len), Some(1), "a rule naming the sender still competes");
+}
