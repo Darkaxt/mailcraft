@@ -1,3 +1,9 @@
+**MailCraft 0.17.2** — filing fix: dragging mail into a folder no longer lists unrelated folders, dark PDF previews
+- Moving a message into a folder no longer asks "Where Should This Mail Go?" listing dozens of unrelated folders: rules for other senders (including ones brought over from Outlook) no longer count as conflicts.
+- PDFs and other documents previewed in a message follow the message's dark mode button; the button sits below the file's name and size instead of over them.
+- Mail filed into another account keeps its sender's verdict (sender label, picture and one-click unsubscribe).
+- Everything from 0.17.1 stays.
+
 **MailCraft 0.17.1** — the original project's 0.17.1 (signing in with your own identity provider, Clean Up › Senders, smoother Exchange folders) and clearer site icons
 - From the original project: IMAP accounts can sign in with your own identity provider (OAuth, found from its address); Folder › Clean Up › Senders lists a folder's senders to unsubscribe from, delete or move their mail; Exchange server folders show what is on screen first; Archive and Move in a message's own window; a delay before a message counts as read and a choice of which message is selected after one is removed; signatures can be written in Basic Text; Google sign-ins are given back when an account is removed, and a removed Microsoft account says so; a refused SMTP sign-in no longer deletes the saved password.
 - Reading-pane actions are icons only, on the right.
