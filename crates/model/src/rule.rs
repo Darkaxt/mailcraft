@@ -192,7 +192,7 @@ impl RuleParts {
     /// Its body is brought in whatever they read.
     pub(crate) fn of(m: &Message, rules: &[&Rule], shown: Option<crate::shown::ShownIds>) -> RuleParts {
         let mut parts = RuleParts { shown, ..Default::default() };
-        for c in rules.iter().flat_map(|r| r.conditions.iter().chain(&r.exceptions)) {
+        fn note(c: &Condition, m: &Message, parts: &mut RuleParts) {
             // (Every kind is named, so that a new one says here what it reads.)
             match c {
                 // What the pane shows turns on which parts are pictures ([`Message::shown_text`]).
@@ -223,7 +223,26 @@ impl RuleParts {
                 | Condition::Category(_)
                 | Condition::Flagged
                 | Condition::ReceivedBetween { .. } => {}
+                // (The fork: its own kinds. Senders and recipients are on the message; a SimpleLogin
+                // field is a header line; the body as the pane shows it, as `BodyContains`.)
+                Condition::FromAny(_) | Condition::FromAddresses(_) | Condition::ToAddresses(_) => {}
+                Condition::Text(text) => match text.field {
+                    crate::RuleField::Body => {
+                        parts.words = true;
+                        parts.pictures |= m.body.html.is_some() || m.kept.as_deref().is_some_and(|k| k.html.is_some());
+                    }
+                    crate::RuleField::OriginalFrom | crate::RuleField::ReceivingAlias => parts.header = true,
+                    crate::RuleField::From | crate::RuleField::To | crate::RuleField::Subject => {}
+                },
+                Condition::Unless(exceptions) => {
+                    for c in exceptions {
+                        note(c, m, parts);
+                    }
+                }
             }
+        }
+        for c in rules.iter().flat_map(|r| r.conditions.iter().chain(&r.exceptions)) {
+            note(c, m, &mut parts);
         }
         parts.header &= !m.header_block.is_loaded();
         parts.files = m.attachments.iter().filter(|a| parts.wants(a)).fold(0, |n, a| n.saturating_add(a.size() as u64));

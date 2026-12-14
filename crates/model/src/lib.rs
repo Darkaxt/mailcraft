@@ -138,9 +138,9 @@ pub use parked::{Kept, Parked, ParkedMessage};
 pub use remote::{AccountChoice, Origin};
 pub use rich::{RichBody, RichText};
 pub use rule::{
-    Action, Condition, FlagDue, Keep, MAX_RULE_FILES, MAX_RULE_GONE, MAX_RULE_SENDERS, MAX_WORD, MAX_WORDS_EACH, Marks, Matching, RULE_PERIOD,
-    RULE_WORK, Rule, RuleClock, RuleExecution, RuleExecutionFailure, RuleGone, RuleMergeSource, RulePart, RuleParts, RuleWaiting, RuleWork,
-    RulesWaiting, ServerRule, Words, fold_exceptions, said, same_conditions, same_word,
+    Action, Condition, FlagDue, Keep, MAX_RULE_FILES, MAX_RULE_SENDERS, MAX_WORD, MAX_WORDS_EACH, Marks, Matching, RULE_PERIOD, RULE_WORK, Rule,
+    RuleClock, RuleExecution, RuleExecutionFailure, RuleGone, RuleMergeSource, RulePart, RuleParts, RuleWaiting, RuleWork, RulesWaiting, ServerRule,
+    Words, fold_exceptions, said, same_conditions, same_word,
 };
 pub use rule_text::{RuleField, RuleText};
 pub use search_folder::{MAX_SEARCH_FOLDERS, SearchFolder, SearchScope};
