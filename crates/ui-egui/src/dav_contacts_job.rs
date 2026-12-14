@@ -29,14 +29,6 @@ pub(crate) struct ContactsTurn {
     pub(crate) shown: HashMap<Id, DavProblem>,
 }
 
-#[cfg(test)]
-impl ContactsTurn {
-    /// As after a turn that was the contacts' (or the calendars'): the other's is next.
-    pub(crate) fn after(contacts: bool) -> ContactsTurn {
-        ContactsTurn { last: contacts, last_turn: contacts, ..Default::default() }
-    }
-}
-
 impl MailApp {
     /// The account's settings or password are new: what its old ones came to is not theirs. But a
     /// refusal that still holds its contacts up (the same ones again) stays said.
