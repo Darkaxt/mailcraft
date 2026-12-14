@@ -4037,7 +4037,7 @@ fn take_in(
             None => return false,
         },
         // (Not a mailbox of a folder deleted here, waiting for its server to delete it, v0.12.14.)
-        None if follower.is_none() && super::imap_folders::waits_to_go(mb, account, &delta.remote) => return,
+        None if follower.is_none() && super::imap_folders::waits_to_go(mb, account, &delta.remote) => return false,
         None => match follower.or_else(|| folder_for(mb, account, &delta.remote, delta.kind)) {
             Some(id) => id,
             None => return false,

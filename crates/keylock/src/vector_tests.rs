@@ -13,8 +13,13 @@ use pgp::composed::{Deserializable, DetachedSignature, Message, SignedPublicKey,
 use pgp::types::{KeyDetails, Password, PlainSecretParams, PublicParams, SecretParams};
 
 use crate::key::{primary_secret_matches, slh_public_from_secret};
-use crate::tests::rng;
 use crate::{Fingerprint, KeyRefusal, MessageRefusal, check_message_headers, check_public_key};
+
+/// A seeded source of random numbers, so that a failure repeats. (The fork: here, the crate's
+/// shared test helpers being trimmed with the tests that used them.)
+fn rng(seed: u64) -> rand::rngs::StdRng {
+    rand::SeedableRng::seed_from_u64(seed)
+}
 
 const A7_SK: &str = include_str!("../testdata/rfc9980-a7-sk.asc");
 const A7_PK: &str = include_str!("../testdata/rfc9980-a7-pk.asc");
