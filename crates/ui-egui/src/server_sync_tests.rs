@@ -386,8 +386,10 @@ fn turning_the_question_back_on_lifts_this_runs_no_and_keeps_what_is_allowed() {
     assert_eq!(app.session.driver.tasks.perm.get(&owner), Some(&Permission::Needed));
     assert_eq!(app.category_sync.perm.get(&owner), Some(&Permission::Needed));
     assert_eq!(app.session.driver.rules.perm.get(&owner), Some(&crate::rule_sync::Permission::Given));
-    // The next look asks.
+    // (The fork: a look in the background never asks, `tasks_ask_tick`; the owner's own action does.)
     app.tasks_tick_at(60_000.0);
+    assert!(app.dialog.is_none());
+    assert!(app.ask_sync(owner));
     assert!(app.dialog.is_some());
 }
 
