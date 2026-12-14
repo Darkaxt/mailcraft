@@ -279,15 +279,6 @@ pub(crate) fn whole_run(
     pieces
 }
 
-/// [`whole_run`], sending over `smtp` what is to go that way (#2603).
-#[cfg(test)]
-pub(crate) fn whole_run_smtp(base: &str, token: &str, smtp: Option<&SmtpRoute>, request: &GraphMailRequest, gate: Arc<Gate>) -> Vec<GraphMailResult> {
-    let mut pieces = Vec::new();
-    let cancel = AtomicBool::new(false);
-    sync_mail_renewing_with(base, token, None, smtp, request, gate, Retry::STANDARD, &cancel, &mut |piece| pieces.push(piece));
-    pieces
-}
-
 /// [`sync_folders`] at `base`, through `gate`, asking again as `retry` says.
 pub(crate) fn sync_folders_with(base: &str, token: &str, request: &GraphMailRequest, gate: Arc<Gate>, retry: Retry) -> GraphMailResult {
     folders_with(base, token, &Bearer::new(token, None), None, request, gate, retry)

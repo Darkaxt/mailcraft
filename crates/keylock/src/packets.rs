@@ -43,12 +43,6 @@ impl<'a> Reader<'a> {
         Reader { buf, pos: 0, allow_partial }
     }
 
-    /// Where the next packet starts.
-    #[cfg(test)]
-    pub fn position(&self) -> usize {
-        self.pos
-    }
-
     pub fn at_end(&self) -> bool {
         self.pos >= self.buf.len()
     }

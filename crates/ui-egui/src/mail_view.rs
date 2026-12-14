@@ -1372,13 +1372,6 @@ pub(crate) fn forget_previews(ctx: &egui::Context, gone: impl Fn(&Message) -> bo
     });
 }
 
-/// The line remembered for message `id`.
-#[cfg(test)]
-pub(crate) fn remembered_preview(ctx: &egui::Context, id: Id) -> Option<String> {
-    let kept = ctx.data(|data| data.get_temp::<Previews>(egui::Id::unique("message_list_previews")))?;
-    kept.lines.get(&id).map(|(_, line)| line.to_string())
-}
-
 /// The first words of `m` for its row, as `make` makes them ([`mailcraft_engine::list::row_preview`],
 /// which reads a body kept on disk), remembered.
 fn preview(ui: &Ui, m: &Arc<Message>, max_chars: usize, make: impl FnOnce(&Message, usize) -> String) -> Arc<str> {
