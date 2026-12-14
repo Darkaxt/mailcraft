@@ -86,6 +86,9 @@ fn answer(server: &StandIn, stream: TcpStream) -> std::io::Result<()> {
     if let Some(after) = answer.retry_after() {
         head.push_str(&format!("Retry-After: {after}\r\n"));
     }
+    if let Some(target) = answer.location() {
+        head.push_str(&format!("Location: {target}\r\n"));
+    }
     stream.write_all(head.as_bytes())?;
     stream.write_all(b"\r\n")?;
     stream.write_all(out)

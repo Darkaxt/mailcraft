@@ -36,3 +36,5 @@ native/craft-content/release-runtime.json text eol=lf
 crates/craft-content/src/lib.rs text eol=lf
 crates/craft-content/src/paging.rs text eol=lf
 crates/craft-content/src/protocol.rs text eol=lf
+# The ACVP vectors are checked against a SHA-384, so every checkout keeps their bytes.
+crates/keylock/testdata/acvp/*.json binary

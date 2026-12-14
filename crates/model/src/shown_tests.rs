@@ -21,6 +21,9 @@ fn only_an_img_asks_for_a_part() {
         "<IMG\nalt='x' SRC = 'CID:<logo@a.example>' />",
         "<img src=cid:logo%40a.example>",
         "<p><img width=1 src=\"cid:LOGO@a.example\"></p>",
+        // Character references, as the pane reads them.
+        "<img src=\"cid:logo&#64;a.example\">",
+        "<img src=\"&#x63;id:&lt;logo&commat;a.example&gt;\">",
     ] {
         assert!(shown_ids(asks).shows("logo@a.example"), "{asks}");
     }

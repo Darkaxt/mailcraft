@@ -361,6 +361,8 @@ impl MailApp {
         }
         let cancel = Arc::new(AtomicBool::new(false));
         let baseline = self.waiting_to_go(account);
+        // (The fork: as a first run does, #1524.)
+        self.remote_pictures.run_started(account, &secret);
         let Ok(pieces) = self.hand_jmap(account, JmapJob { request, secret, cancel: cancel.clone() }) else { return false };
         self.push_extra(account, ExtraKind::Jmap { pieces }, cancel, None, false, quiet, baseline);
         log::info!("jmap run: this account's Send/Receive goes beside the one under way");

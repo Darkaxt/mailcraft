@@ -15,7 +15,7 @@ fn now() -> i64 {
 }
 
 fn listed(remote: &str, kind: FolderKind, parent: &str, name: &str) -> ListedFolder {
-    ListedFolder { remote: remote.into(), kind, parent: parent.into(), name: name.into(), holds_only: false }
+    ListedFolder { remote: remote.into(), kind, parent: parent.into(), name: name.into(), holds_only: false, theirs: false }
 }
 
 fn delta(remote: &str, kind: FolderKind) -> FolderDelta {

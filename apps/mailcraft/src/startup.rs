@@ -40,9 +40,9 @@ impl Startup {
             session.index_words = true;
             // A draft that is to be Encrypted is kept Encrypted to the owner's own key (#30).
             session.sealer = Some(std::sync::Arc::new(crate::encrypting::DraftSealer::new()));
-            // Calendar and contacts servers (#209) ship switched off: `MAILCRAFT_DAV=1` turns
-            // them on, until they are ready.
-            session.dav_enabled = std::env::var("MAILCRAFT_DAV").is_ok_and(|v| v == "1");
+            // Calendar servers (#209), a preview: read unless `MAILCRAFT_DAV=0`; changes go up
+            // only with `MAILCRAFT_DAV=1`, while that is being built.
+            session.switch_dav(std::env::var("MAILCRAFT_DAV").ok().as_deref());
             let kept_pictures = if kept && !self.sample && !self.headless && prefs_enabled() { keep_pictures() } else { None };
             let mut services = services(file_dialog, ctx.clone(), kept_pictures, self.updates.as_ref(), self.headless);
             if !self.headless {

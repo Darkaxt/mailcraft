@@ -152,7 +152,8 @@ fn cancelling_the_replacement_greeting_never_submits_the_password_even_when_a_se
             assert!(result.stopped);
             assert_eq!(result.auth_refused, Some(false));
             assert!(result.errors.is_empty(), "{:?}", result.errors);
-            assert_eq!(result.unfiled, if sent_copy { vec![41] } else { Vec::new() });
+            assert!(result.unfiled.is_empty());
+            assert_eq!(result.filing.iter().map(|(id, _)| *id).collect::<Vec<_>>(), if sent_copy { vec![41] } else { Vec::new() });
         });
         assert_eq!(imap.world().connections, 2);
         assert_eq!(imap.world().log.iter().filter(|line| line.contains(" AUTHENTICATE PLAIN")).count(), 1);

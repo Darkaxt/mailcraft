@@ -3312,6 +3312,13 @@ impl ContentSource for Content {
         get(&dir, &r, &Folders::new()).map(Arc::new).ok_or_else(|| format!("the file that keeps it is missing from {} or damaged", dir.display()))
     }
 
+    fn gone(&self, mailbox: &Path, r: &ContentRef) -> bool {
+        let r = Ref::from_model(r);
+        let dir = blob_dir(&resolve(mailbox));
+        // (Never what a pack holds: the pack may be put away, or written anew by another program.)
+        pack::find(&dir, &r.hash).is_none() && absent_in(&dir, &r, &Folders::new())
+    }
+
     fn open(&self, mailbox: &Path, r: &ContentRef) -> Result<Box<dyn Read + Send>, String> {
         let wanted = Ref::from_model(r);
         let dir = blob_dir(&resolve(mailbox));
@@ -3429,7 +3436,7 @@ pub fn load_whole(id: Id, m: &Message, take: &mut dyn FnMut(&ContentRef) -> Resu
             n += 1;
         }
         a.kept = None;
-        a.meeting_when_kept = false;
+        a.kept_meeting = None;
     }
     // An original that can't be read leaves the copy without one (#30): the message is whole
     // without it, and is written from its parts.
@@ -3929,10 +3936,10 @@ pub fn backup_fingerprint(id: Id, m: &Arc<Message>) -> Result<Digest, String> {
     Ok(Digest::of(&bytes))
 }
 
-/// Remember what the message-list paperclip needs to know before putting the bytes on disk.
+/// Remember what the message list's marks need to know before putting the bytes on disk.
 pub(crate) fn note_kept_meeting(a: &mut mailcraft_model::Attachment) {
     if !a.data.is_empty() {
-        a.meeting_when_kept = a.is_calendar() && crate::columns::is_meeting_mail(&a.data);
+        a.kept_meeting = crate::columns::meeting_mail(a);
     }
 }
 

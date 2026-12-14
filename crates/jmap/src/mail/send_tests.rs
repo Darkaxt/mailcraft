@@ -38,7 +38,7 @@ fn message(to: &[&str], cc: &[&str], bcc: &[&str]) -> Message {
 }
 
 fn outbox(id: u64, message: Message) -> SendUp {
-    SendUp { message: id, draft: None, mime: Some(Box::new(message)), discard: String::new() }
+    SendUp { message: id, draft: None, mime: Some(Box::new(message)), discard: String::new(), ..Default::default() }
 }
 
 fn is(message: u64, outcome: SendOutcome) -> SendDone {

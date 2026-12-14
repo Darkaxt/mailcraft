@@ -146,6 +146,7 @@ dependencies = [
  "cfg-if",
  "cipher 0.4.4",
  "cpufeatures 0.2.17",
+ "zeroize",
 ]
 
 [[package]]
@@ -171,6 +172,7 @@ dependencies = [
  "ctr 0.9.2",
  "ghash 0.5.1",
  "subtle",
+ "zeroize",
 ]
 
 [[package]]
@@ -206,7 +208,7 @@ dependencies = [
  "getrandom 0.3.4",
  "once_cell",
  "version_check",
- "zerocopy",
+ "zerocopy 0.8.62",
 ]
 
 [[package]]
@@ -723,7 +725,7 @@ version = "0.12.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d2f6c7dbe95a6ed67ad9f18e57daf93a2f034c524b99fd2b76d18fdfeb6660aa"
 dependencies = [
- "hybrid-array",
+ "hybrid-array 0.4.15",
  "zeroize",
 ]
 
@@ -742,7 +744,7 @@ version = "0.4.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "710f1dd022ef4e93f8a438b4ba958de7f64308434fa6a87104481645cc30068b"
 dependencies = [
- "hybrid-array",
+ "hybrid-array 0.4.15",
 ]
 
 [[package]]
@@ -1399,7 +1401,7 @@ checksum = "914c195c4d7fbc5ed7f88d14cbf85914d5c664967658d43404b263913a477e82"
 dependencies = [
  "cpubits",
  "ctutils",
- "hybrid-array",
+ "hybrid-array 0.4.15",
  "num-traits",
  "rand_core 0.10.1",
  "serdect 0.4.3",
@@ -1424,7 +1426,7 @@ version = "0.2.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ce6e4c961d6cd6c9a86db418387425e8bdeaf05b3c8bc1411e6dca4c252f1453"
 dependencies = [
- "hybrid-array",
+ "hybrid-array 0.4.15",
  "rand_core 0.10.1",
 ]
 
@@ -2120,7 +2122,7 @@ dependencies = [
  "digest 0.11.3",
  "ff 0.14.0",
  "group 0.14.0",
- "hybrid-array",
+ "hybrid-array 0.4.15",
  "pkcs8 0.11.0",
  "rand_core 0.10.1",
  "sec1 0.8.1",
@@ -2714,6 +2716,7 @@ checksum = "f0d8a4362ccb29cb0b265253fb0a2728f592895ee6854fd9bc13f2ffda266ff1"
 dependencies = [
  "opaque-debug",
  "polyval 0.6.2",
+ "zeroize",
 ]
 
 [[package]]
@@ -3037,7 +3040,7 @@ dependencies = [
  "cfg-if",
  "crunchy",
  "num-traits",
- "zerocopy",
+ "zerocopy 0.8.62",
 ]
 
 [[package]]
@@ -3164,6 +3167,25 @@ dependencies = [
 
 [[package]]
 name = "hybrid-array"
+version = "0.2.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f2d35805454dc9f8662a98d6d61886ffe26bd465f5960e0e55345c70d5c0d2a9"
+dependencies = [
+ "typenum",
+]
+
+[[package]]
+name = "hybrid-array"
+version = "0.3.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "891d15931895091dea5c47afa5b3c9a01ba634b311919fd4d41388fa0e3d76af"
+dependencies = [
+ "typenum",
+ "zeroize",
+]
+
+[[package]]
+name = "hybrid-array"
 version = "0.4.15"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "27f864f10dfb56725ce5ce5472bc52252c8f93a4ab86327122cebf62c5f59a17"
@@ -3255,7 +3277,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3ce983bb6fb399067d101fbfc9e74174e07e9f29a2bc679efefeb8c645819c3f"
 dependencies = [
  "block-padding 0.4.2",
- "hybrid-array",
+ "hybrid-array 0.4.15",
 ]
 
 [[package]]
@@ -3437,6 +3459,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "cb26cec98cce3a3d96cbb7bced3c4b16e3d13f27ec56dbd62cbc8f39cfb9d653"
 dependencies = [
  "cpufeatures 0.2.17",
+]
+
+[[package]]
+name = "kem"
+version = "0.3.0-pre.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2b8645470337db67b01a7f966decf7d0bafedbae74147d33e641c67a91df239f"
+dependencies = [
+ "rand_core 0.6.4",
+ "zeroize",
 ]
 
 [[package]]
@@ -3629,7 +3661,7 @@ checksum = "b0d28e293f2b8c9d2b2d1c0193bd3c1cbdc0d2cf396888dc01162f7cf9d6c3f3"
 
 [[package]]
 name = "mailcraft"
-version = "0.17.2"
+version = "0.18.0"
 dependencies = [
  "apple-native-keyring-store",
  "arboard",
@@ -3704,7 +3736,7 @@ dependencies = [
 
 [[package]]
 name = "mailcraft-assuan"
-version = "0.17.2"
+version = "0.18.0"
 dependencies = [
  "proptest",
  "thiserror 2.0.21",
@@ -3712,11 +3744,11 @@ dependencies = [
 
 [[package]]
 name = "mailcraft-ber"
-version = "0.17.2"
+version = "0.18.0"
 
 [[package]]
 name = "mailcraft-charset"
-version = "0.17.2"
+version = "0.18.0"
 dependencies = [
  "base64 0.23.1",
  "encoding_rs",
@@ -3725,7 +3757,7 @@ dependencies = [
 
 [[package]]
 name = "mailcraft-cli"
-version = "0.17.2"
+version = "0.18.0"
 dependencies = [
  "mailcraft-charset",
  "mailcraft-engine",
@@ -3741,14 +3773,14 @@ dependencies = [
 
 [[package]]
 name = "mailcraft-control-key"
-version = "0.17.2"
+version = "0.18.0"
 dependencies = [
  "ring",
 ]
 
 [[package]]
 name = "mailcraft-dav"
-version = "0.17.2"
+version = "0.18.0"
 dependencies = [
  "mailcraft-ical",
  "mailcraft-link",
@@ -3762,7 +3794,7 @@ dependencies = [
 
 [[package]]
 name = "mailcraft-engine"
-version = "0.17.2"
+version = "0.18.0"
 dependencies = [
  "craft-content",
  "flate2",
@@ -3803,7 +3835,7 @@ dependencies = [
 
 [[package]]
 name = "mailcraft-ews"
-version = "0.17.2"
+version = "0.18.0"
 dependencies = [
  "hmac 0.13.0",
  "log",
@@ -3821,7 +3853,7 @@ dependencies = [
 
 [[package]]
 name = "mailcraft-host"
-version = "0.17.2"
+version = "0.18.0"
 dependencies = [
  "log",
  "mailcraft-engine",
@@ -3834,7 +3866,7 @@ dependencies = [
 
 [[package]]
 name = "mailcraft-html"
-version = "0.17.2"
+version = "0.18.0"
 dependencies = [
  "mailcraft-link",
  "mailcraft-names",
@@ -3845,14 +3877,14 @@ dependencies = [
 
 [[package]]
 name = "mailcraft-i18n"
-version = "0.17.2"
+version = "0.18.0"
 dependencies = [
  "proptest",
 ]
 
 [[package]]
 name = "mailcraft-ical"
-version = "0.17.2"
+version = "0.18.0"
 dependencies = [
  "mailcraft-model",
  "mailcraft-time",
@@ -3861,11 +3893,12 @@ dependencies = [
 
 [[package]]
 name = "mailcraft-jmap"
-version = "0.17.2"
+version = "0.18.0"
 dependencies = [
  "log",
  "mailcraft-charset",
  "mailcraft-jmap-types",
+ "mailcraft-link",
  "mailcraft-mime-model",
  "mailcraft-model",
  "mailcraft-time",
@@ -3876,7 +3909,7 @@ dependencies = [
 
 [[package]]
 name = "mailcraft-jmap-types"
-version = "0.17.2"
+version = "0.18.0"
 dependencies = [
  "proptest",
  "serde",
@@ -3884,8 +3917,32 @@ dependencies = [
 ]
 
 [[package]]
+name = "mailcraft-keylock"
+version = "0.18.0"
+dependencies = [
+ "aes 0.8.4",
+ "aes-gcm 0.10.3",
+ "argon2",
+ "bytes",
+ "ghash 0.5.1",
+ "hkdf 0.12.4",
+ "hmac 0.12.1",
+ "pgp",
+ "polyval 0.6.2",
+ "rand 0.8.8",
+ "rand_chacha",
+ "rand_core 0.6.4",
+ "serde_json",
+ "sha2 0.10.9",
+ "sha3",
+ "slh-dsa",
+ "thiserror 2.0.21",
+ "zeroize",
+]
+
+[[package]]
 name = "mailcraft-link"
-version = "0.17.2"
+version = "0.18.0"
 dependencies = [
  "mailcraft-names",
  "proptest",
@@ -3893,7 +3950,7 @@ dependencies = [
 
 [[package]]
 name = "mailcraft-mcp"
-version = "0.17.2"
+version = "0.18.0"
 dependencies = [
  "log",
  "mailcraft-control-key",
@@ -3906,7 +3963,7 @@ dependencies = [
 
 [[package]]
 name = "mailcraft-mime"
-version = "0.17.2"
+version = "0.18.0"
 dependencies = [
  "mailcraft-ber",
  "mailcraft-charset",
@@ -3920,7 +3977,7 @@ dependencies = [
 
 [[package]]
 name = "mailcraft-mime-model"
-version = "0.17.2"
+version = "0.18.0"
 dependencies = [
  "mailcraft-html",
  "mailcraft-mime",
@@ -3932,7 +3989,7 @@ dependencies = [
 
 [[package]]
 name = "mailcraft-mobile"
-version = "0.17.2"
+version = "0.18.0"
 dependencies = [
  "jni",
  "log",
@@ -3955,7 +4012,7 @@ dependencies = [
 
 [[package]]
 name = "mailcraft-model"
-version = "0.17.2"
+version = "0.18.0"
 dependencies = [
  "caseless",
  "mailcraft-charset",
@@ -3974,14 +4031,14 @@ dependencies = [
 
 [[package]]
 name = "mailcraft-names"
-version = "0.17.2"
+version = "0.18.0"
 dependencies = [
  "proptest",
 ]
 
 [[package]]
 name = "mailcraft-net"
-version = "0.17.2"
+version = "0.18.0"
 dependencies = [
  "cryptoki",
  "flate2",
@@ -4008,14 +4065,14 @@ dependencies = [
 
 [[package]]
 name = "mailcraft-oab"
-version = "0.17.2"
+version = "0.18.0"
 dependencies = [
  "proptest",
 ]
 
 [[package]]
 name = "mailcraft-openpgp"
-version = "0.17.2"
+version = "0.18.0"
 dependencies = [
  "aes-kw",
  "ed25519-dalek",
@@ -4036,7 +4093,7 @@ dependencies = [
 
 [[package]]
 name = "mailcraft-print"
-version = "0.17.2"
+version = "0.18.0"
 dependencies = [
  "flate2",
  "image",
@@ -4049,7 +4106,7 @@ dependencies = [
 
 [[package]]
 name = "mailcraft-proto"
-version = "0.17.2"
+version = "0.18.0"
 dependencies = [
  "log",
  "mailcraft-charset",
@@ -4060,7 +4117,7 @@ dependencies = [
 
 [[package]]
 name = "mailcraft-pst"
-version = "0.17.2"
+version = "0.18.0"
 dependencies = [
  "mailcraft-charset",
  "proptest",
@@ -4068,7 +4125,7 @@ dependencies = [
 
 [[package]]
 name = "mailcraft-smime"
-version = "0.17.2"
+version = "0.18.0"
 dependencies = [
  "aes 0.9.4",
  "aes-gcm 0.11.1",
@@ -4100,14 +4157,14 @@ dependencies = [
 
 [[package]]
 name = "mailcraft-spell"
-version = "0.17.2"
+version = "0.18.0"
 dependencies = [
  "proptest",
 ]
 
 [[package]]
 name = "mailcraft-time"
-version = "0.17.2"
+version = "0.18.0"
 dependencies = [
  "jiff",
  "js-sys",
@@ -4117,7 +4174,7 @@ dependencies = [
 
 [[package]]
 name = "mailcraft-tnef"
-version = "0.17.2"
+version = "0.18.0"
 dependencies = [
  "mailcraft-charset",
  "mailcraft-pst",
@@ -4126,7 +4183,7 @@ dependencies = [
 
 [[package]]
 name = "mailcraft-ui-egui"
-version = "0.17.2"
+version = "0.18.0"
 dependencies = [
  "egui",
  "egui_kittest",
@@ -4136,6 +4193,7 @@ dependencies = [
  "js-sys",
  "log",
  "mailcraft-charset",
+ "mailcraft-dav",
  "mailcraft-engine",
  "mailcraft-host",
  "mailcraft-html",
@@ -4164,7 +4222,7 @@ dependencies = [
 
 [[package]]
 name = "mailcraft-vcard"
-version = "0.17.2"
+version = "0.18.0"
 dependencies = [
  "mailcraft-charset",
  "mailcraft-model",
@@ -4175,7 +4233,7 @@ dependencies = [
 
 [[package]]
 name = "mailcraft-web"
-version = "0.17.2"
+version = "0.18.0"
 dependencies = [
  "eframe",
  "egui",
@@ -4198,7 +4256,7 @@ dependencies = [
 
 [[package]]
 name = "mailcraft-zimbra"
-version = "0.17.2"
+version = "0.18.0"
 dependencies = [
  "mailcraft-ews",
  "mailcraft-model",
@@ -4294,6 +4352,35 @@ checksum = "b63fbc4a50860e98e7b2aa7804ded1db5cbc3aff9193adaff57a6931bf7c4b4c"
 dependencies = [
  "adler2",
  "simd-adler32",
+]
+
+[[package]]
+name = "ml-dsa"
+version = "0.0.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ac4a46643af2001eafebcc37031fc459eb72d45057aac5d7a15b00046a2ad6db"
+dependencies = [
+ "const-oid 0.9.6",
+ "hybrid-array 0.3.1",
+ "num-traits",
+ "pkcs8 0.10.2",
+ "rand_core 0.6.4",
+ "sha3",
+ "signature 2.2.0",
+ "zeroize",
+]
+
+[[package]]
+name = "ml-kem"
+version = "0.2.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8de49b3df74c35498c0232031bb7e85f9389f913e2796169c8ab47a53993a18f"
+dependencies = [
+ "hybrid-array 0.2.3",
+ "kem",
+ "rand_core 0.6.4",
+ "sha3",
+ "zeroize",
 ]
 
 [[package]]
@@ -5316,6 +5403,8 @@ dependencies = [
  "log",
  "md-5 0.10.6",
  "memchr",
+ "ml-dsa",
+ "ml-kem",
  "nom 8.0.0",
  "num-bigint-dig",
  "num-traits",
@@ -5333,6 +5422,7 @@ dependencies = [
  "sha2 0.10.9",
  "sha3",
  "signature 2.2.0",
+ "slh-dsa",
  "smallvec",
  "snafu",
  "subtle",
@@ -5589,6 +5679,7 @@ dependencies = [
  "cpufeatures 0.2.17",
  "opaque-debug",
  "universal-hash 0.5.1",
+ "zeroize",
 ]
 
 [[package]]
@@ -5629,7 +5720,7 @@ version = "0.2.21"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "85eae3c4ed2f50dcfe72643da4befc30deadb458a9b590d720cde2f2b1e97da9"
 dependencies = [
- "zerocopy",
+ "zerocopy 0.8.62",
 ]
 
 [[package]]
@@ -6443,7 +6534,7 @@ dependencies = [
  "base16ct 1.0.0",
  "ctutils",
  "der 0.8.3",
- "hybrid-array",
+ "hybrid-array 0.4.15",
  "subtle",
  "zeroize",
 ]
@@ -6468,7 +6559,7 @@ dependencies = [
  "futures-util",
  "getrandom 0.4.3",
  "hkdf 0.13.0",
- "hybrid-array",
+ "hybrid-array 0.4.15",
  "num",
  "once_cell",
  "serde",
@@ -6785,6 +6876,25 @@ name = "slab"
 version = "0.4.12"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0c790de23124f9ab44544d7ac05d60440adc586479ce501c1d6d7da3cd8c9cf5"
+
+[[package]]
+name = "slh-dsa"
+version = "0.0.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "bd2f20f4049197e03db1104a6452f4d9e96665d79f880198dce4a7026ba5f267"
+dependencies = [
+ "const-oid 0.9.6",
+ "digest 0.10.7",
+ "hmac 0.12.1",
+ "hybrid-array 0.3.1",
+ "pkcs8 0.10.2",
+ "rand_core 0.6.4",
+ "sha2 0.10.9",
+ "sha3",
+ "signature 2.2.0",
+ "typenum",
+ "zerocopy 0.7.35",
+]
 
 [[package]]
 name = "slotmap"
@@ -8849,7 +8959,7 @@ checksum = "795ca18b3fdb5e62bf982199278341ddcf7ebf7d32e25e212ad05d496e95f6fa"
 dependencies = [
  "ff 0.14.0",
  "group 0.14.0",
- "hybrid-array",
+ "hybrid-array 0.4.15",
  "primefield",
 ]
 
@@ -9002,7 +9112,7 @@ checksum = "ec7a2a501ed189703dba8b08142f057e887dfc4b2cc4db2d343ac6376ba3e0b9"
 
 [[package]]
 name = "xtask"
-version = "0.17.2"
+version = "0.18.0"
 dependencies = [
  "image",
  "mailcraft-charset",
@@ -9164,11 +9274,32 @@ dependencies = [
 
 [[package]]
 name = "zerocopy"
+version = "0.7.35"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1b9b4fd18abc82b8136838da5d50bae7bdea537c574d8dc1a34ed098d6c166f0"
+dependencies = [
+ "byteorder",
+ "zerocopy-derive 0.7.35",
+]
+
+[[package]]
+name = "zerocopy"
 version = "0.8.62"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "86502bf56ac7c77571a32e2647bb2a15894565e981fb2a48d7bde2d91c965a9d"
 dependencies = [
- "zerocopy-derive",
+ "zerocopy-derive 0.8.62",
+]
+
+[[package]]
+name = "zerocopy-derive"
+version = "0.7.35"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "fa4f8080344d4671fb4e831a13ad1e68092748387dfc4f55e356242fae12ce3e"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 2.0.119",
 ]
 
 [[package]]

@@ -1272,7 +1272,7 @@ mod imap_folders;
 
 /// An Encrypted message as the host hands it to a run: its body, and for each Bcc recipient a
 /// message of their own (#30 part 7), made here from a different body each.
-fn encrypted_for_bcc() -> Message {
+pub(crate) fn encrypted_for_bcc() -> Message {
     use mailcraft_model::encrypting::{BlindCopy, EncryptTo, Encryption};
     let to = |a: &str| vec![Address::new("", a)];
     let body = |der: &[u8]| mailcraft_model::Original::new(mailcraft_mime::smime_enveloped(der).unwrap()).unwrap();

@@ -287,13 +287,14 @@ fn check(can_move: bool, uidplus: bool) {
     }
     assert_eq!(r.server("Archive").iter().filter(|(_, flags)| !flags.contains("\\Deleted")).count(), 2);
 
-    // Sent mail: one copy on the server, one here.
+    // Sent mail: one copy on the server, one here. A server that says where it put the copy
+    // (UIDPLUS) gives it its UID at once; another's copy is matched when it comes down (#2657).
     r.run("mail.new", json!({"to": "bob@example.org", "subject": "Hello", "body": "Hi Bob", "account": r.account}));
     r.run("compose.send", json!({}));
     let applied = r.sync();
     assert_eq!(
         (applied["sent"].as_u64(), applied["new"].as_u64(), applied["matched"].as_u64(), applied["summary"].as_str()),
-        (Some(1), Some(0), Some(1), Some("1 message sent"))
+        (Some(1), Some(0), Some(u64::from(!uidplus)), Some("1 message sent"))
     );
     for _ in 0..2 {
         r.sync();

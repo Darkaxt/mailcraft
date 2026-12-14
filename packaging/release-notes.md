@@ -1,3 +1,10 @@
+**MailCraft 0.18.0** — the original project's 0.18.0: calendars and contacts from your own server (preview), sending from personal Microsoft accounts, encrypted JMAP mail
+- From the original project: see calendars from a CalDAV server and contacts from a CardDAV server (iCloud, Fastmail, Nextcloud...), read-only for now and only once you set it up in File › Info › Calendars and Contacts.
+- Personal Microsoft accounts (Outlook.com, Hotmail, Live) now send through Outlook.com's mail server, after Microsoft began bouncing mail sent through Graph; such an account asks once for the sending permission.
+- JMAP accounts whose server stores mail encrypted can be read with your key; HTML signatures show and send their embedded pictures.
+- Fixes from the original project: renamed or deleted IMAP folders and hidden Gmail labels leave the folder pane, an IMAP sent copy that couldn't go up to Sent is no longer lost, Exchange Archive is no longer reported at every Send/Receive, and mail rules no longer miss messages while much mail arrives.
+- Updates still come only from this fork and only when you click Update now. Everything from 0.17.2 stays.
+
 **MailCraft 0.17.2** — filing fix: dragging mail into a folder no longer lists unrelated folders, dark PDF previews
 - Moving a message into a folder no longer asks "Where Should This Mail Go?" listing dozens of unrelated folders: rules for other senders (including ones brought over from Outlook) no longer count as conflicts.
 - PDFs and other documents previewed in a message follow the message's dark mode button; the button sits below the file's name and size instead of over them.
@@ -459,7 +466,7 @@ MailCraft for Windows, macOS, Linux, FreeBSD and the web. Every file is listed w
 | | `mailcraft-<ver>-linux-<arch>.flatpak` | `flatpak install --user mailcraft-*.flatpak` (the freedesktop runtime comes from Flathub). |
 | | `mailcraft-<ver>-linux-<arch>.tar.gz` | `bin/mailcraft`, `bin/mailcraft-cli`, the desktop entry, metainfo and icons under `share/`. |
 | FreeBSD 15 (x86_64) | `mailcraft-<ver>-freebsd-x86_64.tar.gz` | The two programs, the desktop entry and the icons. |
-| Any modern browser | `mailcraft-web-<ver>.zip` | The app as a static site (WebAssembly). From a browser it reaches JMAP servers only, to read ([docs/jmap.md](https://github.com/GITHUB_REPOSITORY/blob/main/docs/jmap.md)): bring other mail in with File › Import. |
+| Any modern browser | `mailcraft-web-<ver>.tar.gz` | The app as a static site (WebAssembly). From a browser it reaches JMAP servers only, to read ([docs/jmap.md](https://github.com/GITHUB_REPOSITORY/blob/main/docs/jmap.md)): bring other mail in with File › Import. |
 
 MailCraft keeps your mailbox in its settings folder and saves as you go; one window per mailbox. With a Microsoft 365 or Outlook.com account you sign in on Microsoft's page, and the sign-in is kept by the system's credential store (Windows, macOS, and the Secret Service of GNOME Keyring or KWallet on Linux). What works, and how far each part is from Outlook, is in the [README](https://github.com/GITHUB_REPOSITORY#what-works-today) and in `docs/gaps.md`.
 

@@ -1377,6 +1377,8 @@ impl Query {
                             !x.is_empty() && m.gmail_labels.iter().any(|l| contains_ci(crate::gmail::label_name(l), x))
                         }
                         Kind::InFolders(folders) => folders.contains(&m.folder),
+                        // (Neither with files nor without, when its server can't say, #1520.)
+                        Kind::HasAttachment if m.parts_sealed => return Some(false),
                         Kind::HasAttachment => m.has_attachments(),
                         Kind::Unread => !m.read,
                         Kind::Read => m.read,

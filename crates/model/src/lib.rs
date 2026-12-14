@@ -125,9 +125,9 @@ pub use mailbox::{
 };
 pub use mailcraft_time as time;
 pub use message::{
-    Answers, Attachment, Body, ContentRef, FlagStatus, Importance, KeptBody, MAX_HIDDEN_TEXT, MAX_ORIGINAL, MAX_ORIGINALS, MAX_READ_HEADER, Message,
-    NOT_DOWNLOADED, NOT_DOWNLOADED_NOTE, ORIGINAL_PATIENCE, ORIGINAL_TRIES, Original, PREVIEW_CHARS, RETURNED_LISTINGS, RuleProcessing, Sensitivity,
-    normalize_subject, size_label, size_label_in, text_hash,
+    Answers, Attachment, Body, ContentRef, FlagStatus, Importance, KeptBody, Listed, MAX_HIDDEN_TEXT, MAX_ORIGINAL, MAX_ORIGINALS, MAX_READ_HEADER,
+    MeetingMail, Message, NOT_DOWNLOADED, NOT_DOWNLOADED_NOTE, ORIGINAL_PATIENCE, ORIGINAL_TRIES, Original, PREVIEW_CHARS, RETURNED_LISTINGS,
+    RuleProcessing, SealedListing, Sensitivity, normalize_subject, size_label, size_label_in, text_hash,
 };
 pub use messages::{Messages, Whole};
 pub use note::{JournalEntry, Note};
@@ -138,9 +138,9 @@ pub use parked::{Kept, Parked, ParkedMessage};
 pub use remote::{AccountChoice, Origin};
 pub use rich::{RichBody, RichText};
 pub use rule::{
-    Action, Condition, FlagDue, Keep, MAX_RULE_SENDERS, MAX_WORD, MAX_WORDS_EACH, Marks, Matching, RULE_PERIOD, RULE_WORK, Rule, RuleClock,
-    RuleExecution, RuleExecutionFailure, RuleGone, RuleMergeSource, RulePart, RuleWaiting, RuleWork, RulesWaiting, ServerRule, Words,
-    fold_exceptions, said, same_conditions, same_word,
+    Action, Condition, FlagDue, Keep, MAX_RULE_FILES, MAX_RULE_GONE, MAX_RULE_SENDERS, MAX_WORD, MAX_WORDS_EACH, Marks, Matching, RULE_PERIOD,
+    RULE_WORK, Rule, RuleClock, RuleExecution, RuleExecutionFailure, RuleGone, RuleMergeSource, RulePart, RuleParts, RuleWaiting, RuleWork,
+    RulesWaiting, ServerRule, Words, fold_exceptions, said, same_conditions, same_word,
 };
 pub use rule_text::{RuleField, RuleText};
 pub use search_folder::{MAX_SEARCH_FOLDERS, SearchFolder, SearchScope};
