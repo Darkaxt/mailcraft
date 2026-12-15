@@ -1,3 +1,7 @@
+**MailCraft 0.18.4** — Translate offered for mail full of links
+- Mail in a language you don't read shows the Translate globe again when its text is full of links (a newsletter's tracking links had hidden its language, e.g. a Greek one).
+- Everything from 0.18.3 stays.
+
 **MailCraft 0.18.3** — Letter is a real letter
 - A message written in the Letter style goes out as an HTML letter: a paper sheet with your name and address as the letterhead, the date on the right, a serif face and a letter's line spacing. The composer shows it the same way while you write.
 - Your handwritten signature signs it once, between the closing and the end, without your name typed again. A signature drawn later takes the typed name's place.
