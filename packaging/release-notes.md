@@ -1,3 +1,11 @@
+**MailCraft 0.18.3** — Letter is a real letter
+- A message written in the Letter style goes out as an HTML letter: a paper sheet with your name and address as the letterhead, the date on the right, a serif face and a letter's line spacing. The composer shows it the same way while you write.
+- Your handwritten signature signs it once, between the closing and the end, without your name typed again. A signature drawn later takes the typed name's place.
+- If you have already written your own greeting or sign-off, the Letter keeps yours instead of adding its own.
+- A first name taken from an address reads naturally (ana.lopez@ gives Ana).
+- A reopened Letter draft opens with your text only; the sheet is drawn again around it.
+- Everything from 0.18.2 stays.
+
 **MailCraft 0.18.2** — Gmail Inbox fix, and Favorites in For you
 - A Gmail Inbox no longer stops getting new mail when Gmail ends the connection while MailCraft asks for message sizes: it reconnects and carries on.
 - Mail filed into a folder in Favorites always shows in All mail's For you.
