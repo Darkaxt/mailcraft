@@ -324,6 +324,23 @@ pub(crate) fn follow_to(s: &mut Session) -> Result<(), CmdError> {
 }
 
 /// The From account changed in a styled message: the new account's block, not its signature.
+/// (The fork, owner 2026-12-15.) A signature's words for the plain-text part. In a style's
+/// block the handwritten picture stands for the name, so the plain text signs with the name
+/// itself, not its description in brackets.
+pub(crate) fn signed_plain(sig: &Signature) -> String {
+    let plain = sig.plain();
+    if sig.name != BLOCK_NAME {
+        return plain;
+    }
+    plain
+        .split('\n')
+        .map(|line| {
+            line.strip_prefix('[').and_then(|l| l.strip_suffix(']')).filter(|name| sig.pictures().iter().any(|p| p.alt == *name)).unwrap_or(line)
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
 pub(crate) fn block_for(s: &Session, account: Id) -> Option<Signature> {
     let key = s.compose.as_ref()?.style.as_ref()?.key.clone();
     let closing = s.compose.as_ref()?.style.as_ref()?.closing.clone();

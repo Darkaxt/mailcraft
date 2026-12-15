@@ -2360,7 +2360,8 @@ fn body_of(c: &Compose, message_id: &str, signature_html: Option<&str>) -> Body 
         };
     };
     // The signature laid out as it was made, its pictures the message's own parts.
-    let parts = [before.as_ref().map(|t| t.to_plain_with(say)), Some(sig.plain()), after.as_ref().map(|t| t.to_plain_with(say))];
+    let parts =
+        [before.as_ref().map(|t| t.to_plain_with(say)), Some(super::compose_style::signed_plain(&sig)), after.as_ref().map(|t| t.to_plain_with(say))];
     let plain = format!("{}{quote_text}", parts.into_iter().flatten().collect::<Vec<_>>().join("\n"));
     match c.format {
         BodyFormat::Html => {
