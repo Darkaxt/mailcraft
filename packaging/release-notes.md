@@ -1,3 +1,7 @@
+**MailCraft 0.18.1** — For you fix: mail you read leaves For you straight away
+- A message you read (or mark as read) now leaves For you at once, instead of staying there until new mail came in or you switched views, and even while it is still open in the reading pane. It stays in the list below. Marking it unread brings it back.
+- Everything from 0.18.0 stays.
+
 **MailCraft 0.18.0** — the original project's 0.18.0: calendars and contacts from your own server (preview), sending from personal Microsoft accounts, encrypted JMAP mail
 - From the original project: see calendars from a CalDAV server and contacts from a CardDAV server (iCloud, Fastmail, Nextcloud...), read-only for now and only once you set it up in File › Info › Calendars and Contacts.
 - Personal Microsoft accounts (Outlook.com, Hotmail, Live) now send through Outlook.com's mail server, after Microsoft began bouncing mail sent through Graph; such an account asks once for the sending permission.
