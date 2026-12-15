@@ -2708,11 +2708,6 @@ impl Session {
         self.list_cache.as_ref().filter(|c| c.key == self.list_key()).map(|c| c.rows.clone())
     }
 
-    /// fork: For you. The rows of the message list as last built, whatever they were built for.
-    pub(crate) fn rows_last(&self) -> Option<Arc<Vec<Row>>> {
-        self.list_cache.as_ref().map(|c| c.rows.clone())
-    }
-
     /// The rows of the message list for the folder, filter, search and sort in view. A search
     /// that reads bodies brings the bodies it lacks into memory first, newest first, for as long
     /// as [`Session::search_time`] allows; what it didn't get to is counted in
@@ -3051,6 +3046,10 @@ impl Session {
     /// a message listed under its open conversation), already have them, and would have them
     /// twice; they are let go of, to be counted again when asked.
     fn keep_through_read_marks(&mut self, read: &[Id], rev_before: u64, counts_before: Option<Arc<crate::counts::FolderCounts>>, keep_list: bool) {
+        // fork: a read mark changes what For you lists (a message read leaves it, one marked
+        // unread may come in), so a list with the section is built again rather than carried
+        // (owner, 2026-12-15: a read message stayed in For you until the list was next built).
+        let keep_list = keep_list && (read.is_empty() || crate::for_you::applies(self).is_none());
         let key = keep_list.then(|| self.list_key());
         let rev = self.rev;
         let mb = &self.mailbox;

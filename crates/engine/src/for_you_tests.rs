@@ -583,3 +583,26 @@ fn alerts_for_a_new_sender_but_not_old_read_or_pinned_mail() {
     assert!(!says(&s, old));
     assert!(!says(&s, pinned));
 }
+
+#[test]
+fn a_message_read_leaves_for_you_at_once_selected_or_not() {
+    // Owner, 2026-12-15: a message read stayed in For you until the list was next built (a read
+    // mark carried the list as it was), and while it stayed selected.
+    let mut s = session();
+    s.run("view.allMail", &json!({})).unwrap();
+    let inbox = inbox(&s);
+    let opened = add(&mut s, inbox, message("ana@people.example", 1, false));
+    let marked = add(&mut s, inbox, message("bo@people.example", 1, false));
+    assert_eq!(section(&mut s).len(), 2);
+    // Opened: read, still selected, out of the section, still in the list below.
+    s.run("mail.select", &json!({"id": opened})).unwrap();
+    assert!(s.mailbox.message(opened).unwrap().read);
+    assert_eq!(section(&mut s), vec![(marked, Tier::NewSender)]);
+    assert!(s.rows().iter().any(|r| r.for_you.is_none() && r.members.contains(&opened)));
+    // Marked read without opening it.
+    s.run("mail.markRead", &json!({"ids": [marked]})).unwrap();
+    assert!(section(&mut s).is_empty());
+    // Marked unread again: back in.
+    s.run("mail.markUnread", &json!({"ids": [marked]})).unwrap();
+    assert_eq!(section(&mut s), vec![(marked, Tier::NewSender)]);
+}

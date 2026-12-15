@@ -476,14 +476,8 @@ pub(crate) fn section(s: &Session, out: &mut Vec<Row>) -> usize {
     let now = s.now();
     let stats = s.for_you_stats();
     let own = Own::of(mb, p);
-    let kept = s.kept();
-    let kept = |id: &Id| kept.as_ref().is_some_and(|k| k.contains(id));
-    // A selected message keeps the place it had in the section though it was read since (as a
-    // selected message stays in a list of unread mail, #428).
-    let before: HashMap<Id, Tier> = s
-        .rows_last()
-        .map(|rows| rows.iter().filter_map(|r| r.for_you.map(|t| (r, t))).flat_map(|(r, t)| r.members.iter().map(move |id| (*id, t))).collect())
-        .unwrap_or_default();
+    // fork: a message read leaves the section at once, selected or not (owner, 2026-12-15); it
+    // stays selected and in the list below.
     let folder_tier = |m: &Message| {
         (place == Where::AllMail && p.folder(m.folder).is_some_and(|f| f.always) && filed_folder(s, m.folder) && !m.read).then_some(Tier::Folder)
     };
@@ -491,10 +485,7 @@ pub(crate) fn section(s: &Session, out: &mut Vec<Row>) -> usize {
         if m.pinned || too_old(p, m, now) {
             return None;
         }
-        // (Kept from the list before, which may have been All mail's: a folder's place is All
-        // mail's only.)
-        let kept_tier = before.get(&m.id).copied().filter(|t| kept(&m.id) && (place == Where::AllMail || *t != Tier::Folder));
-        folder_tier(m).or_else(|| tier(m, &stats, p, &own, now)).or(kept_tier)
+        folder_tier(m).or_else(|| tier(m, &stats, p, &own, now))
     };
     // fork: a conversation he has read on from (its newest message opened from For you, owner,
     // 2026-12-08) no longer brings it back for an older unread message of it.
