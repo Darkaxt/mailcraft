@@ -111,7 +111,7 @@ pub(crate) fn page(app: &mut MailApp, ui: &mut Ui, t: &Tokens) {
 
     crate::backstage::section(ui, tl!("Where it shows"), t);
     ui.checkbox(&mut p.all_mail, tl!("In All mail"));
-    ui.checkbox(&mut p.inbox, tl!("In the Inbox, with the unread mail your rules file into other folders"));
+    ui.checkbox(&mut p.inbox, tl!("In the Inbox, ranking only the mail in the Inbox"));
 
     crate::backstage::section(ui, tl!("What qualifies"), t);
     crate::backstage::row(ui, tl!("Only mail from the last"), |ui| {
@@ -139,7 +139,7 @@ pub(crate) fn page(app: &mut MailApp, ui: &mut Ui, t: &Tokens) {
     crate::backstage::section(ui, tl!("Folders always in All mail's For you"), t);
     ui.label(
         egui::RichText::new(tl!(
-            "Unread mail your rules file into these folders is always in All mail's For you, or until it is older than a limit. The Inbox's For you ranks only the mail in the Inbox."
+            "Unread mail your rules file into these folders, and into your Favorites, is always in All mail's For you, or until it is older than a limit. The Inbox's For you ranks only the mail in the Inbox."
         ))
         .color(t.text_dim),
     );

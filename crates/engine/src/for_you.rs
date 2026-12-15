@@ -390,6 +390,15 @@ pub fn filed_folder(s: &Session, id: Id) -> bool {
 }
 
 /// Whether `m` is past its folder's age limit.
+/// The folders whose unread mail is always in All mail's For you: those switched on, and (fork,
+/// owner 2026-12-15: the mail filed into his Favorites didn't show) the Favorites, as the folder
+/// pane lists them.
+fn always_folders(s: &Session) -> HashSet<Id> {
+    let mut always: HashSet<Id> = crate::cmd::folder::favorites(s).into_iter().collect();
+    always.extend(s.prefs.for_you.folders.iter().filter(|f| f.always).map(|f| f.folder));
+    always
+}
+
 fn too_old(p: &ForYouPrefs, m: &Message, now: Timestamp) -> bool {
     p.folder(m.folder).and_then(|f| f.max_age_minutes).is_some_and(|minutes| when(m) < now.saturating_sub(Timestamp::from(minutes) * 60))
 }
@@ -478,9 +487,8 @@ pub(crate) fn section(s: &Session, out: &mut Vec<Row>) -> usize {
     let own = Own::of(mb, p);
     // fork: a message read leaves the section at once, selected or not (owner, 2026-12-15); it
     // stays selected and in the list below.
-    let folder_tier = |m: &Message| {
-        (place == Where::AllMail && p.folder(m.folder).is_some_and(|f| f.always) && filed_folder(s, m.folder) && !m.read).then_some(Tier::Folder)
-    };
+    let always = if place == Where::AllMail { always_folders(s) } else { HashSet::new() };
+    let folder_tier = |m: &Message| (always.contains(&m.folder) && filed_folder(s, m.folder) && !m.read).then_some(Tier::Folder);
     let tier_of = |m: &Message| -> Option<Tier> {
         if m.pinned || too_old(p, m, now) {
             return None;
@@ -582,7 +590,7 @@ pub fn alerts_for(s: &Session, m: &Message) -> bool {
     if m.pinned || too_old(p, m, now) {
         return false;
     }
-    let folder = !m.read && p.folder(m.folder).is_some_and(|f| f.always) && filed_folder(s, m.folder);
+    let folder = !m.read && always_folders(s).contains(&m.folder) && filed_folder(s, m.folder);
     if !folder && tier(m, &s.for_you_stats(), p, &Own::of(&s.mailbox, p), now).is_none() {
         return false;
     }

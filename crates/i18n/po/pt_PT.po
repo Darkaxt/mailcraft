@@ -9823,7 +9823,7 @@ msgstr "No cabeçalho Authorization (client_secret_basic)"
 
 #. interface
 #: crates/ui-egui/src/for_you_view.rs
-msgid "In the Inbox, with the unread mail your rules file into other folders"
+msgid "In the Inbox, ranking only the mail in the Inbox"
 msgstr ""
 
 #. interface
@@ -26860,7 +26860,7 @@ msgstr ""
 
 #. interface
 #: crates/ui-egui/src/for_you_view.rs
-msgid "Unread mail your rules file into these folders is always in All mail's For you, or until it is older than a limit. The Inbox's For you ranks only the mail in the Inbox."
+msgid "Unread mail your rules file into these folders, and into your Favorites, is always in All mail's For you, or until it is older than a limit. The Inbox's For you ranks only the mail in the Inbox."
 msgstr ""
 
 #. interface

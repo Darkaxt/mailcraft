@@ -376,6 +376,23 @@ fn all_mail_always_lists_mail_filed_into_switched_on_folders() {
     assert_eq!(section(&mut s), vec![(ticket, Tier::Folder), (old, Tier::Folder)]);
 }
 
+// fork: a Favorite is always in All mail's For you, as a switched-on folder (owner 2026-12-15).
+#[test]
+fn all_mail_always_lists_mail_filed_into_favorites() {
+    let mut s = session();
+    s.run("view.allMail", &json!({})).unwrap();
+    let account = s.mailbox.folder(inbox(&s)).unwrap().account;
+    let travels = s.mailbox.add_folder(account, None, "Travels").unwrap();
+    let ticket = add(&mut s, travels, bulk(message("tickets@air.example", 1, false)));
+    assert!(section(&mut s).is_empty());
+    s.mailbox.folders.iter_mut().filter(|f| f.id == travels).for_each(|f| f.favorite = true);
+    s.rev += 1;
+    assert_eq!(section(&mut s), vec![(ticket, Tier::Folder)]);
+    // The Inbox's section still ranks only the Inbox's own mail.
+    s.run("view.allInboxes", &json!({})).unwrap();
+    assert!(section(&mut s).is_empty());
+}
+
 #[test]
 fn the_inbox_ranks_only_its_own_mail() {
     let mut s = session();
