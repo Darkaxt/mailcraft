@@ -1411,6 +1411,14 @@ fn reopened(s: &Session, m: &Message) -> Compose {
         }
         None => (m.body.html.clone(), None),
     };
+    // (The fork.) A letter's draft opens with its own text: the sheet round it is drawn again.
+    let own_html = own_html.map(|html| {
+        use mailcraft_mime_model::rich::{LETTER_BODY_END, LETTER_BODY_START};
+        match (html.find(LETTER_BODY_START), html.rfind(LETTER_BODY_END)) {
+            (Some(start), Some(end)) if start + LETTER_BODY_START.len() <= end => html[start + LETTER_BODY_START.len()..end].to_string(),
+            _ => html,
+        }
+    });
     // The pictures the owner put in the text come back where they were (#547), once each, checked
     // as a new one is; they are the text's, no longer attachments.
     let mut pictures: Vec<Picture> = Vec::new();
@@ -1557,6 +1565,11 @@ fn set(s: &mut Session, v: &Value) -> CmdResult {
         _ => None,
     };
     let warning = swap.as_ref().map(|_| signature_file_warning(s));
+    let sheet = s
+        .compose
+        .as_ref()
+        .filter(|c| c.style.as_ref().is_some_and(|st| st.sheet.is_some()))
+        .map(|_| super::compose_style::sheet_for(s, new_account, &new_from));
     // A message that would go Encrypted by its account's own setting stays to be Encrypted when it
     // is moved to another account: never sent in the clear by a change of From alone, whoever
     // made it (review of #1116). The owner turns Encrypt off themselves if they mean to.
@@ -1579,6 +1592,12 @@ fn set(s: &mut Session, v: &Value) -> CmdResult {
     if let Some(sig) = swap {
         put_signature(c, sig.as_ref(), 0)?;
         c.signature_file_warning = warning.unwrap_or_default();
+    }
+    // (The fork.) A letter's head names the account and address it is now from.
+    if let Some(sheet) = sheet
+        && let Some(st) = c.style.as_mut()
+    {
+        st.sheet = Some(sheet);
     }
     for (key, field) in [("to", &mut c.to), ("cc", &mut c.cc), ("bcc", &mut c.bcc), ("replyTo", &mut c.reply_to)] {
         if let Some(text) = p::str(v, key) {
@@ -2324,10 +2343,19 @@ fn body_of(c: &Compose, message_id: &str, signature_html: Option<&str>) -> Body 
             .find(|p| p.id == id)
             .map(|p| if p.alt.is_empty() { mailcraft_model::pictures::PLACEHOLDER.to_string() } else { p.alt.clone() })
     };
+    // (The fork, owner 2026-12-15.) A letter goes out on its sheet; the original quoted below it
+    // stays outside.
+    let sheet = c.style.as_ref().and_then(|st| st.sheet.as_ref());
+    let on_sheet = |own: String| match sheet {
+        Some(sheet) => mailcraft_mime_model::rich::letter_sheet(&own, sheet),
+        None => own,
+    };
     let Some((before, sig, after)) = sent_signature(c) else {
         let plain = format!("{}{quote_text}", text.to_plain_with(say));
         return match c.format {
-            BodyFormat::Html => Body { text: plain, html: Some(mailcraft_mime_model::rich::document(&to_html_with(text, &img), quote_html)) },
+            BodyFormat::Html => {
+                Body { text: plain, html: Some(mailcraft_mime_model::rich::document(&on_sheet(to_html_with(text, &img)), quote_html)) }
+            }
             BodyFormat::Plain => Body { text: plain, html: None },
         };
     };
@@ -2343,7 +2371,10 @@ fn body_of(c: &Compose, message_id: &str, signature_html: Option<&str>) -> Body 
                 Some(signature_html.map_or_else(|| mailcraft_mime_model::rich::signature_html(&sig, &cid), str::to_string)),
                 after.as_ref().map(|t| to_html_with(t, &img)),
             ];
-            Body { text: plain, html: Some(mailcraft_mime_model::rich::document(&html.into_iter().flatten().collect::<String>(), quote_html)) }
+            Body {
+                text: plain,
+                html: Some(mailcraft_mime_model::rich::document(&on_sheet(html.into_iter().flatten().collect::<String>()), quote_html)),
+            }
         }
         BodyFormat::Plain => Body { text: plain, html: None },
     }

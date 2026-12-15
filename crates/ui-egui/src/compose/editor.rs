@@ -210,6 +210,15 @@ pub(super) fn text_format(style: &Style, plain: bool, t: &Tokens, fonts: &mut Ch
     TextFormat { font_id: font, color, italics: style.italic, underline, background: background.unwrap_or_default(), ..Default::default() }
 }
 
+/// (The fork, owner 2026-12-15.) On a letter sheet a line is half as tall again as its text, as
+/// the letter goes out (`line-height:1.5`).
+fn spaced(mut format: TextFormat, letter: bool) -> TextFormat {
+    if letter {
+        format.line_height = Some((format.font_id.size * 1.5).round());
+    }
+    format
+}
+
 /// What a layout was made for: when any of it changes, every paragraph is laid out again.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct LayoutKey {
@@ -221,6 +230,8 @@ struct LayoutKey {
     pictures: u64,
     /// Show/Hide ¶: a pasted table keeps room for the paragraph mark.
     marks: bool,
+    /// (The fork.) Written on a letter sheet: a letter's line spacing.
+    letter: bool,
     /// Which message and document fonts egui has: a family read for a font arrives a frame after
     /// it was asked for, and what is drawn in it is laid out again ([`crate::fonts::generation`]).
     fonts: u64,
@@ -361,7 +372,18 @@ impl Layout {
         let mut fonts = Chooser::new(ctx);
         let fresh: Vec<Para> = (prefix..n_new - suffix)
             .filter_map(|i| {
-                Some(self.lay(ctx, paragraphs.get(i)?, numbers.get(i).copied().unwrap_or(0), key.plain, key.marks, pictures, t, width, &mut fonts))
+                Some(self.lay(
+                    ctx,
+                    paragraphs.get(i)?,
+                    numbers.get(i).copied().unwrap_or(0),
+                    key.plain,
+                    key.marks,
+                    key.letter,
+                    pictures,
+                    t,
+                    width,
+                    &mut fonts,
+                ))
             })
             .collect();
         fonts.finish(ctx);
@@ -384,6 +406,7 @@ impl Layout {
         number: u32,
         plain: bool,
         marks: bool,
+        letter: bool,
         pictures: &[Picture],
         t: &Tokens,
         width: f32,
@@ -451,13 +474,13 @@ impl Layout {
                         // A manual line break is one character, laid out as a line break, so the
                         // caret's positions stay the text's.
                         let laid = layout_text(&run.text);
-                        job.append(&laid, carry, text_format(&run.style, plain, t, fonts));
+                        job.append(&laid, carry, spaced(text_format(&run.style, plain, t, fonts), letter));
                         carry = 0.0;
                     }
                 }
             }
             if job.sections.is_empty() {
-                job.append("", 0.0, text_format(&Style::default(), plain, t, fonts));
+                job.append("", 0.0, spaced(text_format(&Style::default(), plain, t, fonts), letter));
             }
             galley = ctx.fonts_mut(|f| f.layout_job(job));
             passes += 1;
@@ -1023,6 +1046,7 @@ pub(crate) fn show_doc(app: &mut MailApp, ui: &mut Ui, which: Which, min_height:
         plain,
         pictures: pictures_key(&shown),
         marks: app.ui.show_formatting_marks,
+        letter: which == Which::Message && app.session.compose.as_ref().is_some_and(|c| c.style.as_ref().is_some_and(|st| st.sheet.is_some())),
         fonts: crate::fonts::generation(&ctx),
     };
     let store = store(&ctx, id);

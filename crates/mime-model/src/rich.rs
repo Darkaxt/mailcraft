@@ -296,6 +296,35 @@ pub fn signature_html(sig: &Signature, content_id: &dyn Fn(&Picture) -> String) 
     out
 }
 
+/// (The fork, owner 2026-12-15.) Where a letter's own text starts and ends in its sheet: a draft
+/// reopened takes back only what is between them.
+pub const LETTER_BODY_START: &str = "<!--mailcraft-letter-body-->";
+pub const LETTER_BODY_END: &str = "<!--/mailcraft-letter-body-->";
+
+/// (The fork, owner 2026-12-15: "the email should be HTML format, and look like an actual
+/// letter".) `fragment` (HTML this module wrote) on a letter sheet: centred paper with a
+/// letterhead (the sender's name and address, a rule under them), the date on the right, and the
+/// text in a serif face at a letter's line spacing. Tables and inline styles only, as mail
+/// programs show them.
+pub fn letter_sheet(fragment: &str, sheet: &mailcraft_model::writing_style::Sheet) -> String {
+    let esc = |text: &str| mailcraft_html::escape(&text.chars().filter(|c| !c.is_control()).collect::<String>());
+    let mut out = String::with_capacity(fragment.len() + 1200);
+    out.push_str("<table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" style=\"background:#F3F1EC;border-collapse:collapse\"><tr><td align=\"center\" style=\"padding:24px 12px\">\r\n");
+    out.push_str("<table role=\"presentation\" width=\"640\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" style=\"width:100%;max-width:640px;background:#FFFDF8;border:1px solid #E6E0D4;box-shadow:0 2px 8px rgba(0,0,0,0.08)\"><tr><td style=\"padding:48px;font-family:Georgia,&quot;Times New Roman&quot;,serif;font-size:16px;line-height:1.5;color:#2B2B2B;text-align:left\">\r\n");
+    out.push_str("<div style=\"border-bottom:1px solid #CFC6B4;padding-bottom:10px;margin-bottom:18px\"><div style=\"font-size:22px;letter-spacing:0.5px;color:#1F2A44\">");
+    out.push_str(&esc(&sheet.name));
+    out.push_str("</div><div style=\"font-size:13px;color:#6B6558\">");
+    out.push_str(&esc(&sheet.email));
+    out.push_str("</div></div>\r\n<div style=\"text-align:right;color:#6B6558;margin-bottom:24px\">");
+    out.push_str(&esc(&sheet.date));
+    out.push_str("</div>\r\n");
+    out.push_str(LETTER_BODY_START);
+    out.push_str(fragment);
+    out.push_str(LETTER_BODY_END);
+    out.push_str("\r\n</td></tr></table>\r\n</td></tr></table>\r\n");
+    out
+}
+
 /// A whole HTML document holding the text, and under it `below` as it is (a quoted original).
 pub fn to_html_document(text: &RichText, below: Option<&str>) -> String {
     document(&to_html(text), below)

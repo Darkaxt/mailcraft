@@ -16,7 +16,25 @@ fn letter_is_built_in() {
         (l.key.as_str(), l.body_font.as_str(), l.greeting.as_str(), l.body_size),
         ("letter", "Georgia, \"Times New Roman\", serif", "Dear {first_name},", 12)
     );
-    assert!(l.closing.is_none() && l.handwritten && l.typed_name);
+    // (The fork, owner 2026-12-15: a letter sheet, signed by hand once, no typed name under it.)
+    assert!(l.closing.is_none() && l.handwritten && !l.typed_name && l.sheet);
+}
+
+#[test]
+fn his_own_greeting_and_sign_off_are_known() {
+    for yes in ["Hi Laurent,", "Hello all!", "Dear Maria,", "Good morning,", "hey,", "Hi,"] {
+        assert!(typed_greeting(yes), "{yes}");
+    }
+    for no in ["Hi there, I wanted to ask you about the invoice we sent last week,", "Hiking was fun,", "Dear", "Thanks,"] {
+        assert!(!typed_greeting(no), "{no}");
+    }
+    for yes in ["Best,", "Kind regards,", "Thanks!", "Cheers", "Many thanks,", "Yours sincerely,"] {
+        assert!(typed_sign_off(yes), "{yes}");
+    }
+    for no in ["Thanks for the files, they arrived.", "Best of luck with the move", "Regarding the invoice,"] {
+        assert!(!typed_sign_off(no), "{no}");
+    }
+    assert!(name_line("Jose Miguel") && name_line("J. O'Neil") && !name_line("See you tomorrow.") && !name_line("one two three four five"));
 }
 
 #[test]
@@ -41,7 +59,10 @@ fn greeting_counts_recipients() {
 #[test]
 fn first_name_reads_naturally_for_odd_names() {
     assert_eq!(greeting_name(&[Address::new("Doe, Jane", "j@x.test")], none), "Jane");
-    assert_eq!(greeting_name(&[Address::new("", "ana.lopez@x.test")], none), "ana.lopez");
+    // (The fork, owner 2026-12-15: a name, never the whole address before @.)
+    assert_eq!(greeting_name(&[Address::new("", "ana.lopez@x.test")], none), "Ana");
+    assert_eq!(greeting_name(&[Address::new("", "laurent.gude@x.test")], none), "Laurent");
+    assert_eq!(greeting_name(&[Address::new("", "info123@x.test")], none), "Info123");
     assert_eq!(greeting_name(&[Address::new("\"Bob Ray\"", "b@x.test")], none), "Bob");
     let contact = |email: &str| (email == "a@x.test").then(|| "Ana".to_string());
     assert_eq!(greeting_name(&[Address::new("A. Lopez", "a@x.test")], contact), "Ana");

@@ -150,12 +150,15 @@ pub fn keep_drawn(app: &mut MailApp, ctx: &egui::Context) {
 
 /// [`keep_drawn`], drawing with `drawer`, on a thread when `threaded`.
 pub fn keep_drawn_with(app: &mut MailApp, ctx: &egui::Context, drawer: Drawer, threaded: bool) {
+    // (The fork, owner 2026-12-15.) Also the account of a message being written in a style: its
+    // picture is drawn the first time a style is chosen, not only for a default style.
+    let styled = app.session.compose.as_ref().filter(|c| c.style.is_some()).map(|c| c.account);
     let wants: Vec<(Id, String, String, Option<String>)> = app
         .session
         .mailbox
         .accounts
         .iter()
-        .filter(|a| a.kind != AccountKind::Unknown && (!a.writing.new_mail.is_empty() || a.writing.picture.is_some()))
+        .filter(|a| a.kind != AccountKind::Unknown && (!a.writing.new_mail.is_empty() || a.writing.picture.is_some() || styled == Some(a.id)))
         .map(|a| (a.id, a.writing.font.clone(), a.display_name.trim().to_string(), a.writing.picture.as_ref().map(|p| p.drawn.clone())))
         .collect();
     let drawing = state(ctx);

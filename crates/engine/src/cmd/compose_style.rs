@@ -8,7 +8,7 @@
 
 use mailcraft_model::rich::{Font, ListKind, Paragraph, RichText, Run, Style};
 use mailcraft_model::signature::{Layout, Picture, Signature};
-use mailcraft_model::writing_style::{Fields, WritingStyle, fill, greeting_name};
+use mailcraft_model::writing_style::{Fields, Sheet, WritingStyle, fill, greeting_name, name_line, typed_greeting, typed_sign_off};
 use mailcraft_model::{Address, Id};
 use serde_json::{Value, json};
 
@@ -106,20 +106,28 @@ fn greeting(s: &Session, style: &WritingStyle, account: Id, to: &str) -> String 
     fill(&style.greeting, &fields(s, account, to))
 }
 
-/// The block a style signs with, for `account`: the closing, the handwritten picture (when the
-/// style signs by hand and the account has one) and the typed name.
-pub(crate) fn style_block(s: &Session, account: Id, style: &WritingStyle) -> Signature {
+/// The block a style signs with, for `account`: the closing (`own_closing` when he wrote his own,
+/// else the style's or the account's), the handwritten picture (when the style signs by hand and
+/// the account has one) and the typed name. (The fork, owner 2026-12-15: "I don't think the
+/// signature should write my name twice": the name is typed only when the style asks for it, or
+/// stands in while the handwritten picture isn't drawn yet. The picture's text is the name, for a
+/// reader who doesn't show pictures.)
+pub(crate) fn style_block(s: &Session, account: Id, style: &WritingStyle, own_closing: &str) -> Signature {
     let a = s.mailbox.account(account);
     let f = fields(s, account, "");
-    let closing =
-        style.closing.clone().unwrap_or_else(|| a.map_or(mailcraft_model::writing_style::DEFAULT_CLOSING, |a| a.writing.closing()).to_string());
+    let closing = if own_closing.trim().is_empty() {
+        let template =
+            style.closing.clone().unwrap_or_else(|| a.map_or(mailcraft_model::writing_style::DEFAULT_CLOSING, |a| a.writing.closing()).to_string());
+        fill(&template, &f)
+    } else {
+        own_closing.trim().to_string()
+    };
     let st = look(style);
     let line = |text: String| Paragraph::new(vec![Run::new(text, st.clone())], ListKind::None);
-    let mut paragraphs = vec![line(fill(&closing, &f))];
+    let mut paragraphs = vec![line(closing)];
     let mut pictures = Vec::new();
-    if style.handwritten
-        && let Some(hand) = a.and_then(|a| a.writing.picture.as_ref())
-    {
+    let hand = a.and_then(|a| a.writing.picture.as_ref()).filter(|_| style.handwritten);
+    if let Some(hand) = hand {
         paragraphs.push(Paragraph::new(vec![Run::picture(1, Style::default())], ListKind::None));
         pictures.push(Picture {
             id: 1,
@@ -127,27 +135,62 @@ pub(crate) fn style_block(s: &Session, account: Id, style: &WritingStyle) -> Sig
             mime: "image/png".to_string(),
             data: hand.data.clone(),
             width: Some(HAND_WIDTH),
-            alt: String::new(),
+            alt: f.my_name.clone(),
         });
     }
-    if style.typed_name && !f.my_name.is_empty() {
+    if (style.typed_name || (style.handwritten && hand.is_none())) && !f.my_name.is_empty() {
         paragraphs.push(line(f.my_name));
     }
     Signature::assemble(BLOCK_NAME, RichText::from_paragraphs(paragraphs), &pictures, Layout::Inline)
 }
 
-/// Lay the message being written out in `style`.
+/// (The fork, owner 2026-12-15.) The letterhead and date of a letter from `account`, sent from
+/// `from`.
+pub(crate) fn sheet_for(s: &Session, account: Id, from: &str) -> Sheet {
+    let email = s.mailbox.account(account).map(|a| a.from_address(from).email).unwrap_or_default();
+    Sheet { name: my_name(s, account), email, date: s.today().long() }
+}
+
+/// (The fork, owner 2026-12-15: "detect if I already have a header and tail in place and adapt
+/// them instead of repeating them".) Where his own sign-off starts in his text (`own` paragraphs,
+/// before any signature): a sign-off line last, or one with his name under it, after something
+/// else he wrote.
+fn own_sign_off(own: &[Paragraph]) -> Option<usize> {
+    let last = own.iter().rposition(|p| !p.text().trim().is_empty())?;
+    let at = if typed_sign_off(&own[last].text()) {
+        last
+    } else if last > 0 && name_line(&own[last].text()) && typed_sign_off(&own[last - 1].text()) {
+        last - 1
+    } else {
+        return None;
+    };
+    own[..at].iter().any(|p| !p.text().trim().is_empty()).then_some(at)
+}
+
+/// Lay the message being written out in `style`. A greeting he typed first stays as the letter's
+/// greeting, and a sign-off he typed last becomes its closing in his words (his name under it
+/// gives way to the handwritten one): nothing is said twice, and None puts them back.
 pub(crate) fn apply(s: &mut Session, style: &WritingStyle) -> Result<(), CmdError> {
-    let (account, to) = s.compose.as_ref().map(|c| (c.account, c.to.clone())).ok_or_else(|| fail("no message is being written"))?;
+    let (account, to, from) =
+        s.compose.as_ref().map(|c| (c.account, c.to.clone(), c.from.clone())).ok_or_else(|| fail("no message is being written"))?;
     let greeting = greeting(s, style, account, &to);
-    let block = style_block(s, account, style);
+    let sheet = style.sheet.then(|| sheet_for(s, account, &from));
+    let mut paragraphs = s.compose.as_ref().map(|c| c.body.text().paragraphs().to_vec()).unwrap_or_default();
+    let own_end = paragraphs.iter().position(|para| para.signature).unwrap_or(paragraphs.len());
+    let (sign_off, closing) = match own_sign_off(&paragraphs[..own_end]) {
+        Some(at) => {
+            let closing = paragraphs[at].text().trim().to_string();
+            (paragraphs.drain(at..own_end).collect::<Vec<_>>(), closing)
+        }
+        None => (Vec::new(), String::new()),
+    };
+    let block = style_block(s, account, style, &closing);
     let st = look(style);
     let c = compose_mut(s)?;
     c.format = BodyFormat::Html;
     // The caret stays where it was in the owner's text, after the greeting put before it.
     let sel = c.body.selection();
     let mut shift = 0;
-    let mut paragraphs = c.body.text().paragraphs().to_vec();
     for para in paragraphs.iter_mut().filter(|para| !para.signature) {
         for run in para.runs.iter_mut().filter(|r| r.table.is_none()) {
             if run.style.font.is_none() {
@@ -158,22 +201,33 @@ pub(crate) fn apply(s: &mut Session, style: &WritingStyle) -> Result<(), CmdErro
             }
         }
     }
-    if paragraphs.first().map(Paragraph::text).as_deref() != Some(greeting.as_str()) {
-        shift = greeting.chars().count() + 2;
-        let mut with = vec![Paragraph::new(vec![Run::new(greeting.clone(), st.clone())], ListKind::None), Paragraph::new(Vec::new(), ListKind::None)];
-        with.append(&mut paragraphs);
-        paragraphs = with;
-    }
+    let first_own = paragraphs.iter().take_while(|para| !para.signature).find(|para| !para.text().trim().is_empty()).map(Paragraph::text);
+    let (applied_greeting, follows_to) = if first_own.as_deref().is_some_and(typed_greeting) {
+        // His own greeting is the letter's; it is his text, and never follows the To line.
+        ("\n".to_string(), false)
+    } else {
+        if paragraphs.first().map(Paragraph::text).as_deref() != Some(greeting.as_str()) {
+            shift = greeting.chars().count() + 2;
+            let mut with =
+                vec![Paragraph::new(vec![Run::new(greeting.clone(), st.clone())], ListKind::None), Paragraph::new(Vec::new(), ListKind::None)];
+            with.append(&mut paragraphs);
+            paragraphs = with;
+        }
+        (greeting, true)
+    };
     // A blank line between the owner's text and the closing.
+    let mut blank_added = false;
     if !paragraphs.iter().any(|para| para.signature) && paragraphs.last().is_some_and(|para| !para.text().is_empty()) {
         paragraphs.push(Paragraph::new(Vec::new(), ListKind::None));
+        blank_added = true;
     }
     c.body.replace(RichText::from_paragraphs(paragraphs)).map_err(|e| fail(e.to_string()))?;
-    c.body.select(sel.anchor + shift, sel.head + shift).map_err(|e| fail(e.to_string()))?;
+    let len = c.body.text().len();
+    c.body.select((sel.anchor + shift).min(len), (sel.head + shift).min(len)).map_err(|e| fail(e.to_string()))?;
     c.note_body_edit();
     let end = c.body.text().len();
     put_signature(c, Some(&block), end)?;
-    c.style = Some(AppliedStyle { key: style.key.clone(), greeting, follows_to: true });
+    c.style = Some(AppliedStyle { key: style.key.clone(), greeting: applied_greeting, follows_to, sheet, sign_off, closing, blank_added });
     Ok(())
 }
 
@@ -212,6 +266,14 @@ fn take_off(s: &mut Session) -> Result<(), CmdError> {
             removed += 1;
         }
     }
+    // (The fork.) His sign-off back where it was, without the blank line the style put before
+    // the closing.
+    let mut own_end = paragraphs.iter().position(|para| para.signature).unwrap_or(paragraphs.len());
+    if applied.blank_added && own_end > 1 && paragraphs.get(own_end - 1).is_some_and(|para| para.text().is_empty()) {
+        paragraphs.remove(own_end - 1);
+        own_end -= 1;
+    }
+    paragraphs.splice(own_end..own_end, applied.sign_off.iter().cloned()).for_each(drop);
     c.body.replace(RichText::from_paragraphs(paragraphs)).map_err(|e| fail(e.to_string()))?;
     let len = c.body.text().len();
     c.body.select(sel.anchor.saturating_sub(removed).min(len), sel.head.saturating_sub(removed).min(len)).map_err(|e| fail(e.to_string()))?;
@@ -264,7 +326,20 @@ pub(crate) fn follow_to(s: &mut Session) -> Result<(), CmdError> {
 /// The From account changed in a styled message: the new account's block, not its signature.
 pub(crate) fn block_for(s: &Session, account: Id) -> Option<Signature> {
     let key = s.compose.as_ref()?.style.as_ref()?.key.clone();
-    Some(style_block(s, account, &find(s, &key)?))
+    let closing = s.compose.as_ref()?.style.as_ref()?.closing.clone();
+    Some(style_block(s, account, &find(s, &key)?, &closing))
+}
+
+/// (The fork.) The account's handwritten picture was drawn (or drawn again): a letter from it
+/// being written, its signature as the style put it, signs with the new one, in place of the
+/// typed name that stood in for it.
+pub(crate) fn hand_drawn(s: &mut Session, account: Id) -> Result<(), CmdError> {
+    if !s.compose.as_ref().is_some_and(|c| c.account == account && c.style.is_some() && c.signature_unedited()) {
+        return Ok(());
+    }
+    let Some(block) = block_for(s, account) else { return Ok(()) };
+    let c = compose_mut(s)?;
+    put_signature(c, Some(&block), 0)
 }
 
 /// A new message from `account` starts in the account's style for new mail, when it has one. How
@@ -303,7 +378,17 @@ pub(crate) fn reopened(s: &Session, written: &str, c: &mut Compose) {
         .unwrap_or_else(|| s.mailbox.account(c.account).map_or(mailcraft_model::writing_style::DEFAULT_CLOSING, |a| a.writing.closing()).to_string());
     let closing = fill(&closing, &fields(s, c.account, ""));
     let mut paragraphs = c.body.text().paragraphs().to_vec();
-    let Some(at) = paragraphs.iter().rposition(|para| para.text().trim() == closing.trim()) else { return };
+    // (The fork.) The closing is the style's, or a sign-off of his own that closed the letter.
+    let Some(at) = paragraphs
+        .iter()
+        .rposition(|para| para.text().trim() == closing.trim())
+        .or_else(|| paragraphs.iter().rposition(|para| typed_sign_off(&para.text())))
+    else {
+        return;
+    };
+    let own = paragraphs[at].text().trim().to_string();
+    let (sign_off, own_closing) =
+        if own == closing.trim() { (Vec::new(), String::new()) } else { (vec![Paragraph { signature: false, ..paragraphs[at].clone() }], own) };
     for para in paragraphs.iter_mut().skip(at) {
         para.signature = true;
     }
@@ -315,5 +400,6 @@ pub(crate) fn reopened(s: &Session, written: &str, c: &mut Compose) {
         .to_string()
     });
     c.body = mailcraft_model::rich::RichBody::new(RichText::from_paragraphs(paragraphs));
-    c.style = Some(AppliedStyle { key: style.key, greeting, follows_to: false });
+    let sheet = style.sheet.then(|| sheet_for(s, c.account, &c.from));
+    c.style = Some(AppliedStyle { key: style.key, greeting, follows_to: false, sheet, sign_off, closing: own_closing, blank_added: false });
 }

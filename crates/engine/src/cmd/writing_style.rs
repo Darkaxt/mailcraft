@@ -102,7 +102,10 @@ fn handwriting(s: &mut Session, v: &Value) -> CmdResult {
     };
     let account = account_mut(s, v)?;
     account.writing.picture = picture;
-    Ok(json!({"account": account.id, "drawn": account.writing.picture.as_ref().map(|p| p.drawn.clone())}))
+    let (id, drawn) = (account.id, account.writing.picture.as_ref().map(|p| p.drawn.clone()));
+    // (The fork.) A letter being written from it signs with the picture now drawn.
+    super::compose_style::hand_drawn(s, id)?;
+    Ok(json!({"account": id, "drawn": drawn}))
 }
 
 fn list(s: &mut Session, _: &Value) -> CmdResult {

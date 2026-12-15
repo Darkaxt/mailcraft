@@ -1181,6 +1181,19 @@ pub struct AppliedStyle {
     pub greeting: String,
     /// The greeting names the recipients as they change (until the owner edits it).
     pub follows_to: bool,
+    /// (The fork, owner 2026-12-15.) Laid out as a letter sheet: its letterhead and date.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sheet: Option<mailcraft_model::writing_style::Sheet>,
+    /// (The fork.) The sign-off he typed, taken out of his text to close the letter in his words;
+    /// None puts it back as it was.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub sign_off: Vec<mailcraft_model::rich::Paragraph>,
+    /// (The fork.) The closing in his words (empty for the style's or the account's).
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub closing: String,
+    /// (The fork.) A blank line was put between his text and the closing; None takes it back.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub blank_added: bool,
 }
 
 /// The signature in a message being written (R4.5): what went in, so that it can be told whether

@@ -347,6 +347,7 @@ pub(crate) fn show_in(app: &mut MailApp, ui: &mut Ui, window: Option<u64>, keybo
 
     // The body takes what is left: the owner's text, and under it the original of a reply or
     // forward in HTML, as the reading pane shows it.
+    let sheet = app.session.compose.as_ref().and_then(|c| c.style.as_ref()?.sheet.clone());
     egui::ScrollArea::vertical().auto_shrink([false, false]).id_salt("compose_body").show(ui, |ui| {
         egui::Frame::NONE.inner_margin(egui::Margin { left: 16, right: 16, top: 10, bottom: 16 }).show(ui, |ui| {
             let below = c.quote || editor::unedited_html_signature(app).is_some();
@@ -360,8 +361,13 @@ pub(crate) fn show_in(app: &mut MailApp, ui: &mut Ui, window: Option<u64>, keybo
             } else {
                 (ui.available_height() - 26.0).max(8.0 * 19.0)
             };
-            editor::show(app, ui, room, fresh && !focus_to);
-            signature(app, ui);
+            match &sheet {
+                Some(sheet) => letter_sheet(app, ui, sheet, room, fresh && !focus_to),
+                None => {
+                    editor::show(app, ui, room, fresh && !focus_to);
+                    signature(app, ui);
+                }
+            }
             if c.quote {
                 ui.add_space(8.0);
                 quote_links(app, ui);
@@ -377,6 +383,46 @@ pub(crate) fn show_in(app: &mut MailApp, ui: &mut Ui, window: Option<u64>, keybo
                 app.hit.add("composeQuote", 0, Rect::from_min_max(pos2(ui.min_rect().min.x, top), pos2(ui.min_rect().max.x, ui.cursor().min.y)));
             }
         });
+    });
+}
+
+/// (The fork, owner 2026-12-15.) A letter is written on its sheet, as it goes out: paper centred in
+/// the body, the letterhead (the account's name and address over a rule) and the date above the
+/// text, which is laid out at a letter's line spacing.
+fn letter_sheet(app: &mut MailApp, ui: &mut Ui, sheet: &mailcraft_model::writing_style::Sheet, room: f32, focus: bool) {
+    let t = Tokens::get(ui.ctx());
+    let (paper, edge, ink) = if t.dark {
+        (t.surface, t.border, t.text)
+    } else {
+        (egui::Color32::from_rgb(0xFF, 0xFD, 0xF8), egui::Color32::from_rgb(0xE6, 0xE0, 0xD4), egui::Color32::from_rgb(0x1F, 0x2A, 0x44))
+    };
+    let full = ui.available_width();
+    let width = full.min(640.0);
+    let pad: i8 = if width < 420.0 { 16 } else { 48 };
+    ui.horizontal_top(|ui| {
+        ui.add_space(((full - width) / 2.0).max(0.0));
+        egui::Frame::NONE
+            .fill(paper)
+            .stroke(Stroke::new(1.0, edge))
+            .shadow(egui::Shadow { offset: [0, 2], blur: 8, spread: 0, color: t.shadow_popup })
+            .inner_margin(egui::Margin::same(pad))
+            .show(ui, |ui| {
+                let inner = (width - 2.0 * f32::from(pad) - 2.0).max(40.0);
+                ui.set_width(inner);
+                ui.vertical(|ui| {
+                    let (head, _) = ui.allocate_exact_size(vec2(inner, 56.0), Sense::hover());
+                    paint_clipped(ui.painter(), pos2(head.min.x, head.min.y + 14.0), inner, &sheet.name, regular(22.0), ink);
+                    paint_clipped(ui.painter(), pos2(head.min.x, head.min.y + 40.0), inner, &sheet.email, regular(13.0), t.text_dim);
+                    ui.painter().line_segment([pos2(head.min.x, head.max.y), pos2(head.max.x, head.max.y)], Stroke::new(1.0, edge));
+                    ui.add_space(14.0);
+                    let (date, _) = ui.allocate_exact_size(vec2(inner, 20.0), Sense::hover());
+                    ui.painter().text(pos2(date.max.x, date.center().y), Align2::RIGHT_CENTER, &sheet.date, regular(14.0), t.text_dim);
+                    ui.add_space(14.0);
+                    app.hit.add("letterSheet", 0, head.union(date));
+                    editor::show(app, ui, room, focus);
+                    signature(app, ui);
+                });
+            });
     });
 }
 

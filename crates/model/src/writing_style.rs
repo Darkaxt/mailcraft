@@ -41,8 +41,13 @@ pub struct WritingStyle {
     pub closing: Option<String>,
     /// Signed with the account's handwritten picture when it has one.
     pub handwritten: bool,
-    /// The owner's name typed under the closing.
+    /// The owner's name typed under the closing. (The fork: Letter signs by hand alone; the
+    /// typed name stands in only while the account has no handwritten picture yet.)
     pub typed_name: bool,
+    /// (The fork, owner 2026-12-15.) The message goes out as a letter sheet: paper with a
+    /// letterhead (the account's name and address) and the date, the body spaced as a letter.
+    #[serde(default)]
+    pub sheet: bool,
 }
 
 /// The built-in Letter style.
@@ -55,7 +60,8 @@ pub fn letter() -> WritingStyle {
         greeting: "Dear {first_name},".to_string(),
         closing: None,
         handwritten: true,
-        typed_name: true,
+        typed_name: false,
+        sheet: true,
     }
 }
 
@@ -76,6 +82,8 @@ struct StyleFile {
     handwritten: Option<bool>,
     #[serde(default)]
     typed_name: Option<bool>,
+    #[serde(default)]
+    sheet: Option<bool>,
 }
 
 /// One style file: its key is the file's stem. An unknown field, an empty name or a body font
@@ -111,6 +119,7 @@ pub fn parse(key: &str, toml: &str) -> Result<WritingStyle, String> {
         closing: file.closing.map(one_line).transpose()?.filter(|c| !c.is_empty()),
         handwritten: file.handwritten.unwrap_or(true),
         typed_name: file.typed_name.unwrap_or(true),
+        sheet: file.sheet.unwrap_or(false),
     })
 }
 
@@ -129,6 +138,18 @@ pub fn load_all(files: &[(String, String)]) -> Vec<WritingStyle> {
     let mut all = vec![letter()];
     all.extend(found);
     all
+}
+
+/// (The fork, owner 2026-12-15.) The letter sheet's head: whose letter it is and when.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Sheet {
+    /// The account's display name (its address when it has none).
+    pub name: String,
+    /// The address it is sent from.
+    pub email: String,
+    /// The long local date it is dated.
+    pub date: String,
 }
 
 /// What a greeting or closing's fields stand for.
@@ -188,7 +209,75 @@ pub fn first_name(to: &Address, first_of: &impl Fn(&str) -> Option<String>) -> S
     if let Some(word) = part.split_whitespace().next().filter(|w| !w.contains('@')) {
         return word.to_string();
     }
-    to.email.split('@').next().unwrap_or("").trim().to_string()
+    // (The fork, owner 2026-12-15.) From the address alone, its first piece as a name:
+    // `laurent.gude@…` is Laurent, never "laurent.gude".
+    let local = to.email.split('@').next().unwrap_or("").trim();
+    let piece = local.split(['.', '_', '-', '+']).find(|p| !p.is_empty()).unwrap_or(local);
+    let mut chars = piece.chars();
+    match chars.next() {
+        Some(first) if piece.chars().any(char::is_alphabetic) => first.to_uppercase().chain(chars.flat_map(char::to_lowercase)).collect(),
+        _ => piece.to_string(),
+    }
+}
+
+/// (The fork, owner 2026-12-15: "detect if I already have a header and tail in place and adapt
+/// them instead of repeating them".) Whether a line he typed is a greeting: `Hi Laurent,`,
+/// `Dear all,`, `Good morning!` and the like, short and ending in `,` or `!`.
+pub fn typed_greeting(line: &str) -> bool {
+    let line = line.trim();
+    if line.is_empty() || line.chars().count() > 60 || !line.ends_with([',', '!']) {
+        return false;
+    }
+    let lower = line.to_lowercase();
+    const OPENERS: [&str; 12] =
+        ["dear", "hi", "hello", "hey", "good morning", "good afternoon", "good evening", "greetings", "morning", "afternoon", "evening", "hallo"];
+    OPENERS.iter().any(|o| lower.strip_prefix(o).is_some_and(|rest| rest.is_empty() || rest.starts_with([' ', ',', '!'])))
+}
+
+/// Whether a line he typed is a sign-off: `Best,`, `Kind regards,`, `Thanks!`, `Cheers` and the
+/// like (alone on its line, at most 40 characters).
+pub fn typed_sign_off(line: &str) -> bool {
+    let line = line.trim();
+    if line.is_empty() || line.chars().count() > 40 {
+        return false;
+    }
+    let lower = line.trim_end_matches([',', '!', '.']).trim().to_lowercase();
+    const CLOSINGS: [&str; 22] = [
+        "best",
+        "best regards",
+        "best wishes",
+        "kind regards",
+        "kindest regards",
+        "warm regards",
+        "warmest regards",
+        "regards",
+        "many thanks",
+        "thanks",
+        "thank you",
+        "thanks again",
+        "thanks in advance",
+        "cheers",
+        "sincerely",
+        "yours sincerely",
+        "yours faithfully",
+        "yours truly",
+        "yours",
+        "all the best",
+        "take care",
+        "with thanks",
+    ];
+    CLOSINGS.contains(&lower.as_str())
+}
+
+/// Whether a line under a sign-off is a name: one to four words of letters, at most 40
+/// characters, with no sentence punctuation.
+pub fn name_line(line: &str) -> bool {
+    let line = line.trim();
+    let words = line.split_whitespace().count();
+    (1..=4).contains(&words)
+        && line.chars().count() <= 40
+        && !line.ends_with(['.', '?', ':', ',', '!'])
+        && line.chars().all(|c| c.is_alphabetic() || c.is_whitespace() || matches!(c, '.' | '-' | '\'' | '’'))
 }
 
 /// Whom a greeting names: nobody (empty), one person's first name, `A and B`, or `all`.

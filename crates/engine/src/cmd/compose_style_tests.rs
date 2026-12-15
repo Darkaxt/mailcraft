@@ -124,8 +124,64 @@ fn the_handwritten_picture_signs_between_closing_and_name() {
     assert_eq!(sig.pictures[0].width, Some(200));
     let texts: Vec<String> = c.body.text().paragraphs().iter().filter(|p| p.signature).map(|p| p.text()).collect();
     assert_eq!(texts.first().map(String::as_str), Some("Yours sincerely,"));
-    assert_eq!(texts.last().map(String::as_str), Some("Avery Quinn"));
+    // (The fork, owner 2026-12-15: "I don't think the signature should write my name twice".)
+    // Signed by hand once; the name is the picture's text, not a line under it.
+    assert!(!texts.iter().any(|t| t == "Avery Quinn"), "{texts:?}");
+    assert_eq!(sig.pictures[0].alt, "Avery Quinn");
     assert_eq!(c.body.text().pictures().len(), 1);
+}
+
+/// (The fork, owner 2026-12-15: "detect if I already have a header and tail in place and adapt
+/// them instead of repeating them".)
+#[test]
+fn his_own_greeting_and_sign_off_are_used_not_repeated() {
+    let mut s = session();
+    let a = account(&s);
+    run(&mut s, "mail.new", json!({"account": a, "to": "Maria Lopez <m@x.test>"}));
+    run(&mut s, "compose.type", json!({"text": "Hi Maria,\n\nThe plans are attached.\n\nBest,\nJose"}));
+    let before = plain(&s);
+    run(&mut s, "compose.style", json!({"value": "letter"}));
+    let text = plain(&s);
+    assert!(text.starts_with("Hi Maria,\n\nThe plans are attached."), "{text:?}");
+    assert!(!text.contains("Dear") && !text.contains("Kind regards") && !text.contains("Jose"), "{text:?}");
+    assert_eq!(text.matches("Best,").count(), 1, "{text:?}");
+    assert!(text.ends_with("Best,\nAvery Quinn"), "{text:?}");
+    // None puts back exactly what he typed.
+    run(&mut s, "compose.style", json!({"value": ""}));
+    assert_eq!(plain(&s), before);
+}
+
+#[test]
+fn the_picture_drawn_later_takes_the_typed_names_place() {
+    let mut s = session();
+    let a = account(&s);
+    letter_to_maria(&mut s);
+    assert!(plain(&s).ends_with("Kind regards,\nAvery Quinn"));
+    run(&mut s, "account.handwriting", json!({"account": a, "data": png(), "drawn": "Ink Free\nAvery Quinn"}));
+    let c = s.compose.as_ref().unwrap();
+    assert_eq!(c.signature.as_ref().map(|sig| sig.pictures.len()), Some(1));
+    let texts: Vec<String> = c.body.text().paragraphs().iter().filter(|p| p.signature).map(|p| p.text()).collect();
+    assert!(!texts.iter().any(|t| t == "Avery Quinn"), "{texts:?}");
+}
+
+#[test]
+fn a_letter_goes_out_on_its_sheet_and_its_draft_opens_without_it() {
+    let mut s = session();
+    let a = account(&s);
+    let email = s.mailbox.account(a).unwrap().email.clone();
+    letter_to_maria(&mut s);
+    run(&mut s, "compose.type", json!({"text": "Hello"}));
+    let m = crate::cmd::compose::preview(&s).unwrap();
+    let html = m.body.html.as_deref().unwrap();
+    for part in ["max-width:640px", "#FFFDF8", "line-height:1.5", email.as_str(), mailcraft_mime_model::rich::LETTER_BODY_START] {
+        assert!(html.contains(part), "{part} in {html}");
+    }
+    let draft = run(&mut s, "compose.saveDraft", json!({}))["draft"].as_u64().unwrap();
+    run(&mut s, "compose.close", json!({}));
+    run(&mut s, "mail.editDraft", json!({"id": draft}));
+    let text = plain(&s);
+    assert!(text.starts_with("Dear Maria,") && !text.contains(&email), "{text:?}");
+    assert!(s.compose.as_ref().unwrap().style.as_ref().is_some_and(|st| st.sheet.is_some()));
 }
 
 #[test]
