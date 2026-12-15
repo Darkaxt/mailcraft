@@ -13,6 +13,17 @@ fn a_language_is_told_only_when_the_guess_is_sure() {
 }
 
 #[test]
+fn links_dont_hide_the_language() {
+    // (The fork, owner 2026-12-15: a Greek newsletter showed no globe.) Its tracking links
+    // outnumbered its Greek letters.
+    let link = format!("<https://clicks.example.com/f/a/{}>", "Rnmdpm3WlJURRijaMu5MmGf8FLV7z2WYepl3gpMyLVNiq3w0PBTPcpABv0PYTnM6".repeat(6));
+    let el = format!(
+        "Οι γιορτές πλησιάζουν με γοργά βήματα! Ήρθε η ώρα να σκεφτούμε τα λαμπερά στολίδια για το χριστουγεννιάτικο δέντρο.\n\nΔες την συλλογή >> {link}\n\nΔες την συλλογή >> {link}\n\nΓια τις γυναίκες που αγαπούν τη μουσική και τα όμορφα εσωτερικά."
+    );
+    assert_eq!(detect(&el), Some("el"));
+}
+
+#[test]
 fn a_long_text_is_cut_on_a_character() {
     let text = "é".repeat(SAMPLE);
     let _ = detect(&text);

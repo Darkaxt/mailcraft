@@ -231,11 +231,26 @@ fn code(lang: whatlang::Lang) -> Option<&'static str> {
 
 /// The language of `text`, when the guess is sure.
 pub fn detect(text: &str) -> Option<&'static str> {
-    let mut end = text.len().min(SAMPLE);
-    while !text.is_char_boundary(end) {
+    // (The fork, owner 2026-12-15.) Only words are told from: links, addresses and long tokens
+    // (a newsletter's tracking links) are Latin letters in any language, and in a Greek mail they
+    // outnumbered the Greek and hid the globe.
+    let mut words = String::new();
+    for word in text.split_whitespace() {
+        if words.len() >= SAMPLE {
+            break;
+        }
+        let link = word.contains("://") || word.contains("www.") || word.contains('@') || word.starts_with('<');
+        if link || word.chars().count() > 30 {
+            continue;
+        }
+        words.push_str(word);
+        words.push(' ');
+    }
+    let mut end = words.len().min(SAMPLE);
+    while !words.is_char_boundary(end) {
         end -= 1;
     }
-    let sample = text.get(..end)?;
+    let sample = words.get(..end)?;
     if sample.chars().filter(|c| c.is_alphabetic()).count() < 20 {
         return None;
     }
