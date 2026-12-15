@@ -1955,7 +1955,12 @@ impl FolderSync<'_> {
             Ok(listed) => listed,
             // Some servers refuse `1:*` in an empty mailbox rather than answer with nothing.
             Err(ProtoError::Rejected(_)) if selected.exists == 0 => Vec::new(),
-            Err(e) => return run.failed(said!("Couldn't read \"{name}\"", name), &e.into()),
+            Err(e) => {
+                // fork: the log names the step that broke (owner 2026-12-15: "Couldn't read" alone
+                // left the listing and the sizes indistinguishable).
+                log::warn!("listing a folder's messages failed: {e}");
+                return run.failed(said!("Couldn't read \"{name}\"", name), &e.into());
+            }
         };
         if listed.is_empty() && selected.exists > 0 {
             // Believing this would delete every message we have of the mailbox.
@@ -2082,8 +2087,8 @@ impl FolderSync<'_> {
         let since = run.request.keep_since.filter(|_| !matches!(self.kind, FolderKind::Drafts | FolderKind::Outbox));
         let (sizes, arrived) = match since {
             _ if !alive => (BTreeMap::new(), BTreeMap::new()),
-            Some(_) => self.sizes_and_dates(imap, &wanted, run, &mut alive),
-            None => (self.sizes(imap, &wanted, run, &mut alive), BTreeMap::new()),
+            Some(_) => self.sizes_and_dates(imap, &wanted, run, &mut alive, Some(selected.uid_validity)),
+            None => (self.sizes(imap, &wanted, run, &mut alive, Some(selected.uid_validity)), BTreeMap::new()),
         };
         let total = wanted.len();
         // The bytes of the messages waiting to be handed over.
@@ -2348,9 +2353,9 @@ impl FolderSync<'_> {
     }
 
     /// Whether the server hands over a message the mailbox has (#1581): a small one, or no word.
-    fn serves(&self, imap: &mut Imap<Stream<'_>>, uid: u32, run: &mut Run, alive: &mut bool) -> bool {
+    fn serves<'r>(&self, imap: &mut Imap<Stream<'r>>, uid: u32, run: &mut Run<'r>, alive: &mut bool) -> bool {
         const SMALL: u64 = 256 * 1024;
-        if !self.sizes(imap, &[uid], run, alive).get(&uid).is_some_and(|size| *size <= SMALL) || !*alive {
+        if !self.sizes(imap, &[uid], run, alive, None).get(&uid).is_some_and(|size| *size <= SMALL) || !*alive {
             return false;
         }
         match imap.uid_fetch_message(uid) {
@@ -2437,7 +2442,14 @@ impl FolderSync<'_> {
     /// what is left comes with the next run. A message the server no longer lists is not asked
     /// for (its removal reaches the mailbox as any other); one too large to take is settled
     /// without a new copy, so that it is not asked for at every run.
-    fn read_again(&self, imap: &mut Imap<Stream<'_>>, present: &BTreeMap<u32, &Fetched>, run: &mut Run, delta: &mut FolderDelta, alive: &mut bool) {
+    fn read_again<'r>(
+        &self,
+        imap: &mut Imap<Stream<'r>>,
+        present: &BTreeMap<u32, &Fetched>,
+        run: &mut Run<'r>,
+        delta: &mut FolderDelta,
+        alive: &mut bool,
+    ) {
         let Some(state) = self.state else { return };
         let mut wanted: Vec<u32> = state.again.iter().copied().filter(|uid| present.contains_key(uid)).collect();
         wanted.sort_unstable();
@@ -2446,7 +2458,7 @@ impl FolderSync<'_> {
         if wanted.is_empty() {
             return;
         }
-        let sizes = self.sizes(imap, &wanted, run, alive);
+        let sizes = self.sizes(imap, &wanted, run, alive, None);
         for uid in wanted {
             if !*alive || run.cancelled() || run.limits.messages == 0 || run.limits.bytes == 0 {
                 return;
@@ -2513,12 +2525,13 @@ impl FolderSync<'_> {
 
     /// [`FolderSync::sizes`], with when each message arrived (`INTERNALDATE`), for the mail to
     /// keep offline (#653). One whose date the server won't say comes whole.
-    fn sizes_and_dates(
+    fn sizes_and_dates<'r>(
         &self,
-        imap: &mut Imap<Stream<'_>>,
+        imap: &mut Imap<Stream<'r>>,
         wanted: &[u32],
-        run: &mut Run,
+        run: &mut Run<'r>,
         alive: &mut bool,
+        validity: Option<u32>,
     ) -> (BTreeMap<u32, u64>, BTreeMap<u32, Timestamp>) {
         let (Some(first), Some(last)) = (wanted.first(), wanted.last()) else { return (BTreeMap::new(), BTreeMap::new()) };
         match imap.uid_fetch_sizes_dates(&format!("{first}:{last}")) {
@@ -2534,10 +2547,7 @@ impl FolderSync<'_> {
                 (sizes, dates)
             }
             Err(e) => {
-                let e = NetError::from(e);
-                if e.is_fatal() {
-                    *alive = run.failed(said!("Couldn't read \"{name}\"", name = shown(&self.remote)), &e);
-                }
+                self.sizes_failed(imap, run, alive, validity, NetError::from(e));
                 (BTreeMap::new(), BTreeMap::new())
             }
         }
@@ -2592,18 +2602,47 @@ impl FolderSync<'_> {
 
     /// The sizes of the messages about to be downloaded, so that one too large to take is
     /// known before it is asked for. A server that won't say gets the benefit of the doubt.
-    fn sizes(&self, imap: &mut Imap<Stream<'_>>, wanted: &[u32], run: &mut Run, alive: &mut bool) -> BTreeMap<u32, u64> {
+    fn sizes<'r>(
+        &self,
+        imap: &mut Imap<Stream<'r>>,
+        wanted: &[u32],
+        run: &mut Run<'r>,
+        alive: &mut bool,
+        validity: Option<u32>,
+    ) -> BTreeMap<u32, u64> {
         let (Some(first), Some(last)) = (wanted.first(), wanted.last()) else { return BTreeMap::new() };
         match imap.uid_fetch_sizes(&format!("{first}:{last}")) {
             Ok(sizes) => sizes.into_iter().collect(),
             Err(e) => {
-                let e = NetError::from(e);
-                if e.is_fatal() {
-                    *alive = run.failed(said!("Couldn't read \"{name}\"", name = shown(&self.remote)), &e);
-                }
+                self.sizes_failed(imap, run, alive, validity, NetError::from(e));
                 BTreeMap::new()
             }
         }
+    }
+
+    /// The sizes (and dates) weren't said. A refusal is the benefit of the doubt, as before. (The
+    /// fork: a server that ends the session over them, as Gmail did with "System Error" at every
+    /// run on 2026-12-15 while new mail waited in the Inbox, no longer stops the folder. Given the
+    /// folder's `validity`, a fresh connection is had and the messages come one by one without
+    /// their sizes, where one that breaks the connection is set apart (#1581). Without it, or
+    /// once the run's replacements are used up, the folder stops as it did.)
+    fn sizes_failed<'r>(&self, imap: &mut Imap<Stream<'r>>, run: &mut Run<'r>, alive: &mut bool, validity: Option<u32>, e: NetError) {
+        if !e.is_fatal() {
+            return;
+        }
+        let name = shown(&self.remote);
+        if let Some(validity) = validity.filter(|_| !run.cancelled() && run.reconnects < MAX_RECONNECTS) {
+            log::warn!("the sizes of a folder's new messages broke the connection ({e}); reconnecting to carry on without them");
+            run.reconnects += 1;
+            match self.reconnect(imap, run, validity) {
+                Ok(()) => return,
+                Err(why) => {
+                    *alive = run.failed(said!("Couldn't reconnect to carry on with \"{name}\"", name), &why);
+                    return;
+                }
+            }
+        }
+        *alive = run.failed(said!("Couldn't read \"{name}\"", name), &e);
     }
 }
 

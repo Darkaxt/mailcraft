@@ -1209,7 +1209,9 @@ fn a_server_that_answers_nonsense_breaks_nothing() {
             "{tag}9 OK done\r\n",
             &["Couldn't read \"INBOX\": unexpected server response: the server answered a command that wasn't sent"],
         ),
-        ("RFC822.SIZE", "* BYE going down\r\n", &["Couldn't read \"INBOX\": connection problem: the server ended the session: going down"]),
+        // (The fork: a goodbye over the sizes is a fresh connection, and the mail comes without
+        // them, so nothing is left to tell; upstream stopped the folder there.)
+        ("RFC822.SIZE", "* BYE going down\r\n", &[]),
         (
             "EXAMINE",
             "220 mail.example.org ESMTP\r\n",
