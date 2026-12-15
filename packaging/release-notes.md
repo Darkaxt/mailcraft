@@ -1,3 +1,9 @@
+**MailCraft 0.18.2** — Gmail Inbox fix, and Favorites in For you
+- A Gmail Inbox no longer stops getting new mail when Gmail ends the connection while MailCraft asks for message sizes: it reconnects and carries on.
+- Mail filed into a folder in Favorites always shows in All mail's For you.
+- The For you option for the Inbox has the right label.
+- Everything from 0.18.1 stays.
+
 **MailCraft 0.18.1** — For you fix: mail you read leaves For you straight away
 - A message you read (or mark as read) now leaves For you at once, instead of staying there until new mail came in or you switched views, and even while it is still open in the reading pane. It stays in the list below. Marking it unread brings it back.
 - Everything from 0.18.0 stays.
