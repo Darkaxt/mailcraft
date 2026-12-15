@@ -12,7 +12,7 @@ copy the packed Windows ShellExecuteEx HANDLE to an aligned local before
 borrowing it. This corrects i686 compilation while preserving process ownership
 and consent behavior. https://github.com/bindreams/cosca
 
-MailCraft is a clean-room mail, calendar, contacts and tasks program. It is not affiliated with,
+MailCraft is an open-source mail, calendar, contacts and tasks program. It is not affiliated with,
 endorsed by or derived from Microsoft Outlook or any other mail product. Product names mentioned
 in the documentation (to say what a feature corresponds to) are trademarks of their owners.
 

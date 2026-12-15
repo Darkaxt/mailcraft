@@ -8,7 +8,7 @@ much as the work.
 ## Before you build anything
 
 1. **Read [AGENTS.md](AGENTS.md).** It is for people as much as for agents: never crash, mail is
-   private and hostile, no vendor assets, clean room. None of it is negotiable.
+   private and hostile, no vendor assets, sources acknowledged. None of it is negotiable.
 2. **Read the plan.** Work to beta follows the roadmap reset, tracked in
    [#2](https://github.com/UCSLabs/mailcraft/issues/2). Work that goes against an accepted
    decision won't be merged, however good it is; propose a change to the decision first.
