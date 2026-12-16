@@ -306,6 +306,8 @@ pub(crate) const NAMING_PARAMS: &[&str] = &[
     "tag",
     // (fork: For you's names the owner goes by on notifications, as senders' names show them.)
     "ownNames",
+    // (fork: the senders For you leaves out, addresses or domains, as senders' addresses show them.)
+    "leftOut",
     // An own identity provider's addresses, as Discover or an autoconfig document found them.
     "issuer",
     "oauthIssuer",
