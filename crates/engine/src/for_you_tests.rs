@@ -659,12 +659,19 @@ fn senders_left_out_are_never_in_for_you() {
     s.run("forYou.settings", &json!({"leftOut": ["ana@people.example"]})).unwrap();
     let ids: Vec<Id> = section(&mut s).into_iter().map(|(id, _)| id).collect();
     assert!(ids.contains(&shop) && !ids.contains(&person));
-    // The last one taken back as the page does it, with all its settings (audit #11): none left.
+    // The last one taken back as the page does it, with all its settings (audit #11): none left,
+    // though a folder set up for For you was deleted since (audit #15): that one is let go of.
+    let gone: Id = 999_999;
+    assert!(s.mailbox.folder(gone).is_none());
+    s.prefs.for_you.folders.push(ForYouFolder { folder: gone, always: true, ..Default::default() });
     let mut page = s.prefs.for_you.clone();
     page.left_out.clear();
     s.run("forYou.settings", &serde_json::to_value(&page).unwrap()).unwrap();
     assert!(s.prefs.for_you.left_out.is_empty());
+    assert!(s.prefs.for_you.folders.is_empty());
     assert_eq!(section(&mut s).len(), 3);
+    // A folder that never was is still refused.
+    assert!(s.run("forYou.settings", &json!({"folders": [{"folder": gone, "always": true}]})).is_err());
     // More than are kept is refused, not cut (audit #17).
     let many: Vec<String> = (0..=ForYouPrefs::MAX_LEFT_OUT).map(|i| format!("s{i}@example.com")).collect();
     assert!(s.run("forYou.settings", &json!({"leftOut": many})).is_err());

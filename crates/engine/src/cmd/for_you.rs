@@ -43,8 +43,10 @@ fn settings(s: &mut Session, v: &Value) -> CmdResult {
         let mut prefs: ForYouPrefs = serde_json::from_value(now).map_err(|e| bad(format!("For you's settings: {e}")))?;
         // (The fork, audit #15: only folders given now must exist; a stored one deleted since is
         // let go of, so it can't block every later change.)
+        // (Kept ones the page sends back with the rest are let go of too.)
+        let stored = |id| s.prefs.for_you.folder(id).is_some();
         if given.contains_key("folders")
-            && let Some(missing) = prefs.folders.iter().find(|f| s.mailbox.folder(f.folder).is_none())
+            && let Some(missing) = prefs.folders.iter().find(|f| s.mailbox.folder(f.folder).is_none() && !stored(f.folder))
         {
             return Err(bad(format!("no folder with id {}", missing.folder)));
         }
