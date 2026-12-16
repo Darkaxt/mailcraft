@@ -579,6 +579,30 @@ fn a_pane_about_to_come_up_waits_for_the_menu() {
 }
 
 #[test]
+fn nothing_is_marked_read_under_a_menu() {
+    // Audit #27: the message waiting to be read, read under a menu, can leave For you and take
+    // the menu's row (a conversation's of it) with it.
+    let (mut a, new) = with_new_senders(2);
+    a.execute("view.readingPane", json!({"value": "right"})).unwrap();
+    a.execute("file.options", json!({"readDelay": 2})).unwrap();
+    let mut harness = window(a);
+    harness.run_steps(3);
+    let first = harness.state().hit.rect("forYouMessage", new[0]).unwrap();
+    click_at(&mut harness, first.center());
+    harness.run_steps(3);
+    let second = harness.state().hit.rect("forYouMessage", new[1]).unwrap();
+    right_click_at(&mut harness, second.center());
+    // Three seconds with the menu open.
+    harness.run_steps(180);
+    assert!(menu_open(&harness));
+    assert!(!harness.state().session.mailbox.message(new[0]).unwrap().read);
+    harness.key_press(egui::Key::Escape);
+    harness.run_steps(180);
+    assert_eq!(harness.state().session.sel.messages, vec![new[0]]);
+    assert!(harness.state().session.mailbox.message(new[0]).unwrap().read, "read its seconds after the menu");
+}
+
+#[test]
 fn the_item_chosen_selects_the_row_and_acts_on_it() {
     let (mut a, new) = with_new_senders(2);
     a.execute("view.readingPane", json!({"value": "right"})).unwrap();
