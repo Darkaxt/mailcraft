@@ -518,14 +518,18 @@ fn menu_open(harness: &Window) -> bool {
     harness.query_all_by_label("Leave Out of For You").next().is_some()
 }
 
-#[test]
-fn a_right_click_opens_the_menu_without_bringing_up_the_pane() {
-    // Owner, 2026-12-16: "I expected to right click and have the menu pop up without loading the
-    // email"; the pane coming up took the first right click.
-    let (mut a, new) = with_new_senders(2);
+fn auto_hiding(a: &mut MailApp) {
     a.execute("view.readingPane", json!({"value": "right"})).unwrap();
     a.execute("view.paneAutoHide", json!({"value": true})).unwrap();
     a.execute("mail.select", json!({"ids": []})).unwrap();
+}
+
+#[test]
+fn a_right_click_opens_the_menu_and_changes_nothing_else() {
+    // Owner, 2026-12-16: "I expected to right click and have the menu pop up without loading the
+    // email"; the pane coming up took the first right click.
+    let (mut a, new) = with_new_senders(2);
+    auto_hiding(&mut a);
     let mut harness = window(a);
     let wide = list_width(&mut harness);
     let row = harness.state().hit.rect("forYouMessage", new[1]).unwrap();
@@ -534,9 +538,13 @@ fn a_right_click_opens_the_menu_without_bringing_up_the_pane() {
     harness.run_steps(40);
     assert!(menu_open(&harness), "the menu opens at the first right click");
     assert_eq!(list_width(&mut harness), wide);
-    assert_eq!(harness.state().session.sel.messages, vec![new[1]]);
+    assert!(harness.state().session.sel.messages.is_empty());
     assert!(!harness.state().session.mailbox.message(new[1]).unwrap().read);
-    // Closed with nothing chosen: nothing selected again, and the pane stays hidden.
+    // What it offers is the row's, with nothing selected.
+    {
+        use egui_kittest::kittest::{NodeT as _, Queryable as _};
+        assert!(!harness.get_by_role_and_label(egui::accesskit::Role::Button, "Mark as Read").accesskit_node().is_disabled());
+    }
     harness.key_press(egui::Key::Escape);
     harness.run_steps(3);
     assert!(!menu_open(&harness));
@@ -546,26 +554,42 @@ fn a_right_click_opens_the_menu_without_bringing_up_the_pane() {
 }
 
 #[test]
-fn the_pane_keeps_its_message_while_a_rows_menu_is_open() {
+fn a_pane_about_to_come_up_waits_for_the_menu() {
+    // Audit #20: a row clicked, and another right-clicked before the pane comes up.
+    let (mut a, new) = with_new_senders(2);
+    auto_hiding(&mut a);
+    let mut harness = window(a);
+    let wide = list_width(&mut harness);
+    let first = harness.state().hit.rect("forYouMessage", new[0]).unwrap();
+    click_at(&mut harness, first.center());
+    let second = harness.state().hit.rect("forYouMessage", new[1]).unwrap();
+    right_click_at(&mut harness, second.center());
+    harness.run_steps(40);
+    assert!(menu_open(&harness));
+    assert_eq!(list_width(&mut harness), wide);
+    harness.key_press(egui::Key::Escape);
+    harness.run_steps(40);
+    assert!(list_width(&mut harness) < wide, "the pane comes up once the menu is closed");
+}
+
+#[test]
+fn the_item_chosen_selects_the_row_and_acts_on_it() {
     let (mut a, new) = with_new_senders(2);
     a.execute("view.readingPane", json!({"value": "right"})).unwrap();
     a.execute("mail.select", json!({"id": new[0]})).unwrap();
     let mut harness = window(a);
     harness.run_steps(3);
-    assert!(harness.state().hit.rect("closeMessage", new[0]).is_some());
     let row = harness.state().hit.rect("forYouMessage", new[1]).unwrap();
     right_click_at(&mut harness, row.center());
     harness.run_steps(5);
     assert!(menu_open(&harness));
+    assert_eq!(harness.state().session.sel.messages, vec![new[0]]);
     assert!(harness.state().hit.rect("closeMessage", new[0]).is_some(), "the pane shows what it showed");
-    assert!(harness.state().hit.rect("closeMessage", new[1]).is_none());
-    // A command of the menu acts on the row's message; the selection before it comes back.
     {
         use egui_kittest::kittest::Queryable as _;
         harness.get_by_role_and_label(egui::accesskit::Role::Button, "Mark as Read").click();
     }
     harness.run_steps(3);
     assert!(harness.state().session.mailbox.message(new[1]).unwrap().read);
-    assert_eq!(harness.state().session.sel.messages, vec![new[0]]);
-    assert!(harness.state().hit.rect("closeMessage", new[0]).is_some());
+    assert_eq!(harness.state().session.sel.messages, vec![new[1]]);
 }

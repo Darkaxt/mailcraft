@@ -2575,14 +2575,6 @@ impl Session {
         self.waiting_read
     }
 
-    /// (The fork, owner 2026-12-16.) A right click's menu closed with its selection still in
-    /// place: the selection before it back as it was, and its message's wait to be marked read
-    /// (`waiting`, [`Session::read_waiting`] then) with it, its seconds counted again.
-    pub fn put_back_selection(&mut self, sel: Selection, waiting: Option<(Id, u64)>) {
-        self.sel = sel;
-        self.waiting_read = waiting.filter(|(id, _)| self.sel.focus() == Some(*id));
-    }
-
     /// The messages the list in view keeps though they may no longer match the filter or the
     /// search (#428): those selected that were in it when they were selected, while they stay
     /// selected and the list is the one they were selected in. Being in view is still asked of

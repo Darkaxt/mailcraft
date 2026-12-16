@@ -2216,8 +2216,8 @@ pub struct MailApp {
     /// The message waiting to be marked read ([`mailcraft_engine::Session::read_waiting`]) and the
     /// time of the frame it was first seen waiting in (#1757).
     read_wait: Option<((Id, u64), f64)>,
-    /// (The fork.) The selection a right click's menu put aside while it is open ([`menu_hold`]).
-    pub(crate) menu_hold: Option<menu_hold::Hold>,
+    /// (The fork.) The row a right click's menu is being drawn for ([`menu_hold`]).
+    pub(crate) menu_target: Option<menu_hold::Target>,
     pub session: Session,
     /// The system's certification authorities for mail, read off the window's thread by the host
     /// (#30): handed to the session when they come, and the window never waits for them.
@@ -2797,7 +2797,7 @@ impl MailApp {
             attachment_preview: None,
             pending_attachment_preview: None,
             read_wait: None,
-            menu_hold: None,
+            menu_target: None,
             services,
             dialog: None,
             people_picked: Vec::new(),
@@ -3257,9 +3257,8 @@ impl MailApp {
         if self.opening.is_some() {
             return Err(opening::STILL_OPENING.into());
         }
-        // (The fork.) A right click's menu closed by this click outside it: the selection before it
-        // is back first, so that the reading pane's buttons act on the message the pane shows.
-        menu_hold::settle(self);
+        // (The fork.) An item of a right click's menu: its row selected first ([`menu_hold`]).
+        menu_hold::commit(self)?;
         // Send on a draft (Home's and the draft bar's, v0.12.12): the owner's press opens it and
         // presses Send in it, with the questions Send asks there. (Only here, the owner's way in: an
         // agent's Open Draft never sends.)
@@ -7508,8 +7507,6 @@ impl MailApp {
         self.snooze_tick();
         // Follow-up reminders that are due, or answered (#948).
         self.follow_up_tick();
-        // (The fork.) A right click's menu closed with nothing done: the selection before it back.
-        menu_hold::settle(self);
         // A message in the reading pane marked read once File › Options' seconds are up (#1757).
         self.read_delay_tick(ctx);
         reminders::tick(self, ctx);

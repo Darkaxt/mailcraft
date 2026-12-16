@@ -234,9 +234,7 @@ fn auto_hidden(app: &MailApp, ui: &Ui, pane: Pane, composing: bool) -> bool {
         ui.ctx().data_mut(|d| d.remove::<f64>(id));
         return false;
     }
-    // (While a right click's menu is open, as the selection before it was, [`crate::menu_hold`].)
-    let nothing = crate::menu_hold::held(app).map_or(app.session.sel.messages.is_empty(), |(_, picked)| picked == 0);
-    if nothing {
+    if app.session.sel.messages.is_empty() {
         // Hidden; it comes back that long after something is selected.
         ui.ctx().data_mut(|d| d.insert_temp(id, f64::NAN));
         return true;
@@ -244,7 +242,8 @@ fn auto_hidden(app: &MailApp, ui: &Ui, pane: Pane, composing: bool) -> bool {
     let Some(at) = ui.ctx().data(|d| d.get_temp::<f64>(id)) else { return false };
     let now = ui.input(|i| i.time);
     let at = if at.is_nan() { now + PANE_REVEAL_DELAY } else { at };
-    if now < at || ui.input(|i| i.pointer.any_down()) {
+    // (The fork: nor while a menu is open, which a pane coming up would close.)
+    if now < at || ui.input(|i| i.pointer.any_down()) || egui::Popup::is_any_open(ui.ctx()) {
         ui.ctx().data_mut(|d| d.insert_temp(id, at));
         ui.ctx().request_repaint_after(std::time::Duration::from_secs_f64((at - now).max(0.02)));
         return true;
@@ -2301,118 +2300,121 @@ fn clicks(app: &mut MailApp, ui: &Ui, resp: &egui::Response, row: &Row, m: &Mess
         let _ = app.run("ui.openWindow", json!({"message": id}));
     }
     // A right click on a row outside the selection acts on that row (a conversation's row and
-    // its newest message's own row under it are two rows, #503), shown as a click shows it (#727).
-    // When the row can't be selected (the message being written can't be saved), no menu opens:
-    // its Delete would act on the selection as it was.
-    // (The fork: selected for the menu, not read: a read For you row left the section, owner
-    // 2026-12-16.)
+    // its newest message's own row under it are two rows, #503).
+    // (The fork, owner 2026-12-16: the right click selects nothing and the reading pane stays as
+    // it was; the item chosen in the menu selects the row, not read, and acts on it, and does
+    // nothing when the row can't be selected (the message being written can't be saved, #727),
+    // [`crate::menu_hold`].)
     // The one message selected is selected again for the menu, so that a read it waits for
     // (File › Options' seconds) isn't done under the menu (audit #13); a click reads it again.
-    // (The fork, owner 2026-12-16: the menu opens at the first right click, the reading pane left
-    // as it was while it is open, [`crate::menu_hold`].)
     let alone = app.session.sel.messages == [id];
-    if resp.secondary_clicked() && (!selected || alone) {
-        let select = |app: &mut MailApp| app.run("mail.select", json!({"id": id, "copy": copy, "menu": true})).is_ok();
-        let picked = if selected { select(app) } else { crate::menu_hold::select_for_menu(app, resp, select) };
-        if !picked {
-            return;
-        }
+    if resp.secondary_clicked() && alone && app.run("mail.select", json!({"id": id, "copy": copy, "menu": true})).is_err() {
+        return;
     }
     let for_you = matches!(copy, mailcraft_engine::for_you::COPY | mailcraft_engine::for_you::UNDER_COPY);
     let (read, flagged, pinned) = (m.read, m.flag == FlagStatus::Flagged, m.pinned);
     let sent = app.session.mailbox.folder(m.folder).is_some_and(|f| f.kind == mailcraft_model::FolderKind::Sent);
     resp.context_menu(|ui| {
-        ui.set_min_width(200.0);
-        use crate::widgets::mi;
-        if m.draft {
-            mi(ui, app, "Open Draft", "mail.editDraft", json!({}));
-            ui.separator();
-        } else {
-            mi(ui, app, "Open in a Window", "ui.openWindow", json!({"message": id}));
-            if sent {
-                mi(ui, app, "Resend Message", "mail.resend", json!({}));
-            }
-            ui.separator();
+        if !selected {
+            crate::menu_hold::target(app, row);
         }
-        mi(ui, app, "Reply", "mail.reply", json!({}));
-        mi(ui, app, "Reply All", "mail.replyAll", json!({}));
-        mi(ui, app, "Reply and Delete", "mail.replyAndDelete", json!({}));
-        mi(ui, app, "Forward", "mail.forward", json!({}));
-        mi(ui, app, "Forward as Attachment", "mail.forwardAsAttachment", json!({}));
+        menu_items(ui, app, id, m, (read, flagged, pinned), sent, for_you);
+        crate::menu_hold::end(app);
+    });
+}
+
+/// The items of the menu of the row of message `m` (`id`).
+fn menu_items(ui: &mut Ui, app: &mut MailApp, id: Id, m: &Message, (read, flagged, pinned): (bool, bool, bool), sent: bool, for_you: bool) {
+    ui.set_min_width(200.0);
+    use crate::widgets::mi;
+    if m.draft {
+        mi(ui, app, "Open Draft", "mail.editDraft", json!({}));
         ui.separator();
-        mi(
+    } else {
+        mi(ui, app, "Open in a Window", "ui.openWindow", json!({"message": id}));
+        if sent {
+            mi(ui, app, "Resend Message", "mail.resend", json!({}));
+        }
+        ui.separator();
+    }
+    mi(ui, app, "Reply", "mail.reply", json!({}));
+    mi(ui, app, "Reply All", "mail.replyAll", json!({}));
+    mi(ui, app, "Reply and Delete", "mail.replyAndDelete", json!({}));
+    mi(ui, app, "Forward", "mail.forward", json!({}));
+    mi(ui, app, "Forward as Attachment", "mail.forwardAsAttachment", json!({}));
+    ui.separator();
+    mi(
+        ui,
+        app,
+        if read { tl_later!("Mark as Unread") } else { tl_later!("Mark as Read") },
+        if read { "mail.markUnread" } else { "mail.markRead" },
+        json!({}),
+    );
+    mi(
+        ui,
+        app,
+        if flagged { tl_later!("Clear Flag") } else { tl_later!("Follow Up") },
+        if flagged { "mail.clearFlag" } else { "mail.flag" },
+        json!({}),
+    );
+    crate::ribbon::follow_up_items(ui, app);
+    mi(ui, app, if pinned { tl_later!("Unpin") } else { tl_later!("Pin") }, "mail.pin", json!({}));
+    ui.menu_button(tl!("Categorize"), |ui| {
+        let ids = app.session.sel.messages.clone();
+        let accounts = crate::ribbon::selected_accounts(app);
+        let carried = crate::ribbon::selected_categories(app);
+        crate::ribbon::category_menu(
             ui,
             app,
-            if read { tl_later!("Mark as Unread") } else { tl_later!("Mark as Read") },
-            if read { "mail.markUnread" } else { "mail.markRead" },
-            json!({}),
+            &accounts,
+            &carried,
+            "mail.categorize",
+            |app, name| ids.iter().all(|id| app.session.mailbox.message(*id).is_some_and(|m| m.has_category(name))),
+            Some("mail.clearCategories"),
         );
-        mi(
-            ui,
-            app,
-            if flagged { tl_later!("Clear Flag") } else { tl_later!("Follow Up") },
-            if flagged { "mail.clearFlag" } else { "mail.flag" },
-            json!({}),
-        );
-        crate::ribbon::follow_up_items(ui, app);
-        mi(ui, app, if pinned { tl_later!("Unpin") } else { tl_later!("Pin") }, "mail.pin", json!({}));
-        ui.menu_button(tl!("Categorize"), |ui| {
-            let ids = app.session.sel.messages.clone();
-            let accounts = crate::ribbon::selected_accounts(app);
-            let carried = crate::ribbon::selected_categories(app);
-            crate::ribbon::category_menu(
-                ui,
-                app,
-                &accounts,
-                &carried,
-                "mail.categorize",
-                |app, name| ids.iter().all(|id| app.session.mailbox.message(*id).is_some_and(|m| m.has_category(name))),
-                Some("mail.clearCategories"),
-            );
-        });
-        ui.separator();
-        // (Greyed for mail a JMAP account's server has, which stays where it is for now.)
-        let movable = app.session.enabled("mail.move");
-        ui.add_enabled_ui(movable, |ui| {
-            ui.menu_button(tl!("Move"), |ui| {
-                crate::ribbon::folder_menu_all(ui, app, |app, folder| {
-                    let _ = app.run("mail.move", json!({"folder": folder}));
-                });
+    });
+    ui.separator();
+    // (Greyed for mail a JMAP account's server has, which stays where it is for now.)
+    let movable = app.session.enabled("mail.move");
+    ui.add_enabled_ui(movable, |ui| {
+        ui.menu_button(tl!("Move"), |ui| {
+            crate::ribbon::folder_menu_all(ui, app, |app, folder| {
+                let _ = app.run("mail.move", json!({"folder": folder}));
             });
         });
-        // Create Rule… and Always Move for this row's message, as Home › Rules has them (#2257).
-        ui.menu_button(tl!("Rules"), |ui| crate::ribbon::rules_menu(ui, app, Some(id)));
-        // Gmail's categories, for mail of a Gmail Inbox, where moves between them are on (#911).
-        crate::gmail_move::menu(app, ui);
-        mi(ui, app, "Archive", "mail.archive", json!({}));
-        ui.menu_button(tl!("Junk"), |ui| crate::ribbon::junk_menu(ui, app));
-        mi(ui, app, "Delete", "mail.delete", json!({}));
-        ui.separator();
-        mi(ui, app, "Add to Tasks", "tasks.fromMessage", json!({}));
-        mi(ui, app, "Add Sender to Contacts", "people.fromMessage", json!({}));
-        mi(ui, app, "Find Related Messages", "mail.findRelated", json!({}));
-        mi(ui, app, "Messages from Sender", "mail.findFromSender", json!({"id": id}));
-        if for_you {
-            leave_out_menu(ui, app, m);
-        }
-        // Only when it can be done: the bar above the message says the same (#1207). With several
-        // messages selected, each sender of theirs once.
-        let picked = app.session.sel.messages.clone();
-        if picked.len() > 1 {
-            // With the engine's own check, as the bar; kept while nothing changes.
-            let lists = crate::reading::unsubscribe::any_offered(app, &picked);
-            if lists {
-                mi(ui, app, "Unsubscribe from Their Lists", "ui.unsubscribeMany", json!({}));
-            }
-        } else if crate::reading::unsubscribe::offered(app, m) {
-            mi(ui, app, "Unsubscribe", "ui.unsubscribe", json!({"message": id}));
-        }
-        mi(ui, app, "Save Message As…", "file.exportMessage", json!({}));
-        mi(ui, app, "Print…", "file.print", json!({}));
-        mi(ui, app, "Save as PDF…", "file.saveAsPdf", json!({}));
-        mi(ui, app, "View Source", "mail.viewSource", json!({}));
-        mi(ui, app, "Details", "mail.details", json!({"id": id}));
     });
+    // Create Rule… and Always Move for this row's message, as Home › Rules has them (#2257).
+    ui.menu_button(tl!("Rules"), |ui| crate::ribbon::rules_menu(ui, app, Some(id)));
+    // Gmail's categories, for mail of a Gmail Inbox, where moves between them are on (#911).
+    crate::gmail_move::menu(app, ui);
+    mi(ui, app, "Archive", "mail.archive", json!({}));
+    ui.menu_button(tl!("Junk"), |ui| crate::ribbon::junk_menu(ui, app));
+    mi(ui, app, "Delete", "mail.delete", json!({}));
+    ui.separator();
+    mi(ui, app, "Add to Tasks", "tasks.fromMessage", json!({}));
+    mi(ui, app, "Add Sender to Contacts", "people.fromMessage", json!({}));
+    mi(ui, app, "Find Related Messages", "mail.findRelated", json!({}));
+    mi(ui, app, "Messages from Sender", "mail.findFromSender", json!({"id": id}));
+    if for_you {
+        leave_out_menu(ui, app, m);
+    }
+    // Only when it can be done: the bar above the message says the same (#1207). With several
+    // messages selected, each sender of theirs once.
+    let picked = app.session.sel.messages.clone();
+    if picked.len() > 1 {
+        // With the engine's own check, as the bar; kept while nothing changes.
+        let lists = crate::reading::unsubscribe::any_offered(app, &picked);
+        if lists {
+            mi(ui, app, "Unsubscribe from Their Lists", "ui.unsubscribeMany", json!({}));
+        }
+    } else if crate::reading::unsubscribe::offered(app, m) {
+        mi(ui, app, "Unsubscribe", "ui.unsubscribe", json!({"message": id}));
+    }
+    mi(ui, app, "Save Message As…", "file.exportMessage", json!({}));
+    mi(ui, app, "Print…", "file.print", json!({}));
+    mi(ui, app, "Save as PDF…", "file.saveAsPdf", json!({}));
+    mi(ui, app, "View Source", "mail.viewSource", json!({}));
+    mi(ui, app, "Details", "mail.details", json!({"id": id}));
 }
 
 /// (The fork, owner 2026-12-16: "exclude AliExpress from For you".) A For you row's sender, or
