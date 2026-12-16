@@ -27,7 +27,8 @@ impl MailApp {
         // mail, nor while a message being written has the reading pane. The seconds start again
         // when it is back.
         let writing = crate::windows::compose_window::pane_compose(self).is_some_and(|c| self.session.compose_id() == Some(c));
-        if self.session.view.module != mailcraft_engine::Module::Mail || self.ui.backstage || writing {
+        // (The fork: nor while the pane is hidden for nothing selected, or not up yet, audit #26.)
+        if self.session.view.module != mailcraft_engine::Module::Mail || self.ui.backstage || writing || crate::mail_view::pane_auto_hidden(ctx) {
             self.read_wait = None;
             return;
         }

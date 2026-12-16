@@ -555,21 +555,27 @@ fn a_right_click_opens_the_menu_and_changes_nothing_else() {
 
 #[test]
 fn a_pane_about_to_come_up_waits_for_the_menu() {
-    // Audit #20: a row clicked, and another right-clicked before the pane comes up.
+    // Audit #20: a row clicked, and another right-clicked before the pane comes up. Audit #26:
+    // the clicked one, not in sight while the menu holds the pane back, isn't marked read then.
     let (mut a, new) = with_new_senders(2);
     auto_hiding(&mut a);
+    a.execute("file.options", json!({"readDelay": 2})).unwrap();
     let mut harness = window(a);
     let wide = list_width(&mut harness);
     let first = harness.state().hit.rect("forYouMessage", new[0]).unwrap();
     click_at(&mut harness, first.center());
     let second = harness.state().hit.rect("forYouMessage", new[1]).unwrap();
     right_click_at(&mut harness, second.center());
-    harness.run_steps(40);
+    // Three seconds with the menu open.
+    harness.run_steps(180);
     assert!(menu_open(&harness));
     assert_eq!(list_width(&mut harness), wide);
+    assert!(!harness.state().session.mailbox.message(new[0]).unwrap().read);
     harness.key_press(egui::Key::Escape);
     harness.run_steps(40);
     assert!(list_width(&mut harness) < wide, "the pane comes up once the menu is closed");
+    harness.run_steps(180);
+    assert!(harness.state().session.mailbox.message(new[0]).unwrap().read, "read once in sight its seconds");
 }
 
 #[test]

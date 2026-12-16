@@ -226,10 +226,21 @@ fn splitter_asked(ui: &Ui, id: egui::Id) -> bool {
 /// on the row, not on the pane come up under it.
 const PANE_REVEAL_DELAY: f64 = 0.4;
 
+/// fork: what [`auto_hidden`] keeps, there while the pane is hidden (or about to come up).
+fn auto_hidden_id() -> egui::Id {
+    egui::Id::unique("reading_pane_auto_hidden")
+}
+
+/// fork: whether the reading pane is hidden for there being no message selected, or not up yet
+/// after one is: a message selected then isn't in sight (audit #26).
+pub(crate) fn pane_auto_hidden(ctx: &egui::Context) -> bool {
+    ctx.data(|d| d.get_temp::<f64>(auto_hidden_id()).is_some())
+}
+
 /// fork: whether the reading pane `pane` is hidden for there being no message selected
 /// (`view.paneAutoHide`), for as long as a click on the list is still going on after one is.
 fn auto_hidden(app: &MailApp, ui: &Ui, pane: Pane, composing: bool) -> bool {
-    let id = egui::Id::unique("reading_pane_auto_hidden");
+    let id = auto_hidden_id();
     if !app.session.prefs.pane_auto_hide || pane == Pane::Off || composing {
         ui.ctx().data_mut(|d| d.remove::<f64>(id));
         return false;
@@ -2307,8 +2318,10 @@ fn clicks(app: &mut MailApp, ui: &Ui, resp: &egui::Response, row: &Row, m: &Mess
     // [`crate::menu_hold`].)
     // The one message selected is selected again for the menu, so that a read it waits for
     // (File › Options' seconds) isn't done under the menu (audit #13); a click reads it again.
+    // (Only on its own row: another row of that message, a conversation's, isn't selected, audit
+    // #25.)
     let alone = app.session.sel.messages == [id];
-    if resp.secondary_clicked() && alone && app.run("mail.select", json!({"id": id, "copy": copy, "menu": true})).is_err() {
+    if resp.secondary_clicked() && selected && alone && app.run("mail.select", json!({"id": id, "copy": copy, "menu": true})).is_err() {
         return;
     }
     let for_you = matches!(copy, mailcraft_engine::for_you::COPY | mailcraft_engine::for_you::UNDER_COPY);
