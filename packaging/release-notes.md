@@ -1,3 +1,10 @@
+**MailCraft 0.18.7** — Right-click opens the menu at once
+- A right click on a message opens its menu straight away, without loading the message, bringing up the reading pane or changing what is selected; the first right click is no longer lost to the pane coming up.
+- The item you choose selects that message (not marked read) and acts on it; Escape leaves everything as it was.
+- Nothing is marked read while a menu is open, or while the reading pane is still hidden: File › Options' seconds start once the message is in sight.
+- Audited by Astra 6.3 at c3d0d8f6c: AUTHORIZE (10 findings fixed, 0 declined; maintenance #16 for a later change).
+- Everything from 0.18.6 stays.
+
 **MailCraft 0.18.6** — Right-click in For you, and leaving senders out of it
 - A right click on a message selects it for its menu without marking it read, so a For you message no longer opens, gets read and disappears before its menu shows.
 - For you: right-click a message › Leave Out of For You, for its sender or everyone at its domain (AliExpress's shop mail, say). File › Options › For you lists them, each with Take back.
