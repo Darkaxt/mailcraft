@@ -138,17 +138,28 @@ fn his_own_greeting_and_sign_off_are_used_not_repeated() {
     let mut s = session();
     let a = account(&s);
     run(&mut s, "mail.new", json!({"account": a, "to": "Maria Lopez <m@x.test>"}));
-    run(&mut s, "compose.type", json!({"text": "Hi Maria,\n\nThe plans are attached.\n\nBest,\nJose"}));
+    run(&mut s, "compose.type", json!({"text": "Hi Maria,\n\nThe plans are attached.\n\nBest,\nAvery"}));
     let before = plain(&s);
     run(&mut s, "compose.style", json!({"value": "letter"}));
     let text = plain(&s);
     assert!(text.starts_with("Hi Maria,\n\nThe plans are attached."), "{text:?}");
-    assert!(!text.contains("Dear") && !text.contains("Kind regards") && !text.contains("Jose"), "{text:?}");
+    assert!(!text.contains("Dear") && !text.contains("Kind regards") && !text.contains("Avery\n"), "{text:?}");
     assert_eq!(text.matches("Best,").count(), 1, "{text:?}");
     assert!(text.ends_with("Best,\nAvery Quinn"), "{text:?}");
     // None puts back exactly what he typed.
     run(&mut s, "compose.style", json!({"value": ""}));
     assert_eq!(plain(&s), before);
+}
+
+#[test]
+fn a_last_line_under_his_sign_off_that_is_not_his_name_stays() {
+    // (The fork, audit 2026-12-16.)
+    let mut s = session();
+    let a = account(&s);
+    run(&mut s, "mail.new", json!({"account": a, "to": "Maria Lopez <m@x.test>"}));
+    run(&mut s, "compose.type", json!({"text": "Please confirm\n\nThanks,\nCall me tomorrow"}));
+    run(&mut s, "compose.style", json!({"value": "letter"}));
+    assert!(plain(&s).contains("Call me tomorrow"), "{:?}", plain(&s));
 }
 
 #[test]

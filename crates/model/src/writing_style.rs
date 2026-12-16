@@ -269,12 +269,16 @@ pub fn typed_sign_off(line: &str) -> bool {
     CLOSINGS.contains(&lower.as_str())
 }
 
-/// Whether a line under a sign-off is a name: one to four words of letters, at most 40
-/// characters, with no sentence punctuation.
-pub fn name_line(line: &str) -> bool {
+/// Whether a line under a sign-off is his name `me`: one to four words of letters, at most 40
+/// characters, with no sentence punctuation, that are the first words of his name (his first
+/// name, or more of it), in any case. (The fork, audit 2026-12-16: any short line counted, so a
+/// last line such as "Call me tomorrow" under "Thanks," was taken for his name and left out.)
+pub fn name_line(line: &str, me: &str) -> bool {
     let line = line.trim();
-    let words = line.split_whitespace().count();
-    (1..=4).contains(&words)
+    let words: Vec<String> = line.split_whitespace().map(str::to_lowercase).collect();
+    let mine: Vec<String> = me.split_whitespace().map(str::to_lowercase).collect();
+    (1..=4).contains(&words.len())
+        && mine.starts_with(&words)
         && line.chars().count() <= 40
         && !line.ends_with(['.', '?', ':', ',', '!'])
         && line.chars().all(|c| c.is_alphabetic() || c.is_whitespace() || matches!(c, '.' | '-' | '\'' | '’'))

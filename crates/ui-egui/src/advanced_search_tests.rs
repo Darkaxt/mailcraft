@@ -263,6 +263,9 @@ fn typing_searches_once_it_pauses() {
 #[test]
 fn an_enter_typed_with_the_last_key_searches_for_it_and_remembers_it() {
     let mut w = typed("zq");
+    // "zq" searched for: nothing is pending when the last key and Enter come together.
+    w.run_steps(60);
+    assert_eq!(search(&w), "zq");
     w.input_mut().events.push(egui::Event::Text("x".into()));
     for pressed in [true, false] {
         w.input_mut().events.push(egui::Event::Key { key: Key::Enter, physical_key: None, pressed, repeat: false, modifiers: egui::Modifiers::NONE });
@@ -279,6 +282,15 @@ fn a_search_made_during_the_pause_wins_over_the_typing() {
     w.run_steps(60);
     assert_eq!(search(&w), "from:ada", "the typing does not undo the later search");
     assert_eq!(w.state().search_text, "from:ada", "the box shows the search in force");
+}
+
+#[test]
+fn a_clear_made_during_the_pause_wins_over_the_typing() {
+    let mut w = typed("zqx");
+    w.state_mut().execute("view.clearSearch", json!({})).unwrap();
+    w.run_steps(60);
+    assert_eq!(search(&w), "");
+    assert_eq!(w.state().search_text, "");
 }
 
 #[test]

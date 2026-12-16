@@ -168,27 +168,34 @@ const MAC_LIGHTS_LEFT: f32 = 10.0;
 pub const MAC_CONTENT_LEFT: f32 = MAC_LIGHTS_LEFT + 2.0 * MAC_LIGHT_PITCH + MAC_LIGHT + (MAC_TITLE_BAR - MAC_LIGHT) / 2.0;
 
 /// (The fork.) Mail search text typed in the box and not yet searched for: when it was last
-/// typed (egui's seconds), and the engine's search and module when its typing began.
+/// typed (egui's seconds), and the engine's search, module and mailbox when its typing began. A
+/// search or clear run by a command drops it at once (`MailApp::execute`).
 pub(crate) struct Typed {
     at: f64,
     base: String,
     module: Module,
+    openings: u64,
 }
 
-/// (The fork.) The mail search for what was typed in the box, now. A search or a move to another
-/// module made since the typing began wins: what was typed goes, and the box shows that search.
-/// `Err` when the search was refused (said in the status bar); `Ok(false)` when nothing was
+/// (The fork.) The mail search for what was typed in the box, now. A move to another module or
+/// another mailbox since the typing began wins: what was typed goes, and the box shows the search
+/// in force. `Err` when the search was refused (said in the status bar, and kept in
+/// `search_refused` until the next key, success or leaving the box); `Ok(false)` when nothing was
 /// pending or it was superseded.
 pub(crate) fn commit_typed(app: &mut MailApp) -> Result<bool, String> {
     let Some(typed) = app.search_typed.take() else { return Ok(false) };
-    if typed.base != app.session.view.search || typed.module != app.session.view.module {
+    if typed.base != app.session.view.search || typed.module != app.session.view.module || typed.openings != app.session.openings() {
         app.search_text = app.session.view.search.clone();
         return Ok(false);
     }
     let text = app.search_text.clone();
     match app.execute("view.search", json!({"query": text})) {
-        Ok(_) => Ok(true),
+        Ok(_) => {
+            app.search_refused = false;
+            Ok(true)
+        }
         Err(e) => {
+            app.search_refused = true;
             app.say_refused("view.search", &e);
             Err(e)
         }
@@ -348,21 +355,30 @@ fn search_box(app: &mut MailApp, ui: &mut Ui, rect: Rect) {
         if mail_search {
             // (The fork.) Searched for once the typing pauses: the box keeps up with the keys.
             let now = ui.input(|i| i.time);
+            app.search_refused = false;
             match &mut app.search_typed {
                 Some(typed) => typed.at = now,
-                None => app.search_typed = Some(Typed { at: now, base: app.session.view.search.clone(), module: app.session.view.module }),
+                None => {
+                    let (base, module, openings) = (app.session.view.search.clone(), app.session.view.module, app.session.openings());
+                    app.search_typed = Some(Typed { at: now, base, module, openings });
+                }
             }
             ui.ctx().request_repaint_after(std::time::Duration::from_secs_f64(SEARCH_PAUSE));
         } else {
             app.type_people_search(&text);
         }
     }
-    // (The fork.) A refused search is not one of the recent searches.
-    let refused = resp.lost_focus() && commit_typed(app).is_err();
-    // A search the box is left with (Enter, a click away) is one of the recent searches.
-    if resp.lost_focus() && mail_search && !refused && !app.session.view.search.trim().is_empty() {
+    if resp.lost_focus() {
+        let _ = commit_typed(app);
+    }
+    // A search the box is left with (Enter, a click away) is one of the recent searches. (The
+    // fork.) Not one refused since the last key: the search in force is then an older one.
+    if resp.lost_focus() && mail_search && !app.search_refused && !app.session.view.search.trim().is_empty() {
         let query = app.session.view.search.clone();
         let _ = app.execute("view.recentSearches", json!({"remember": query}));
+    }
+    if resp.lost_focus() {
+        app.search_refused = false;
     }
     if std::mem::take(&mut app.search_focus) {
         resp.request_focus();

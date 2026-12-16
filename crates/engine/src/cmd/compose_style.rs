@@ -153,13 +153,13 @@ pub(crate) fn sheet_for(s: &Session, account: Id, from: &str) -> Sheet {
 
 /// (The fork, owner 2026-12-15: "detect if I already have a header and tail in place and adapt
 /// them instead of repeating them".) Where his own sign-off starts in his text (`own` paragraphs,
-/// before any signature): a sign-off line last, or one with his name under it, after something
-/// else he wrote.
-fn own_sign_off(own: &[Paragraph]) -> Option<usize> {
+/// before any signature): a sign-off line last, or one with his name `me` under it, after
+/// something else he wrote.
+fn own_sign_off(own: &[Paragraph], me: &str) -> Option<usize> {
     let last = own.iter().rposition(|p| !p.text().trim().is_empty())?;
     let at = if typed_sign_off(&own[last].text()) {
         last
-    } else if last > 0 && name_line(&own[last].text()) && typed_sign_off(&own[last - 1].text()) {
+    } else if last > 0 && name_line(&own[last].text(), me) && typed_sign_off(&own[last - 1].text()) {
         last - 1
     } else {
         return None;
@@ -177,7 +177,8 @@ pub(crate) fn apply(s: &mut Session, style: &WritingStyle) -> Result<(), CmdErro
     let sheet = style.sheet.then(|| sheet_for(s, account, &from));
     let mut paragraphs = s.compose.as_ref().map(|c| c.body.text().paragraphs().to_vec()).unwrap_or_default();
     let own_end = paragraphs.iter().position(|para| para.signature).unwrap_or(paragraphs.len());
-    let (sign_off, closing) = match own_sign_off(&paragraphs[..own_end]) {
+    let me = my_name(s, account);
+    let (sign_off, closing) = match own_sign_off(&paragraphs[..own_end], &me) {
         Some(at) => {
             let closing = paragraphs[at].text().trim().to_string();
             (paragraphs.drain(at..own_end).collect::<Vec<_>>(), closing)

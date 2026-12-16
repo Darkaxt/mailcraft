@@ -34,7 +34,9 @@ fn his_own_greeting_and_sign_off_are_known() {
     for no in ["Thanks for the files, they arrived.", "Best of luck with the move", "Regarding the invoice,"] {
         assert!(!typed_sign_off(no), "{no}");
     }
-    assert!(name_line("Jose Miguel") && name_line("J. O'Neil") && !name_line("See you tomorrow.") && !name_line("one two three four five"));
+    let me = "Jose Miguel Lopez";
+    assert!(name_line("Jose Miguel", me) && name_line("jose", me) && name_line("Jose Miguel Lopez", me));
+    assert!(!name_line("Call me tomorrow", me) && !name_line("Miguel", me) && !name_line("Jose Miguel Lopez.", me) && !name_line("Jose", ""));
 }
 
 #[test]

@@ -2252,10 +2252,12 @@ pub struct MailApp {
     pub window_header: window_chrome::WindowHeader,
     /// The search box's text while it is being typed.
     pub(crate) search_text: String,
-    /// (The fork, owner 2026-12-16: the box froze while a search ran.) When the mail search's
-    /// text was last typed and not yet searched for, in egui's seconds: the search runs once the
-    /// typing pauses (`chrome::SEARCH_PAUSE`), not on every key.
+    /// (The fork, owner 2026-12-16: the box froze while a search ran.) The mail search's text
+    /// typed and not yet searched for: the search runs once the typing pauses
+    /// (`chrome::SEARCH_PAUSE`), not on every key.
     pub(crate) search_typed: Option<chrome::Typed>,
+    /// (The fork.) The search typed in the box was refused since its last key.
+    pub(crate) search_refused: bool,
     pub(crate) search_focus: bool,
     /// Advanced Search, while its panel is open under the search box (#329).
     pub(crate) advanced_search: Option<advanced_search::Panel>,
@@ -2802,6 +2804,7 @@ impl MailApp {
             window_header: Default::default(),
             search_text: String::new(),
             search_typed: None,
+            search_refused: false,
             search_focus: false,
             advanced_search: None,
             advanced_search_held: None,
@@ -3657,6 +3660,13 @@ impl MailApp {
         let r = self.session.run(id, &params);
         if r.is_ok() {
             signature_files::after_command(self, id, &params, signature_change);
+        }
+        // (The fork, audit 2026-12-16.) A search or clear run by a command wins over what is typed
+        // in the box and not yet searched for (`chrome::commit_typed` takes its own first): the
+        // box shows the search in force.
+        if r.is_ok() && matches!(id, "view.search" | "view.clearSearch") && self.search_typed.take().is_some() {
+            self.search_text = self.session.view.search.clone();
+            self.search_refused = false;
         }
         // Clear any stale signature notice when the owner edits, saves, switches or closes a signature (CORR-01).
         if r.is_ok()
