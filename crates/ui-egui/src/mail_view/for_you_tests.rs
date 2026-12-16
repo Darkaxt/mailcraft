@@ -518,6 +518,16 @@ fn menu_open(harness: &Window) -> bool {
     harness.query_all_by_label("Leave Out of For You").next().is_some()
 }
 
+/// The menu's Mark as Read item (its label carries its shortcut too).
+fn mark_as_read(harness: &Window) -> egui_kittest::Node<'_> {
+    use egui_kittest::kittest::{NodeT as _, Queryable as _};
+    harness
+        .query_all_by_label_contains("Mark as Read")
+        .filter(|n| n.accesskit_node().role() == egui::accesskit::Role::Button)
+        .last()
+        .expect("the menu's Mark as Read")
+}
+
 fn auto_hiding(a: &mut MailApp) {
     a.execute("view.readingPane", json!({"value": "right"})).unwrap();
     a.execute("view.paneAutoHide", json!({"value": true})).unwrap();
@@ -542,8 +552,8 @@ fn a_right_click_opens_the_menu_and_changes_nothing_else() {
     assert!(!harness.state().session.mailbox.message(new[1]).unwrap().read);
     // What it offers is the row's, with nothing selected.
     {
-        use egui_kittest::kittest::{NodeT as _, Queryable as _};
-        assert!(!harness.get_by_role_and_label(egui::accesskit::Role::Button, "Mark as Read").accesskit_node().is_disabled());
+        use egui_kittest::kittest::NodeT as _;
+        assert!(!mark_as_read(&harness).accesskit_node().is_disabled());
     }
     harness.key_press(egui::Key::Escape);
     harness.run_steps(3);
@@ -615,10 +625,7 @@ fn the_item_chosen_selects_the_row_and_acts_on_it() {
     assert!(menu_open(&harness));
     assert_eq!(harness.state().session.sel.messages, vec![new[0]]);
     assert!(harness.state().hit.rect("closeMessage", new[0]).is_some(), "the pane shows what it showed");
-    {
-        use egui_kittest::kittest::Queryable as _;
-        harness.get_by_role_and_label(egui::accesskit::Role::Button, "Mark as Read").click();
-    }
+    mark_as_read(&harness).click();
     harness.run_steps(3);
     assert!(harness.state().session.mailbox.message(new[1]).unwrap().read);
     assert_eq!(harness.state().session.sel.messages, vec![new[1]]);
