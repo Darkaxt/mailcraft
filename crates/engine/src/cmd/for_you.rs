@@ -12,7 +12,7 @@ use crate::{CmdResult, CommandSpec, Session, p};
 pub fn specs() -> Vec<CommandSpec> {
     vec![
         CommandSpec::new("forYou.settings", "For You Settings", "View › Arrangement", settings).reads().params(
-            r#"{"allMail"?: bool, "inbox"?: bool, "maxDays"?: 1-3650 (only mail of the last that many days), "newSender"?: bool, "newSenderDays"?: 1-3650, "replied"?: bool, "repliedLast"?: 1-1000, "links"?: bool, "linksDays"?: 1-3650, "read"?: bool, "readDays"?: 1-3650, "cap"?: 0-500 (0: no cap), "ownNames"?: [string], "folders"?: [{"folder": id, "always"?: bool, "maxAgeMinutes"?: number | null}]} — the For you section at the top of All mail and the Inbox: unread mail from new senders, people you reply to, senders whose links you open and senders you read, and in the Inbox unread mail filed into other folders (those with "always" every time, those with "maxAgeMinutes" until that old). What is not given stays as it is; numbers out of bounds are brought within them. Answers the settings in force"#,
+            r#"{"allMail"?: bool, "inbox"?: bool, "maxDays"?: 1-3650 (only mail of the last that many days), "newSender"?: bool, "newSenderDays"?: 1-3650, "replied"?: bool, "repliedLast"?: 1-1000, "links"?: bool, "linksDays"?: 1-3650, "read"?: bool, "readDays"?: 1-3650, "cap"?: 0-500 (0: no cap), "ownNames"?: [string], "folders"?: [{"folder": id, "always"?: bool, "maxAgeMinutes"?: number | null}], "leftOut"?: [string] (senders never in it: an address, or a domain with its subdomains)} — the For you section at the top of All mail and the Inbox: unread mail from new senders, people you reply to, senders whose links you open and senders you read, and in the Inbox unread mail filed into other folders (those with "always" every time, those with "maxAgeMinutes" until that old). What is not given stays as it is; numbers out of bounds are brought within them. Answers the settings in force"#,
         ),
         CommandSpec::new("forYou.showAll", "Show All For You", "View › Arrangement", show_all)
             .reads()
@@ -26,8 +26,13 @@ pub fn specs() -> Vec<CommandSpec> {
 fn settings(s: &mut Session, v: &Value) -> CmdResult {
     if let Some(given) = v.as_object().filter(|o| !o.is_empty()) {
         let mut now = serde_json::to_value(&s.prefs.for_you).map_err(|e| bad(e.to_string()))?;
-        let known = serde_json::to_value(ForYouPrefs { own_names: vec![String::new()], folders: vec![Default::default()], ..Default::default() })
-            .map_err(|e| bad(e.to_string()))?;
+        let known = serde_json::to_value(ForYouPrefs {
+            own_names: vec![String::new()],
+            folders: vec![Default::default()],
+            left_out: vec![String::new()],
+            ..Default::default()
+        })
+        .map_err(|e| bad(e.to_string()))?;
         let Some(obj) = now.as_object_mut() else { return Err(bad("For you's settings are not an object")) };
         for (key, value) in given {
             if known.get(key).is_none() {

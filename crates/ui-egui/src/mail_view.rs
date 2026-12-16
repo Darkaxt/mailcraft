@@ -2302,9 +2302,12 @@ fn clicks(app: &mut MailApp, ui: &Ui, resp: &egui::Response, row: &Row, m: &Mess
     // its newest message's own row under it are two rows, #503), shown as a click shows it (#727).
     // When the row can't be selected (the message being written can't be saved), no menu opens:
     // its Delete would act on the selection as it was.
-    if resp.secondary_clicked() && !selected && app.run("mail.select", json!({"id": id, "copy": copy})).is_err() {
+    // (The fork: selected for the menu, not read: a read For you row left the section, owner
+    // 2026-12-16.)
+    if resp.secondary_clicked() && !selected && app.run("mail.select", json!({"id": id, "copy": copy, "menu": true})).is_err() {
         return;
     }
+    let for_you = matches!(copy, mailcraft_engine::for_you::COPY | mailcraft_engine::for_you::UNDER_COPY);
     let (read, flagged, pinned) = (m.read, m.flag == FlagStatus::Flagged, m.pinned);
     let sent = app.session.mailbox.folder(m.folder).is_some_and(|f| f.kind == mailcraft_model::FolderKind::Sent);
     resp.context_menu(|ui| {
@@ -2378,6 +2381,9 @@ fn clicks(app: &mut MailApp, ui: &Ui, resp: &egui::Response, row: &Row, m: &Mess
         mi(ui, app, "Add Sender to Contacts", "people.fromMessage", json!({}));
         mi(ui, app, "Find Related Messages", "mail.findRelated", json!({}));
         mi(ui, app, "Messages from Sender", "mail.findFromSender", json!({"id": id}));
+        if for_you {
+            leave_out_menu(ui, app, m);
+        }
         // Only when it can be done: the bar above the message says the same (#1207). With several
         // messages selected, each sender of theirs once.
         let picked = app.session.sel.messages.clone();
@@ -2395,6 +2401,39 @@ fn clicks(app: &mut MailApp, ui: &Ui, resp: &egui::Response, row: &Row, m: &Mess
         mi(ui, app, "Save as PDF…", "file.saveAsPdf", json!({}));
         mi(ui, app, "View Source", "mail.viewSource", json!({}));
         mi(ui, app, "Details", "mail.details", json!({"id": id}));
+    });
+}
+
+/// (The fork, owner 2026-12-16: "exclude AliExpress from For you".) A For you row's sender, or
+/// everyone at its domain, never in For you again; File › Options › For you lists them to take
+/// back.
+fn leave_out_menu(ui: &mut Ui, app: &mut MailApp, m: &Message) {
+    let email = m
+        .simple_login()
+        .and_then(|identity| identity.original_from)
+        .map_or_else(|| m.from.email.clone(), |sender| sender.email)
+        .trim()
+        .to_lowercase();
+    if email.is_empty() {
+        return;
+    }
+    let domain = mailcraft_engine::for_you::sender_domain(&email);
+    ui.menu_button(tl!("Leave Out of For You"), |ui| {
+        let mut picked = None;
+        if ui.button(email.as_str()).clicked() {
+            picked = Some(email.clone());
+        }
+        if let Some(domain) = &domain
+            && ui.button(crate::i18n::fmt(tl!("Everyone at {domain}"), &[("domain", domain.as_str())])).clicked()
+        {
+            picked = Some(domain.clone());
+        }
+        if let Some(sender) = picked {
+            let mut left_out = app.session.prefs.for_you.left_out.clone();
+            left_out.push(sender);
+            let _ = app.run("forYou.settings", json!({"leftOut": left_out}));
+            ui.close();
+        }
     });
 }
 

@@ -16,7 +16,7 @@ pub fn specs() -> Vec<CommandSpec> {
     vec![
         CommandSpec::new("mail.select", "Select Message", "Mail", select)
             .reads()
-            .params(r#"{"id": number} | {"ids": [number] ([] selects nothing)}, "extend"?: bool (add to the selection), "range"?: bool (select up to it), "copy"?: number (which of its rows, arranged by categories), "open"?: bool (it is being opened in a window of its own: marked read as File › Options says, even with the reading pane off; when it is the selection already, the selection is left as it is), "elsewhere"?: bool (opened from outside the list, as from a task: shown in its folder, in the All tab, with no search)"#),
+            .params(r#"{"id": number} | {"ids": [number] ([] selects nothing)}, "extend"?: bool (add to the selection), "range"?: bool (select up to it), "copy"?: number (which of its rows, arranged by categories), "open"?: bool (it is being opened in a window of its own: marked read as File › Options says, even with the reading pane off; when it is the selection already, the selection is left as it is), "elsewhere"?: bool (opened from outside the list, as from a task: shown in its folder, in the All tab, with no search), "menu"?: bool (selected for a right click's menu: shown, not marked read)"#),
         CommandSpec::new("mail.markShownRead", "Mark Shown Message Read", "Mail", mark_shown_read).reads().params(r#"{} — marks the message the reading pane shows read, once File › Options' seconds (`readDelay`) have passed since it was selected (the window runs it; `marked` says whether it was). Nothing changes when the pane no longer shows it alone, it is read already, or no message waits"#),
         CommandSpec::new("mail.selectAll", "Select All", "Folder › Actions", select_all).reads().key("Mod+A"),
         CommandSpec::new("mail.next", "Next Message", "Mail", next).reads().key("ArrowDown / Shift+ArrowDown").params(EXTEND),
@@ -286,6 +286,12 @@ fn select(s: &mut Session, v: &Value) -> CmdResult {
     // tab and with no search, when the list doesn't show it there.
     s.show_selected(p::bool(v, "elsewhere") == Some(true));
     mark_opened(s, open);
+    // (The fork: a right click selects for its menu without reading the message, owner
+    // 2026-12-16: read, a For you row left the section and its menu with it.)
+    if p::bool(v, "menu") == Some(true) {
+        s.opened = None;
+        s.waiting_read = None;
+    }
     Ok(json!({"selected": s.sel.messages}))
 }
 

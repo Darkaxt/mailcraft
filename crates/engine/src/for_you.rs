@@ -96,6 +96,10 @@ pub struct ForYouPrefs {
     /// The folders with a setting of their own.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub folders: Vec<ForYouFolder>,
+    /// (The fork: senders never in the section, owner 2026-12-16, "exclude AliExpress": an
+    /// address, or a domain, which takes its subdomains too. Lowercase.)
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub left_out: Vec<String>,
 }
 
 impl Default for ForYouPrefs {
@@ -116,6 +120,7 @@ impl Default for ForYouPrefs {
             cap: 15,
             own_names: Vec::new(),
             folders: Vec::new(),
+            left_out: Vec::new(),
         }
     }
 }
@@ -127,6 +132,22 @@ impl ForYouPrefs {
     pub const MAX_LAST: u16 = 1_000;
     pub const MAX_CAP: u16 = 500;
     pub const MAX_AGE_MINUTES: u32 = 525_600;
+
+    /// (The fork.) Whether `m`'s sender is left out ([`ForYouPrefs::left_out`]): its address, or
+    /// its domain or one above it; a SimpleLogin alias's original sender too.
+    pub fn leaves_out(&self, m: &Message) -> bool {
+        if self.left_out.is_empty() {
+            return false;
+        }
+        let original = m.simple_login().and_then(|identity| identity.original_from).map(|a| a.email);
+        [Some(m.from.email.clone()), original].into_iter().flatten().any(|email| {
+            let email = email.trim().to_lowercase();
+            let domain = email.rsplit_once('@').map_or("", |(_, d)| d);
+            self.left_out.iter().any(|x| {
+                *x == email || (!domain.is_empty() && (domain == x || domain.strip_suffix(x.as_str()).is_some_and(|above| above.ends_with('.'))))
+            })
+        })
+    }
 
     /// The setting of folder `id`, when it has one.
     pub fn folder(&self, id: Id) -> Option<&ForYouFolder> {
@@ -142,6 +163,14 @@ impl ForYouPrefs {
         self.cap = self.cap.min(Self::MAX_CAP);
         self.own_names = self.own_names.iter().map(|n| n.trim().to_string()).filter(|n| !n.is_empty()).take(50).collect();
         self.own_names.dedup();
+        let mut seen = HashSet::new();
+        self.left_out = self
+            .left_out
+            .iter()
+            .map(|a| a.trim().trim_start_matches('@').to_lowercase())
+            .filter(|a| !a.is_empty() && seen.insert(a.clone()))
+            .take(500)
+            .collect();
         let mut seen = HashSet::new();
         self.folders.retain(|f| seen.insert(f.folder) && (f.always || f.max_age_minutes.is_some()));
         for f in &mut self.folders {
@@ -403,6 +432,20 @@ fn too_old(p: &ForYouPrefs, m: &Message, now: Timestamp) -> bool {
     p.folder(m.folder).and_then(|f| f.max_age_minutes).is_some_and(|minutes| when(m) < now.saturating_sub(Timestamp::from(minutes) * 60))
 }
 
+/// (The fork.) The domain a sender's address is of, as "leave out everyone at" offers it: the
+/// organisation's, not a mail subdomain's ("notice.aliexpress.com" is "aliexpress.com"; a
+/// country's "co.uk" keeps one more label).
+pub fn sender_domain(email: &str) -> Option<String> {
+    let domain = email.trim().rsplit_once('@')?.1.trim_end_matches('.').to_lowercase();
+    let labels: Vec<&str> = domain.split('.').filter(|l| !l.is_empty()).collect();
+    if labels.len() < 2 {
+        return None;
+    }
+    let short_second = labels[labels.len() - 2].len() <= 3 && labels[labels.len() - 1].len() == 2;
+    let keep = if short_second && labels.len() >= 3 { 3 } else { 2 };
+    Some(labels[labels.len() - keep..].join("."))
+}
+
 /// What the sender statistics were counted for: the mailbox as it is, the hour (the windows
 /// move with the clock) and the windows.
 type StatsKey = (u64, u64, u64, usize, Timestamp, String);
@@ -490,7 +533,7 @@ pub(crate) fn section(s: &Session, out: &mut Vec<Row>) -> usize {
     let always = if place == Where::AllMail { always_folders(s) } else { HashSet::new() };
     let folder_tier = |m: &Message| (always.contains(&m.folder) && filed_folder(s, m.folder) && !m.read).then_some(Tier::Folder);
     let tier_of = |m: &Message| -> Option<Tier> {
-        if m.pinned || too_old(p, m, now) {
+        if m.pinned || too_old(p, m, now) || p.leaves_out(m) {
             return None;
         }
         folder_tier(m).or_else(|| tier(m, &stats, p, &own, now))
@@ -587,7 +630,7 @@ pub(crate) fn section(s: &Session, out: &mut Vec<Row>) -> usize {
 pub fn alerts_for(s: &Session, m: &Message) -> bool {
     let p = &s.prefs.for_you;
     let now = s.now();
-    if m.pinned || too_old(p, m, now) {
+    if m.pinned || too_old(p, m, now) || p.leaves_out(m) {
         return false;
     }
     let folder = !m.read && always_folders(s).contains(&m.folder) && filed_folder(s, m.folder);

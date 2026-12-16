@@ -623,3 +623,50 @@ fn a_message_read_leaves_for_you_at_once_selected_or_not() {
     s.run("mail.markUnread", &json!({"ids": [marked]})).unwrap();
     assert_eq!(section(&mut s), vec![(marked, Tier::NewSender)]);
 }
+
+#[test]
+fn a_right_click_selects_a_for_you_message_without_reading_it() {
+    // Owner, 2026-12-16: a right click read the message, which left For you, and its menu with it.
+    let mut s = session();
+    s.run("view.allMail", &json!({})).unwrap();
+    let inbox = inbox(&s);
+    let picked = add(&mut s, inbox, message("ana@people.example", 1, false));
+    s.run("mail.select", &json!({"id": picked, "copy": COPY, "menu": true})).unwrap();
+    assert_eq!(s.sel.messages, vec![picked]);
+    assert!(!s.mailbox.message(picked).unwrap().read);
+    assert_eq!(section(&mut s), vec![(picked, Tier::NewSender)]);
+    // A click reads it, as before.
+    s.run("mail.select", &json!({"id": picked, "copy": COPY})).unwrap();
+    assert!(s.mailbox.message(picked).unwrap().read);
+}
+
+#[test]
+fn senders_left_out_are_never_in_for_you() {
+    // Owner, 2026-12-16: "exclude AliExpress from For you".
+    let mut s = session();
+    s.run("view.allMail", &json!({})).unwrap();
+    let inbox = inbox(&s);
+    let shop = add(&mut s, inbox, message("transaction@notice.aliexpress.com", 1, false));
+    let person = add(&mut s, inbox, message("ana@people.example", 1, false));
+    let alike = add(&mut s, inbox, message("bo@notaliexpress.com", 1, false));
+    assert_eq!(section(&mut s).len(), 3);
+    s.run("forYou.settings", &json!({"leftOut": [" @AliExpress.com "]})).unwrap();
+    assert_eq!(s.prefs.for_you.left_out, vec!["aliexpress.com".to_string()]);
+    let ids: Vec<Id> = section(&mut s).into_iter().map(|(id, _)| id).collect();
+    assert!(!ids.contains(&shop));
+    assert!(ids.contains(&person) && ids.contains(&alike));
+    // An address leaves out only its own mail; taken back, the shop is in again.
+    s.run("forYou.settings", &json!({"leftOut": ["ana@people.example"]})).unwrap();
+    let ids: Vec<Id> = section(&mut s).into_iter().map(|(id, _)| id).collect();
+    assert!(ids.contains(&shop) && !ids.contains(&person));
+}
+
+#[test]
+fn a_senders_domain_is_its_organisations() {
+    use crate::for_you::sender_domain;
+    assert_eq!(sender_domain("transaction@notice.aliexpress.com").as_deref(), Some("aliexpress.com"));
+    assert_eq!(sender_domain("a@shop.example.co.uk").as_deref(), Some("example.co.uk"));
+    assert_eq!(sender_domain("a@example.com").as_deref(), Some("example.com"));
+    assert_eq!(sender_domain("a@localhost"), None);
+    assert_eq!(sender_domain("no address"), None);
+}

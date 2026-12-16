@@ -7288,6 +7288,11 @@ msgid_plural "Every {n} years"
 msgstr[0] "{n} 年ごと"
 
 #. interface
+#: crates/ui-egui/src/mail_view.rs
+msgid "Everyone at {domain}"
+msgstr ""
+
+#. interface
 #: crates/ui-egui/src/auto_replies.rs
 #, fuzzy
 msgid "Everyone outside my organization"
@@ -10957,6 +10962,11 @@ msgid "Layout"
 msgstr "レイアウト"
 
 #. interface
+#: crates/ui-egui/src/mail_view.rs
+msgid "Leave Out of For You"
+msgstr ""
+
+#. interface
 #: crates/ui-egui/src/account_setup.rs
 #, fuzzy
 msgid "Leave empty to keep the one in use"
@@ -11007,6 +11017,11 @@ msgstr "「{name}」の{count} 通のメッセージが{tries} 回の実行で�
 #. interface
 #: crates/ui-egui/src/shortcuts_page.rs
 msgid "Left"
+msgstr ""
+
+#. interface
+#: crates/ui-egui/src/for_you_view.rs
+msgid "Left out of For you"
 msgstr ""
 
 #. interface
@@ -14449,6 +14464,11 @@ msgstr "このコンピューター上のどの鍵も、このメッセージの
 #, fuzzy
 msgid "None yet."
 msgstr "まだありません。"
+
+#. interface
+#: crates/ui-egui/src/for_you_view.rs
+msgid "None. Right-click a message in For you to leave its sender or their domain out."
+msgstr ""
 
 #. interface, what a command says
 #: crates/engine/src/cmd/tasks/status.rs crates/ui-egui/src/advanced_search.rs crates/ui-egui/src/forms.rs crates/ui-egui/src/printing.rs
@@ -21893,6 +21913,11 @@ msgid "Tags"
 msgstr "タグ"
 
 #. interface
+#: crates/ui-egui/src/for_you_view.rs
+msgid "Take back"
+msgstr ""
+
+#. interface
 #: crates/ui-egui/src/security.rs
 #, fuzzy
 msgid "Take back that you verified it"
@@ -24721,6 +24746,11 @@ msgstr "これを通じて開いた {n} 個の共有メールボックスも、�
 #, fuzzy
 msgid "Their details are the same; the kept contact loses nothing."
 msgstr "詳細は同じため、残す連絡先で失われるものはありません。"
+
+#. interface
+#: crates/ui-egui/src/for_you_view.rs
+msgid "Their mail may be in For you again"
+msgstr ""
 
 #. ribbon
 #: crates/ui-egui/src/ribbon.rs

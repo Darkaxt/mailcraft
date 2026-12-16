@@ -7305,6 +7305,11 @@ msgstr[0] "A cada {n} ano"
 msgstr[1] "A cada {n} anos"
 
 #. interface
+#: crates/ui-egui/src/mail_view.rs
+msgid "Everyone at {domain}"
+msgstr ""
+
+#. interface
 #: crates/ui-egui/src/auto_replies.rs
 #, fuzzy
 msgid "Everyone outside my organization"
@@ -10979,6 +10984,11 @@ msgid "Layout"
 msgstr "Layout"
 
 #. interface
+#: crates/ui-egui/src/mail_view.rs
+msgid "Leave Out of For You"
+msgstr ""
+
+#. interface
 #: crates/ui-egui/src/account_setup.rs
 #, fuzzy
 msgid "Leave empty to keep the one in use"
@@ -11029,6 +11039,11 @@ msgstr "Deixando de fora {count} mensagens de \"{name}\" que falharam ao transfe
 #. interface
 #: crates/ui-egui/src/shortcuts_page.rs
 msgid "Left"
+msgstr ""
+
+#. interface
+#: crates/ui-egui/src/for_you_view.rs
+msgid "Left out of For you"
 msgstr ""
 
 #. interface
@@ -14475,6 +14490,11 @@ msgstr "Nenhuma das suas chaves neste computador é uma das que esta mensagem us
 #, fuzzy
 msgid "None yet."
 msgstr "Nenhuma ainda."
+
+#. interface
+#: crates/ui-egui/src/for_you_view.rs
+msgid "None. Right-click a message in For you to leave its sender or their domain out."
+msgstr ""
 
 #. interface, what a command says
 #: crates/engine/src/cmd/tasks/status.rs crates/ui-egui/src/advanced_search.rs crates/ui-egui/src/forms.rs crates/ui-egui/src/printing.rs
@@ -21927,6 +21947,11 @@ msgid "Tags"
 msgstr "Marcas"
 
 #. interface
+#: crates/ui-egui/src/for_you_view.rs
+msgid "Take back"
+msgstr ""
+
+#. interface
 #: crates/ui-egui/src/security.rs
 #, fuzzy
 msgid "Take back that you verified it"
@@ -24765,6 +24790,11 @@ msgstr "As caixas partilhadas ({n}) abertas através dela também são removidas
 #, fuzzy
 msgid "Their details are the same; the kept contact loses nothing."
 msgstr "Os detalhes são iguais; o contacto mantido não perde nada."
+
+#. interface
+#: crates/ui-egui/src/for_you_view.rs
+msgid "Their mail may be in For you again"
+msgstr ""
 
 #. ribbon
 #: crates/ui-egui/src/ribbon.rs

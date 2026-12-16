@@ -174,6 +174,26 @@ pub(crate) fn page(app: &mut MailApp, ui: &mut Ui, t: &Tokens) {
         });
     }
 
+    // (The fork: the senders left out from a For you row's menu, owner 2026-12-16.)
+    crate::backstage::section(ui, tl!("Left out of For you"), t);
+    if p.left_out.is_empty() {
+        ui.label(egui::RichText::new(tl!("None. Right-click a message in For you to leave its sender or their domain out.")).color(t.text_dim));
+    }
+    let mut back = None;
+    for (i, sender) in p.left_out.iter().enumerate() {
+        ui.horizontal(|ui| {
+            ui.label(sender.as_str());
+            let resp = ui.small_button(tl!("Take back")).on_hover_text(tl!("Their mail may be in For you again"));
+            hits.push(("forYouTakeBack", resp.rect));
+            if resp.clicked() {
+                back = Some(i);
+            }
+        });
+    }
+    if let Some(i) = back {
+        p.left_out.remove(i);
+    }
+
     crate::backstage::section(ui, tl!("Link history"), t);
     ui.label(egui::RichText::new(tl!("For you remembers which messages you opened a link in, for Senders whose links you open.")).color(t.text_dim));
     // No undo brings the history back: a second press, Clear, forgets it.
