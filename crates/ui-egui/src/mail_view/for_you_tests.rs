@@ -523,8 +523,7 @@ fn mark_as_read(harness: &Window) -> egui_kittest::Node<'_> {
     use egui_kittest::kittest::{NodeT as _, Queryable as _};
     harness
         .query_all_by_label_contains("Mark as Read")
-        .filter(|n| n.accesskit_node().role() == egui::accesskit::Role::Button)
-        .next_back()
+        .rfind(|n| n.accesskit_node().role() == egui::accesskit::Role::Button)
         .expect("the menu's Mark as Read")
 }
 
