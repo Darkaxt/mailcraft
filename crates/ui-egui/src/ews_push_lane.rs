@@ -215,7 +215,13 @@ impl MailApp {
         {
             self.session.driver.round.queue.pop_front();
             if !self.start_extra(account, quiet) {
-                self.session.sync_progress.leave_out(account);
+                // (The fork, audit 2026-12-16.) A run that only waits for another run's send marks
+                // goes later in this round; before, it was left out of the round altogether.
+                if self.send_gate.is_some() || self.session.driver.sending.gate_waits() {
+                    self.session.driver.round.queue.push_front((account, quiet));
+                } else {
+                    self.session.sync_progress.leave_out(account);
+                }
             }
             return;
         }
@@ -306,6 +312,11 @@ impl MailApp {
             return false;
         }
         let Some(refresh) = self.graph_refresh_at_hand(account) else { return false };
+        // (The fork, audit 2026-12-16.) What an earlier run handed to the server without an answer
+        // is held before the plan is made, as the first run and EWS's do: not sent a second time.
+        if let Some(first) = self.session.send_hold_unanswered(account) {
+            self.status(first);
+        }
         let Ok(MailStart::Run(plan)) = plan_graph_mail(&self.session, account, true, refresh) else { return false };
         // One mark of what is being sent at a time: a send waits while another run's marks are written.
         if !plan.mail.sends.is_empty() && (self.send_gate.is_some() || self.session.driver.sending.gate_waits()) {
@@ -354,6 +365,10 @@ impl MailApp {
     /// own; false when it can't go now (no secret at hand: nothing beside the first asks).
     fn start_jmap_extra(&mut self, account: Id, quiet: bool) -> bool {
         let Some(secret) = self.jmap_secret(account) else { return false };
+        // (The fork, audit 2026-12-16.) As for Graph above: held, not sent again.
+        if let Some(first) = self.session.send_hold_unanswered(account) {
+            self.status(first);
+        }
         let Ok(request) = self.jmap_request(account, quiet) else { return false };
         // One mark of what is being sent at a time: a send waits while another run's marks are written.
         if !request.sends.is_empty() && (self.send_gate.is_some() || self.session.driver.sending.gate_waits()) {
@@ -685,7 +700,7 @@ impl MailApp {
             Err(e) => {
                 // A piece that was refused is not skipped over: the run is called off.
                 self.status(e.to_string());
-                self.session.driver.sending.doubted();
+                self.session.driver.sending.doubted(account);
                 if !last {
                     self.extra_runs[at].cancel();
                 }

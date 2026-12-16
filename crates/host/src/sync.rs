@@ -625,7 +625,7 @@ impl SendReceive {
                         ),
                         Err(e) => {
                             running.errors.push(e.to_string());
-                            session.driver.sending.doubted();
+                            session.driver.sending.doubted(running.account);
                         }
                     }
                 }

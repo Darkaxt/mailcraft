@@ -85,11 +85,26 @@ fn a_gate_of_another_mailbox_lets_go_and_marks_nothing() {
 }
 
 #[test]
+fn a_run_of_another_account_neither_clears_nor_takes_the_doubt() {
+    // (The fork, audit 2026-12-16: parallel runs shared one flag.)
+    let (mut s, account, outbox) = session();
+    let a = queued(&mut s, account, outbox, "One");
+    s.send_marking(account, &[a]).unwrap();
+    s.driver.sending.doubted(account);
+    // Another account's run starts and ends beside it.
+    let other = account + 1_000_000;
+    s.send_marking(other, &[]);
+    s.send_run_answered(other);
+    s.send_run_answered(account);
+    assert!(marked(&s, a), "still in doubt: held at the next run, not sent again");
+}
+
+#[test]
 fn a_refused_piece_leaves_the_marks_for_the_next_run_to_hold() {
     let (mut s, account, outbox) = session();
     let a = queued(&mut s, account, outbox, "One");
     s.send_marking(account, &[a]).unwrap();
-    s.driver.sending.doubted();
+    s.driver.sending.doubted(account);
     s.send_run_answered(account);
     assert!(marked(&s, a), "in doubt");
     // The next run holds it, and says so.
@@ -103,7 +118,7 @@ fn a_refused_piece_leaves_the_marks_for_the_next_run_to_hold() {
     s.send_run_answered(account);
     assert!(!marked(&s, b));
     // A new run forgets what an earlier run's refused piece said.
-    s.driver.sending.doubted();
+    s.driver.sending.doubted(account);
     s.send_marking(account, &[]);
     s.send_marking(account, &[b]).unwrap();
     s.send_run_answered(account);
