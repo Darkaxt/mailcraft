@@ -1,3 +1,10 @@
+**MailCraft 0.18.5** — The search box keeps up with your typing
+- Typing in the search box no longer freezes it: the search runs once you pause (0.3 s), or at once on Enter or when you leave the box. A search, a clear or a view change made meanwhile wins over the half-typed text.
+- A search that is refused says so, and is not added to your recent searches.
+- Letter: a last line under your sign-off is only left out when it is your name ("Thanks," / "Call me tomorrow" keeps the second line).
+- Audited by Astra 6.3 at 2515a9390: AUTHORIZE (5 findings fixed, 1 declined in part).
+- Everything from 0.18.4 stays.
+
 **MailCraft 0.18.4** — Translate offered for mail full of links
 - Mail in a language you don't read shows the Translate globe again when its text is full of links (a newsletter's tracking links had hidden its language, e.g. a Greek one).
 - Everything from 0.18.3 stays.
