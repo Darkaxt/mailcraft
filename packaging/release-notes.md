@@ -1,3 +1,10 @@
+**MailCraft 0.18.6** — Right-click in For you, and leaving senders out of it
+- A right click on a message selects it for its menu without marking it read, so a For you message no longer opens, gets read and disappears before its menu shows.
+- For you: right-click a message › Leave Out of For You, for its sender or everyone at its domain (AliExpress's shop mail, say). File › Options › For you lists them, each with Take back.
+- Parallel Send/Receive: mail whose earlier send got no answer is never sent a second time by an Outlook.com/Microsoft 365 or JMAP run either; another account's run no longer clears that doubt; a run waiting for send marks stays queued.
+- Audited by Astra 6.3 at 7113980b9: AUTHORIZE (5 findings fixed, 1 declined; maintenance #16 for a later change).
+- Everything from 0.18.5 stays.
+
 **MailCraft 0.18.5** — The search box keeps up with your typing
 - Typing in the search box no longer freezes it: the search runs once you pause (0.3 s), or at once on Enter or when you leave the box. A search, a clear or a view change made meanwhile wins over the half-typed text.
 - A search that is refused says so, and is not added to your recent searches.
