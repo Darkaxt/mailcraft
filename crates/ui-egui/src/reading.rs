@@ -186,9 +186,15 @@ pub fn show(app: &mut MailApp, ui: &mut Ui) {
     let t = Tokens::get(ui.ctx());
     // (A collapsed group's row stands for no message, and shows none, #929: `reading` is then
     // nothing, and the pane asks for an item to read, as it does with nothing selected at all.)
-    let showing = app.session.reading();
-    let picked = app.session.sel.messages.len();
-    let preview_message = if picked == 1 { app.session.sel.focus() } else { None };
+    // (The fork: while a right click's menu is open, what the pane showed before it,
+    // [`crate::menu_hold`].)
+    let (showing, picked, preview_message) = match crate::menu_hold::held(app) {
+        Some((reading, picked)) => (reading, picked, reading.filter(|_| picked == 1)),
+        None => {
+            let picked = app.session.sel.messages.len();
+            (app.session.reading(), picked, if picked == 1 { app.session.sel.focus() } else { None })
+        }
+    };
     crate::attachment_preview::follow(app, ui.ctx().viewport_id(), preview_message.map(crate::attachment_preview::Origin::Message));
     // What showing it needs (its body, the pictures in it, a calendar part) is brought into
     // memory first, when the mailbox keeps it on disk; the message then shows whole in this

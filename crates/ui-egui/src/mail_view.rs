@@ -234,7 +234,9 @@ fn auto_hidden(app: &MailApp, ui: &Ui, pane: Pane, composing: bool) -> bool {
         ui.ctx().data_mut(|d| d.remove::<f64>(id));
         return false;
     }
-    if app.session.sel.messages.is_empty() {
+    // (While a right click's menu is open, as the selection before it was, [`crate::menu_hold`].)
+    let nothing = crate::menu_hold::held(app).map_or(app.session.sel.messages.is_empty(), |(_, picked)| picked == 0);
+    if nothing {
         // Hidden; it comes back that long after something is selected.
         ui.ctx().data_mut(|d| d.insert_temp(id, f64::NAN));
         return true;
@@ -2306,9 +2308,15 @@ fn clicks(app: &mut MailApp, ui: &Ui, resp: &egui::Response, row: &Row, m: &Mess
     // 2026-12-16.)
     // The one message selected is selected again for the menu, so that a read it waits for
     // (File › Options' seconds) isn't done under the menu (audit #13); a click reads it again.
+    // (The fork, owner 2026-12-16: the menu opens at the first right click, the reading pane left
+    // as it was while it is open, [`crate::menu_hold`].)
     let alone = app.session.sel.messages == [id];
-    if resp.secondary_clicked() && (!selected || alone) && app.run("mail.select", json!({"id": id, "copy": copy, "menu": true})).is_err() {
-        return;
+    if resp.secondary_clicked() && (!selected || alone) {
+        let select = |app: &mut MailApp| app.run("mail.select", json!({"id": id, "copy": copy, "menu": true})).is_ok();
+        let picked = if selected { select(app) } else { crate::menu_hold::select_for_menu(app, resp, select) };
+        if !picked {
+            return;
+        }
     }
     let for_you = matches!(copy, mailcraft_engine::for_you::COPY | mailcraft_engine::for_you::UNDER_COPY);
     let (read, flagged, pinned) = (m.read, m.flag == FlagStatus::Flagged, m.pinned);

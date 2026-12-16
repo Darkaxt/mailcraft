@@ -502,3 +502,70 @@ fn only_a_wide_list_splits() {
     assert_eq!(for_you_panel::split(1200.0, 0.1), Some(for_you_panel::SIDE_LEAST));
     assert_eq!(for_you_panel::split(1200.0, 0.9), Some(1200.0 - for_you_panel::SIDE_LEAST));
 }
+
+fn right_click_at(harness: &mut Window, pos: egui::Pos2) {
+    harness.event(egui::Event::PointerMoved(pos));
+    harness.step();
+    for pressed in [true, false] {
+        harness.event(egui::Event::PointerButton { pos, button: egui::PointerButton::Secondary, pressed, modifiers: egui::Modifiers::NONE });
+        harness.step();
+    }
+    harness.run_steps(3);
+}
+
+fn menu_open(harness: &Window) -> bool {
+    use egui_kittest::kittest::Queryable as _;
+    harness.query_all_by_label("Leave Out of For You").next().is_some()
+}
+
+#[test]
+fn a_right_click_opens_the_menu_without_bringing_up_the_pane() {
+    // Owner, 2026-12-16: "I expected to right click and have the menu pop up without loading the
+    // email"; the pane coming up took the first right click.
+    let (mut a, new) = with_new_senders(2);
+    a.execute("view.readingPane", json!({"value": "right"})).unwrap();
+    a.execute("view.paneAutoHide", json!({"value": true})).unwrap();
+    a.execute("mail.select", json!({"ids": []})).unwrap();
+    let mut harness = window(a);
+    let wide = list_width(&mut harness);
+    let row = harness.state().hit.rect("forYouMessage", new[1]).unwrap();
+    right_click_at(&mut harness, row.center());
+    // Well past the time the pane comes up in after a click.
+    harness.run_steps(40);
+    assert!(menu_open(&harness), "the menu opens at the first right click");
+    assert_eq!(list_width(&mut harness), wide);
+    assert_eq!(harness.state().session.sel.messages, vec![new[1]]);
+    assert!(!harness.state().session.mailbox.message(new[1]).unwrap().read);
+    // Closed with nothing chosen: nothing selected again, and the pane stays hidden.
+    harness.key_press(egui::Key::Escape);
+    harness.run_steps(3);
+    assert!(!menu_open(&harness));
+    assert!(harness.state().session.sel.messages.is_empty());
+    harness.run_steps(40);
+    assert_eq!(list_width(&mut harness), wide);
+}
+
+#[test]
+fn the_pane_keeps_its_message_while_a_rows_menu_is_open() {
+    let (mut a, new) = with_new_senders(2);
+    a.execute("view.readingPane", json!({"value": "right"})).unwrap();
+    a.execute("mail.select", json!({"id": new[0]})).unwrap();
+    let mut harness = window(a);
+    harness.run_steps(3);
+    assert!(harness.state().hit.rect("closeMessage", new[0]).is_some());
+    let row = harness.state().hit.rect("forYouMessage", new[1]).unwrap();
+    right_click_at(&mut harness, row.center());
+    harness.run_steps(5);
+    assert!(menu_open(&harness));
+    assert!(harness.state().hit.rect("closeMessage", new[0]).is_some(), "the pane shows what it showed");
+    assert!(harness.state().hit.rect("closeMessage", new[1]).is_none());
+    // A command of the menu acts on the row's message; the selection before it comes back.
+    {
+        use egui_kittest::kittest::Queryable as _;
+        harness.get_by_role_and_label(egui::accesskit::Role::Button, "Mark as Read").click();
+    }
+    harness.run_steps(3);
+    assert!(harness.state().session.mailbox.message(new[1]).unwrap().read);
+    assert_eq!(harness.state().session.sel.messages, vec![new[0]]);
+    assert!(harness.state().hit.rect("closeMessage", new[0]).is_some());
+}
