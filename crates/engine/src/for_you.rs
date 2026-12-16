@@ -91,14 +91,13 @@ pub struct ForYouPrefs {
     /// The names services give the owner as the one who did something (a GitHub notification of
     /// his own push is from "Darkaxt"): mail with one of them as its sender's name is his own
     /// doing and never in the section. Empty: the words of his own addresses ([`Own::of`]).
-    #[serde(skip_serializing_if = "Vec::is_empty")]
+    /// (The fork: the lists are always written, so that an empty one, sent as the page's
+    /// settings, clears it; audit #11.)
     pub own_names: Vec<String>,
     /// The folders with a setting of their own.
-    #[serde(skip_serializing_if = "Vec::is_empty")]
     pub folders: Vec<ForYouFolder>,
     /// (The fork: senders never in the section, owner 2026-12-16, "exclude AliExpress": an
     /// address, or a domain, which takes its subdomains too. Lowercase.)
-    #[serde(skip_serializing_if = "Vec::is_empty")]
     pub left_out: Vec<String>,
 }
 
@@ -132,6 +131,8 @@ impl ForYouPrefs {
     pub const MAX_LAST: u16 = 1_000;
     pub const MAX_CAP: u16 = 500;
     pub const MAX_AGE_MINUTES: u32 = 525_600;
+    /// (The fork.) The most senders left out.
+    pub const MAX_LEFT_OUT: usize = 500;
 
     /// (The fork.) Whether `m`'s sender is left out ([`ForYouPrefs::left_out`]): its address, or
     /// its domain or one above it; a SimpleLogin alias's original sender too.
@@ -141,7 +142,7 @@ impl ForYouPrefs {
         }
         let original = m.simple_login().and_then(|identity| identity.original_from).map(|a| a.email);
         [Some(m.from.email.clone()), original].into_iter().flatten().any(|email| {
-            let email = email.trim().to_lowercase();
+            let email = email.trim().trim_end_matches('.').to_lowercase();
             let domain = email.rsplit_once('@').map_or("", |(_, d)| d);
             self.left_out.iter().any(|x| {
                 *x == email || (!domain.is_empty() && (domain == x || domain.strip_suffix(x.as_str()).is_some_and(|above| above.ends_with('.'))))
@@ -167,9 +168,9 @@ impl ForYouPrefs {
         self.left_out = self
             .left_out
             .iter()
-            .map(|a| a.trim().trim_start_matches('@').to_lowercase())
+            .map(|a| a.trim().trim_start_matches('@').trim_end_matches('.').to_lowercase())
             .filter(|a| !a.is_empty() && seen.insert(a.clone()))
-            .take(500)
+            .take(Self::MAX_LEFT_OUT)
             .collect();
         let mut seen = HashSet::new();
         self.folders.retain(|f| seen.insert(f.folder) && (f.always || f.max_age_minutes.is_some()));
@@ -437,13 +438,12 @@ fn too_old(p: &ForYouPrefs, m: &Message, now: Timestamp) -> bool {
 /// country's "co.uk" keeps one more label).
 pub fn sender_domain(email: &str) -> Option<String> {
     let domain = email.trim().rsplit_once('@')?.1.trim_end_matches('.').to_lowercase();
-    let labels: Vec<&str> = domain.split('.').filter(|l| !l.is_empty()).collect();
-    if labels.len() < 2 {
+    if !domain.contains('.') || domain.split('.').any(str::is_empty) {
         return None;
     }
-    let short_second = labels[labels.len() - 2].len() <= 3 && labels[labels.len() - 1].len() == 2;
-    let keep = if short_second && labels.len() >= 3 { 3 } else { 2 };
-    Some(labels[labels.len() - keep..].join("."))
+    // (audit #14: the site the folder icons use, so a help desk's customer, shop.zendesk.com,
+    // is its own.)
+    Some(mailcraft_model::provider::site(&domain).to_string())
 }
 
 /// What the sender statistics were counted for: the mailbox as it is, the hour (the windows

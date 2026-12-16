@@ -2304,7 +2304,10 @@ fn clicks(app: &mut MailApp, ui: &Ui, resp: &egui::Response, row: &Row, m: &Mess
     // its Delete would act on the selection as it was.
     // (The fork: selected for the menu, not read: a read For you row left the section, owner
     // 2026-12-16.)
-    if resp.secondary_clicked() && !selected && app.run("mail.select", json!({"id": id, "copy": copy, "menu": true})).is_err() {
+    // The one message selected is selected again for the menu, so that a read it waits for
+    // (File › Options' seconds) isn't done under the menu (audit #13); a click reads it again.
+    let alone = app.session.sel.messages == [id];
+    if resp.secondary_clicked() && (!selected || alone) && app.run("mail.select", json!({"id": id, "copy": copy, "menu": true})).is_err() {
         return;
     }
     let for_you = matches!(copy, mailcraft_engine::for_you::COPY | mailcraft_engine::for_you::UNDER_COPY);
@@ -2430,7 +2433,9 @@ fn leave_out_menu(ui: &mut Ui, app: &mut MailApp, m: &Message) {
         }
         if let Some(sender) = picked {
             let mut left_out = app.session.prefs.for_you.left_out.clone();
-            left_out.push(sender);
+            if !left_out.contains(&sender) {
+                left_out.push(sender);
+            }
             let _ = app.run("forYou.settings", json!({"leftOut": left_out}));
             ui.close();
         }

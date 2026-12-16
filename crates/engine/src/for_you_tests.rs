@@ -659,6 +659,16 @@ fn senders_left_out_are_never_in_for_you() {
     s.run("forYou.settings", &json!({"leftOut": ["ana@people.example"]})).unwrap();
     let ids: Vec<Id> = section(&mut s).into_iter().map(|(id, _)| id).collect();
     assert!(ids.contains(&shop) && !ids.contains(&person));
+    // The last one taken back as the page does it, with all its settings (audit #11): none left.
+    let mut page = s.prefs.for_you.clone();
+    page.left_out.clear();
+    s.run("forYou.settings", &serde_json::to_value(&page).unwrap()).unwrap();
+    assert!(s.prefs.for_you.left_out.is_empty());
+    assert_eq!(section(&mut s).len(), 3);
+    // More than are kept is refused, not cut (audit #17).
+    let many: Vec<String> = (0..=ForYouPrefs::MAX_LEFT_OUT).map(|i| format!("s{i}@example.com")).collect();
+    assert!(s.run("forYou.settings", &json!({"leftOut": many})).is_err());
+    assert!(s.prefs.for_you.left_out.is_empty());
 }
 
 #[test]
@@ -667,6 +677,9 @@ fn a_senders_domain_is_its_organisations() {
     assert_eq!(sender_domain("transaction@notice.aliexpress.com").as_deref(), Some("aliexpress.com"));
     assert_eq!(sender_domain("a@shop.example.co.uk").as_deref(), Some("example.co.uk"));
     assert_eq!(sender_domain("a@example.com").as_deref(), Some("example.com"));
+    // A help desk's customer is its own (audit #14).
+    assert_eq!(sender_domain("a@shop.zendesk.com").as_deref(), Some("shop.zendesk.com"));
+    assert_eq!(sender_domain("a@Mail.Example.com.").as_deref(), Some("example.com"));
     assert_eq!(sender_domain("a@localhost"), None);
     assert_eq!(sender_domain("no address"), None);
 }
