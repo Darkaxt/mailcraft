@@ -152,6 +152,10 @@ const SEARCH_BOX: f32 = 28.0;
 const AVATAR: f32 = 26.0;
 /// The most a pill (Report a Problem, Copy Diagnostics) stands in the row.
 const PILL: f32 = 24.0;
+/// (The fork, owner 2026-12-16: the box froze while a search ran.) How long the typing pauses
+/// before the mail search runs: the search runs on the window's thread and may read bodies for up
+/// to two seconds, so running it on every key held up the typing.
+pub(crate) const SEARCH_PAUSE: f64 = 0.3;
 const QAT_BUTTON: f32 = 28.0;
 
 /// Height of the macOS integrated title bar: AppKit draws the traffic lights itself, centred in
@@ -162,6 +166,13 @@ const MAC_LIGHT_PITCH: f32 = 20.0;
 const MAC_LIGHTS_LEFT: f32 = 10.0;
 /// Where title-bar content starts to the right of the traffic lights.
 pub const MAC_CONTENT_LEFT: f32 = MAC_LIGHTS_LEFT + 2.0 * MAC_LIGHT_PITCH + MAC_LIGHT + (MAC_TITLE_BAR - MAC_LIGHT) / 2.0;
+
+/// (The fork.) The mail search for what was typed in the box, now.
+fn search_typed(app: &mut MailApp) {
+    app.search_typed = None;
+    let text = app.search_text.clone();
+    let _ = app.execute("view.search", json!({"query": text}));
+}
 
 /// The search box: typing filters the message list as you go, or in People the contacts, which
 /// have a search of their own (#366); Escape clears it. In mail, a list under it offers what the
@@ -193,6 +204,18 @@ fn search_box(app: &mut MailApp, ui: &mut Ui, rect: Rect) {
     ui.data_mut(|d| d.insert_temp(slot, mail_search));
     // The engine's search is the truth; the box follows it when it changes elsewhere (a command),
     // and at once when the other one comes in front.
+    // (The fork.) Mail's typing searched for once it pauses or the box is left; with the other
+    // search in front now, what was typed for mail goes with it.
+    if let Some(at) = app.search_typed {
+        let now = ui.input(|i| i.time);
+        if swapped {
+            app.search_typed = None;
+        } else if !focused || now - at >= SEARCH_PAUSE {
+            search_typed(app);
+        } else {
+            ui.ctx().request_repaint_after(std::time::Duration::from_secs_f64(SEARCH_PAUSE - (now - at)));
+        }
+    }
     let truth = if mail_search { &app.session.view.search } else { &app.session.view.people_search };
     let refill = (!focused || swapped) && app.search_text != *truth;
     if refill {
@@ -298,6 +321,9 @@ fn search_box(app: &mut MailApp, ui: &mut Ui, rect: Rect) {
     if resp.lost_focus() && !ui.input(|i| i.pointer.any_down() || i.pointer.any_released()) {
         suggesting.clear();
     }
+    if resp.lost_focus() && app.search_typed.is_some() {
+        search_typed(app);
+    }
     // A search the box is left with (Enter, a click away) is one of the recent searches.
     if resp.lost_focus() && mail_search && !app.session.view.search.trim().is_empty() {
         let query = app.session.view.search.clone();
@@ -309,7 +335,9 @@ fn search_box(app: &mut MailApp, ui: &mut Ui, rect: Rect) {
     if resp.changed() {
         let text = app.search_text.clone();
         if mail_search {
-            let _ = app.execute("view.search", json!({"query": text}));
+            // (The fork.) Searched for once the typing pauses: the box keeps up with the keys.
+            app.search_typed = Some(ui.input(|i| i.time));
+            ui.ctx().request_repaint_after(std::time::Duration::from_secs_f64(SEARCH_PAUSE));
         } else {
             app.type_people_search(&text);
         }
@@ -321,6 +349,7 @@ fn search_box(app: &mut MailApp, ui: &mut Ui, rect: Rect) {
     let pressed = focused && free && crate::keys::take_escape_in(ui.ctx(), ui.layer_id(), id);
     if pressed {
         app.search_text.clear();
+        app.search_typed = None;
         let _ = app.execute("view.clearSearch", json!({}));
         let _ = app.execute("people.search", json!({"query": ""}));
         resp.surrender_focus();
@@ -334,6 +363,7 @@ fn search_box(app: &mut MailApp, ui: &mut Ui, rect: Rect) {
     if let Some(s) = take.filter(|_| fresh).and_then(|i| suggesting.items.get(i).cloned()) {
         let (text, at) = crate::search_suggest::taken(&app.search_text, &s);
         app.search_text = text.clone();
+        app.search_typed = None;
         let _ = app.execute("view.search", json!({"query": text}));
         // Go on typing after it: the keyboard stays in the box.
         let mut state = egui::TextEdit::load_state(ui.ctx(), id).unwrap_or_default();

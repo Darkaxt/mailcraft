@@ -2252,6 +2252,10 @@ pub struct MailApp {
     pub window_header: window_chrome::WindowHeader,
     /// The search box's text while it is being typed.
     pub(crate) search_text: String,
+    /// (The fork, owner 2026-12-16: the box froze while a search ran.) When the mail search's
+    /// text was last typed and not yet searched for, in egui's seconds: the search runs once the
+    /// typing pauses (`chrome::SEARCH_PAUSE`), not on every key.
+    pub(crate) search_typed: Option<f64>,
     pub(crate) search_focus: bool,
     /// Advanced Search, while its panel is open under the search box (#329).
     pub(crate) advanced_search: Option<advanced_search::Panel>,
@@ -2797,6 +2801,7 @@ impl MailApp {
             windows_titlebar: false,
             window_header: Default::default(),
             search_text: String::new(),
+            search_typed: None,
             search_focus: false,
             advanced_search: None,
             advanced_search_held: None,

@@ -237,3 +237,19 @@ fn saving_the_search_puts_it_above_the_favorite_folders() {
     let lower = ((fav.max.y + 48.0) as u32)..((fav.max.y + 220.0) as u32);
     assert!(lower.into_iter().any(|y| bar(pixel(fav.min.x + 7.5, y as f32))), "the folder in its account's list stays marked");
 }
+
+#[test]
+fn typing_searches_once_it_pauses_or_the_box_is_left() {
+    // (The fork, owner 2026-12-16: the box froze while a search ran on every key.)
+    let mut w = window();
+    click_at(&mut w, "searchBox");
+    w.run_steps(2);
+    w.input_mut().events.push(egui::Event::Text("zqx".into()));
+    w.step();
+    assert_eq!(w.state().search_text, "zqx", "the box keeps up with the keys");
+    assert_eq!(search(&w), "", "not searched for on the key itself");
+    w.key_press(Key::Enter);
+    w.run_steps(2);
+    assert_eq!(search(&w), "zqx", "Enter searches for what was typed");
+    assert_eq!(w.state().search_text, "zqx");
+}
