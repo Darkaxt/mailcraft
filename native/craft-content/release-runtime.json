@@ -13,10 +13,10 @@
   },
   "releaseInput": {
     "repository": "Darkaxt/mailcraft",
-    "tag": "v0.18.6",
-    "releaseId": 484147120,
-    "assetId": 888151851,
-    "name": "mailcraft-0.18.6-windows-x64-content-runtime.zip",
+    "tag": "v0.18.7",
+    "releaseId": 484515739,
+    "assetId": 889598601,
+    "name": "mailcraft-0.18.7-windows-x64-content-runtime.zip",
     "bytes": 235535253,
     "sha256": "6fb499b56f4f243824f9e7dd0e9e8fc3914cf732bb9865e44a5a875adff33a03"
   },
