@@ -167,11 +167,32 @@ const MAC_LIGHTS_LEFT: f32 = 10.0;
 /// Where title-bar content starts to the right of the traffic lights.
 pub const MAC_CONTENT_LEFT: f32 = MAC_LIGHTS_LEFT + 2.0 * MAC_LIGHT_PITCH + MAC_LIGHT + (MAC_TITLE_BAR - MAC_LIGHT) / 2.0;
 
-/// (The fork.) The mail search for what was typed in the box, now.
-fn search_typed(app: &mut MailApp) {
-    app.search_typed = None;
+/// (The fork.) Mail search text typed in the box and not yet searched for: when it was last
+/// typed (egui's seconds), and the engine's search and module when its typing began.
+pub(crate) struct Typed {
+    at: f64,
+    base: String,
+    module: Module,
+}
+
+/// (The fork.) The mail search for what was typed in the box, now. A search or a move to another
+/// module made since the typing began wins: what was typed goes, and the box shows that search.
+/// `Err` when the search was refused (said in the status bar); `Ok(false)` when nothing was
+/// pending or it was superseded.
+pub(crate) fn commit_typed(app: &mut MailApp) -> Result<bool, String> {
+    let Some(typed) = app.search_typed.take() else { return Ok(false) };
+    if typed.base != app.session.view.search || typed.module != app.session.view.module {
+        app.search_text = app.session.view.search.clone();
+        return Ok(false);
+    }
     let text = app.search_text.clone();
-    let _ = app.execute("view.search", json!({"query": text}));
+    match app.execute("view.search", json!({"query": text})) {
+        Ok(_) => Ok(true),
+        Err(e) => {
+            app.say_refused("view.search", &e);
+            Err(e)
+        }
+    }
 }
 
 /// The search box: typing filters the message list as you go, or in People the contacts, which
@@ -206,12 +227,12 @@ fn search_box(app: &mut MailApp, ui: &mut Ui, rect: Rect) {
     // and at once when the other one comes in front.
     // (The fork.) Mail's typing searched for once it pauses or the box is left; with the other
     // search in front now, what was typed for mail goes with it.
-    if let Some(at) = app.search_typed {
+    if let Some(at) = app.search_typed.as_ref().map(|t| t.at) {
         let now = ui.input(|i| i.time);
         if swapped {
             app.search_typed = None;
         } else if !focused || now - at >= SEARCH_PAUSE {
-            search_typed(app);
+            let _ = commit_typed(app);
         } else {
             ui.ctx().request_repaint_after(std::time::Duration::from_secs_f64(SEARCH_PAUSE - (now - at)));
         }
@@ -321,26 +342,30 @@ fn search_box(app: &mut MailApp, ui: &mut Ui, rect: Rect) {
     if resp.lost_focus() && !ui.input(|i| i.pointer.any_down() || i.pointer.any_released()) {
         suggesting.clear();
     }
-    if resp.lost_focus() && app.search_typed.is_some() {
-        search_typed(app);
+    // (The fork.) The keys of this frame first, so an Enter typed with them searches for them.
+    if resp.changed() {
+        let text = app.search_text.clone();
+        if mail_search {
+            // (The fork.) Searched for once the typing pauses: the box keeps up with the keys.
+            let now = ui.input(|i| i.time);
+            match &mut app.search_typed {
+                Some(typed) => typed.at = now,
+                None => app.search_typed = Some(Typed { at: now, base: app.session.view.search.clone(), module: app.session.view.module }),
+            }
+            ui.ctx().request_repaint_after(std::time::Duration::from_secs_f64(SEARCH_PAUSE));
+        } else {
+            app.type_people_search(&text);
+        }
     }
+    // (The fork.) A refused search is not one of the recent searches.
+    let refused = resp.lost_focus() && commit_typed(app).is_err();
     // A search the box is left with (Enter, a click away) is one of the recent searches.
-    if resp.lost_focus() && mail_search && !app.session.view.search.trim().is_empty() {
+    if resp.lost_focus() && mail_search && !refused && !app.session.view.search.trim().is_empty() {
         let query = app.session.view.search.clone();
         let _ = app.execute("view.recentSearches", json!({"remember": query}));
     }
     if std::mem::take(&mut app.search_focus) {
         resp.request_focus();
-    }
-    if resp.changed() {
-        let text = app.search_text.clone();
-        if mail_search {
-            // (The fork.) Searched for once the typing pauses: the box keeps up with the keys.
-            app.search_typed = Some(ui.input(|i| i.time));
-            ui.ctx().request_repaint_after(std::time::Duration::from_secs_f64(SEARCH_PAUSE));
-        } else {
-            app.type_people_search(&text);
-        }
     }
     // Escape is the box's while it has the keyboard and nothing is over it, the list under it
     // either (#406), so nothing drawn after it does something with the same key (a selection in

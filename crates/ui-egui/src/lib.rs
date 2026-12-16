@@ -2255,7 +2255,7 @@ pub struct MailApp {
     /// (The fork, owner 2026-12-16: the box froze while a search ran.) When the mail search's
     /// text was last typed and not yet searched for, in egui's seconds: the search runs once the
     /// typing pauses (`chrome::SEARCH_PAUSE`), not on every key.
-    pub(crate) search_typed: Option<f64>,
+    pub(crate) search_typed: Option<chrome::Typed>,
     pub(crate) search_focus: bool,
     /// Advanced Search, while its panel is open under the search box (#329).
     pub(crate) advanced_search: Option<advanced_search::Panel>,

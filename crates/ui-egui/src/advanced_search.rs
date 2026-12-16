@@ -166,6 +166,10 @@ fn can_open(app: &MailApp) -> Result<(), &'static str> {
 pub(crate) fn set_open(app: &mut MailApp, open: bool) -> Result<(), &'static str> {
     if open && app.advanced_search.is_none() {
         can_open(app)?;
+        // (The fork.) What is typed in the box and not yet searched for is the panel's query.
+        if crate::chrome::commit_typed(app).is_err() {
+            return Err("the search typed in the box was refused");
+        }
         app.advanced_search = Some(Panel::of(app));
         if let Some(ctx) = &app.ctx {
             crate::search_suggest::Suggesting::close(ctx);

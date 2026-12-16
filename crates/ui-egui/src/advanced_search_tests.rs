@@ -238,18 +238,54 @@ fn saving_the_search_puts_it_above_the_favorite_folders() {
     assert!(lower.into_iter().any(|y| bar(pixel(fav.min.x + 7.5, y as f32))), "the folder in its account's list stays marked");
 }
 
-#[test]
-fn typing_searches_once_it_pauses_or_the_box_is_left() {
-    // (The fork, owner 2026-12-16: the box froze while a search ran on every key.)
+/// (The fork, owner 2026-12-16: the box froze while a search ran on every key.) The box with
+/// the keyboard and `text` typed in it, not yet searched for.
+fn typed(text: &str) -> Window {
     let mut w = window();
     click_at(&mut w, "searchBox");
     w.run_steps(2);
-    w.input_mut().events.push(egui::Event::Text("zqx".into()));
+    w.input_mut().events.push(egui::Event::Text(text.into()));
     w.step();
-    assert_eq!(w.state().search_text, "zqx", "the box keeps up with the keys");
+    assert_eq!(w.state().search_text, text, "the box keeps up with the keys");
     assert_eq!(search(&w), "", "not searched for on the key itself");
-    w.key_press(Key::Enter);
-    w.run_steps(2);
-    assert_eq!(search(&w), "zqx", "Enter searches for what was typed");
+    w
+}
+
+#[test]
+fn typing_searches_once_it_pauses() {
+    let mut w = typed("zqx");
+    // A second at 60 frames a second: past the pause, with no key since.
+    w.run_steps(60);
+    assert_eq!(search(&w), "zqx");
     assert_eq!(w.state().search_text, "zqx");
+}
+
+#[test]
+fn an_enter_typed_with_the_last_key_searches_for_it_and_remembers_it() {
+    let mut w = typed("zq");
+    w.input_mut().events.push(egui::Event::Text("x".into()));
+    for pressed in [true, false] {
+        w.input_mut().events.push(egui::Event::Key { key: Key::Enter, physical_key: None, pressed, repeat: false, modifiers: egui::Modifiers::NONE });
+    }
+    w.step();
+    assert_eq!(search(&w), "zqx");
+    assert_eq!(w.state().session.prefs.recent_searches().next(), Some("zqx"), "the recent search is what was typed");
+}
+
+#[test]
+fn a_search_made_during_the_pause_wins_over_the_typing() {
+    let mut w = typed("zqx");
+    w.state_mut().execute("view.search", json!({"query": "from:ada"})).unwrap();
+    w.run_steps(60);
+    assert_eq!(search(&w), "from:ada", "the typing does not undo the later search");
+    assert_eq!(w.state().search_text, "from:ada", "the box shows the search in force");
+}
+
+#[test]
+fn advanced_search_opened_during_the_pause_reads_what_was_typed() {
+    let mut w = typed("from:ada");
+    w.state_mut().execute("ui.advancedSearch", json!({"open": true})).unwrap();
+    assert_eq!(search(&w), "from:ada");
+    w.run_steps(3);
+    assert!(is_open(&w), "the panel stays open");
 }
