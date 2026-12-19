@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 //! Each account's contacts apart (#631).
 
+use mailcraft_model::contact_sync::ContactFolder;
 use mailcraft_model::remote::{ContactsDownload, RemoteContact};
 use mailcraft_model::{Account, AccountChoice, AccountKind, Id, Labeled};
 use serde_json::{Value, json};

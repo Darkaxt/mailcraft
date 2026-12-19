@@ -170,6 +170,7 @@ pub fn object(id: &str) -> Option<Object> {
         | "ui.backups"
         | "ui.backupFolder"
         | "ui.reminderPopups"
+        | "ui.dockBadge"
         | "ui.repliesInWindow"
         | "ui.attachmentPictures"
         | "ui.swipeAction"

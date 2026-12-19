@@ -205,7 +205,9 @@ sign-in for general use, the maintainer should:
    or mismatched registration must explain why Google sign-in is unavailable and retain
    app-password setup.
 2. Confirm the requested scopes (`https://mail.google.com/ openid email`), audience, support and
-   privacy information. Complete the applicable [restricted-scope verification][google-verification]
+   privacy information. MailCraft meets every applicable CASA requirement
+   ([`casa-requirements.md`](casa-requirements.md)) whether or not Google asks for an assessment:
+   it is the project's own minimum and the evidence for one. Complete the applicable [restricted-scope verification][google-verification]
    before unrestricted public rollout; review Google's assessment requirements for the actual
    data flow rather than assuming either that a server assessment is always required or that a
    native client is exempt from all verification. Changing publishing status alone is not proof

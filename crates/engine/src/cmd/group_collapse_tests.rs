@@ -18,6 +18,11 @@ fn now() -> i64 {
     DateTime::new(Date::new(2026, 10, 14).unwrap(), 16, 0, 0).unwrap().to_timestamp(0)
 }
 
+/// How a date group headed `group` is kept when it is collapsed (#2289).
+fn date(group: &str) -> String {
+    Prefs::group_key("date", group)
+}
+
 fn run(s: &mut Session, id: &str, params: Value) -> Value {
     s.run(id, &params).unwrap_or_else(|e| panic!("{id} {params}: {e}"))
 }
@@ -85,9 +90,11 @@ fn collapsed_groups_are_kept_for_each_folder() {
     assert!(s.rows().iter().any(|r| r.folded.is_some()));
 
     let saved = serde_json::to_value(&s.prefs).unwrap();
-    assert_eq!(saved["collapsedGroups"][inbox_id.to_string()], json!([group]));
+    let key = date(&group);
+    assert_eq!(saved["collapsedGroupKeys"][inbox_id.to_string()], json!([key]), "kept with its kind (#2289)");
+    assert!(saved.get("collapsedGroups").is_none(), "where a MailCraft from before kinds reads headings, nothing is written");
     let back: Prefs = serde_json::from_value(saved).unwrap();
-    assert!(back.is_collapsed(inbox_id, &group));
+    assert!(back.is_collapsed(inbox_id, &key));
     // Settings from before there was any: nothing is collapsed.
     assert!(serde_json::from_value::<Prefs>(json!({})).unwrap().collapsed_groups.is_empty());
 }

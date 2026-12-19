@@ -43,8 +43,16 @@ fn choice(app: &MailApp, place: Place) -> MessageTheme {
     match place {
         Place::Pane | Place::Window(_) => app.ui.message_theme.unwrap_or(if app.ui.light_messages { MessageTheme::Light } else { MessageTheme::App }),
         Place::DraftPreview(_) => app.ui.draft_preview_theme,
+        // What is being written on a light page (#2172): the original under a reply and File ›
+        // Signatures' sample.
+        Place::Quote | Place::Preview if app.ui.light_compose => MessageTheme::Light,
         _ => MessageTheme::App,
     }
+}
+
+/// Whether a message's body at `place` is shown on a light page, whatever the window's theme.
+pub(super) fn light(app: &MailApp, place: Place) -> bool {
+    choice(app, place) == MessageTheme::Light
 }
 
 pub(super) fn dark(app: &MailApp, ctx: &egui::Context, place: Place) -> bool {

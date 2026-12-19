@@ -245,7 +245,7 @@ impl MailApp {
             .map(|(at, run)| (at, run.account))
             .collect();
         for (at, account) in reading {
-            let waiting = self.waiting_to_go(account);
+            let waiting = self.waiting_looked(account);
             if waiting > self.extra_runs[at].baseline {
                 self.extra_runs[at].cancel();
                 self.extra_runs[at].called_off = true;
@@ -470,7 +470,7 @@ impl MailApp {
             .filter(|account| self.session.mailbox.account(*account).is_some_and(|a| a.kind == AccountKind::Exchange))
             // (One whose password the server turned down, or whose certificate asks, is not tried by itself.)
             .filter(|account| self.can_sync_quietly(*account))
-            .map(|account| Waiting { account, count: self.waiting_to_go(account) })
+            .map(|account| Waiting { account, count: self.waiting_looked(account) })
             .collect();
         for account in self.session.driver.round.pushes_due(&waiting, now) {
             if self.start_ews_push(account) {
@@ -508,10 +508,14 @@ impl MailApp {
 
     /// Take in what the runs beside the first have brought, a few pieces a frame. Called by
     /// [`MailApp::poll_sync`].
-    pub(crate) fn poll_ews_extras(&mut self) {
+    pub(crate) fn poll_ews_extras(&mut self, frame: &mut crate::ews_mail::EwsFrame) {
+        // A piece can take the whole frame: another of the runs goes first each time.
+        if self.extra_runs.len() > 1 {
+            self.extra_runs.rotate_left(1);
+        }
         let mut at = 0;
         while at < self.extra_runs.len() {
-            if self.poll_extra(at) {
+            if self.poll_extra(at, frame) {
                 self.extra_runs.remove(at);
             } else {
                 at += 1;
@@ -520,8 +524,13 @@ impl MailApp {
     }
 
     /// Take in the pieces of the run at `at`, a few at a time; true when it is over.
-    fn poll_extra(&mut self, at: usize) -> bool {
-        for _ in 0..4 {
+    fn poll_extra(&mut self, at: usize, frame: &mut crate::ews_mail::EwsFrame) -> bool {
+        loop {
+            // (Over the frame's time: what is left waits in the channel, and the window looks again.)
+            if !frame.may_take() {
+                self.ews_more = true;
+                return false;
+            }
             let got = match &self.extra_runs[at].kind {
                 ExtraKind::Ews { pieces } => pieces.try_recv().map(Piece::Ews),
                 ExtraKind::Jmap { pieces } => pieces.try_recv().map(Piece::Jmap),
@@ -530,7 +539,10 @@ impl MailApp {
                 ExtraKind::Graph { .. } => return self.poll_graph_extra(at),
             };
             let piece = match got {
-                Ok(piece) => piece,
+                Ok(piece) => {
+                    frame.took();
+                    piece
+                }
                 Err(TryRecvError::Empty) => return false,
                 Err(TryRecvError::Disconnected) => {
                     self.lost_extra(at);
@@ -552,7 +564,6 @@ impl MailApp {
                 return true;
             }
         }
-        false
     }
 
     /// The run at `at` ended without its last piece (its thread ended early): nothing more comes,

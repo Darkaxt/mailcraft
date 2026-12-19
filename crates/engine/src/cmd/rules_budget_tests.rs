@@ -4,7 +4,8 @@
 //! [`Session::rule_work`] for each [`Session::rule_period`], however many answers come in it: a
 //! sender can make one body cost most of a second to work out, and the window waits on this. A
 //! message whose body didn't fit has all its rules wait, unrun, kept with it in the file, and run
-//! in order at a later turn. Counted in bodies worked out, not in time.
+//! in order at a later turn. Counted in bodies worked out, not in time, except in the tests of
+//! when a period begins (#2139), which use the real clock: `Session` has no other.
 
 use mailcraft_model::shown::remembered;
 use mailcraft_model::sync::{FolderDelta, SyncResult};

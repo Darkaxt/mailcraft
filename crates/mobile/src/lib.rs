@@ -102,6 +102,8 @@ mod reminders_tests;
 #[cfg(test)]
 mod review_tests;
 #[cfg(test)]
+mod rule_alerts_tests;
+#[cfg(test)]
 mod settings_tests;
 #[cfg(test)]
 mod sync_stop_tests;

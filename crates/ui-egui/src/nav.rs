@@ -100,7 +100,7 @@ pub fn module_bar(app: &mut MailApp, ui: &mut Ui) {
             if takes && let Some(drag) = resp.dnd_release_payload::<crate::mail_view::MessageDrag>() {
                 drop_on_module(app, m, &drag.0);
             }
-            if resp.on_hover_text(format!("{} ({sc})", tl!(m.label()))).clicked() {
+            if crate::widgets::tip(resp, format!("{} ({sc})", tl!(m.label()))).clicked() {
                 let _ = app.run(id, json!({}));
             }
         }
@@ -272,7 +272,7 @@ pub fn module_foot(app: &mut MailApp, ui: &mut Ui) {
                 resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, name));
                 ui.ctx().accesskit_node_builder(resp.id, |node| node.set_selected(active));
                 let sc = crate::widgets::shortcut_text(app, id);
-                if resp.on_hover_text(format!("{name} ({sc})")).clicked() {
+                if crate::widgets::tip(resp, format!("{name} ({sc})")).clicked() {
                     let _ = app.run(id, json!({}));
                 }
             }
@@ -322,6 +322,32 @@ fn unread_by_account(mailbox: &Mailbox, counts: &mailcraft_engine::counts::Folde
         if let Count::Unread(n) = Count::of(f.kind, held.total, held.unread) {
             let sum = out.entry(f.account).or_default();
             *sum = sum.saturating_add(n);
+        }
+    }
+    out
+}
+
+/// The unread mail each folded folder hides: the unread counts the rows of every folder under it
+/// would show, added up (#2935).
+fn unread_under_folded(mailbox: &Mailbox, counts: &mailcraft_engine::counts::FolderCounts, folded: &[Id]) -> HashMap<Id, usize> {
+    let mut out: HashMap<Id, usize> = HashMap::new();
+    if folded.is_empty() {
+        return out;
+    }
+    // (Looked up in one pass each: the pane asks at every frame, with thousands of folders, #991.)
+    let folded: HashSet<Id> = folded.iter().copied().collect();
+    let parents: HashMap<Id, Id> = mailbox.folders.iter().filter_map(|f| Some((f.id, f.parent?))).collect();
+    for f in &mailbox.folders {
+        let held = counts.folder(f.id);
+        let Count::Unread(n) = Count::of(f.kind, held.total, held.unread) else { continue };
+        let mut above = f.parent;
+        for _ in 0..MAX_DEPTH {
+            let Some(id) = above else { break };
+            if folded.contains(&id) {
+                let sum = out.entry(id).or_default();
+                *sum = sum.saturating_add(n);
+            }
+            above = parents.get(&id).copied();
         }
     }
     out
@@ -379,6 +405,17 @@ impl Count {
             FolderKind::Inbox | FolderKind::Archive | FolderKind::Custom if unread > 0 => Count::Unread(unread),
             // Sent and deleted mail asks for nobody's attention, read or not.
             _ => Count::Nothing,
+        }
+    }
+
+    /// This and `hidden` unread messages of the folders folded away under it, a folder of `kind`
+    /// (#2935). One that shows a total shows no more than that, empty or not: the two can't be
+    /// added up.
+    fn with_hidden(self, kind: FolderKind, hidden: usize) -> Count {
+        match self {
+            Count::Unread(n) => Count::Unread(n.saturating_add(hidden)),
+            Count::Nothing if !matches!(kind, FolderKind::Drafts | FolderKind::Outbox | FolderKind::Junk) => folded_count(hidden),
+            _ => self,
         }
     }
 
@@ -512,8 +549,9 @@ fn account_menu(app: &mut MailApp, ui: &mut Ui, id: Id, movable: bool) {
         }
         return;
     }
-    // Its owner's, while the owner has it hidden: the way back (#1834 review).
-    if archive_hidden(&app.session.mailbox, id) {
+    // Its owner's, while the owner has it hidden: the way back (#1834 review). Or while the
+    // server says there is none: a new one doesn't have to wait a week (#2683).
+    if offers_archive(&app.session.mailbox, id) {
         if ui.add(egui::Button::new(tl!("Show Online Archive")).min_size(vec2(180.0, 0.0))).clicked() {
             // (Then a run of the owner's, as Refresh starts one: the server is asked now,
             // and the archive comes back with its answer, #1834 review.)
@@ -545,10 +583,11 @@ fn account_menu(app: &mut MailApp, ui: &mut Ui, id: Id, movable: bool) {
     crate::unified_inbox::color_menu(app, ui, id);
 }
 
-/// Whether `account` is an Exchange server account whose owner hid its online archive
-/// (`account.archive.hide`): its heading's menu offers Show Online Archive (#1834 review).
-pub(crate) fn archive_hidden(mb: &Mailbox, account: Id) -> bool {
-    mb.account(account).is_some_and(|a| !a.is_archive() && a.ews.as_ref().is_some_and(|e| e.archive_hidden))
+/// Whether the menu of `account`'s heading offers Show Online Archive: an Exchange server account
+/// whose owner hid its archive (`account.archive.hide`, #1834 review), or whose server said twice
+/// there is none, and so is asked only once a week (#2683).
+pub(crate) fn offers_archive(mb: &Mailbox, account: Id) -> bool {
+    mb.account(account).is_some_and(|a| !a.is_archive() && a.ews.as_ref().is_some_and(|e| e.archive_hidden || e.archive_absent >= 2))
 }
 
 /// An account being dragged up or down the folder pane by its heading (#702).
@@ -888,7 +927,8 @@ fn folder_row(app: &mut MailApp, ui: &mut Ui, f: &Folder, depth: usize, has_chil
             let _ = app.run("folder.select", json!({"id": f.id}));
         }
     }
-    // Messages dragged out of the list are filed in the folder they are let go over.
+    // Messages dragged out of the list are filed in the folder they are let go over; with the copy
+    // key held (Ctrl, Option on a Mac), copied there (#1772).
     if let Some(drag) = resp.dnd_hover_payload::<crate::mail_view::MessageDrag>() {
         let takes = !crate::drag_pointer::movable(&app.session.mailbox, &drag.0, f.id).is_empty();
         crate::drag_pointer::note_folder(ui.ctx(), takes);
@@ -903,7 +943,8 @@ fn folder_row(app: &mut MailApp, ui: &mut Ui, f: &Folder, depth: usize, has_chil
             if unified {
                 crate::filing::begin(app, ids, f.id);
             } else {
-                let _ = app.run("mail.move", json!({"ids": ids, "folder": f.id}));
+                let command = if crate::drag_pointer::copying(ui.ctx()) { "mail.copy" } else { "mail.move" };
+                let _ = app.run(command, json!({"ids": ids, "folder": f.id}));
             }
         }
     }
@@ -2089,6 +2130,8 @@ fn folder_pane_in(app: &mut MailApp, ui: &mut Ui, peek: bool) {
             let mut trees = trees(&app.session.mailbox, |a| if tabs { tab == NavTab::Account(a) } else { !folded.contains(&a) });
             // And for each folded account, the unread mail its rows would show (#1950).
             let folded_unread = unread_by_account(&app.session.mailbox, &counts, |a| folded.contains(&a));
+            // And for each folded folder, what the rows under it would show (#2935).
+            let hidden_unread = unread_under_folded(&app.session.mailbox, &counts, &folded);
             // Each account's heading, or with tabs what its heading would say beside its name
             // (No access, Sign in needed), and its rows.
             let lists: Vec<(Id, String, Option<String>, Vec<(Folder, usize, bool)>)> = app
@@ -2120,8 +2163,8 @@ fn folder_pane_in(app: &mut MailApp, ui: &mut Ui, peek: bool) {
             // A saved search is the row that is on when the query, the scope and the folder are
             // its own. One whose folder was removed is folder 0 and matches only when no saved
             // search names the folder in view, so the two are not both marked. The account's list
-            // still marks that folder. The copy under Favorites does not, so the same folder is
-            // not marked twice.
+            // still marks that folder. The copy under Favorites does not, so the saved search is
+            // the one marked there.
             let view_folder = app.session.view.folder;
             let exact = saved.iter().any(|fav| saved_search_exact(fav, &view_query, view_scope, view_folder));
             let search_on = saved.iter().any(|fav| saved_search_on(fav, &view_query, view_scope, view_folder, exact));
@@ -2277,6 +2320,7 @@ fn folder_pane_in(app: &mut MailApp, ui: &mut Ui, peek: bool) {
                         app.hit.add("folder", f.id, r);
                         continue;
                     }
+                    let count = count(f).with_hidden(f.kind, hidden_unread.get(&f.id).copied().unwrap_or(0));
                     folder_row(
                         app,
                         ui,
@@ -2284,7 +2328,7 @@ fn folder_pane_in(app: &mut MailApp, ui: &mut Ui, peek: bool) {
                         *depth,
                         *has_children || gmail,
                         "tree",
-                        count(f),
+                        count,
                         app.session.view.search_folder.is_none()
                             && app.session.view.filing.is_none()
                             && app.session.view.scope != mailcraft_engine::Scope::Inboxes
