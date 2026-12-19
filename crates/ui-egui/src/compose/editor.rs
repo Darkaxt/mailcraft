@@ -258,14 +258,6 @@ struct LayoutKey {
     ink: u64,
 }
 
-#[cfg(test)]
-impl LayoutKey {
-    /// A key for laying out one paragraph `plain` or not, with the marks shown or not, unzoomed.
-    pub(super) fn at(plain: bool, marks: bool) -> Self {
-        Self { width: 0, zoom: 1f32.to_bits(), dark: false, scale: 1f32.to_bits(), plain, pictures: 0, marks, fonts: 0, ink: 0, letter: false }
-    }
-}
-
 /// A picture in a paragraph, laid out: where it stands in the paragraph's text and where it is
 /// drawn, in the paragraph.
 #[derive(Clone)]
