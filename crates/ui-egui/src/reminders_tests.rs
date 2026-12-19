@@ -605,7 +605,8 @@ fn a_long_title_keeps_clear_of_how_long_ago() {
     let ago = when(-120);
     for join in [None, Some("https://meet.example.com/1".to_string())] {
         for width in [340.0, 420.0, 640.0] {
-            let shared = Mutex::new(Shared { rows: vec![Row { reminder: reminder.clone(), join: join.clone() }], ..Default::default() });
+            let shared =
+                Mutex::new(Shared { rows: vec![Row { reminder: reminder.clone(), join: join.clone() }], visible: true, ..Default::default() });
             let ctx = egui::Context::default();
             let input = RawInput { screen_rect: Some(egui::Rect::from_min_size(pos2(0.0, 0.0), vec2(width, 200.0))), ..Default::default() };
             let output = ctx.run_ui(input, |ui| paint(ui, egui::ViewportClass::Deferred, &shared));
@@ -635,7 +636,7 @@ fn nothing_runs_under_join_in_any_language() {
         crate::i18n::set_current(lang);
         let reminder = Reminder { event: 1, start, end: start, all_day: false, title: "Call".into(), location: "Room".into(), minutes: -119 };
         let row = Row { reminder, join: Some("https://meet.example.com/1".into()) };
-        let shared = Mutex::new(Shared { rows: vec![row], ..Default::default() });
+        let shared = Mutex::new(Shared { rows: vec![row], visible: true, ..Default::default() });
         let ctx = egui::Context::default();
         let input = RawInput { screen_rect: Some(egui::Rect::from_min_size(pos2(0.0, 0.0), vec2(340.0, 200.0))), ..Default::default() };
         let output = ctx.run_ui(input, |ui| paint(ui, egui::ViewportClass::Deferred, &shared));
