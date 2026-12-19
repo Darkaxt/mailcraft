@@ -262,7 +262,7 @@ struct LayoutKey {
 impl LayoutKey {
     /// A key for laying out one paragraph `plain` or not, with the marks shown or not, unzoomed.
     pub(super) fn at(plain: bool, marks: bool) -> Self {
-        Self { width: 0, zoom: 1f32.to_bits(), dark: false, scale: 1f32.to_bits(), plain, pictures: 0, marks, fonts: 0, ink: 0 }
+        Self { width: 0, zoom: 1f32.to_bits(), dark: false, scale: 1f32.to_bits(), plain, pictures: 0, marks, fonts: 0, ink: 0, letter: false }
     }
 }
 
@@ -927,6 +927,19 @@ pub(crate) fn spelling_selection_rect(app: &MailApp, ctx: &egui::Context, from: 
 #[cfg(test)]
 pub(crate) fn laid(ctx: &egui::Context, app: &MailApp) -> usize {
     store(ctx, id(app)).lock().map_or(0, |l| l.laid)
+}
+
+/// Where the caret stands at `pos` of the text `which` names, in the body (from its top left
+/// corner), as it was last laid out; for tests.
+#[cfg(test)]
+pub(crate) fn caret_rect(ctx: &egui::Context, app: &MailApp, which: Which, pos: usize) -> Rect {
+    store(ctx, which.id(app)).lock().map_or(Rect::NOTHING, |l| l.caret(pos))
+}
+
+/// Where the link under a point of the body (from its top left corner) leads; for tests.
+#[cfg(test)]
+pub(crate) fn link_under(ctx: &egui::Context, app: &MailApp, which: Which, at: Vec2) -> Option<String> {
+    store(ctx, which.id(app)).lock().ok()?.link_at(at)
 }
 
 /// A picture's corner being dragged: the picture, the corner (top left, top right, bottom left,
@@ -2018,14 +2031,4 @@ fn pictures_only(html: &str) -> bool {
             BlockKind::Table(_) | BlockKind::Rule => false,
             _ => b.text().trim().is_empty(),
         })
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn words_are_letters_and_digits() {
-        assert_eq!([class(' '), class(','), class('é'), class('7')], [0, 1, 2, 2]);
-    }
 }

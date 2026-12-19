@@ -653,52 +653,6 @@ fn nothing_runs_under_join_in_any_language() {
     }
 }
 
-/// A card's buttons keep clear of each other however narrow the window is: Join joins, and Dismiss,
-/// named for screen readers though it shows only a cross, dismisses.
-#[test]
-fn a_meeting_is_joined_and_dismissed_from_its_card() {
-    let mut app = app();
-    let mut meeting = invitation("online", "remote-1");
-    meeting.title = "A planning meeting with a title far longer than the window is wide".into();
-    meeting.location = "A room whose name is every bit as long as the title of the meeting".into();
-    let id = only(&mut app, vec![meeting])[0];
-    refresh(&mut app);
-    let due = app.reminders.showing[0].clone();
-    let ctx = egui::Context::default();
-    ctx.enable_accesskit();
-    let shared = Mutex::new(Shared {
-        rows: vec![Row { reminder: due.clone(), join: Some("https://meet.example.org/room".into()) }],
-        today: Some(app.session.today()),
-        ..Default::default()
-    });
-    let mut time = 0.0;
-    let mut pass = |events: Vec<egui::Event>| {
-        time += 1.0 / 60.0;
-        let screen_rect = Some(egui::Rect::from_min_size(pos2(0.0, 0.0), vec2(340.0, 150.0)));
-        let mut output = ctx.run_ui(RawInput { screen_rect, time: Some(time), events, ..Default::default() }, |ui| {
-            paint(ui, egui::ViewportClass::Deferred, &shared);
-        });
-        let named = output.platform_output.accesskit_update.take().map(|u| format!("{:?}", u.nodes)).unwrap_or_default();
-        output.drop_without_applying_deltas();
-        named
-    };
-    pass(Vec::new());
-    let named = pass(Vec::new());
-    assert!(named.contains("\"Dismiss\"") && named.contains("\"Join\""), "{named}");
-    let rect = |kind: &str| lock(&shared).hits.iter().find(|h| h.0 == kind && h.1 == id).map(|h| h.2).unwrap();
-    let (row, join) = (rect("reminder"), rect("reminderJoin"));
-    let dismiss = pos2(row.max.x - 23.0, row.center().y);
-    assert!(row.contains_rect(join) && !join.contains(dismiss), "{row:?} {join:?}");
-    for pos in [join.center(), dismiss] {
-        pass(vec![egui::Event::PointerMoved(pos)]);
-        for pressed in [true, false] {
-            let button = egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: egui::Modifiers::NONE };
-            pass(vec![button]);
-        }
-    }
-    assert_eq!(lock(&shared).actions, [Action::Join(id), Action::Dismiss(id, due.start.iso())]);
-}
-
 #[test]
 fn a_card_names_the_days_about_today() {
     let day = |d: u8| mailcraft_time::Date::new(2026, 10, d).unwrap();

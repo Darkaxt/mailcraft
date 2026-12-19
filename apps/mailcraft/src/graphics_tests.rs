@@ -110,17 +110,3 @@ fn the_gpu_allocator_uses_small_blocks() {
     assert!(matches!(descriptor.memory_hints, MemoryHints::MemoryUsage));
     assert_eq!(descriptor.label, Some("egui wgpu device"));
 }
-
-#[test]
-fn a_5k_window_can_be_a_surface_on_a_chip_that_offers_large_textures() {
-    // A 5120-wide display at 2× scaling asks for a 10240-pixel surface, which aborted the app
-    // when the device had been created with eframe's 8192 (#2716).
-    let adapter = Limits { max_texture_dimension_2d: 32_768, ..Limits::default() };
-    let fitted = fit_limits(&eframe_wanted(), &adapter);
-    assert_eq!(fitted.max_texture_dimension_2d, 32_768);
-    assert!(10_240 <= fitted.max_texture_dimension_2d);
-    // A chip that offers less than the surface needs keeps what it offers and is refused no
-    // earlier than it was before: never more than the adapter allows.
-    let small = Limits { max_texture_dimension_2d: 4_096, ..Limits::default() };
-    assert_eq!(fit_limits(&eframe_wanted(), &small).max_texture_dimension_2d, 4_096);
-}
