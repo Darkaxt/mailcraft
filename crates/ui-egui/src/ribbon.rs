@@ -1872,7 +1872,7 @@ fn folder_menu_scope(ui: &mut Ui, app: &mut MailApp, scope: FolderScope, message
         let mut first: Vec<Id> = mailcraft_engine::cmd::folder::favorites(&app.session);
         first.extend(mailcraft_engine::cmd::folder::recent(&app.session));
         let mut seen = std::collections::HashSet::new();
-        first.retain(|id| *id != current && seen.insert(*id));
+        first.retain(|id| Some(*id) != source && seen.insert(*id));
         first.truncate(QUICK_FOLDERS);
         if !first.is_empty() {
             ui.label(egui::RichText::new(tl!("Favorites and recent")).small().color(Tokens::get(ui.ctx()).text_dim));

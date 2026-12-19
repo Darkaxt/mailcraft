@@ -5977,7 +5977,7 @@ impl MailApp {
             // the first run: start_sync turns a start down then, and the account would be left out.
             // And while a run waits for its marks to be written: that run holds the one send gate.)
             let front_busy = self.session.driver.round.queue.front().is_some_and(|(account, _)| {
-                self.calendar_job_for(*account) || self.extra_runs_for(*account) || self.extra_runs_syncing() || self.send_gate.is_some()
+                self.calendar_job_for(*account) || self.ews_extra_for(*account) || self.extra_runs_syncing() || self.send_gate.is_some()
             });
             self.session.driver.round.next(|_| front_busy)
         };
