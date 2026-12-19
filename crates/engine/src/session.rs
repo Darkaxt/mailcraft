@@ -142,6 +142,8 @@ impl SortBy {
             SortBy::Size => "size",
             SortBy::Importance => "importance",
             SortBy::Categories => "categories",
+            // (The fork: By Relevance.)
+            SortBy::Relevance => "relevance",
             SortBy::Attachments => "attachments",
             SortBy::Flag => "flag",
         }
