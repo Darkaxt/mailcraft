@@ -347,21 +347,3 @@ fn a_rules_alert_during_a_round_for_mail_it_brought_comes_once_at_its_end() {
     told.extend(notifications(&drain(&core)));
     assert_eq!(said(&told), [("Zoe Park".to_string(), "Statement n2".to_string())]);
 }
-
-/// Rounds of a Graph stand-in: the first download, then a run that lists each of `lists` in turn
-/// (and nothing new after the last).
-fn listing(lists: Vec<Vec<String>>) -> SendReceive {
-    let runs = AtomicUsize::new(0);
-    SendReceive::with_runner(move |req: GraphRequest| {
-        let n = runs.fetch_add(1, Ordering::SeqCst);
-        let piece = match n.checked_sub(1).and_then(|i| lists.get(i)) {
-            None if n == 0 => first_download(req.account.id),
-            None => later_run(req.account.id, &[]),
-            Some(ids) => later_run(req.account.id, &ids.iter().map(String::as_str).collect::<Vec<_>>()),
-        };
-        if let Some(pieces) = &req.mail_pieces {
-            let _ = pieces.send(GraphMailResult { email: req.account.email.clone(), ..piece });
-        }
-        GraphResult { account: req.account.id, ..Default::default() }
-    })
-}
