@@ -1,3 +1,13 @@
+**MailCraft 0.18.8** — Upstream changes through 2ea8b03c2
+- Copy to Folder in a message's menu, and dragging with Ctrl held copies instead of moving.
+- File › Options can show what you write (and the original under a reply) on a light page in a dark window.
+- The words you searched for are highlighted in the message list and in the message being read.
+- A folded folder shows the unread mail of the folders under it.
+- A webcal:// link opens Subscribe to Internet Calendar. Show Online Archive is offered again when the server keeps saying there is none, so a new archive needn't wait a week.
+- Many upstream fixes to sync, Exchange runs, compose and the calendar.
+- AUDITLINE
+- Everything from 0.18.7 stays.
+
 **MailCraft 0.18.7** — Right-click opens the menu at once
 - A right click on a message opens its menu straight away, without loading the message, bringing up the reading pane or changing what is selected; the first right click is no longer lost to the pane coming up.
 - The item you choose selects that message (not marked read) and acts on it; Escape leaves everything as it was.
