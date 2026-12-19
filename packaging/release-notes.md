@@ -5,7 +5,7 @@
 - A folded folder shows the unread mail of the folders under it.
 - A webcal:// link opens Subscribe to Internet Calendar. Show Online Archive is offered again when the server keeps saying there is none, so a new archive needn't wait a week.
 - Many upstream fixes to sync, Exchange runs, compose and the calendar.
-- AUDITLINE
+- Audit deferred to 20261220T080500Z: quota.
 - Everything from 0.18.7 stays.
 
 **MailCraft 0.18.7** — Right-click opens the menu at once
