@@ -341,12 +341,6 @@ impl Laid {
         Laid { page_dark: Some(dark), ..self }
     }
 
-    /// The same, in the light theme's colours on a light page when `light` (#2172), whatever the
-    /// window's. (The fork: the message theme's light page.)
-    pub fn on_light_page(self, light: bool) -> Laid {
-        if light { self.in_theme(false) } else { self }
-    }
-
     /// The same, knowing which of the top-level blocks are parts of one paragraph that was cut
     /// for its length, and what was dropped at each cut: a copy puts them together again.
     pub fn cut(self, cuts: Arc<[Option<Glue>]>) -> Laid {
