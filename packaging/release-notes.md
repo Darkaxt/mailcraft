@@ -5,7 +5,8 @@
 - A folded folder shows the unread mail of the folders under it.
 - A webcal:// link opens Subscribe to Internet Calendar. Show Online Archive is offered again when the server keeps saying there is none, so a new archive needn't wait a week.
 - Many upstream fixes to sync, Exchange runs, compose and the calendar.
-- Audit deferred to 20261220T080500Z: quota.
+- Folders that are folded, in the filing tree and Favorites too, show the unread mail inside them; Ctrl-dragging onto the filing tree copies; the letter sheet follows the light page.
+- Audited by Fable at bbddd1dde: AUTHORIZE (4 findings fixed, 0 declined; maintenance #16, #31-#33 for later changes).
 - Everything from 0.18.7 stays.
 
 **MailCraft 0.18.7** — Right-click opens the menu at once
