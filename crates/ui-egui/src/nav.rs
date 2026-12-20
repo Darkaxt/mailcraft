@@ -2243,7 +2243,16 @@ fn folder_pane_in(app: &mut MailApp, ui: &mut Ui, peek: bool) {
                     }
                     rows
                 };
+                // A favourite's own row hides its folders while it is not opened here (whatever its
+                // account's tree does): it shows their unread then (#2935).
+                let closed: Vec<Id> = rows
+                    .iter()
+                    .filter(|(f, depth, under)| *depth == 0 && *under && !app.ui.open_favorites.contains(&f.id))
+                    .map(|(f, ..)| f.id)
+                    .collect();
+                let closed_unread = unread_under_folded(&app.session.mailbox, &counts, &closed);
                 for (f, depth, under) in &rows {
+                    let hidden = if *depth == 0 { &closed_unread } else { &hidden_unread };
                     folder_row(
                         app,
                         ui,
@@ -2251,7 +2260,7 @@ fn folder_pane_in(app: &mut MailApp, ui: &mut Ui, peek: bool) {
                         *depth,
                         *under,
                         "fav",
-                        count(f).with_hidden(f.kind, hidden_unread.get(&f.id).copied().unwrap_or(0)),
+                        count(f).with_hidden(f.kind, hidden.get(&f.id).copied().unwrap_or(0)),
                         app.session.view.search_folder.is_none()
                             && app.session.view.scope != mailcraft_engine::Scope::Inboxes
                             && selected_alias.is_none()
