@@ -940,7 +940,7 @@ fn folder_row(app: &mut MailApp, ui: &mut Ui, f: &Folder, depth: usize, has_chil
         // Only what isn't here already.
         let ids = crate::drag_pointer::movable(&app.session.mailbox, &drag.0, f.id);
         if !ids.is_empty() {
-            if unified {
+            if unified && !crate::drag_pointer::copying(ui.ctx()) {
                 crate::filing::begin(app, ids, f.id);
             } else {
                 let command = if crate::drag_pointer::copying(ui.ctx()) { "mail.copy" } else { "mail.move" };
@@ -2084,6 +2084,8 @@ fn folder_pane_in(app: &mut MailApp, ui: &mut Ui, peek: bool) {
                     let folded = app.ui.collapsed_unified.clone();
                     let rows = under_folders(without_special(visible_in(tree.remove(&account).unwrap_or_default(), &folded)), &folded);
                     let in_view = app.session.view.filing.is_some() && app.session.view.search_folder.is_none();
+                    // And for each folded folder, what the rows under it would show (#2935).
+                    let hidden_unread = unread_under_folded(&app.session.mailbox, &counts, &folded);
                     for (f, depth, has_children) in &rows {
                         // (A row out of sight takes its place and is not drawn, as in an account's tree.)
                         let top = ui.cursor().min.y;
@@ -2097,7 +2099,7 @@ fn folder_pane_in(app: &mut MailApp, ui: &mut Ui, peek: bool) {
                             Count::of(f.kind, total, unread)
                         } else {
                             let held = counts.folder(f.id);
-                            Count::of(f.kind, held.total, held.unread)
+                            Count::of(f.kind, held.total, held.unread).with_hidden(f.kind, hidden_unread.get(&f.id).copied().unwrap_or(0))
                         };
                         let selected = in_view && f.id == app.session.view.folder;
                         if *depth == 0 && f.kind == FolderKind::Inbox {
@@ -2249,7 +2251,7 @@ fn folder_pane_in(app: &mut MailApp, ui: &mut Ui, peek: bool) {
                         *depth,
                         *under,
                         "fav",
-                        count(f),
+                        count(f).with_hidden(f.kind, hidden_unread.get(&f.id).copied().unwrap_or(0)),
                         app.session.view.search_folder.is_none()
                             && app.session.view.scope != mailcraft_engine::Scope::Inboxes
                             && selected_alias.is_none()

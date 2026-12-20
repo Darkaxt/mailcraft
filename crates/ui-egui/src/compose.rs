@@ -400,7 +400,8 @@ fn body_area(app: &mut MailApp, ui: &mut Ui, c: &Shown, fresh: bool, focus_to: b
 /// the body, the letterhead (the account's name and address over a rule) and the date above the
 /// text, which is laid out at a letter's line spacing.
 fn letter_sheet(app: &mut MailApp, ui: &mut Ui, sheet: &mailcraft_model::writing_style::Sheet, room: f32, focus: bool) {
-    let t = Tokens::get(ui.ctx());
+    // The page's palette, as the editor lays the text out in: light on a light page (#2172).
+    let t = if crate::reading::on_light_page(app, crate::reading::Place::Quote) { Tokens::light_of(ui.ctx()) } else { Tokens::get(ui.ctx()) };
     let (paper, edge, ink) = if t.dark {
         (t.surface, t.border, t.text)
     } else {

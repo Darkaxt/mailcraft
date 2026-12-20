@@ -1524,7 +1524,8 @@ impl Prefs {
     /// The kinds a collapsed group is kept under (#2289): the program's own Pinned group, a date
     /// group, each arrangement whose headings are words, and `any`, a heading kept by a MailCraft
     /// from before kinds, which stands for every group of its name.
-    const GROUP_KINDS: [&'static str; 10] = ["pinned", "date", "from", "subject", "size", "importance", "categories", "attachments", "flag", "any"];
+    const GROUP_KINDS: [&'static str; 11] =
+        ["pinned", "date", "from", "subject", "size", "importance", "categories", "relevance", "attachments", "flag", "any"];
 
     /// The kind of a heading kept by a MailCraft from before kinds (#2289).
     pub const ANY_KIND: &'static str = "any";
