@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex};
 use mailcraft_engine::Session;
 
 use super::*;
-use crate::{SecretStore, Services, UiState};
+use crate::{SecretStore, Services};
 
 const NOW: i64 = 1_791_993_600;
 

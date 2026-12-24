@@ -11,7 +11,7 @@ use pgp::types::{Duration, Password, Tag};
 use crate::fixtures::*;
 use crate::keys::Budget;
 use crate::message::verify;
-use crate::{CantCheck, Fingerprint, KeyRing, NotVerified, Outcome, PublicKey};
+use crate::{CantCheck, Fingerprint, KeyRing, Outcome, PublicKey};
 
 const ALICE: &str = "Alice <alice@example.org>";
 

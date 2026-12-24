@@ -7,10 +7,8 @@
 use std::future::Future;
 use std::sync::atomic::AtomicBool;
 
-use mailcraft_model::sync::{ChangeOutcome, EwsMailRequest, EwsMailResult, FolderChange, GraphFolder, Shown};
+use mailcraft_model::sync::{ChangeOutcome, EwsMailRequest, EwsMailResult, FolderChange, Shown};
 
-use crate::hierarchy::hierarchy_tests::{Flagged, UNSAID};
-use crate::items_tests::{ItemFlags, StartsOver};
 use crate::standin::{AUTHORIZATION, StandIn, State, block_on};
 use crate::*;
 
@@ -72,14 +70,6 @@ fn standin_in(archive: bool) -> (StandIn, String, String, Vec<String>) {
 /// Puts the folder `id` in the folder `parent`.
 fn put(s: &mut State, id: &str, parent: &str) {
     s.folders.iter_mut().filter(|f| f.id == id).for_each(|f| f.parent = parent.to_owned());
-}
-
-/// Makes a folder of the class `class` in the folder `parent`; its id.
-fn add(s: &mut State, name: &str, class: &str, parent: &str) -> String {
-    let id = s.add_folder(name);
-    put(s, &id, parent);
-    s.folders.iter_mut().filter(|f| f.id == id).for_each(|f| f.class = class.to_owned());
-    id
 }
 
 fn delete(top: &str, folders: &[&String], messages: &[String]) -> FolderChange {

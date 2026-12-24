@@ -7,7 +7,7 @@ use proptest::prelude::*;
 use crate::armour::{Kind, blocks, cleartext};
 use crate::fixtures::{ALICE_FOR_PROPS, LATER};
 use crate::message::verify;
-use crate::{KeyRing, PublicKey, keys_in_message, mime, parse_autocrypt};
+use crate::{KeyRing, PublicKey, keys_in_message};
 
 /// Bytes that look like the pieces of a signed message, shuffled and cut, so the readers go
 /// deeper than random bytes would take them.

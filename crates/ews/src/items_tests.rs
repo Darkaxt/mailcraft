@@ -5,11 +5,7 @@
 //! read as nothing said. And the flag that says a page is the last (#3141), in an answer and in a
 //! run.
 
-use std::sync::atomic::AtomicBool;
-
-use mailcraft_model::sync::{EwsMailRequest, EwsMailResult, EwsScope};
-
-use crate::standin::{AUTHORIZATION, StandIn, block_on, response};
+use crate::standin::{AUTHORIZATION, response};
 use crate::standin_mail::ok_message;
 use crate::*;
 
@@ -74,3 +70,19 @@ fn a_page_larger_than_the_model_takes_in_is_no_page() {
         (0..mailcraft_model::sync::MAX_EWS_PAGE_MESSAGES + 1).map(|n| format!("<t:Create>{}</t:Create>", bare(&format!("ID{n}")))).collect();
     assert_eq!(page(&changes, 512).unwrap_err(), Error::Unreadable);
 }
+
+/// The server `.0`, beginning each list again from its start, whatever state it is asked from.
+pub(crate) struct StartsOver<'a, E>(pub(crate) &'a E);
+
+impl<E: HttpExchange> HttpExchange for StartsOver<'_, E> {
+    async fn exchange(&self, request: &HttpRequest) -> Result<HttpResponse, TransportError> {
+        let body = String::from_utf8_lossy(request.body()).into_owned();
+        let without = match (body.find("<m:SyncState>"), body.split_once("</m:SyncState>")) {
+            (Some(at), Some((_, after))) => format!("{}{after}", &body[..at]),
+            _ => body,
+        };
+        self.0.exchange(&HttpRequest::soap(URL, &Secret::new(AUTHORIZATION), without).unwrap()).await
+    }
+}
+
+const URL: &str = "https://mail.example.org/EWS/Exchange.asmx";

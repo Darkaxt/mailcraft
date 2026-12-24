@@ -7506,8 +7506,8 @@ impl MailApp {
         account: Id,
         totals: mailcraft_engine::cmd::account::SyncTotals,
         refused: bool,
-        sent: Option<String>,
-        outgoing_sent: Option<(String, String)>,
+        sent: Option<mailcraft_model::secret::Secret>,
+        outgoing_sent: Option<(String, mailcraft_model::secret::Secret)>,
         outbox_left: bool,
         keep_access: bool,
     ) {

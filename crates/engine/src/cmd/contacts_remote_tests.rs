@@ -6,7 +6,7 @@ use mailcraft_model::contact_sync::{
     ContactChangeKind, ContactField, ContactOp, ContactOutcome, ContactResult, ContactsUpload, ContactsUploaded, FolderOwner,
 };
 use mailcraft_model::remote::{ContactsDownload, RemoteContact};
-use mailcraft_model::{Id, Labeled, PostalAddress};
+use mailcraft_model::{Id, Labeled};
 use serde_json::{Value, json};
 
 use crate::Session;
