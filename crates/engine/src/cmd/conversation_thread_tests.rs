@@ -140,6 +140,9 @@ fn a_changed_message_kept_for_the_conversations_is_let_go_of() {
     let threads = s.threads();
     s.mailbox.message_mut(ours).unwrap().read = true;
     s.mailbox_changed();
+    // (The folder counts hold the messages they were counted over until they are asked for again,
+    // as the window does at every frame.)
+    let _ = s.folder_counts();
     assert_eq!(crate::conversations::dead_links(&s.threads_cache, false), 1, "the old copy of the message read");
     assert_eq!(crate::conversations::dead_links(&s.threads_cache, true), 1);
     assert_eq!(crate::conversations::dead_links(&s.threads_cache, false), 0, "let go of");

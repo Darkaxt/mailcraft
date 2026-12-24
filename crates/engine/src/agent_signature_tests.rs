@@ -381,7 +381,10 @@ fn every_command_that_can_target_the_editor_in_front_is_classified() {
         assert!(reg.get(id).is_some() && !changes.contains(id), "{id}: {why}");
     }
     // Enough was seen for this to mean something: every listed writer showed itself.
-    for id in agent::EDITS_THE_EDITOR.iter().filter(|id| **id != "insert.picture") {
+    // (A table is never pasted into a signature, so the table commands find none in one here; they
+    // write in the editor in front all the same, and stay refused.)
+    let not_seen = ["insert.picture", "compose.setTableCell", "compose.addTableRow", "compose.addTableColumn"];
+    for id in agent::EDITS_THE_EDITOR.iter().filter(|id| !not_seen.contains(id)) {
         assert!(changes.contains(id), "{id} was seen changing the open signature");
     }
 }

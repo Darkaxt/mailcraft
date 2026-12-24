@@ -138,8 +138,9 @@ fn mail_downloaded_after_an_idle_tick_has_its_rules_turn() {
     let page = MessagePage { folder: "F-in".into(), messages: vec![listed("N1"), listed("N2")], ..Default::default() };
     graph_mail::apply_graph_mail(&mut s, GraphMailResult { account, email: ME.into(), pages: vec![page], partial: true, ..Default::default() })
         .unwrap();
-    let mail =
-        |s: &Session| s.mailbox.messages.values().filter(|m| m.subject == "Plan").map(|m| (m.flag, m.rules_waiting.is_some())).collect::<Vec<_>>();
+    // (The fork: rules that need the body wait for it by `rule_processing`.)
+    let waits = |m: &mailcraft_model::Message| m.rules_waiting.is_some() || m.rules_wait_for_content();
+    let mail = |s: &Session| s.mailbox.messages.values().filter(|m| m.subject == "Plan").map(|m| (m.flag, waits(m))).collect::<Vec<_>>();
     assert_eq!(mail(&s), vec![(FlagStatus::None, true); 2]);
     s.rules_tick();
     assert!(!s.rules_still_waiting, "not here whole");

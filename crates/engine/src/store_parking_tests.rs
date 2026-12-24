@@ -212,13 +212,17 @@ fn nothing_keeps_the_memory_of_a_message_put_away() {
     save(&path, &mb).unwrap();
     clear_cache();
     let mut s = session_without_bodies(&path);
-    let _ = s.folder_counts();
+    let counted = s.folder_counts().folder(twin);
     let held: Vec<Arc<Message>> = s.mailbox.messages.values().filter(|m| m.folder == twin).cloned().collect();
     assert_eq!(s.park_archive(), 8);
     for m in &held {
         assert_eq!(Arc::strong_count(m), 1, "only this test holds message {}", m.id);
         assert_eq!(Arc::weak_count(m), 0, "nothing points at message {}", m.id);
     }
+    // Put away or out, the folder counts the same.
+    assert_eq!(s.folder_counts().folder(twin), counted);
+    assert_eq!(s.load_archive("a test"), 8);
+    assert_eq!(s.folder_counts().folder(twin), counted);
 }
 
 /// Whether nothing `parts` names is taken to be in memory.

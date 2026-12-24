@@ -283,6 +283,8 @@ fn tasks_window() -> (MailApp, u64, Arc<Mutex<std::collections::VecDeque<crate::
     let id = a.execute("account.add", json!({"email": "me@example.org", "kind": "microsoft"})).unwrap()["id"].as_u64().unwrap();
     let own = Tokens { access: "own-access".into(), refresh: "own-refresh".into(), expires_at: mailcraft_time::now() + 3_600, ..Default::default() };
     a.tokens.insert(id, own);
+    // (The fork: To Do is off for an account until it is turned on.)
+    a.ui.todo_sync_accounts.push("me@example.org".into());
     a.services.secrets = Some(Arc::new(Refusing::default()));
     let answers: Arc<Mutex<std::collections::VecDeque<crate::task_sync::TasksResult>>> = Arc::default();
     let queued = answers.clone();

@@ -4533,6 +4533,9 @@ fn value_text(v: &Value) -> String {
 pub(crate) const EDITS_THE_EDITOR: &[&str] = &[
     "compose.type",
     "compose.replaceText",
+    "compose.setTableCell",
+    "compose.addTableRow",
+    "compose.addTableColumn",
     "compose.delete",
     "compose.undo",
     "compose.redo",

@@ -287,6 +287,7 @@ impl Session {
                 }
             }
             self.mailbox.parked = Parked::of(stay);
+            self.recount_after_parking();
             self.archive.unlink.clear();
             if let Some(path) = &self.path {
                 crate::store::relink(path, &out);
@@ -381,6 +382,7 @@ impl Session {
             }
             let gone: BTreeSet<Id> = away.iter().map(|(id, _)| *id).collect();
             self.mailbox.parked = self.mailbox.parked.with(away);
+            self.recount_after_parking();
             self.archive.back.clear();
             // The file's record lets go of them too: else each would keep the memory it took.
             self.archive.unlink.extend(gone.iter().copied());
@@ -399,6 +401,15 @@ impl Session {
             log::info!("the local archive is put away: {} messages, {} KB packed", gone.len(), self.mailbox.parked.bytes() / 1024);
             gone.len()
         }
+    }
+
+    /// The folder counts are made again after the archive came or went. (The fork: they count what
+    /// is put away too, so its messages are neither new nor gone, as carrying the counts through
+    /// what changed in memory would have them; and the messages they were counted over would keep
+    /// the memory of every one put away.)
+    #[cfg(not(target_arch = "wasm32"))]
+    fn recount_after_parking(&mut self) {
+        (self.counts_cache, self.counts_seen) = (None, None);
     }
 
     /// After an Undo or Redo put back `back` in place of `now`: what is put away is what `now`

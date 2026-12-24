@@ -113,7 +113,12 @@ fn all_inboxes_is_added_to_favorites_from_its_menu_and_opens_from_there() {
     // Its own menu takes it out.
     let favorite = harness.state().hit.rect("unifiedFavorite", 0).unwrap();
     right_click(&mut harness, favorite.center());
-    harness.get_by_label("Remove from Favorites").click();
+    // (The fork: a favorite folder's star has the same label; the menu's item is the wider one.)
+    harness
+        .query_all_by_label("Remove from Favorites")
+        .max_by(|a, b| a.rect().width().total_cmp(&b.rect().width()))
+        .expect("the menu's item")
+        .click();
     harness.run_steps(3);
     assert!(harness.state().session.mailbox.all_accounts_favorites.is_empty());
     assert!(harness.state().hit.rect("unifiedFavorite", 0).is_none());
