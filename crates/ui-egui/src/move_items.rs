@@ -108,12 +108,6 @@ impl MoveItems {
         self.tree.mark(folder);
     }
 
-    /// The folder tree, for tests.
-    #[cfg(test)]
-    pub(crate) fn tree(&mut self) -> &mut FolderTree {
-        &mut self.tree
-    }
-
     /// The command OK runs with the folder marked; `None` while none is, and while a search is
     /// still looking through the folders (the folder marked may be one it will hide).
     pub fn command(&self) -> Option<(&'static str, Value)> {

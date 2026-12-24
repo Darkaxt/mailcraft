@@ -33,7 +33,8 @@ pub(crate) fn target(app: &mut MailApp, row: &Row) {
     let real = app.session.sel.clone();
     let at = Some((row.id, row.copy));
     let whole = if row.conversation() && row.under.is_none() { vec![row.id] } else { Vec::new() };
-    app.session.sel = Selection { messages: vec![row.id], focus_row: at, anchor_row: at, whole, ..real.clone() };
+    let sel = &mut app.session.sel;
+    (sel.messages, sel.focus_row, sel.anchor_row, sel.whole) = (vec![row.id], at, at, whole);
     app.menu_target = Some(Target { id: row.id, copy: row.copy, real });
 }
 

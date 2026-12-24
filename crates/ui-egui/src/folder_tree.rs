@@ -41,7 +41,7 @@ const DEEPEST: usize = 12;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Opened {
     /// Every folder (tests, and a list that wants everything open).
-    #[cfg_attr(not(test), allow(dead_code))]
+    #[allow(dead_code)]
     All,
     /// Only those above this folder (and so it is in view), as Outlook's Move Items and Choose
     /// a Folder open on the folder in view or already chosen; every other folder is closed.
@@ -104,9 +104,6 @@ pub(crate) struct FolderTree {
     several: bool,
     /// The search box takes the keyboard at the first frame, so that typing searches at once.
     focus: bool,
-    /// Rows [`FolderTree::refresh`] went through to make the lines shown again, for tests.
-    #[cfg(test)]
-    walked: usize,
 }
 
 impl FolderTree {
@@ -179,8 +176,6 @@ impl FolderTree {
             view: (0.0, 0.0),
             several,
             focus: true,
-            #[cfg(test)]
-            walked: 0,
         }
     }
 
@@ -204,19 +199,6 @@ impl FolderTree {
         self.marked.filter(|m| self.searched() && !self.fixed.contains(m))
     }
 
-    /// The folder the keyboard is on, which may be one that can't be chosen, for tests.
-    #[cfg(test)]
-    pub(crate) fn cursor(&self) -> Option<Id> {
-        self.marked
-    }
-
-    /// Presses `key` with the search box not taking it, as in the list, for tests.
-    #[cfg(test)]
-    pub(crate) fn press(&mut self, key: Key) {
-        self.refresh();
-        self.keys(key == Key::ArrowDown, key == Key::ArrowUp, key == Key::ArrowRight, key == Key::ArrowLeft, false);
-    }
-
     /// Marks `folder`, as a click on its row does; one that isn't shown or can't be chosen isn't.
     #[cfg(test)]
     pub(crate) fn mark(&mut self, folder: Id) -> bool {
@@ -227,18 +209,6 @@ impl FolderTree {
             self.reveal = true;
         }
         can
-    }
-
-    /// Whether `folder` is one of the tree's and can be chosen, for tests.
-    #[cfg(test)]
-    pub(crate) fn offers(&self, folder: Id) -> bool {
-        !self.fixed.contains(&folder) && self.rows.iter().any(|r| r.id == folder)
-    }
-
-    /// What the search box holds, for tests.
-    #[cfg(test)]
-    pub(crate) fn query(&self) -> &str {
-        &self.query
     }
 
     /// Searches for `text`, as typing it in the search box does: the search starts afresh, and
@@ -344,10 +314,6 @@ impl FolderTree {
         self.lines.clear();
         if !self.wanted.is_empty() {
             for i in 0..self.scanned.min(self.rows.len()) {
-                #[cfg(test)]
-                {
-                    self.walked += 1;
-                }
                 if self.shown.get(i).copied().unwrap_or(false) {
                     self.push_line(i);
                 }
@@ -355,10 +321,6 @@ impl FolderTree {
         } else {
             let mut closed_at: Option<usize> = None;
             for i in 0..self.rows.len() {
-                #[cfg(test)]
-                {
-                    self.walked += 1;
-                }
                 let Some(r) = self.rows.get(i) else { break };
                 if r.heading.is_some() {
                     closed_at = None;
@@ -400,35 +362,6 @@ impl FolderTree {
         {
             self.marked = None;
         }
-    }
-
-    /// Rows [`FolderTree::refresh`] went through so far, for tests.
-    #[cfg(test)]
-    pub(crate) fn walked(&self) -> usize {
-        self.walked
-    }
-
-    /// The lines as [`FolderTree::refresh`] makes them afresh, the lines shown then put back,
-    /// for tests: what a search added frame by frame must be the same.
-    #[cfg(test)]
-    pub(crate) fn lines_afresh(&mut self) -> (Vec<(bool, usize)>, Vec<(bool, usize)>) {
-        let flat = |lines: &[Line]| {
-            lines
-                .iter()
-                .map(|l| match l {
-                    Line::Heading(h) => (true, *h),
-                    Line::Folder(i) => (false, *i),
-                })
-                .collect::<Vec<_>>()
-        };
-        self.refresh();
-        let added = flat(&self.lines);
-        let (kept, marked) = (std::mem::take(&mut self.lines), self.marked);
-        self.stale = true;
-        self.refresh();
-        let afresh = flat(&self.lines);
-        (self.lines, self.marked) = (kept, marked);
-        (added, afresh)
     }
 
     /// The search box and the tree, at most `height` high. `enter` is the frame's Enter for the
