@@ -787,13 +787,13 @@ pub(super) fn change_done(
             let server = f.server.as_mut().filter(|server| server.id == there.id)?;
             match change {
                 FolderChange::Rename { .. } => server.name = there.name.clone(),
-                _ => {
-                    server.parent = there.parent.clone();
-                    f.forget_move();
-                }
+                _ => server.parent = there.parent.clone(),
             }
             if !there.provider_name.is_empty() || matches!(change, FolderChange::Rename { .. }) {
                 server.provider_name.clone_from(&there.provider_name);
+            }
+            if matches!(change, FolderChange::Move { .. }) {
+                f.forget_move();
             }
             taken.pushed += 1;
             None

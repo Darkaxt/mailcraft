@@ -2,11 +2,6 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 use super::*;
 
-/// (Windows checks the document out with its own line endings, and the tests look for several lines.)
-fn real() -> String {
-    std::fs::read_to_string(crate::root().join(DOC)).unwrap().replace("\r\n", "\n")
-}
-
 /// A document made for the tests, in the form of the real one, whose rows' statuses change as gaps are
 /// closed: a PASS each, but for these.
 const NOT_PASS: &[(&str, &str)] =

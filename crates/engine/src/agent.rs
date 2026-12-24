@@ -1137,7 +1137,7 @@ pub fn classify(s: &Session, id: &str, params: &Value) -> Access {
         "file.new" | "file.open" if replacement_loses_changes(s) => {
             return Access::Owner(Class::Delete);
         }
-        "file.open" if crate::cmd::file::deleting_rules_in(params) => return Access::Owner(Class::Delete),
+        "file.open" if crate::cmd::file::deleting_rules_in(s, params) => return Access::Owner(Class::Delete),
         "archive.set" if params.get("years").is_some_and(Value::is_null) => return Access::Safe,
         "account.graphSwitch" if p::str(params, "answer").is_some_and(|answer| answer.trim().eq_ignore_ascii_case("later")) => {
             return Access::Safe;
@@ -3354,7 +3354,7 @@ pub fn describe(s: &Session, id: &str, params: &Value) -> String {
         fields.remove("unsaved");
     }
     let mut what = what_it_does(s, id, &bare);
-    if id == "file.open" && crate::cmd::file::deleting_rules_in(&bare) {
+    if id == "file.open" && crate::cmd::file::deleting_rules_in(s, &bare) {
         what.push_str("; activates rules that can delete mail");
     }
     if matches!(id, "file.new" | "file.open") && replacement_loses_changes(s) && !owner_writing_any(s) {

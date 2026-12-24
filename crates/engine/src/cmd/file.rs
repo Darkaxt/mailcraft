@@ -117,8 +117,8 @@ fn has_deleting_rules(mailbox: &Mailbox) -> bool {
 
 /// Read the same incoming payload as Open, without activating it or changing
 /// the current mailbox. Its enabled deleting rules need destructive consent.
-pub(crate) fn deleting_rules_in(v: &Value) -> bool {
-    read(v).is_ok_and(|(mailbox, _)| has_deleting_rules(&mailbox))
+pub(crate) fn deleting_rules_in(s: &Session, v: &Value) -> bool {
+    read(Some(s), v).is_ok_and(|(mailbox, _)| has_deleting_rules(&mailbox))
 }
 
 /// What opening a mailbox file left out, for `file.open` to say.

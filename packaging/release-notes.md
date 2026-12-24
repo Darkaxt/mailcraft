@@ -10,6 +10,7 @@
 - Pictures are downloaded over an encrypted connection; MailCraft asks before using one that isn't.
 - The senders, recent files and searches that the settings remember are encrypted in the settings file. An older version can't read them, so going back to one starts without them.
 - Upstream's new mailbox encryption is not offered here yet: the fork's search index and compressed content files would still be readable beside the mailbox.
+- Audit deferred to 2026-12-26: quota.
 - Everything from 0.18.8 stays.
 
 **MailCraft 0.18.8** — Upstream changes through 2ea8b03c2

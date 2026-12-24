@@ -2367,32 +2367,9 @@ struct Redirect {
     port: u16,
 }
 
-#[cfg(test)]
-thread_local! {
-    /// How many [`Redirect`]s this thread holds, so a test can see that a sign-in let go of its
-    /// port without knocking on it: by then the port may be somebody else's, such as another
-    /// test's server, which the knock would also disturb.
-    static REDIRECTS_HELD: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
-}
-
-/// How many [`Redirect`]s this thread holds.
-#[cfg(test)]
-fn redirects_held() -> usize {
-    REDIRECTS_HELD.with(std::cell::Cell::get)
-}
-
-#[cfg(test)]
-impl Drop for Redirect {
-    fn drop(&mut self) {
-        REDIRECTS_HELD.with(|held| held.set(held.get().saturating_sub(1)));
-    }
-}
-
 impl Redirect {
-    /// The redirect these listeners make, counted for the tests while it is held.
+    /// The redirect these listeners make.
     fn holding(listeners: Vec<TcpListener>, port: u16) -> Redirect {
-        #[cfg(test)]
-        REDIRECTS_HELD.with(|held| held.set(held.get().saturating_add(1)));
         Redirect { listeners, port }
     }
 
