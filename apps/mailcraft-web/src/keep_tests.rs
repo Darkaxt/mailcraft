@@ -27,6 +27,13 @@ impl Store for Fake {
         self.items.borrow_mut().insert(key.into(), value.into());
         Ok(())
     }
+    fn remove(&self, key: &str) -> Result<(), String> {
+        self.items.borrow_mut().remove(key);
+        Ok(())
+    }
+    fn keys(&self) -> Result<Vec<String>, String> {
+        Ok(self.items.borrow().keys().cloned().collect())
+    }
 }
 
 impl Fake {
@@ -53,6 +60,12 @@ impl Store for Locked {
     }
     fn set(&self, _: &str, _: &str) -> Result<(), String> {
         Ok(())
+    }
+    fn remove(&self, _: &str) -> Result<(), String> {
+        Err("denied".into())
+    }
+    fn keys(&self) -> Result<Vec<String>, String> {
+        Err("denied".into())
     }
 }
 

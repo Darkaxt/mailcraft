@@ -167,6 +167,7 @@ pub fn needs_whole(s: &Session, id: &str, params: &Value) -> Option<Id> {
             | "mail.saveAttachment"
             | "mail.saveAllAttachments"
             | "mail.openAttachment"
+            | "mail.openAttachmentWith"
             | "mail.viewSource"
             | "mail.sourcePage"
             | "mail.exportEml"

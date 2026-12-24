@@ -76,7 +76,10 @@ pub(crate) fn run(
     let reading = progress.clone();
     let wake = ctx.clone();
     let sample = startup.sample;
-    let arriving = launch::start(move || launch::first_mailbox(sample, mailbox, &reading, true), move || wake.request_repaint());
+    let arriving = launch::start(
+        move || launch::first_mailbox(sample, mailbox, &reading, true, crate::secrets::store().as_ref(), None),
+        move || wake.request_repaint(),
+    );
     let prefs = startup.prefs.clone();
     let initial_options = prefs.as_ref().map_or_else(|| mailcraft_ui_egui::UiState::default().options, |ui| ui.options.clone());
     let prefs_path = crate::prefs_path();

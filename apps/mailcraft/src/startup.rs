@@ -31,13 +31,15 @@ impl Startup {
     ) -> mailcraft_ui_egui::opening::Build {
         let anchors = trust_anchors();
         Box::new(move |arrival| {
-            let (mailbox, path, unavailable, unchecked, damaged) =
-                (arrival.mailbox, arrival.path, arrival.unavailable, arrival.unchecked, arrival.damaged);
+            let (mailbox, path, unavailable, again, unchecked, damaged) =
+                (arrival.mailbox, arrival.path, arrival.unavailable, arrival.again, arrival.unchecked, arrival.damaged);
             let mut session = Session::new(mailbox);
             session.zimbra = crate::zimbra_switch();
             let kept = path.is_some();
             session.path = path;
             session.index_words = true;
+            // An encrypted mailbox opened by a script finds its key where the window does.
+            session.mailbox_keys = crate::mailbox_keys().map(|keys| std::sync::Arc::new(keys) as _);
             // A draft that is to be Encrypted is kept Encrypted to the owner's own key (#30).
             session.sealer = Some(std::sync::Arc::new(crate::encrypting::DraftSealer::new()));
             // Calendar servers (#209), a preview: read unless `MAILCRAFT_DAV=0`; changes go up
@@ -61,6 +63,7 @@ impl Startup {
             services.claim_mailbox =
                 self.claimer.map(|c| Box::new(move |path: &std::path::Path| c.claim(path)) as Box<dyn Fn(&std::path::Path) -> bool>);
             let mut app = MailApp::new(session, services);
+            app.seal_settings = prefs_enabled();
             app.trust_anchors_arriving = Some(anchors);
             app.autosave = kept;
             if let Some(path) = &app.session.path {
@@ -74,13 +77,13 @@ impl Startup {
                 _ => None,
             };
             let later = later.map(|(missing, bodies)| {
-                app.check_parts_later(missing, unavailable, !damaged);
+                app.check_parts_later(missing, unavailable, again, !damaged);
                 app.take_bodies_later(bodies);
             });
             if damaged {
                 app.status(mailcraft_ui_egui::damaged_mailbox_notice());
             } else if later.is_none() && unavailable > 0 {
-                app.status(format!("{unavailable} bodies or attachments are missing from the mailbox's content folder, or damaged."));
+                app.status(mailcraft_ui_egui::opening::missing_content_notice(unavailable, again));
             }
             let after = mailcraft_engine::cmd::file::after_opening(&mut app.session);
             if after.favorites_now_graph > 0 {

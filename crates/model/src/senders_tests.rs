@@ -6,7 +6,7 @@
 use crate::{Account, AccountKind, Address, Mailbox, Message, SenderAddress};
 
 fn sender(email: &str, name: &str) -> SenderAddress {
-    SenderAddress { email: email.into(), display_name: name.into(), signature: String::new() }
+    SenderAddress { email: email.into(), display_name: name.into(), ..Default::default() }
 }
 
 /// An IMAP account (`ada@example.org`, "Ada Lovelace") with two other sender addresses.
@@ -31,13 +31,13 @@ fn the_list_round_trips_and_junk_in_a_file_is_dropped() {
     let id = mb.add_account(ada());
     let json = serde_json::to_string(&mb).unwrap();
     assert!(
-        json.contains(r#""senderAddresses":[{"email":"Support@Product.example","displayName":"Product Support"},{"email":"ada@company.example"}]"#),
+        json.contains(r#""senderAddresses":[{"email":"Support@Product.example","displayName":"Product Support","kind":"alias"},{"email":"ada@company.example","kind":"alias"}]"#),
         "{json}"
     );
     let again: Mailbox = serde_json::from_str(&json).unwrap();
     assert_eq!(again.account(id).unwrap().sender_addresses, ada().sender_addresses);
     // An entry that isn't one is left out; the rest of the account reads as it was.
-    let junk = json.replace(r#"{"email":"ada@company.example"}"#, r#"42,{"email":["x"]},{"email":"ada@company.example"}"#);
+    let junk = json.replace(r#"{"email":"ada@company.example","kind":"alias"}"#, r#"42,{"email":["x"]},{"email":"ada@company.example"}"#);
     let again: Mailbox = serde_json::from_str(&junk).unwrap();
     assert_eq!(again.account(id).unwrap().sender_addresses, ada().sender_addresses);
     // Something that isn't a list at all is none.

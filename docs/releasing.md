@@ -195,7 +195,9 @@ release so far is unsigned. There is no riscv64 Linux build, and no Flathub mani
 
 Desktop Google sign-in (#232) uses IMAP/SMTP XOAUTH2; it does not ship browser Gmail (#233).
 The [account guide](google-accounts.md) is the user-facing reference. Before advertising Google
-sign-in for general use, the maintainer should:
+sign-in for general use, the maintainer should (done for MailCraft's registration in December
+2026: verified by Google after a CASA assessment at AL1; repeat the checks for each
+re-verification and the yearly CASA revalidation):
 
 1. Supply and own the official **Desktop app** registration and its matching ID/registration
    value through the approved build configuration. Development accounts and personal test-client
@@ -205,9 +207,9 @@ sign-in for general use, the maintainer should:
    or mismatched registration must explain why Google sign-in is unavailable and retain
    app-password setup.
 2. Confirm the requested scopes (`https://mail.google.com/ openid email`), audience, support and
-   privacy information. MailCraft meets every applicable CASA requirement
-   ([`casa-requirements.md`](casa-requirements.md)) whether or not Google asks for an assessment:
-   it is the project's own minimum and the evidence for one. Complete the applicable [restricted-scope verification][google-verification]
+   privacy information. MailCraft holds itself to every applicable CASA requirement
+   ([`casa-requirements.md`](casa-requirements.md), which says which are open) whether or not
+   Google asks for an assessment: it is the project's own minimum and the evidence for one. Complete the applicable [restricted-scope verification][google-verification]
    before unrestricted public rollout; review Google's assessment requirements for the actual
    data flow rather than assuming either that a server assessment is always required or that a
    native client is exempt from all verification. Changing publishing status alone is not proof
@@ -342,6 +344,32 @@ Each release also carries `mailcraft-<version>.intoto.jsonl`: the build provenan
 (which workflow run, at which commit, made each file), as a file, so it can be checked without
 GitHub's command line (`gh attestation verify <file> -R UCSLabs/mailcraft` does the same
 online).
+## The GPG key
+
+Linux package managers check GPG signatures, not the ed25519 one above. `packaging/sign-gpg.sh`
+signs each .deb inside itself (`_gpgorigin`, as `debsigs` does) and `SHA256SUMS.txt` beside itself
+(`SHA256SUMS.txt.asc`), and checks every signature with the public key alone before it is published.
+Until there is a key it says so and the release goes on without. The dry run rehearses it on copies of
+its own files with a throwaway key (`packaging/ci/rehearse-gpg.sh <folder>`, which runs on any computer
+with `gpg` and `ar`): each signature must verify, and one by another key must not.
+
+- **Making the key (once, by the owner, offline):** an ed25519 signing key of the project's own, with
+  no passphrase and an expiry date: `gpg --quick-generate-key "MailCraft releases" ed25519 sign 2y`.
+- **Why ed25519, which a quantum computer would break:** what checks these signatures can check nothing
+  stronger yet. RFC 9980 gives OpenPGP post-quantum signatures (ML-DSA, SLH-DSA), but GnuPG, up to
+  2.5.25 (December 2026), neither makes nor checks them, and `gpg` is what people check
+  `SHA256SUMS.txt.asc` with and what `debsig-verify` runs by default. A signature is of no use to
+  somebody who records it today: the risk is a forged one later, which the key's two years bound.
+  Look again each time the key is renewed, and when a stable GnuPG checks RFC 9980 signatures: then
+  the new key is one of those (ML-DSA-87 with Ed448, or SLH-DSA-SHAKE-256s, as mailbox keys have).
+- **The public key** goes into the repository as `packaging/release-gpg.asc`
+  (`gpg --armor --export <fingerprint>`), and its fingerprint on the website.
+- **The secret** goes into the `release` environment as `MAILCRAFT_GPG_KEY`
+  (`gpg --armor --export-secret-keys <fingerprint>`), and nowhere else. The script holds it in a folder
+  of its own, removed when it ends.
+- **Checking by hand:** `gpg --import packaging/release-gpg.asc`, then
+  `gpg --verify SHA256SUMS.txt.asc SHA256SUMS.txt`.
+
 ## The Android release
 
 **Off for now (since 0.14.0):** `release.yml`'s `android` and `android-e2e` jobs run only when the
@@ -484,7 +512,8 @@ and a contributor's own toolchain is theirs to choose (`rust-version` in `Cargo.
 Every cargo command CI and the release run uses `--locked` (`cargo xtask` passes it on to the
 commands it runs, and CI starts it with `cargo run --locked --package xtask`), so the lock that is
 tested and audited is the one that is built. `audit.yml` runs cargo-deny every day, on the
-workspace and on `fuzz/`'s own lock, and Dependabot proposes crate updates weekly for both.
+workspace and on `fuzz/`'s own lock, and Dependabot alerts report known
+vulnerabilities in crates. Crate updates are made by hand.
 
 ## Reproducible builds
 
@@ -561,7 +590,8 @@ the x86 and arm64 Windows builds, the Flatpak bundles and the FreeBSD tarball ar
 Not checked yet: the x86 and arm64 Windows installers, the Flatpak and the FreeBSD tarball
 installed and run on a machine of their own; macOS on a real Mac (and it has no DMG artwork yet:
 `packaging/macos/dmg/README.md`); signing. On
-macOS, `mailto:` links are not handed to the program yet (no `CFBundleURLTypes`). On Linux a
+macOS, `mailto:` links are handed to the program (`CFBundleURLTypes`, #514), not yet tried with
+a release build. On Linux a
 sign-in remembered in the Secret Service across a restart is still to be seen on GNOME and KDE,
 and in the Flatpak (which is granted `org.freedesktop.secrets` for it).
 
@@ -569,6 +599,15 @@ and in the Flatpak (which is granted `org.freedesktop.secrets` for it).
 
 | Date | Change |
 |---|---|
+| 2026-12-23 | Dependabot opens one grouped pull request for actions and none for crates: its alerts cover crates, not actions pinned by SHA |
+| 2026-12-23 | patch: the status line names v0.19.0; an API edit of the draft names its tag, or GitHub replaces it |
+| 2026-12-22 | B11: The GPG key: signing the .deb files and `SHA256SUMS.txt` |
+| 2026-12-22 | The published files are checked by the Release artifact checks workflow; the wording on CASA no longer says every requirement is met; which files are signed |
+| 2026-12-22 | The GPG key: why it is ed25519, and when to look again |
+| 2026-12-22 | The dry run rehearses the GPG signing with a throwaway key |
+| 2026-12-19 | #984: Google desktop OAuth release readiness done for MailCraft's registration; repeat for re-verification and yearly CASA revalidation |
+| 2026-12-19 | patch: macOS declares `mailto:` (`CFBundleURLTypes`) and hands such a link to the program (#514) |
+| 2026-12-15 | minor: before every release a maintainer reads the CASA requirements against the release commit; Google readiness meets them whether or not Google asks for an assessment |
 | 2026-12-14 | patch: the status line names v0.18.0 and the Windows signature |
 | 2026-12-13 | #1525: the browser build, its manifest.json of file hashes and its archive are built twice and compared; the manifest's SHA-256 goes in the release notes; the page has no inline script or style, and the sample headers carry a Content-Security-Policy |
 | 2026-12-10 | #2606: the release gate runs under the macOS runner's Bash 3.2 (`cargo xtask workflows` checks the scripts it runs); notes edited in the earlier draft while a run uploads are kept: that draft stays and the run fails, to be re-run |

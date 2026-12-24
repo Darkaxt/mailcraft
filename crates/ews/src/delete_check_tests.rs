@@ -1,15 +1,17 @@
 // SPDX-FileCopyrightText: MailCraft contributors
 // SPDX-License-Identifier: MIT OR Apache-2.0
 //! A folder deleted for good here is deleted on the Exchange server only when the server holds
-//! nothing in it or under it that the owner wasn't shown (AU3-H7), against the strict stand-in.
-//! Every name and id is invented.
+//! nothing in it or under it that the owner wasn't shown (AU3-H7), in the mailbox and in its
+//! online archive (#3141), against the strict stand-in. Every name and id is invented.
 
 use std::future::Future;
 use std::sync::atomic::AtomicBool;
 
-use mailcraft_model::sync::{ChangeOutcome, EwsMailRequest, EwsMailResult, FolderChange, Shown};
+use mailcraft_model::sync::{ChangeOutcome, EwsMailRequest, EwsMailResult, FolderChange, GraphFolder, Shown};
 
-use crate::standin::{AUTHORIZATION, StandIn, block_on};
+use crate::hierarchy::hierarchy_tests::{Flagged, UNSAID};
+use crate::items_tests::{ItemFlags, StartsOver};
+use crate::standin::{AUTHORIZATION, StandIn, State, block_on};
 use crate::*;
 
 const URL: &str = "https://mail.example.org/EWS/Exchange.asmx";
@@ -23,8 +25,17 @@ fn request(changes: Vec<FolderChange>) -> EwsMailRequest {
 }
 
 fn run_with<E: HttpExchange>(exchange: &E, changes: Vec<FolderChange>) -> EwsMailResult {
+    run_of(exchange, &request(changes))
+}
+
+fn run_of<E: HttpExchange>(exchange: &E, request: &EwsMailRequest) -> EwsMailResult {
+    run_waiting(exchange, request, &mut |_| true)
+}
+
+/// [`run_of`], where `wait` is what a busy server's wait is.
+fn run_waiting<E: HttpExchange>(exchange: &E, request: &EwsMailRequest, wait: &mut dyn FnMut(u32) -> bool) -> EwsMailResult {
     let mut all = EwsMailResult::default();
-    block_on(sync_mail(&client(), exchange, &request(changes), &AtomicBool::new(false), &mut |_| true, &mut |piece| all.absorb(piece))).unwrap();
+    block_on(sync_mail(&client(), exchange, request, &AtomicBool::new(false), wait, &mut |piece| all.absorb(piece))).unwrap();
     all
 }
 
@@ -44,6 +55,31 @@ fn standin() -> (StandIn, String, String, Vec<String>) {
     let messages = (0..4).map(|n| s.deliver(if n < 2 { &top } else { &sub }, &format!("Plan {n}"), true)).collect();
     drop(s);
     (standin, top, sub, messages)
+}
+
+/// [`standin`], whose mailbox has an online archive too, with the folders in the Deleted Items of
+/// that when `archive`, and else in the mailbox's.
+fn standin_in(archive: bool) -> (StandIn, String, String, Vec<String>) {
+    let made = standin();
+    let mut s = made.0.state();
+    s.add_archive(true);
+    let deleted = s.folder_id(if archive { "archivedeleteditems" } else { "deleteditems" }).unwrap();
+    put(&mut s, &made.1, &deleted);
+    drop(s);
+    made
+}
+
+/// Puts the folder `id` in the folder `parent`.
+fn put(s: &mut State, id: &str, parent: &str) {
+    s.folders.iter_mut().filter(|f| f.id == id).for_each(|f| f.parent = parent.to_owned());
+}
+
+/// Makes a folder of the class `class` in the folder `parent`; its id.
+fn add(s: &mut State, name: &str, class: &str, parent: &str) -> String {
+    let id = s.add_folder(name);
+    put(s, &id, parent);
+    s.folders.iter_mut().filter(|f| f.id == id).for_each(|f| f.class = class.to_owned());
+    id
 }
 
 fn delete(top: &str, folders: &[&String], messages: &[String]) -> FolderChange {
@@ -93,23 +129,29 @@ fn a_folder_made_elsewhere_under_it_keeps_it() {
     assert!(still_there(&standin, &top));
 }
 
-/// Answers every `SyncFolderItems` with a fault: the check can't be made.
-struct Failing<'a>(&'a StandIn);
+/// Answers every request of the operation with a fault: the check can't be made.
+struct Failing<'a>(&'a StandIn, &'a str);
 
 impl HttpExchange for Failing<'_> {
     fn exchange(&self, request: &HttpRequest) -> impl Future<Output = Result<HttpResponse, TransportError>> {
         let body = String::from_utf8_lossy(request.body()).into_owned();
         let done = block_on(self.0.exchange(request)).unwrap();
-        let fail = body.contains("<m:SyncFolderItems");
+        let fail = body.contains(&format!("<m:{}", self.1));
         std::future::ready(if fail { Ok(HttpResponse::new(500, b"<oops/>".to_vec())) } else { done })
     }
 }
 
 #[test]
 fn a_check_that_fails_deletes_nothing() {
-    let (standin, top, sub, messages) = standin();
-    let result = run_with(&Failing(&standin), vec![delete(&top, &[&top, &sub], &messages)]);
-    assert!(matches!(&result.changes[0].outcome, ChangeOutcome::Refused { why } if why.contains("check")), "{:?}", result.changes);
-    assert!(standin.state().deletes.is_empty());
-    assert!(still_there(&standin, &top));
+    for archive in [false, true] {
+        for op in ["SyncFolderHierarchy", "SyncFolderItems"] {
+            let (standin, top, sub, messages) = standin_in(archive);
+            let changes = vec![delete(&top, &[&top, &sub], &messages)];
+            let result = run_of(&Failing(&standin, op), &EwsMailRequest { archive, ..request(changes) });
+            let outcome = &result.changes[0].outcome;
+            assert!(matches!(outcome, ChangeOutcome::Refused { why } if why.contains("check")), "archive {archive}, {op}: {outcome:?}");
+            assert!(standin.state().deletes.is_empty(), "archive {archive}, {op}");
+            assert!(still_there(&standin, &top), "archive {archive}, {op}");
+        }
+    }
 }

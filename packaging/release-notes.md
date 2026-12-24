@@ -1,3 +1,17 @@
+**MailCraft 0.19.0** — Upstream 0.19.0, with its security fixes
+- Security: words, HTML or files that nobody signed can no longer be shown under somebody's Verified signature. Passwords and sign-in tokens are wiped from memory once used, and Windows' libraries are loaded from the system folder alone.
+- A Folders view (the button after Tasks, or Ctrl+6): every folder, with each account's calendars, contacts and tasks under it. Move and Copy show the folders as a tree.
+- All Inboxes and the other rows of All Accounts can be added to Favorites from their right-click menu.
+- View › Highlight Unread Messages: a coloured bar at the left of unread mail instead of the dot, with the subject and time in colour too. Off unless you turn it on.
+- Type in a table's cells while writing, add rows and columns, and zoom the message being written.
+- The list can be arranged by Read, and by a second key (Then By). The calendar shows your to-dos on the days they are due, and its week can start on any day.
+- Each account can have its own time zone for its mail. Reminders are shown as cards.
+- After a message is deleted, moved or archived, the selection goes on the way you were going.
+- Pictures are downloaded over an encrypted connection; MailCraft asks before using one that isn't.
+- The senders, recent files and searches that the settings remember are encrypted in the settings file. An older version can't read them, so going back to one starts without them.
+- Upstream's new mailbox encryption is not offered here yet: the fork's search index and compressed content files would still be readable beside the mailbox.
+- Everything from 0.18.8 stays.
+
 **MailCraft 0.18.8** — Upstream changes through 2ea8b03c2
 - Copy to Folder in a message's menu, and dragging with Ctrl held copies instead of moving.
 - File › Options can show what you write (and the original under a reply) on a light page in a dark window.

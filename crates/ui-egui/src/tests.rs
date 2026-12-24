@@ -260,7 +260,7 @@ fn send_receive_signs_in_first_for_an_account_without_a_password() {
     let mut a = app();
     let (synced2, refuse2, error2) = (synced.clone(), refuse.clone(), error.clone());
     a.services.sync = Some(Box::new(move |req: SyncRequest| {
-        synced2.lock().unwrap().push((req.access_token.clone(), req.password.clone()));
+        synced2.lock().unwrap().push((req.access_token.to_string(), req.password.to_string()));
         let mut errors = if refuse2.load(Ordering::Relaxed) { vec!["The server refused the sign-in".to_string()] } else { Vec::new() };
         errors.extend(error2.lock().unwrap().take());
         let (tx, rx) = mpsc::channel();
@@ -418,7 +418,7 @@ fn the_system_remembers_passwords_and_sign_ins_only_when_wanted() {
         a.autosave = false;
         let (synced, refuse) = (synced.clone(), refuse.clone());
         a.services.sync = Some(Box::new(move |req: SyncRequest| {
-            synced.lock().unwrap().push((req.password.clone(), req.access_token.clone()));
+            synced.lock().unwrap().push((req.password.to_string(), req.access_token.to_string()));
             let errors = if refuse.load(Ordering::Relaxed) { vec!["The server refused the sign-in".to_string()] } else { Vec::new() };
             let (tx, rx) = mpsc::channel();
             tx.send(SyncResult { account: req.account.id, errors, ..Default::default() }).unwrap();
@@ -535,7 +535,7 @@ fn a_sign_in_as_somebody_else_is_never_taken_for_an_account_that_exists() {
     a.session.driver.set_auto_sync(false);
     let log = synced.clone();
     a.services.sync = Some(Box::new(move |req: SyncRequest| {
-        log.lock().unwrap().push(req.access_token.clone());
+        log.lock().unwrap().push(req.access_token.to_string());
         let (tx, rx) = mpsc::channel();
         tx.send(SyncResult { account: req.account.id, ..Default::default() }).unwrap();
         rx

@@ -74,7 +74,7 @@ fn given(app: &mut MailApp, jobs: &Jobs, owner: Id, access: &str) {
     app.directory_tick_at(PAUSE_MS);
     let mine = Tokens {
         access: access.into(),
-        refresh: format!("{access}-ref"),
+        refresh: format!("{access}-ref").into(),
         email: OWNER.into(),
         expires_at: mailcraft_time::now() + 3_600,
         ..Default::default()

@@ -11,7 +11,7 @@ use crate::lines::{ContentLine, Lines};
 use crate::text::{base64_bytes, component, multi, quoted_printable, single, split, unescape};
 
 /// Most cards read from one text.
-const MAX_CARDS: usize = 100_000;
+pub(crate) const MAX_CARDS: usize = 100_000;
 /// Most e-mail addresses, phone numbers, postal addresses or web sites kept per card.
 const MAX_ITEMS: usize = 100;
 const MAX_CATEGORIES: usize = 500;
@@ -173,6 +173,7 @@ impl Card {
                     region: part(4),
                     postal_code: part(5),
                     country: part(6),
+                    ..Default::default()
                 };
                 if !address.is_empty() {
                     self.addresses.push((line.group.clone(), address));
@@ -364,7 +365,8 @@ END:VCARD\r\n";
                     city: "Riverton".into(),
                     region: "CA".into(),
                     postal_code: "94000".into(),
-                    country: "USA".into()
+                    country: "USA".into(),
+                    ..Default::default()
                 }],
                 websites: vec!["https://example.org/~nadia".into()],
                 birthday: Some(d(1985, 4, 12)),

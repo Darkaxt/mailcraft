@@ -2327,6 +2327,8 @@ fn hostile_params_never_panic() {
         json!(-1),
         json!({"id": -1, "ids": [-1, 0, 1.5, "x", null, 18446744073709551615u64], "folder": 0, "index": 1e300, "value": {"deep": [[[]]]}}),
         json!({"id": 18446744073709551615u64, "folder": 18446744073709551615u64, "parent": "x", "account": 1e19, "calendar": -5}),
+        json!({"by": "date", "descending": 1, "then": [{"by": "categories"}, {"by": null}, 5, [], {"by": "read", "descending": "x"}]}),
+        json!({"by": "read", "then": {"by": "date"}}),
         json!({"id": 1, "name": "", "title": "", "category": "", "query": "\"\"\"", "by": "nothing", "value": "nothing", "response": "maybe"}),
         json!({"name": "\u{0}\r\n/\\..", "title": "x".repeat(100_000), "category": "\u{202e}", "to": "a@b,;;<<>>\"", "subject": "\r\nBcc: x@example.org", "body": "\u{0}"}),
         json!({"start": "9999-12-31T23:59", "end": "0001-01-01", "date": "9999-12-31", "due": "0000-00-00", "from": "9999-01-01", "to": "0001-01-01", "occurrence": "x", "minutes": 1e300, "reminder": -1}),
@@ -2428,6 +2430,8 @@ fn hostile_params_never_panic() {
             ],
             "contacts": [{"id": "c-1", "displayName": "\u{0}", "emails": [{"value": "a@b.example\r\nBcc: x@example.org"}], "birthday": {"year": 0, "month": 13, "day": 32}}, {"id": "c-1"}, {}],
         }}),
+        // Sender addresses' kinds (#1313): unknown, of the wrong type, none.
+        json!({"id": 1, "addresses": [{"email": "a@example.org", "kind": "boss"}, {"email": "b@example.org", "kind": 5}, {"email": "c@example.org", "kind": null}, {"email": "d@example.org", "kind": "sendAs", "displayName": "\u{0}"}]}),
     ];
     let mut s = session();
     // Shared mailboxes switched on, under a Microsoft account, so that their commands get past
@@ -2486,7 +2490,7 @@ fn hostile_params_never_panic() {
     // Calendar and contacts servers (#209), switched on so that their commands get past the door:
     // homes that are none, too many, or not lists; names and pins that are none; answers that make
     // no sense.
-    s.dav_enabled = true;
+    s.switch_dav(Some("1"));
     junk.push(
         json!({"id": ews, "calendarHomes": ["https://dav.example.org/cal/", "http://evil.example/", "https://u:p@x.example/", 5, null, "\u{0}"]}),
     );

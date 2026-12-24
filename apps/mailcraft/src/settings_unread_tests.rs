@@ -30,6 +30,23 @@ impl Drop for Scratch {
     }
 }
 
+/// Held by the tests that make `PREFS_LEFT_IN_PLACE` true, which it is for the whole program, and by
+/// those that save settings, which it stops: one at a time, each from a clean start.
+pub(crate) struct LeftInPlace(#[expect(dead_code, reason = "held, not read")] std::sync::MutexGuard<'static, ()>);
+
+pub(crate) fn left_in_place() -> LeftInPlace {
+    static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let guard = ONE.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    PREFS_LEFT_IN_PLACE.store(false, std::sync::atomic::Ordering::Relaxed);
+    LeftInPlace(guard)
+}
+
+impl Drop for LeftInPlace {
+    fn drop(&mut self) {
+        PREFS_LEFT_IN_PLACE.store(false, std::sync::atomic::Ordering::Relaxed);
+    }
+}
+
 fn names(dir: &Path) -> Vec<String> {
     let mut v: Vec<String> = std::fs::read_dir(dir).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
     v.sort();
@@ -98,6 +115,7 @@ fn a_file_that_doesnt_parse_is_set_aside_and_said() {
 #[test]
 fn a_file_that_cant_be_set_aside_is_left_in_place() {
     use std::os::unix::fs::PermissionsExt;
+    let _flag = left_in_place();
     let s = Scratch::new("stuck");
     let path = s.file("ui.json", "{broken");
     std::fs::set_permissions(&s.0, std::fs::Permissions::from_mode(0o555)).unwrap();

@@ -40,6 +40,15 @@ const RUN_LOOK_MS: f64 = 3_000.0;
 /// Most whole runs beside the first.
 const MOST_FULL: usize = 2;
 
+/// What became of starting a whole run beside the others.
+enum ExtraStart {
+    Started,
+    /// It would send while a run's marks are still being written: it waits for them.
+    GateShut,
+    /// It can't go now for another reason (no password at hand, no request, the host refused it).
+    Failed,
+}
+
 /// What kind of account a run beside the first is for, and where its pieces come from.
 pub(crate) enum ExtraKind {
     Ews {
@@ -199,12 +208,17 @@ impl MailApp {
         let parallel = self.session.prefs.parallel_sync;
         let exchange_run = matches!(self.sync_rx, Some(MailRun::Ews { .. })) || self.extra_runs_syncing();
         let full = self.extra_runs.iter().filter(|run| !run.push_only).count();
+        // (While a run waits for its marks to be written, the account first in line keeps its place
+        // and waits when it has a message to send, which `start_extra` would turn down. One with
+        // nothing to send has no use for the gate and goes.)
+        let gate_shut = self.send_gate.is_some() || self.session.driver.sending.gate_waits();
         let most = if parallel && !self.run_under_way() { MOST_FULL + 1 } else { MOST_FULL };
         if (exchange_run || parallel)
             && full < most
             && self.session.driver.round.inbox_queue.is_empty()
             && (!parallel || self.inbox_run.is_none())
             && let Some(&(account, quiet)) = self.session.driver.round.queue.front()
+            && !(gate_shut && mailcraft_engine::cmd::graph_send::waiting(&self.session, account) > 0)
             && self.session.mailbox.account(account).is_some_and(|a| parallel || a.kind == AccountKind::Exchange)
             && !self.calendar_job_for(account)
             && !self.ews_extra_for(account)
@@ -213,19 +227,27 @@ impl MailApp {
             && self.extra_ready(account)
             && (!quiet || self.can_sync_quietly(account))
         {
-            self.session.driver.round.queue.pop_front();
-            if !self.start_extra(account, quiet) {
-                // (The fork, audit 2026-12-16.) A run that only waits for another run's send marks
-                // goes later in this round; before, it was left out of the round altogether.
-                if self.send_gate.is_some() || self.session.driver.sending.gate_waits() {
-                    self.session.driver.round.queue.push_front((account, quiet));
-                } else {
-                    self.session.sync_progress.leave_out(account);
-                }
-            }
+            self.start_front_extra(account, quiet);
             return;
         }
         self.ews_push_lane();
+    }
+
+    /// Start the account first in line beside the others, taking it out of the line. One whose run
+    /// would send while the gate is shut (a message of its fell due after the line was looked at)
+    /// goes back to the front and waits its turn; one that can't go for another reason is left out
+    /// of the round.
+    pub(crate) fn start_front_extra(&mut self, account: Id, quiet: bool) {
+        self.session.driver.round.queue.pop_front();
+        match self.start_extra(account, quiet) {
+            ExtraStart::Started => {}
+            ExtraStart::GateShut => {
+                self.session.driver.round.queue.push_front((account, quiet));
+            }
+            ExtraStart::Failed => {
+                self.session.sync_progress.leave_out(account);
+            }
+        }
     }
 
     /// A run beside the first whose account has more waiting to go than when it began is called
@@ -277,14 +299,23 @@ impl MailApp {
         }
     }
 
-    /// Start a whole run of `account` beside the others, by its kind; false when it can't go now.
-    fn start_extra(&mut self, account: Id, quiet: bool) -> bool {
-        match self.session.mailbox.account(account).map(|a| a.kind) {
-            Some(AccountKind::Exchange) => self.start_ews_extra(account, quiet),
+    /// Start a whole run of `account` beside the others, by its kind, or say why it can't go now.
+    fn start_extra(&mut self, account: Id, quiet: bool) -> ExtraStart {
+        let started = match self.session.mailbox.account(account).map(|a| a.kind) {
+            Some(AccountKind::Exchange) => return self.start_ews_extra(account, quiet),
             Some(AccountKind::Jmap) => self.start_jmap_extra(account, quiet),
             Some(AccountKind::Imap) => self.start_imap_extra(account, quiet),
             Some(AccountKind::Microsoft) => self.start_graph_extra(account, quiet),
             _ => false,
+        };
+        // (The fork, audit 2026-12-16.) One that only waits for another run's send marks goes
+        // later in this round; it isn't left out of it.
+        if started {
+            ExtraStart::Started
+        } else if self.send_gate.is_some() || self.session.driver.sending.gate_waits() {
+            ExtraStart::GateShut
+        } else {
+            ExtraStart::Failed
         }
     }
 
@@ -299,7 +330,7 @@ impl MailApp {
     /// (kept this session, or with the operating system): without, the owner signs in at its turn.
     fn graph_refresh_at_hand(&self, account: Id) -> Option<String> {
         let kept = self.tokens.get(&account).or(self.graph_tokens.get(&account)).map(|t| t.refresh.clone());
-        let refresh = mailcraft_engine::sync_driver::refresh_token(kept.as_deref(), self.remembered("refresh", account));
+        let refresh = mailcraft_engine::sync_driver::refresh_token(kept.as_deref(), self.remembered("refresh", account).map(|r| r.to_string()));
         (!refresh.is_empty()).then_some(refresh)
     }
 
@@ -355,7 +386,7 @@ impl MailApp {
         let cancel = Arc::new(AtomicBool::new(false));
         let baseline = self.waiting_to_go(account);
         let Some(pieces) = self.services.sync_beside.as_ref().map(|run| run(request, cancel.clone())) else { return false };
-        let sent = Some(password).filter(|password| !password.is_empty());
+        let sent = Some(password.to_string()).filter(|password| !password.is_empty());
         self.push_extra(account, ExtraKind::Imap { pieces }, cancel, sent, false, quiet, baseline);
         log::info!("imap run: this account's Send/Receive goes beside the one under way");
         true
@@ -378,24 +409,24 @@ impl MailApp {
         let baseline = self.waiting_to_go(account);
         // (The fork: as a first run does, #1524.)
         self.remote_pictures.run_started(account, &secret);
-        let Ok(pieces) = self.hand_jmap(account, JmapJob { request, secret, cancel: cancel.clone() }) else { return false };
+        let Ok(pieces) = self.hand_jmap(account, JmapJob { request, secret: secret.into(), cancel: cancel.clone() }) else { return false };
         self.push_extra(account, ExtraKind::Jmap { pieces }, cancel, None, false, quiet, baseline);
         log::info!("jmap run: this account's Send/Receive goes beside the one under way");
         self.session.sync_progress.phase(account, SyncPhase::Folders);
         true
     }
 
-    /// Start a whole run of `account` beside the others; false when it can't go now.
-    fn start_ews_extra(&mut self, account: Id, quiet: bool) -> bool {
-        let Some(secret) = self.ews_secret(account) else { return false };
+    /// Start a whole run of `account` beside the others, or say why it can't go now.
+    fn start_ews_extra(&mut self, account: Id, quiet: bool) -> ExtraStart {
+        let Some(secret) = self.ews_secret(account) else { return ExtraStart::Failed };
         if let Some(first) = self.session.send_hold_unanswered(account) {
             self.status(first);
         }
         let params = json!({"account": account, "background": quiet, "inboxPass": false});
-        let Ok(request) = self.session.run("sync.ewsRequest", &params) else { return false };
-        let Ok(mut request) = serde_json::from_value::<EwsMailRequest>(request) else { return false };
+        let Ok(request) = self.session.run("sync.ewsRequest", &params) else { return ExtraStart::Failed };
+        let Ok(mut request) = serde_json::from_value::<EwsMailRequest>(request) else { return ExtraStart::Failed };
         if !request.sends.is_empty() && (self.send_gate.is_some() || self.session.driver.sending.gate_waits()) {
-            return false;
+            return ExtraStart::GateShut;
         }
         if self.unconfirmed {
             request.trusted.clear();
@@ -404,19 +435,19 @@ impl MailApp {
         self.ews_calendar_stop_for(account);
         let baseline = self.waiting_to_go(account);
         if !self.hand_extra(account, request, secret, false, quiet, baseline) {
-            return false;
+            return ExtraStart::Failed;
         }
         log::info!("ews run: this account's Send/Receive goes beside the one under way");
         // (Send/Receive Progress: under way from now, the server's folders first.)
         self.session.sync_progress.phase(account, SyncPhase::Folders);
-        true
+        ExtraStart::Started
     }
 
     /// Hand the run to the host and keep it as one beside the first.
     fn hand_extra(&mut self, account: Id, request: EwsMailRequest, secret: String, push_only: bool, quiet: bool, baseline: usize) -> bool {
         let cancel = Arc::new(AtomicBool::new(false));
         let sent = Some(secret.clone());
-        let job = EwsJob { request, secret, cancel: cancel.clone(), on_screen: self.ews_on_screen.clone() };
+        let job = EwsJob { request, secret: secret.into(), cancel: cancel.clone(), on_screen: self.ews_on_screen.clone() };
         let Ok(pieces) = self.hand_ews(account, job) else { return false };
         self.push_extra(account, ExtraKind::Ews { pieces }, cancel, sent, push_only, quiet, baseline);
         true
@@ -699,7 +730,13 @@ impl MailApp {
             saw = self.folder_look_saw(account, &piece);
         }
         let stretch = piece.directory.as_deref().and_then(crate::ews_calendar::read_stretch);
-        match apply_ews_mail(&mut self.session, piece) {
+        // (What the server took lowers its line at once, as the first run's does: a change the
+        // owner makes before the next look still counts, [`MailApp::call_off_extra_for_changes`].)
+        let (applied, took) = self.take_counted(account, piece, apply_ews_mail);
+        if let Some(run) = self.extra_runs.get_mut(at) {
+            run.baseline = run.baseline.saturating_sub(took);
+        }
+        match applied {
             Ok(said) => {
                 self.folder_look_taken(saw);
                 // (The days of the calendar it read count as read, as for the first run's, #2418.)

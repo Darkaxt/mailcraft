@@ -52,6 +52,7 @@ fn sample_contacts() -> Vec<Contact> {
                 region: "CA".into(),
                 postal_code: "94000".into(),
                 country: "USA".into(),
+                ..Default::default()
             },
             PostalAddress { label: "home".into(), street: "7; Rue de l'Étang".into(), city: "Saint-Rémy".into(), ..Default::default() },
             PostalAddress { label: "Cabin".into(), country: "Norway".into(), ..Default::default() },

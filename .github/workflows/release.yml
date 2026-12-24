@@ -199,7 +199,7 @@ jobs:
       - name: Checksums
         working-directory: artifacts
         run: |
-          rm -f SHA256SUMS.txt SHA256SUMS.txt.sig
+          rm -f SHA256SUMS.txt SHA256SUMS.txt.sig SHA256SUMS.txt.asc
           sha256sum -- * | tee SHA256SUMS.txt
       - name: Sign the checksums (no key here)
         run: packaging/sign-sums.sh artifacts
@@ -309,7 +309,7 @@ jobs:
       - name: Checksums
         working-directory: artifacts
         run: |
-          rm -f SHA256SUMS.txt SHA256SUMS.txt.sig
+          rm -f SHA256SUMS.txt SHA256SUMS.txt.sig SHA256SUMS.txt.asc
           sha256sum -- * | tee SHA256SUMS.txt
       # MailCraft's own release signature over the checksums (SHA256SUMS.txt.sig): what a copy of
       # MailCraft checks before it installs an update. Made by the runner's OpenSSL 3, checked

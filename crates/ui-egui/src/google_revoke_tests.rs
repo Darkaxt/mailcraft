@@ -73,7 +73,7 @@ fn add(app: &mut MailApp, email: &str, google: bool) -> Id {
 fn tokens(email: &str, refresh: &str) -> Tokens {
     Tokens {
         email: email.into(),
-        access: format!("{refresh}-access"),
+        access: format!("{refresh}-access").into(),
         refresh: refresh.into(),
         expires_at: mailcraft_time::now() + 3600,
         ..Default::default()

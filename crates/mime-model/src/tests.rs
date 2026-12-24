@@ -60,6 +60,7 @@ fn expected(m: &Message, opts: &WriteOptions) -> Message {
         header_block: mailcraft_model::headers::split(m.all_headers()).1,
         hops_kept: true,
         results_ends_kept: true,
+        results_asides_kept: true,
         ..Message::default()
     }
 }
@@ -279,6 +280,7 @@ fn message() -> impl Strategy<Value = Message> {
             sent_clear: false,
             hops_kept: false,
             results_ends_kept: false,
+            results_asides_kept: false,
             id: 7,
             account: 3,
             folder: 5,

@@ -60,7 +60,10 @@ fn the_list_is_kept_checked_and_answered() {
     let (mut s, id) = session();
     let shown = s.run("account.senderAddresses", &json!({"id": id})).unwrap();
     assert_eq!(shown["takes"], true);
-    assert_eq!(shown["addresses"], json!([{"email": PRODUCT}, {"email": SUPPORT, "displayName": "Product Support"}]));
+    assert_eq!(
+        shown["addresses"],
+        json!([{"email": PRODUCT, "kind": "alias"}, {"email": SUPPORT, "displayName": "Product Support", "kind": "alias"}])
+    );
     // An address that isn't one is refused, and nothing changes.
     for bad in
         [json!([{"email": "nobody"}]), json!([{"email": "a@b.example\r\nBcc: x@evil.example"}]), json!([{"email": 5}]), json!(["x"]), json!("x")]

@@ -453,6 +453,7 @@ fn parse_found(mut w: Walk, top: String, count_only: bool, progress: &Progress) 
             m.results_ends_kept = false;
             // (The fork: nor did one of the owner\'s accounts vouch for it as MailCraft filed it.)
             m.filing_source_vouched = false;
+            m.results_asides_kept = false;
             if !count_only {
                 messages.push(m);
             }

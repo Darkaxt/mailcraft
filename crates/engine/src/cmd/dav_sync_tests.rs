@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: MailCraft contributors
 // SPDX-License-Identifier: MIT OR Apache-2.0
 //! Calendars down from a calendar server (#209 D5): what is asked, what is taken in, and what is
-//! never believed.
+//! never believed. And new events up to it (D6, at the end).
 
 use mailcraft_model::{DavChange, DavDownload, DavListing, DavRead, DavReadState, Id, Rights};
 use serde_json::{Value, json};
@@ -12,7 +12,7 @@ pub(super) const COLLECTION: &str = "https://dav.example.org/cal/ada/work/";
 
 fn session() -> (Session, Id) {
     let mut s = Session::empty();
-    s.dav_enabled = true;
+    s.switch_dav(Some("1"));
     s.clock.offset = Some(0);
     let id = s
         .run("account.add", &json!({"email": "ada@example.org", "incoming": {"host": "imap.example.org"}, "outgoing": {"host": "smtp.example.org"}}))
@@ -83,7 +83,7 @@ fn titles(s: &Session) -> Vec<String> {
 #[test]
 fn it_asks_what_the_settings_name_and_the_calendars_it_knows() {
     let mut s = Session::empty();
-    s.dav_enabled = true;
+    s.switch_dav(Some("1"));
     assert!(s.run("sync.davRequest", &json!({})).is_err(), "no account has a server");
     let (mut s, id) = session();
     let ask = s.run("sync.davRequest", &json!({})).unwrap();

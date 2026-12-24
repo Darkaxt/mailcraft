@@ -404,7 +404,7 @@ pub fn set_popups(app: &mut MailApp, on: bool) {
     }
 }
 
-fn viewport() -> egui::ViewportId {
+pub(crate) fn viewport() -> egui::ViewportId {
     egui::ViewportId::from_hash_of("mailcraft_reminders")
 }
 

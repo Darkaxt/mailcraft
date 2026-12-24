@@ -50,7 +50,7 @@ fn window() -> (MailApp, Id, Jobs, SignIns) {
     let log = jobs.clone();
     app.services.graph_directory = Some(Box::new(move |job: DirectoryJob| {
         let (tx, rx) = mpsc::channel();
-        log.lock().unwrap().push((job.query.text.clone(), job.query.ticket, job.access.clone(), job.cancel.clone(), tx));
+        log.lock().unwrap().push((job.query.text.clone(), job.query.ticket, job.access.to_string(), job.cancel.clone(), tx));
         rx
     }));
     let asked = sign_ins.clone();

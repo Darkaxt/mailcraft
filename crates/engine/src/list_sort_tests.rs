@@ -29,6 +29,7 @@ fn reference(mb: &Mailbox, shown: &mut [&Message], sort: SortBy, desc: bool) {
             SortBy::Categories => when(b).cmp(&when(a)),
             SortBy::Attachments => sorts_with_files(a).cmp(&sorts_with_files(b)).then(when(a).cmp(&when(b))),
             SortBy::Flag => flag(a).cmp(&flag(b)).then(when(a).cmp(&when(b))),
+            SortBy::Read => (!a.read).cmp(&!b.read).then(when(a).cmp(&when(b))),
         };
         let key = if desc && sort != SortBy::Categories { key.reverse() } else { key };
         b.pinned.cmp(&a.pinned).then(key).then(b.id.cmp(&a.id))

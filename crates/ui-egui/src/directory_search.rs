@@ -90,9 +90,9 @@ pub struct DirectoryJob {
     pub oauth: mailcraft_model::OAuth,
     /// Its refresh token: the job gets a token for the directory with it when `access` is empty
     /// or refused.
-    pub refresh: String,
+    pub refresh: mailcraft_model::secret::Secret,
     /// A token for the directory of this session that is still good, else empty.
-    pub access: String,
+    pub access: mailcraft_model::secret::Secret,
     /// What to search for, as `sync.directoryRequest` gave it, and the ticket of the search.
     pub query: DirectoryQuery,
     /// Set when the dialog went: nothing more is sent.
@@ -336,10 +336,10 @@ impl MailApp {
 
     /// The token for the directory held for `account`, still good at `now` (seconds) and had for
     /// the sign-in it has now in the mailbox open now; else empty.
-    fn held_access(&self, account: Id, now: i64) -> String {
+    fn held_access(&self, account: Id, now: i64) -> mailcraft_model::secret::Secret {
         let holds = self.directory_search.access_stamps.get(&account).is_some_and(|stamp| self.stamp_holds(account, stamp));
         if !holds {
-            return String::new();
+            return Default::default();
         }
         self.directory_search.access.get(&account).filter(|t| t.fresh(now)).map(|t| t.access.clone()).unwrap_or_default()
     }

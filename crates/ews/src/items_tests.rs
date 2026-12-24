@@ -2,18 +2,32 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 //! The reader of `SyncFolderItems`' answer, over answers made by hand: which changes make a page
 //! and which make it no page (#252, E6). A page is whole or it is an error; what an item lacks is
-//! read as nothing said.
+//! read as nothing said. And the flag that says a page is the last (#3141), in an answer and in a
+//! run.
 
-use crate::standin::response;
+use std::sync::atomic::AtomicBool;
+
+use mailcraft_model::sync::{EwsMailRequest, EwsMailResult, EwsScope};
+
+use crate::standin::{AUTHORIZATION, StandIn, block_on, response};
 use crate::standin_mail::ok_message;
 use crate::*;
 
 fn page(changes: &str, max: u32) -> Result<ItemsPage, Error> {
-    let inner =
-        format!("<m:SyncState>S-NEW</m:SyncState><m:IncludesLastItemInRange>true</m:IncludesLastItemInRange><m:Changes>{changes}</m:Changes>");
+    page_with(Some("true"), changes, max)
+}
+
+/// An answer whose `IncludesLastItemInRange` says `flag` (`None`: it has no such element).
+fn page_with(flag: Option<&str>, changes: &str, max: u32) -> Result<ItemsPage, Error> {
+    let flag = flag.map(last_item).unwrap_or_default();
+    let inner = format!("<m:SyncState>S-NEW</m:SyncState>{flag}<m:Changes>{changes}</m:Changes>");
     let body = response("SyncFolderItems", &ok_message("SyncFolderItems", &inner));
     let reply = Reply::parse(body.as_bytes()).unwrap();
     SyncFolderItems::new("FOLDER", "S-OLD", max, Shape::Full).answer(&reply)
+}
+
+fn last_item(flag: &str) -> String {
+    format!("<m:IncludesLastItemInRange>{flag}</m:IncludesLastItemInRange>")
 }
 
 fn bare(id: &str) -> String {

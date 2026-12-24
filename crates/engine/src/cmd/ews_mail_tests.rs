@@ -429,16 +429,23 @@ fn a_read_afresh_past_a_folder_whose_place_could_not_be_told_removes_nothing() {
 
 // ---- the online archive (#1818) ----
 
-fn probed(account: Id, seen: ArchiveSeen) -> EwsMailResult {
-    EwsMailResult { archive: Some(seen), partial: false, ..piece(account) }
+/// The end of a run that asked about the archive, started as things stand now.
+fn probed(s: &Session, account: Id, seen: ArchiveSeen) -> EwsMailResult {
+    let archive_asked = ews_mail_request(s, account, true).unwrap().archive_asked;
+    EwsMailResult { archive: Some(seen), archive_asked, partial: false, ..piece(account) }
+}
+
+fn probe(s: &mut Session, account: Id, seen: ArchiveSeen) -> CmdResult {
+    let answer = probed(s, account, seen);
+    apply_ews_mail(s, answer)
 }
 
 #[test]
 fn an_archive_the_server_says_is_there_is_added_once_and_read_with_the_owners_server() {
     let (mut s, account) = session();
-    apply_ews_mail(&mut s, probed(account, ArchiveSeen::Present)).unwrap();
+    probe(&mut s, account, ArchiveSeen::Present).unwrap();
     let archive = s.mailbox.archive_of(account).map(|a| a.id).expect("added");
-    apply_ews_mail(&mut s, probed(account, ArchiveSeen::Present)).unwrap();
+    probe(&mut s, account, ArchiveSeen::Present).unwrap();
     assert_eq!(s.mailbox.accounts.iter().filter(|a| a.is_archive()).count(), 1);
     let request = ews_mail_request(&s, archive, false).unwrap();
     assert!(request.archive && !request.probe_archive, "an archive has no archive to ask about");
@@ -456,7 +463,7 @@ fn an_archive_the_server_says_is_there_is_added_once_and_read_with_the_owners_se
 #[test]
 fn an_archive_the_server_no_longer_has_goes_saying_what_is_lost() {
     let (mut s, account) = session();
-    apply_ews_mail(&mut s, probed(account, ArchiveSeen::Present)).unwrap();
+    probe(&mut s, account, ArchiveSeen::Present).unwrap();
     let archive = s.mailbox.archive_of(account).unwrap().id;
     let deltas = EwsFolderDeltas { changed: vec![folder("A1", "", "2019", FolderKind::Custom)], afresh: true, ..Default::default() };
     apply_ews_mail(&mut s, EwsMailResult { folders: Some(deltas), hierarchy: "AH-1".into(), ..piece(archive) }).unwrap();
@@ -470,7 +477,7 @@ fn an_archive_the_server_no_longer_has_goes_saying_what_is_lost() {
     assert!(s.mailbox.archive_of(account).is_none(), "it goes");
     assert!(said["errors"].to_string().contains("no longer has the online archive"), "{said}");
     // An archive with nothing waiting goes without a word.
-    apply_ews_mail(&mut s, probed(account, ArchiveSeen::Present)).unwrap();
+    probe(&mut s, account, ArchiveSeen::Present).unwrap();
     gone(&mut s);
     let said = gone(&mut s);
     assert!(s.mailbox.archive_of(account).is_none());
@@ -483,7 +490,7 @@ fn an_archive_the_server_no_longer_has_goes_saying_what_is_lost() {
 #[test]
 fn mail_deleted_from_an_archive_folder_goes_after_a_clean_partial_run() {
     let (mut s, account) = session();
-    apply_ews_mail(&mut s, probed(account, ArchiveSeen::Present)).unwrap();
+    probe(&mut s, account, ArchiveSeen::Present).unwrap();
     let archive = s.mailbox.archive_of(account).unwrap().id;
     let deltas = EwsFolderDeltas {
         changed: vec![folder("A1", "", "2019", FolderKind::Custom), folder("A2", "", "2020", FolderKind::Custom)],

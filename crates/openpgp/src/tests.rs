@@ -23,7 +23,7 @@ fn no(_: &Fingerprint, _: &str) -> bool {
 
 /// The outcome alone, for the tests that don't look at what is covered.
 fn verify(message: &[u8], from: &str, keys: &KeyRing, now: u64, verified: impl Fn(&Fingerprint, &str) -> bool) -> Option<Outcome> {
-    crate::verify(message, from, keys, now, verified).map(|c| c.outcome)
+    crate::message::verify(message, from, keys, now, verified).map(|c| c.outcome)
 }
 
 #[test]
@@ -228,7 +228,8 @@ fn dsa_and_version_3_signatures_are_refused() {
 fn the_unhashed_area_never_decides_who_is_blamed() {
     use pgp::packet::{Subpacket, SubpacketData};
     use pgp::types::{KeyDetails, Password};
-    let mallory = secret("Mallory <mallory@example.org>", Make { seed: 6, ..Make::default() });
+    // Mallory's key is older than Alice's (2026-01-01), which is made below.
+    let mallory = secret("Mallory <mallory@example.org>", Make { seed: 6, created: Some(1_767_225_600), ..Make::default() });
     let bob = secret("Bob <bob@example.org>", Make { seed: 2, ..Make::default() });
     let keys = ring(&[&bob]);
     let t = made(&mallory);
@@ -244,7 +245,7 @@ fn the_unhashed_area_never_decides_who_is_blamed() {
 
     // An issuer only in the unhashed area finds a key, which counts because it fits.
     let alice = secret(ALICE, Make::default());
-    let mut config = config(&alice.primary_key, pgp::packet::SignatureType::Binary, t, vec![]);
+    let mut config = config(&alice.primary_key, pgp::packet::SignatureType::Binary, made(&alice), vec![]);
     config.hashed_subpackets.retain(|p| matches!(p.data, SubpacketData::SignatureCreationTime(_)));
     config.unhashed_subpackets = vec![Subpacket::regular(SubpacketData::IssuerFingerprint(alice.primary_key.fingerprint())).unwrap()];
     let sig = config.sign(&alice.primary_key, &Password::empty(), SIGNED_PART.as_bytes()).unwrap();

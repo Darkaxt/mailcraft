@@ -175,8 +175,12 @@ fn kept_cap(len: u64) -> u64 {
 /// compressed form: only its time is renewed. Content that compresses well is written compressed
 /// ([`pack`]), as a save writes it.
 fn write_blob(dir: &Path, r: &Ref, bytes: &[u8]) -> std::io::Result<()> {
+    // (A one-file mailbox is a plain one, and so is its folder.)
+    if super::seal::of_dir(dir)?.is_some() {
+        return Err(std::io::Error::other("an encrypted mailbox's folder is in its place"));
+    }
     let (_, file) = blob_path(dir, &r.hash).ok_or_else(|| std::io::Error::other("no name"))?;
-    if renew(&file, r) {
+    if renew(dir, &file, r) {
         return Ok(());
     }
     let packed_bytes = (fs::symlink_metadata(&file).is_err() && packs(dir)).then(|| pack(bytes)).flatten();
@@ -200,7 +204,7 @@ fn write_blob(dir: &Path, r: &Ref, bytes: &[u8]) -> std::io::Result<()> {
     match written {
         Ok(()) => Ok(()),
         // Somebody else saving the same content at the same moment is no failure.
-        Err(_) if kept_at(&file, r) => {
+        Err(_) if kept_at(dir, &file, r) => {
             let _ = fs::remove_file(&tmp);
             Ok(())
         }
@@ -574,6 +578,7 @@ pub(super) fn open(st: &mut State, file: &Path, len: u64, progress: &OpenProgres
         mailbox,
         split: true,
         unavailable: 0,
+        again: 0,
         loaded: 0,
         deferred: filled.deferred,
         unfinished: 0,

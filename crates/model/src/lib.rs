@@ -69,6 +69,7 @@ mod rule_lifecycle;
 mod rule_text;
 pub mod search;
 mod search_folder;
+pub mod secret;
 pub mod send_warnings;
 pub mod sender_warnings;
 pub mod senders;
@@ -107,8 +108,8 @@ pub use calendar::{
 };
 pub use contact::{Contact, ContactKey, KeyKind, Labeled, PostalAddress};
 pub use dav_down::{
-    DavAsk, DavAskCollection, DavCalendar, DavChange, DavDownload, DavKnown, DavListing, DavProblem, DavRead, DavReadState, DavWrite, DavWriteKind,
-    DavWriteResult, DavWritten,
+    DavAsk, DavAskCollection, DavCalendar, DavChange, DavCreate, DavCreated, DavDelete, DavDeleted, DavDownload, DavGone, DavKnown, DavListing,
+    DavProblem, DavPut, DavPutOver, DavRead, DavReadState, DavUpdate, DavUpdated, DavWrite, DavWriteKind, DavWriteResult, DavWritten,
 };
 pub use dav_find::{DavFindFailure, DavFindQuestion, DavFound};
 pub use dav_server::{DavCollectionState, DavServer, origin_of};
@@ -149,7 +150,7 @@ pub use rule::{
 };
 pub use rule_text::{RuleField, RuleText};
 pub use search_folder::{MAX_SEARCH_FOLDERS, SearchFolder, SearchScope};
-pub use senders::{MAX_SENDER_ADDRESSES, SenderAddress, SenderProblem, clean_sender_addresses};
+pub use senders::{MAX_SENDER_ADDRESSES, SenderAddress, SenderKind, SenderProblem, clean_sender_addresses};
 pub mod rule_conflicts;
 pub use signature::Signature;
 pub use task::{LocalTasks, MAX_TASK_GONE, SharedTaskList, SharedTaskLists, Task, TaskFields, TaskGone, TaskPatch};

@@ -56,12 +56,12 @@ fn a_folder_moved_stays_where_it_was_put() {
     assert_eq!(mb.reorder_folder(projects, None), Ok(false), "last already");
     assert_eq!(mb.reorder_folder(b, Some(a)), Ok(true));
     assert_eq!(listed(&mb, account, Some(projects)), ["B", "A"]);
-    // A new folder comes after those placed.
+    // A new folder goes among those placed by its name (#1960).
     mb.add_folder(account, Some(projects), "0 first by name").unwrap();
-    assert_eq!(listed(&mb, account, Some(projects)), ["B", "A", "0 first by name"]);
+    assert_eq!(listed(&mb, account, Some(projects)), ["0 first by name", "B", "A"]);
     let read: Mailbox = serde_json::from_str(&serde_json::to_string(&mb).unwrap()).unwrap();
-    assert_eq!(listed(&read, account, Some(projects)), ["B", "A", "0 first by name"]);
-    // Moved under another parent, it goes last there.
+    assert_eq!(listed(&read, account, Some(projects)), ["0 first by name", "B", "A"]);
+    // Moved under another parent, it loses its old place and goes there by its name too.
     mb.move_folder(clients, Some(projects)).unwrap();
-    assert_eq!(listed(&mb, account, Some(projects)), ["B", "A", "0 first by name", "Clients"]);
+    assert_eq!(listed(&mb, account, Some(projects)), ["0 first by name", "B", "A", "Clients"]);
 }
