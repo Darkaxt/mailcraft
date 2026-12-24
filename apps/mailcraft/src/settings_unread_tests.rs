@@ -32,8 +32,10 @@ impl Drop for Scratch {
 
 /// Held by the tests that make `PREFS_LEFT_IN_PLACE` true, which it is for the whole program, and by
 /// those that save settings, which it stops: one at a time, each from a clean start.
+#[cfg(unix)]
 pub(crate) struct LeftInPlace(#[expect(dead_code, reason = "held, not read")] std::sync::MutexGuard<'static, ()>);
 
+#[cfg(unix)]
 pub(crate) fn left_in_place() -> LeftInPlace {
     static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
     let guard = ONE.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -41,6 +43,7 @@ pub(crate) fn left_in_place() -> LeftInPlace {
     LeftInPlace(guard)
 }
 
+#[cfg(unix)]
 impl Drop for LeftInPlace {
     fn drop(&mut self) {
         PREFS_LEFT_IN_PLACE.store(false, std::sync::atomic::Ordering::Relaxed);

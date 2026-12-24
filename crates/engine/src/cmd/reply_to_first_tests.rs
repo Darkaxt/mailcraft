@@ -15,6 +15,7 @@ use crate::Session;
 
 const OWNER: &str = "owner@example.org";
 const SHARED: &str = "support@example.org";
+const OFFICE: &str = "office@example.org";
 
 /// A session with a Microsoft account and a shared mailbox opened under it; the account's id.
 fn session() -> (Session, Id) {

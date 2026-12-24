@@ -144,10 +144,6 @@ mod writer {
 
 pub use writer::{busy, settle};
 
-/// Queues `job` on the documents' thread, for a test that needs it held.
-#[cfg(test)]
-pub(crate) use writer::run as queue;
-
 /// A folder of documents: an account's, or its cards'.
 #[derive(Clone, Debug)]
 pub(crate) struct Folder {

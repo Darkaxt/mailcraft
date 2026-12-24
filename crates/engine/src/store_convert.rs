@@ -2069,11 +2069,6 @@ pub fn unfinished(path: &Path) -> bool {
     fs::symlink_metadata(beside(&resolve(path), CONVERTING)).is_ok()
 }
 
-#[cfg(test)]
-pub(super) fn is_marker_broken(path: &Path) -> bool {
-    Marker::read(&resolve(path)).is_some_and(|marker| marker.broken)
-}
-
 /// Whether that doesn't fit the mailbox file there is now, so that it is only moved aside.
 pub fn left_alone(path: &Path) -> bool {
     let file = &resolve(path);

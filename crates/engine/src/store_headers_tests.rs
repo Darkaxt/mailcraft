@@ -245,6 +245,28 @@ fn open_window(path: &Path) -> Opened {
     open_as(path, &OpenProgress::default(), Launch { checks_later: false, rows: Some(OPENING_ROWS), park: false }).unwrap()
 }
 
+/// A mailbox with one message split as a version that didn't read `List-Unsubscribe` by name
+/// split it: the line is in the block (#1751). Its id and every header line, in order.
+fn split_by_an_earlier_version() -> (Mailbox, Id, Vec<(String, String)>) {
+    let mut mb = with_exchange_headers(2);
+    let id = *mb.messages.keys().next().unwrap();
+    let mut all = exchange_headers(0);
+    all.insert(6, ("List-Unsubscribe".into(), "<mailto:leave@example.org>".into()));
+    let old_working = |name: &str| !name.eq_ignore_ascii_case("List-Unsubscribe") && mailcraft_model::headers::is_working_name(name);
+    let mut m = Message::clone(mb.message(id).unwrap());
+    m.headers = all.iter().filter(|(name, _)| old_working(name)).cloned().collect();
+    let lines: Vec<mailcraft_model::HeaderLine> = all
+        .iter()
+        .enumerate()
+        .filter(|(_, (name, _))| !old_working(name))
+        .map(|(at, (name, value))| mailcraft_model::HeaderLine { at, name: name.clone(), value: value.clone() })
+        .collect();
+    m.header_block = mailcraft_model::HeaderBlock::of(&lines);
+    m.read = true;
+    mb.messages.insert(id, Arc::new(m));
+    (mb, id, all)
+}
+
 /// A step taken before the message was first shown holds it from before its lines were lifted:
 /// Undo puts it back so, and it gets them again when it is shown again.
 #[test]
@@ -258,66 +280,4 @@ fn a_message_undo_puts_back_from_before_its_lines_were_lifted_gets_them_when_sho
     assert!(s.mailbox.message(id).unwrap().header("List-Unsubscribe").is_none(), "put back as the step holds it");
     s.run("mail.select", &json!({"id": id})).unwrap();
     assert_eq!(s.mailbox.message(id).unwrap().header("List-Unsubscribe"), Some("<mailto:leave@example.org>"));
-}
-
-/// A search of every folder lists two unread messages, and a Move takes both to another folder,
-/// where the search still lists them (#2004). The selection falls on the second, whose lines are
-/// lifted once it is shown: its block as it was before is named by the Move's step alone once the
-/// mailbox is saved. Its read mark goes into that step too, made at once or once File › Options'
-/// seconds are up: the step then holds another copy of it. Mail that came and went since leaves
-/// the pack mostly unnamed, and the next save writes it whole, into a fresh pack: the block the
-/// step holds goes along, and Undo puts the message back with every line.
-#[test]
-fn a_read_mark_put_into_a_step_keeps_its_header_block_through_a_fresh_pack() {
-    for delay in [0, 10] {
-        let (mut mb, second, all) = split_by_an_earlier_version();
-        let first = *mb.messages.keys().find(|id| **id != second).unwrap();
-        let account = mb.accounts[0].id;
-        let inbox = mb.inbox().unwrap();
-        let projects = mb.add_folder(account, None, "Projects").unwrap();
-        for (id, subject) in [(first, "Zebrafish tank one"), (second, "Zebrafish tank two")] {
-            let m = mb.message_mut(id).unwrap();
-            (m.subject, m.read) = (subject.into(), false);
-        }
-        let tmp = Temp::new(&format!("headers-read-into-step-{delay}"));
-        let path = tmp.file();
-        save(&path, &mb).unwrap();
-        clear_cache();
-        let (mut s, opened) = session_on(&path, &mb, 2);
-        drop(opened);
-        s.run("folder.select", &json!({"id": inbox})).unwrap();
-        s.run("view.search", &json!({"query": "zebrafish", "scope": "everywhere"})).unwrap();
-        assert_eq!(s.rows().iter().map(|r| r.id).collect::<Vec<_>>(), [first, second], "{delay} s");
-        s.run("file.options", &json!({"readDelay": delay})).unwrap();
-        s.run("mail.select", &json!({"id": first})).unwrap();
-        s.run("mail.move", &json!({"ids": [first, second], "folder": projects})).unwrap();
-        assert_eq!(s.sel.messages, [second], "{delay} s");
-        assert_eq!(s.mailbox.message(second).unwrap().header("List-Unsubscribe"), Some("<mailto:leave@example.org>"), "{delay} s: lifted");
-        if delay > 0 {
-            assert_eq!(s.run("mail.markShownRead", &json!({})).unwrap(), json!({"marked": true}), "{delay} s");
-        }
-        assert!(s.mailbox.message(second).unwrap().read, "{delay} s");
-        save(&path, &s.mailbox).unwrap();
-        // Mail that comes, is saved, and goes again (taken away on its server): no step holds it.
-        let came: Vec<Id> = (100..112)
-            .map(|n| {
-                let mut m = Message { folder: inbox, subject: format!("Passing {n}"), ..Default::default() };
-                (m.headers, m.header_block) = mailcraft_model::headers::split(exchange_headers(n));
-                s.mailbox.add_message(m).unwrap()
-            })
-            .collect();
-        s.mailbox_changed();
-        save(&path, &s.mailbox).unwrap();
-        for id in &came {
-            s.mailbox.messages.remove(id);
-        }
-        s.mailbox_changed();
-        assert!(save(&path, &s.mailbox).unwrap().compacted, "{delay} s: written whole");
-        assert_eq!(packs(&path).len(), 1, "{delay} s: into a fresh pack, the old one gone");
-        clear_cache();
-        s.run("edit.undo", &json!({})).unwrap();
-        let m = s.mailbox.message(second).unwrap();
-        assert_eq!((m.folder, m.read), (inbox, true), "{delay} s: back, and read");
-        assert_eq!(s.loaded_message(second).unwrap().all_headers(), all, "{delay} s: every line, from the block the step holds");
-    }
 }

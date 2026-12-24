@@ -34,7 +34,7 @@ use std::sync::mpsc::{Receiver, Sender};
 
 use mailcraft_ui_egui::alerts::AlertHost;
 
-#[cfg(any(target_os = "macos", test))]
+#[cfg(target_os = "macos")]
 #[path = "alerts_leave.rs"]
 mod leave;
 
