@@ -752,7 +752,7 @@ fn the_installers_helper_has_the_lock_while_the_installer_runs() {
     let (folders, record) = updated("helper-lock");
     let msi = folders.root.join("mailcraft-0.5.0-windows-x64.msi");
     fs::write(&msi, b"msi").unwrap();
-    let job = Job { msi, sha256: sum(b"msi"), from: "0.4.3".into(), to: "0.5.0".into(), back: false, start: None };
+    let job = Job { msi, sha256: sum(b"msi"), from: "0.4.3".into(), to: "0.5.0".into(), back: false, start: None, start_args: Vec::new() };
     let mut ran = false;
     let code = finish_with(&job, &folders, &mut |_| {
         ran = true;

@@ -44,7 +44,7 @@ fn tick(app: &mut MailApp) {
 fn opening_reference_checks_finish_before_retention_can_remove_their_content() {
     let (mut app, id) = app();
     let (sender, receiver) = channel();
-    app.check_parts_later(receiver, 0, false);
+    app.check_parts_later(receiver, 0, 0, false);
     tick(&mut app);
     assert!(!app.session.mailbox.message(id).unwrap().unfetched);
     assert!(app.session.mailbox.message(id).unwrap().body.text.len() > 1024);

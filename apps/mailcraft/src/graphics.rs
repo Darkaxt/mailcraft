@@ -205,6 +205,15 @@ pub fn choose(
     crate::graphics_start::Drawing { backends, fallback, presentation }
 }
 
+/// (The fork.) Applies what [`choose`] chose to `options`, for a small window of its own (the
+/// agent's question, `owner_question`), which isn't tried again with another graphics system.
+#[cfg(target_os = "windows")]
+pub fn configure(options: &mut NativeOptions, backend_override: Option<Backends>, presentation_override: Option<Dx12SwapchainKind>) {
+    let drawing = choose(options, backend_override, presentation_override);
+    configure_backends(options, drawing.backends);
+    configure_presentation(options, drawing.backends, drawing.presentation);
+}
+
 /// Lists the DirectX 12 adapters, checking each against the limits eframe's device descriptor
 /// will require. Empty when this build has no DirectX 12 backend.
 #[cfg(target_os = "windows")]
