@@ -4,8 +4,10 @@
 //! without moving the session's own view, and the triage commands with their undo, through
 //! `Core::execute` as the Android app runs them.
 
+use std::sync::Arc;
+
 use mailcraft_engine::Session;
-use mailcraft_model::Message;
+use mailcraft_model::{FolderKind, Message};
 use serde_json::{Value, json};
 
 use crate::fake_tests::{FakePlatform, block_on, sample_core};

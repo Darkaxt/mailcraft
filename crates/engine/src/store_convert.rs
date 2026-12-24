@@ -956,12 +956,6 @@ pub fn accept_plain(path: &Path) {
 /// The mailbox files whose owner said so since the program started.
 static ACCEPTED: Mutex<BTreeSet<PathBuf>> = Mutex::new(BTreeSet::new());
 
-/// Let go of what is known only for as long as the program runs, as when it is started again.
-#[cfg(test)]
-pub(super) fn restart(path: &Path) {
-    lock(&ACCEPTED).remove(&resolve(path));
-}
-
 /// Have [`Note`] say what the encrypted mailbox opened at `path` leaves nothing else to tell by: that
 /// it is encrypted, which ends an earlier yes to one in the clear, and the link it was opened through.
 /// With `write` false, only whether there is something to write.
