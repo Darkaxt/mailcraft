@@ -475,6 +475,11 @@ fn held_mail_is_let_go_of_when_another_mailbox_is_opened() {
     assert!(shown_subjects(&recorder).is_empty());
 }
 
+fn reminder(title: &str, location: &str) -> Reminder {
+    let start = mailcraft_time::DateTime::new(mailcraft_time::Date::parse_iso("2026-10-14").unwrap(), 16, 30, 0).unwrap();
+    Reminder { event: 7, start, end: start, all_day: false, title: title.into(), location: location.into(), minutes: 15 }
+}
+
 /// The switch that hides names and subjects (D8): off unless turned on, and then nothing of a
 /// message or an appointment reaches the system, in an alert or in a window's title.
 #[test]

@@ -115,7 +115,7 @@ pub(crate) struct ExtraRun {
     /// The owner pressed Stop: it ends at its next safe place and is not made again.
     stopped: bool,
     /// The password it went with, worth remembering once the server takes it (as the first run's is).
-    sent: Option<String>,
+    sent: Option<mailcraft_model::secret::Secret>,
     /// A piece said the server turned the password down, or a certificate asks the owner.
     refused: bool,
     untrusted: bool,
@@ -386,7 +386,7 @@ impl MailApp {
         let cancel = Arc::new(AtomicBool::new(false));
         let baseline = self.waiting_to_go(account);
         let Some(pieces) = self.services.sync_beside.as_ref().map(|run| run(request, cancel.clone())) else { return false };
-        let sent = Some(password.to_string()).filter(|password| !password.is_empty());
+        let sent = Some(password.clone()).filter(|password| !password.is_empty());
         self.push_extra(account, ExtraKind::Imap { pieces }, cancel, sent, false, quiet, baseline);
         log::info!("imap run: this account's Send/Receive goes beside the one under way");
         true
@@ -446,8 +446,9 @@ impl MailApp {
     /// Hand the run to the host and keep it as one beside the first.
     fn hand_extra(&mut self, account: Id, request: EwsMailRequest, secret: String, push_only: bool, quiet: bool, baseline: usize) -> bool {
         let cancel = Arc::new(AtomicBool::new(false));
+        let secret = mailcraft_model::secret::Secret::from(secret);
         let sent = Some(secret.clone());
-        let job = EwsJob { request, secret: secret.into(), cancel: cancel.clone(), on_screen: self.ews_on_screen.clone() };
+        let job = EwsJob { request, secret, cancel: cancel.clone(), on_screen: self.ews_on_screen.clone() };
         let Ok(pieces) = self.hand_ews(account, job) else { return false };
         self.push_extra(account, ExtraKind::Ews { pieces }, cancel, sent, push_only, quiet, baseline);
         true
@@ -460,7 +461,7 @@ impl MailApp {
         account: Id,
         kind: ExtraKind,
         cancel: Arc<AtomicBool>,
-        sent: Option<String>,
+        sent: Option<mailcraft_model::secret::Secret>,
         push_only: bool,
         quiet: bool,
         baseline: usize,
