@@ -8,6 +8,7 @@
 - Fixed: run without a window, 0.19.0 wrote the recent searches the settings keep encrypted into the settings file as plain text when it closed.
 - Fixed: a search ignored Then By for messages that match equally well, and didn't put Then By back when it ended.
 - `mailcraft-cli run --index` no longer indexes a mailbox that is open in MailCraft.
+- Audited by Astra 6.3 at 710c368d7: AUTHORIZE (15 findings fixed, 1 part of #36 declined; maintenance #16, #31, #32 for a later change).
 - Everything from 0.19.0 stays.
 
 **MailCraft 0.19.0** — Upstream 0.19.0, with its security fixes
