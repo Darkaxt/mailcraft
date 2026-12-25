@@ -17,10 +17,12 @@
 //!
 //! When the mailbox's encryption is turned on or off ([`super::convert`]) the verdicts are written in
 //! the other form, and read back, before the mailbox file changes; the index is removed and made
-//! again: it is derived from the mail. A file by the index's name that isn't one stays.
+//! again: it is derived from the mail. A file by the index's name that isn't one stays, and verdicts
+//! that were there in the other form already are moved aside.
 
+use std::borrow::Cow;
 use std::fs;
-use std::io::Read as _;
+use std::io::{Read as _, Write as _};
 use std::path::{Path, PathBuf};
 
 use zeroize::Zeroizing;
@@ -65,32 +67,48 @@ pub(super) fn there(path: &Path, sealed: bool) -> Vec<PathBuf> {
     let mut out = Vec::new();
     for place in convert::places(path) {
         out.extend(ends.iter().map(|end| beside(&place, end)).filter(|file| may_be_there(file)));
-        out.extend(scans_temporaries(&place, sealed));
+        out.extend(scans_like(&place, sealed, is_temp_of));
     }
     out.sort();
     out.dedup();
     out
 }
 
-/// The files that writes of one form of the verdicts beside `place` were made in.
-fn scans_temporaries(place: &Path, sealed: bool) -> Vec<PathBuf> {
-    let Some(name) = place.file_name().and_then(|n| n.to_str()) else { return Vec::new() };
-    let stem = format!("{name}{}", if sealed { SEALED_SCANS } else { SCANS });
+/// Verdicts in the clear beside the mailbox at `path` that were moved aside ([`clear_the_way`]).
+pub(super) fn scans_aside(path: &Path) -> Vec<PathBuf> {
+    let aside = |name: &str, scans: &str| name.strip_prefix(scans).is_some_and(|rest| rest.starts_with(convert::ASIDE));
+    convert::places(path).iter().flat_map(|place| scans_like(place, false, aside)).collect()
+}
+
+/// The files whose name `is` one that goes on from that of one form of the verdicts beside `place`,
+/// which the folder may spell in another case than `place` does. The folder itself is among them when
+/// it couldn't be looked through to its end.
+fn scans_like(place: &Path, sealed: bool, is: impl Fn(&str, &str) -> bool) -> Vec<PathBuf> {
+    let Some(ours) = place.file_name().and_then(|n| n.to_str()) else { return Vec::new() };
+    let end = if sealed { SEALED_SCANS } else { SCANS };
     let folder = place.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
+    // (Whether two spellings are one name, the file system says: they lead to the same file.)
+    let is_ours = |name: &str| {
+        name == ours
+            || name.to_lowercase() == ours.to_lowercase()
+                && matches!((fs::canonicalize(folder.join(name)), fs::canonicalize(place)), (Ok(a), Ok(b)) if a == b)
+    };
     let entries = match fs::read_dir(folder) {
         Ok(entries) => entries,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Vec::new(),
         Err(_) => return vec![folder.to_path_buf()],
     };
     let mut out = Vec::new();
-    for entry in entries.take(MAX_ENTRIES) {
-        match entry {
-            Ok(entry) if entry.file_name().to_str().is_some_and(|n| is_temp_of(n, &stem)) => out.push(entry.path()),
-            Ok(_) => {}
-            Err(_) => {
-                out.push(folder.to_path_buf());
-                break;
-            }
+    for (n, entry) in entries.enumerate() {
+        let Some(entry) = entry.ok().filter(|_| n < MAX_ENTRIES) else {
+            out.push(folder.to_path_buf());
+            break;
+        };
+        let name = entry.file_name();
+        let Some((name, at)) = name.to_str().and_then(|name| Some((name, name.rfind(end)?))) else { continue };
+        let (of, scans) = (name.get(..at), name.get(..at + end.len()));
+        if scans.is_some_and(|scans| is(name, scans)) && of.is_some_and(is_ours) {
+            out.push(entry.path());
         }
     }
     out
@@ -108,11 +126,11 @@ pub(super) fn remove_form(path: &Path, sealed: bool, gone: &mut dyn FnMut(&Path)
         refused |= ours.is_err();
         if ours.unwrap_or(false) {
             // (The index last: while it is there, it says whose the others are.)
-            let companions = COMPANIONS.iter().fold(true, |all, end| gone(&beside(&index, end)) && all);
-            refused |= !companions || !gone(&index);
+            let companions = COMPANIONS.iter().filter(|end| !gone(&beside(&index, end))).count();
+            refused |= companions > 0 || !gone(&index);
         }
     }
-    unstage_scans(path, sealed, gone) || refused
+    remove_scans(path, sealed, gone) || refused
 }
 
 /// Whether the file `index` says that it is an index of ours, in the clear. (Nothing there: no.)
@@ -216,12 +234,12 @@ fn scans_in(path: &Path, vault: Option<&Vault>) -> std::io::Result<Option<Vec<u8
     })
 }
 
-fn put_scans(path: &Path, vault: Option<&Vault>, bytes: &[u8]) -> std::io::Result<()> {
-    let to = scans_beside(path, vault);
-    match vault {
-        Some(vault) => write_atomic(&to, &vault.seal(Role::Scans, SCANS_PLACE, bytes)?),
-        None => write_atomic(&to, bytes),
-    }
+/// `bytes` as the file of `vault`'s form has them.
+fn scans_as<'a>(vault: Option<&Vault>, bytes: &'a [u8]) -> std::io::Result<Cow<'a, [u8]>> {
+    Ok(match vault {
+        Some(vault) => Cow::Owned(vault.seal(Role::Scans, SCANS_PLACE, bytes)?),
+        None => Cow::Borrowed(bytes),
+    })
 }
 
 /// The verdicts kept for the mailbox at `path`, as they were written; none when there are none, or
@@ -234,20 +252,43 @@ pub fn read_scans(path: &Path) -> Option<Vec<u8>> {
 pub fn write_scans(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     while_form_stays(|| {
         let vault = vault_of(&resolve(path)).map_err(std::io::Error::other)?;
-        put_scans(path, vault.as_deref(), bytes)
+        write_atomic(&scans_beside(path, vault.as_deref()), &scans_as(vault.as_deref(), bytes)?)
     })
+}
+
+/// Move aside the verdicts of the form `sealed` beside the mailbox at `path`, which has the other form:
+/// they aren't of the conversion about to begin, which removes or replaces only what it writes.
+pub(super) fn clear_the_way(path: &Path, sealed: bool) -> Result<(), String> {
+    for place in convert::places(path) {
+        let scans = beside(&place, if sealed { SEALED_SCANS } else { SCANS });
+        if fs::symlink_metadata(&scans).is_ok_and(|m| !m.file_type().is_dir()) {
+            let to = convert::free_aside(&scans)?;
+            fs::rename(&scans, &to).map_err(|e| format!("{}: {e}", scans.display()))?;
+        }
+    }
+    Ok(())
 }
 
 /// Write the verdicts beside the mailbox at `path` in the form `to` as well, and read them back: before
 /// the mailbox file is in that form, and with every other write of them waiting ([`while_form_stays`]).
-/// An error leaves those there were as they are, and the mailbox must stay as it is too.
-pub(super) fn stage_scans(path: &Path, from: Option<&Vault>, to: Option<&Vault>) -> Result<(), String> {
-    let failed = |file: PathBuf, e: std::io::Error| format!("the results of attachment scans couldn't be written again ({}: {e})", file.display());
+/// Each file made is put in `made` first, and none that is there is written over. An error leaves those
+/// there were as they are, and the mailbox must stay as it is too.
+pub(super) fn stage_scans(path: &Path, from: Option<&Vault>, to: Option<&Vault>, made: &mut Vec<PathBuf>) -> Result<(), String> {
     for place in convert::places(path) {
-        let Some(bytes) = scans_in(&place, from).map_err(|e| failed(scans_beside(&place, from), e))? else { continue };
-        put_scans(&place, to, &bytes).map_err(|e| failed(scans_beside(&place, to), e))?;
-        if scans_in(&place, to).map_err(|e| failed(scans_beside(&place, to), e))?.as_ref() != Some(&bytes) {
-            return Err(failed(scans_beside(&place, to), std::io::Error::other("it couldn't be read back")));
+        let failed = |file: &Path, e: std::io::Error| format!("the results of attachment scans couldn't be written again ({}: {e})", file.display());
+        let Some(bytes) = scans_in(&place, from).map_err(|e| failed(&scans_beside(&place, from), e))? else { continue };
+        let file = scans_beside(&place, to);
+        // (Not through a temporary: nobody reads it before the mailbox has this form.)
+        let mut new = fs::OpenOptions::new().write(true).create_new(true).open(&file).map_err(|e| failed(&file, e))?;
+        made.push(file.clone());
+        let write = |new: &mut fs::File| -> std::io::Result<()> {
+            new.write_all(&scans_as(to, &bytes)?)?;
+            new.sync_all()
+        };
+        write(&mut new).map_err(|e| failed(&file, e))?;
+        drop(new);
+        if scans_in(&place, to).map_err(|e| failed(&file, e))?.as_ref() != Some(&bytes) {
+            return Err(failed(&file, std::io::Error::other("it couldn't be read back")));
         }
     }
     Ok(())
@@ -255,10 +296,10 @@ pub(super) fn stage_scans(path: &Path, from: Option<&Vault>, to: Option<&Vault>)
 
 /// Remove the verdicts of one form, each file with `gone`, which says whether it is: those of the form
 /// the mailbox doesn't have. Whether one is still there. (What isn't a file at that name isn't ours.)
-pub(super) fn unstage_scans(path: &Path, sealed: bool, gone: &mut dyn FnMut(&Path) -> bool) -> bool {
+fn remove_scans(path: &Path, sealed: bool, gone: &mut dyn FnMut(&Path) -> bool) -> bool {
     let mut left = false;
     for place in convert::places(path) {
-        let mut files = scans_temporaries(&place, sealed);
+        let mut files = scans_like(&place, sealed, is_temp_of);
         files.push(beside(&place, if sealed { SEALED_SCANS } else { SCANS }));
         if !sealed {
             files.push(beside(&place, SCANS_TEMP));

@@ -226,3 +226,37 @@ fn a_write_of_scans_cut_short_beside_a_link_is_found_too() {
     assert!(!half.exists() && !beside(&link, SCANS).exists());
     assert_eq!(read_scans(&link).as_deref(), Some(SCANNED));
 }
+
+#[test]
+fn scans_a_conversion_didnt_write_outlive_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("mailbox.mailcraft");
+    mailbox(&path);
+    write_scans(&path, SCANNED).unwrap();
+    turn_on(&path).unwrap();
+    // Put back from a copy, say, and then a change that fails after it began.
+    let put_back: &[u8] = br#"{"version":1,"scans":{"older":{}}}"#;
+    fs::write(beside(&path, SCANS), put_back).unwrap();
+    convert::STOP_AT.set(6);
+    assert!(decrypt(&path, &Lost::default(), &ConvertProgress::default()).is_err());
+    convert::STOP_AT.set(0);
+    crate::store::clear_cache();
+    assert_eq!(convert::remove_left(&path).unwrap(), Vec::<PathBuf>::new());
+    let told = in_the_clear(&path);
+    assert_eq!(told.iter().map(|p| fs::read(p).unwrap()).collect::<Vec<_>>(), [put_back]);
+    assert_eq!(read_scans(&path).as_deref(), Some(SCANNED));
+    decrypt(&path, &Lost::default(), &ConvertProgress::default()).unwrap();
+    assert_eq!((read_scans(&path).as_deref(), fs::read(&told[0]).unwrap().as_slice()), (Some(SCANNED), put_back));
+}
+
+#[test]
+fn a_write_of_scans_under_the_name_in_another_case_is_found_where_that_is_one_name() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("mailbox.mailcraft");
+    mailbox(&path);
+    let half = dir.path().join("MailBox.mailcraft.scans.json.1234-0abc-5.tmp");
+    fs::write(&half, SCANNED).unwrap();
+    let one_name = dir.path().join("MailBox.mailcraft").exists();
+    turn_on(&path).unwrap();
+    assert_eq!(half.exists(), !one_name);
+}

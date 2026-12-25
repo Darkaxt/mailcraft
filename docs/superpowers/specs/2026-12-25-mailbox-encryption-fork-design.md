@@ -25,7 +25,9 @@ Owner, 2026-12-25: a sync must deliver upstream's features. Upstream 0.19.0 can 
 - Content is not compressed inside an encrypted mailbox: its files stay upstream's format, so either program opens them. It takes more room; the conversion says so beforehand when there isn't enough.
 - An encrypted index that its key doesn't open is replaced: only MailCraft writes under that name, nobody can read it, and it is derived.
 - A file by the plain index's name that is not an index of ours (its header says which application a SQLite file is of) is never removed. File › Info lists it beside an encrypted mailbox.
-- `mailcraft-cli run --index` holds the lock of every mailbox it indexes, as the window does, so the two never write an index while the other changes the encryption.
+- Scans that are there in the other form before a conversion begins (put back from a copy, say) are not that conversion's: they are moved aside (`<file>.scans.json.aside-<time>`) and listed beside an encrypted mailbox.
+- `mailcraft-cli run --index` holds the lock of every mailbox it indexes, and doesn't index one that can't be locked. The window still changes the encryption where there are no locks to be had, as upstream does: nothing else indexes there.
+- The windowless mode never writes what the settings keep sealed. A search made in it isn't remembered.
 - File mapping (`mmap`) is off for an encrypted index: mapped pages would be read as they are on the disk.
 - Attachments are still unpacked for indexing into the system's temporary folder and removed after each. The threat model says so.
 

@@ -364,6 +364,7 @@ pub fn in_the_clear(path: &Path) -> Vec<PathBuf> {
     parts.extend(moved_aside(&file, &[PLAIN, PLAIN_DAV]));
     out.extend(parts.into_iter().filter(|p| fs::symlink_metadata(p).is_ok()));
     out.extend(beside_files::there(path, false));
+    out.extend(beside_files::scans_aside(path));
     // (What a save of it is writing at this moment begins as it does; one just made is empty.)
     out.extend(temporaries(&file, true).into_iter().filter(|p| !begins_sealed(p) && fs::symlink_metadata(p).is_ok_and(|m| m.len() > 0)));
     out.sort();
@@ -1076,6 +1077,8 @@ fn convert(path: &Path, to: Option<Arc<Vault>>, agreed: &Agreed, progress: &Conv
             return Err(LEFT_ALONE.into());
         }
     }
+    // (The fork: nor attachment scans, which are moved out of the way.)
+    beside_files::clear_the_way(path, to.vault.is_some())?;
     let held = lock(&shared.held).kept_blocks();
     let held = pinned_blocks(&mut st, &held);
     if let Some(vault) = &to.vault {
@@ -1088,7 +1091,8 @@ fn convert(path: &Path, to: Option<Arc<Vault>>, agreed: &Agreed, progress: &Conv
         log::warn!("{}: the link it is opened through couldn't be noted ({e})", file.display());
     }
     let run: String = seal::random::<16>().map_err(io_error)?.iter().map(|b| format!("{b:02x}")).collect();
-    let made = write_other(path, &file, &run, &from, &to, &held, agreed, progress);
+    let mut scans = Vec::new();
+    let made = write_other(path, &file, &run, &from, &to, &held, agreed, progress, &mut scans);
     let (done, mut keep, new_len, new_sum) = match made {
         Ok(made) => made,
         Err(mut why) => {
@@ -1107,8 +1111,8 @@ fn convert(path: &Path, to: Option<Arc<Vault>>, agreed: &Agreed, progress: &Conv
                 let left = remove_form(&to, &Keep::default(), &mut Watch::new(&file, &as_it_was)).again;
                 let temps = temporaries(&file, false).into_iter().filter(|p| !gone(p)).count();
                 // (The fork: and the attachment scans, if they were written again already.)
-                let scans = beside_files::unstage_scans(path, to.vault.is_some(), &mut |one| gone(one));
-                if left || scans || temps > 0 {
+                let scans = scans.iter().filter(|p| !gone(p)).count();
+                if left || scans + temps > 0 {
                     said = said || Marker::add(&file, "undone\n").is_ok();
                     if !said {
                         log::warn!("{}: that the change of its encryption was given up couldn't be noted", file.display());
@@ -1175,7 +1179,8 @@ fn all_shown(path: &Path, agreed: &Agreed) -> Result<(), String> {
 }
 
 /// Steps 1 to 4: the mailbox in the form `to`, in the place of the one it has. With the length and
-/// the sum of the new file, and what of the old form is to stay.
+/// the sum of the new file, and what of the old form is to stay. (The fork: `scans` are the files made for
+/// the attachment scans.)
 #[allow(clippy::too_many_arguments)]
 fn write_other(
     path: &Path,
@@ -1186,6 +1191,7 @@ fn write_other(
     held: &[Ref],
     agreed: &Agreed,
     progress: &ConvertProgress,
+    scans: &mut Vec<PathBuf>,
 ) -> Result<(Converted, Keep, u64, ring::digest::Context), Refused> {
     let len = fs::metadata(file).map_err(io_error)?.len();
     if len > MAX_INDEX || len > max_json_bytes() {
@@ -1404,7 +1410,7 @@ fn write_other(
         .map_err(|e| format!("{}: {e}", to.documents.display()))?;
     sync_dir_of(&to.documents);
     // (The fork: and the attachment scans. The index is made again.)
-    beside_files::stage_scans(path, from.vault.as_deref(), to.vault.as_deref())?;
+    beside_files::stage_scans(path, from.vault.as_deref(), to.vault.as_deref(), scans)?;
     #[cfg(test)]
     if let Some(hook) = BEFORE_SWITCH.take() {
         hook();
@@ -2081,7 +2087,16 @@ pub fn removable(path: &Path) -> bool {
 }
 
 /// The end of the name of a folder moved aside, before the time it was.
-const ASIDE: &str = ".aside-";
+pub(super) const ASIDE: &str = ".aside-";
+
+/// A free name to move what is at `path` aside to.
+pub(super) fn free_aside(path: &Path) -> Result<PathBuf, String> {
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |at| at.as_secs());
+    (0..100u32)
+        .map(|n| beside(path, &if n == 0 { format!("{ASIDE}{now}") } else { format!("{ASIDE}{now}-{n}") }))
+        .find(|to| fs::symlink_metadata(to).is_err())
+        .ok_or_else(|| "no name is free to move it to".into())
+}
 
 /// The owner said that the folders left beside the mailbox at `path` ([`left_behind`]) are to be moved
 /// aside: each is renamed where it is, and nothing is removed but `<file>.converting`. Their new names.
@@ -2099,16 +2114,12 @@ pub fn set_aside(path: &Path) -> Result<Vec<PathBuf>, String> {
         log::warn!("{}: what is remembered of its encryption couldn't be written ({e})", file.display());
     }
     let other = other_form(file, sealed);
-    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |at| at.as_secs());
     let mut out = Vec::new();
     for dir in [&other.content, &other.documents] {
         if fs::symlink_metadata(dir).is_err() {
             continue;
         }
-        let to = (0..100u32)
-            .map(|n| beside(dir, &if n == 0 { format!("{ASIDE}{now}") } else { format!("{ASIDE}{now}-{n}") }))
-            .find(|to| fs::symlink_metadata(to).is_err())
-            .ok_or("no name is free to move it to")?;
+        let to = free_aside(dir)?;
         pack::forget(dir);
         fs::rename(dir, &to).map_err(|e| format!("{}: {e}", dir.display()))?;
         out.push(to);

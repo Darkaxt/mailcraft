@@ -327,6 +327,15 @@ mod cipher {
     }
 }
 
+/// (The fork.) `options` without what is kept sealed, for a host that changes single options in the
+/// settings file ([`MailApp::prefs_to_keep`] writes it whole): it never writes any of that, whether or
+/// not there is a key to seal it with now.
+pub fn public_options(options: &mailcraft_engine::Prefs) -> mailcraft_engine::Prefs {
+    let mut ui = UiState { options: options.clone(), ..UiState::default() };
+    Private::take(&mut ui);
+    ui.options
+}
+
 impl MailApp {
     /// Once a frame: ask for the key when there is something to seal or to open, and take in the
     /// answer.
@@ -469,17 +478,6 @@ impl MailApp {
             ui.sealed.clear();
         }
         ui
-    }
-
-    /// (The fork.) `options` as they are written beside the sealed part of the settings, for a host
-    /// that changes single options in the file ([`MailApp::prefs_to_keep`] writes it whole): without
-    /// what is sealed, once it is.
-    pub fn options_to_keep(&self, options: &mailcraft_engine::Prefs) -> mailcraft_engine::Prefs {
-        let mut ui = UiState { options: options.clone(), ..UiState::default() };
-        if self.settings_sealed() {
-            Private::take(&mut ui);
-        }
-        ui.options
     }
 
     /// Whether the settings are written sealed now: a file written before that is written again.

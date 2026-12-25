@@ -996,6 +996,7 @@ impl Delivered {
 }
 
 pub use mailcraft_host::{SecretError, SecretStore, StoreState, StoreTrouble};
+pub use private_settings::public_options;
 
 /// What [`Forgetting::forget`] couldn't show to be gone.
 #[derive(Default)]

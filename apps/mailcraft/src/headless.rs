@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
-use mailcraft_ui_egui::MailApp;
+use mailcraft_ui_egui::{MailApp, public_options};
 
 use crate::{control_server, launch, single_instance, startup};
 
@@ -117,9 +117,8 @@ fn save_options_at(app: &MailApp, initial: &mailcraft_engine::Prefs, path: &Path
     if !crate::prefs_enabled() || app.data_removed || app.is_opening() {
         return Ok(());
     }
-    // (What the file has sealed came back among the options since: it stays sealed there, and isn't
-    // written beside that in the clear.)
-    let (initial, current) = (app.options_to_keep(initial), app.options_to_keep(&app.session.prefs));
+    // (What the file keeps sealed stays as it is there, and is never written beside it in the clear.)
+    let (initial, current) = (public_options(initial), public_options(&app.session.prefs));
     if current == initial {
         return Ok(());
     }

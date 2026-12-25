@@ -197,6 +197,14 @@ impl Held {
         Ok(())
     }
 
+    /// The same for a mailbox whose index is written (the fork), which needs the lock itself: where
+    /// there is none to be had, nothing says whether another program changes its encryption meanwhile.
+    fn take_to_index(&mut self, path: &str) -> Result<(), String> {
+        self.take(path)?;
+        let key = Self::key(&mailcraft_engine::mailbox_lock::lock_path(std::path::Path::new(path)));
+        if self.0.iter().any(|(k, lock)| *k == key && lock.is_some()) { Ok(()) } else { Err(format!("{path} can't be locked, so it isn't indexed")) }
+    }
+
     /// The lock file `lock` spelled one way, whatever way the path spells it: once it is there,
     /// as the system spells it (in a folder whose names ignore case, `A.mailcraft.lock` and
     /// `a.mailcraft.lock` are one file), else the folder it goes in.
@@ -763,7 +771,7 @@ fn run(args: &[String]) -> Result<(), Failure> {
             }
             if indexed {
                 for path in indexed_by(arg_value(&rest, "--file").as_deref(), &cmds) {
-                    held.take(&path)?;
+                    held.take_to_index(&path)?;
                 }
             }
             let mut s = match (arg_value(&rest, "--file"), rest.iter().any(|a| a == "--sample")) {

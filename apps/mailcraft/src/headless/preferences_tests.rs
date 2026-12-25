@@ -168,5 +168,16 @@ fn what_the_settings_have_sealed_is_never_written_beside_it_in_the_clear() {
     save_options_at(&app, &initial, &settings.0).unwrap();
     let (text, saved) = read();
     assert!(saved.options.offline && !text.contains("zebracorn"));
+    assert_eq!(sealed(&store, saved.clone()).0.session.prefs.recent_searches, ["zebracorn"]);
+
+    // Nor what was searched for while there was no key to be had.
+    let mut app = self::app();
+    app.apply_prefs(saved);
+    let initial = app.session.prefs.clone();
+    app.session.prefs.recent_searches = vec!["quaggafish".into()];
+    app.session.run("sync.offline", &json!({"value":false})).unwrap();
+    save_options_at(&app, &initial, &settings.0).unwrap();
+    let (text, saved) = read();
+    assert!(!saved.options.offline && !text.contains("quaggafish"));
     assert_eq!(sealed(&store, saved).0.session.prefs.recent_searches, ["zebracorn"]);
 }

@@ -64,7 +64,13 @@ fn an_index_isnt_written_beside_a_mailbox_another_program_holds() {
     assert!(super::run(&args(&["run", "--file", held.to_str().unwrap(), "--index"])).is_err());
     let open = format!("file.open={}", serde_json::json!({"path": held}));
     assert!(super::run(&args(&["run", "--file", free.to_str().unwrap(), "--index", "--cmd", &open])).is_err());
-    for path in [&free, &held] {
+    // Nor one that can't be locked.
+    let unlocked = scratch.path().join("unlocked.mailcraft");
+    std::fs::copy(&free, &unlocked).unwrap();
+    std::fs::remove_file(mailcraft_engine::mailbox_lock::lock_path(&unlocked)).ok();
+    std::fs::create_dir(mailcraft_engine::mailbox_lock::lock_path(&unlocked)).unwrap();
+    assert!(super::run(&args(&["run", "--file", unlocked.to_str().unwrap(), "--index"])).is_err());
+    for path in [&free, &held, &unlocked] {
         assert!(!mailcraft_engine::store::content_index_file(path).exists());
     }
 }
