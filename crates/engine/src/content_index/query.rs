@@ -4,7 +4,6 @@
 //! Cancellation is an actual request signal, never a search-time deadline.
 
 use std::collections::HashMap;
-use std::path::PathBuf;
 use std::sync::{
     Arc,
     atomic::{AtomicBool, AtomicU64, Ordering},
@@ -20,6 +19,7 @@ use serde_json::Value;
 use super::db::{Database, MatchFrame};
 use super::matcher::{EXPANSION_CAP, Matcher, group, pieces};
 use crate::SearchOptions;
+use crate::store::IndexPlace;
 
 /// A cached vocabulary is reused this long across index generations before it
 /// is read again (reading it takes seconds on a large mailbox, and new mail
@@ -151,7 +151,7 @@ fn expression(
 }
 
 impl Reader {
-    pub fn new(path: PathBuf) -> Result<Self, String> {
+    pub fn new(place: IndexPlace) -> Result<Self, String> {
         let (sender, requests) = mpsc::sync_channel::<Request>(1);
         let (events, received) = mpsc::channel();
         let progress = Arc::new((AtomicU64::new(0), AtomicU64::new(0)));
@@ -164,7 +164,7 @@ impl Reader {
                 while let Ok(request) = requests.recv() {
                     if let Request::Detail { token, request, generation, cancelled } = request {
                         let result = (|| -> Result<Value, String> {
-                            let mut database = Database::reader(&path)?;
+                            let mut database = Database::reader(&place)?;
                             database.cancellation(cancelled.clone())?;
                             database.begin_read()?;
                             let result = match request {
@@ -190,7 +190,7 @@ impl Reader {
                         Request::Detail { .. } => continue,
                     };
                     let result = (|| -> Result<Event, String> {
-                        let mut database = Database::reader(&path)?;
+                        let mut database = Database::reader(&place)?;
                         database.cancellation(cancelled.clone())?;
                         database.begin_read()?;
                         let result = if let Some((query, options)) = query {

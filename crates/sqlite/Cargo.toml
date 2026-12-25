@@ -1,0 +1,16 @@
+[package]
+name = "mailcraft-sqlite"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+description = "SQLite with encrypted databases (SQLite3 Multiple Ciphers), built and linked for rusqlite"
+publish = false
+
+[lints]
+workspace = true
+
+[build-dependencies]
+cc = "1"
+sqlite3mc-src = { workspace = true }

@@ -77,7 +77,7 @@ fn the_owner_reading_a_message_has_its_files_scanned_and_a_flag_kept() {
 fn the_sidecar_round_trips_and_a_clean_verdict_expires_after_a_week() {
     let dir = tempfile::tempdir().unwrap();
     let mailbox = dir.path().join("mailbox.mailcraft");
-    assert_eq!(sidecar(&mailbox), dir.path().join("mailbox.mailcraft.scans.json"));
+    assert_eq!(mailcraft_engine::store::scans_file(&mailbox), dir.path().join("mailbox.mailcraft.scans.json"));
     let (mut a, id, asked) = app(&["fresh.pdf", "stale.pdf", "bad.pdf"], ScanOutcome::Clean);
     let files = &a.session.mailbox.message(id).unwrap().attachments;
     let (fresh, stale, bad) = (hash_of(&files[0]).unwrap(), hash_of(&files[1]).unwrap(), hash_of(&files[2]).unwrap());
@@ -100,7 +100,7 @@ fn the_sidecar_round_trips_and_a_clean_verdict_expires_after_a_week() {
     assert_eq!(read(&mailbox).get(&stale).map(|k| k.at), Some(NOW));
     assert_eq!(flagged(&a, id, 2).as_deref(), Some("X"));
     // A file that isn't a verdicts file reads as none.
-    std::fs::write(sidecar(&mailbox), b"{not json").unwrap();
+    std::fs::write(mailcraft_engine::store::scans_file(&mailbox), b"{not json").unwrap();
     assert!(read(&mailbox).is_empty());
 }
 

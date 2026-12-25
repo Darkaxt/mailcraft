@@ -107,18 +107,6 @@ pub enum SortBy {
     Read,
 }
 
-/// (The fork) Whether the mailbox file at `path` may have the content index beside it: not an
-/// encrypted one, whose words the index would keep in the clear. Its searches read the messages.
-fn content_index_may_be(path: &std::path::Path) -> bool {
-    #[cfg(not(target_arch = "wasm32"))]
-    return !crate::store::is_sealed(path);
-    #[cfg(target_arch = "wasm32")]
-    {
-        let _ = path;
-        false
-    }
-}
-
 impl SortBy {
     pub const ALL: [SortBy; 10] = [
         SortBy::Date,
@@ -2280,6 +2268,9 @@ pub struct Session {
     /// The window is closing ([`Session::cancel_content_index`]): the index is not opened again.
     #[cfg(not(target_arch = "wasm32"))]
     index_closing: bool,
+    /// The mailbox's encryption is being changed ([`Session::pause_content_index`]).
+    #[cfg(not(target_arch = "wasm32"))]
+    index_paused: bool,
 }
 
 /// Message `id` was `old` and is `new`, the same message with more or less of it in memory.
@@ -2558,6 +2549,8 @@ impl Session {
             index_query_origin: crate::content_index::QueryOrigin::Window,
             #[cfg(not(target_arch = "wasm32"))]
             index_closing: false,
+            #[cfg(not(target_arch = "wasm32"))]
+            index_paused: false,
             #[cfg(not(target_arch = "wasm32"))]
             index_initialization_problem: None,
         };
@@ -3590,10 +3583,10 @@ impl Session {
     /// done.
     #[cfg(not(target_arch = "wasm32"))]
     fn words_in_step(&mut self, search: bool) {
-        if self.index_closing {
+        if self.index_closing || self.index_paused {
             return;
         }
-        let Some(path) = self.path.clone().filter(|path| self.index_words && content_index_may_be(path)) else {
+        let Some(path) = self.path.clone().filter(|_| self.index_words) else {
             self.words = None;
             return;
         };
@@ -3733,7 +3726,7 @@ impl Session {
     }
 
     pub fn native_content_index_enabled(&self) -> bool {
-        cfg!(not(target_arch = "wasm32")) && self.index_words && self.path.as_deref().is_some_and(content_index_may_be)
+        cfg!(not(target_arch = "wasm32")) && self.index_words && self.path.is_some()
     }
 
     /// (fork) A search with free text in it lists its best matches first (By Relevance: score,
@@ -3880,6 +3873,23 @@ impl Session {
                 drop(index);
             }
         }
+    }
+
+    /// Let go of the content index while the mailbox's encryption is changed, which removes its file
+    /// (`pause`), or open it again in the form the mailbox has now. The workers are stopped as
+    /// [`Session::cancel_content_index`] stops them.
+    pub fn pause_content_index(&mut self, pause: bool) {
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            self.index_paused = pause;
+            self.index_initialization_problem = None;
+            if pause && let Some(index) = self.words.take() {
+                index.cancel();
+                drop(index);
+            }
+        }
+        #[cfg(target_arch = "wasm32")]
+        let _ = pause;
     }
 
     /// Stop and join the owned derived-data workers before an explicitly

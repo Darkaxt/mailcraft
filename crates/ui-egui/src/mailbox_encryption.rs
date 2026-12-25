@@ -48,12 +48,6 @@ use crate::widgets::{plain_button, primary_button};
 /// How the host does a [`Job`]: on a thread of its own, waking the window when it is done.
 pub type Host = Box<dyn Fn(Job) -> Receiver<Result<Answer, String>>>;
 
-/// (The fork: whether File › Info offers to encrypt a mailbox. Not yet: the fork's search index and
-/// its compressed content files beside the mailbox would stay readable, so it would promise more
-/// than it keeps. One encrypted elsewhere still opens here, shows its recovery key and can be
-/// decrypted.)
-const OFFERED: bool = false;
-
 /// How wide the question is.
 const WIDTH: f32 = 480.0;
 /// The longest recovery key typed: spaces and hyphens may be anywhere in it.
@@ -242,9 +236,6 @@ pub(crate) fn asked(app: &mut MailApp, id: &str) -> Result<Value, String> {
     if !by_owner(app) {
         return refuse();
     }
-    if id == "ui.encryptMailbox" && !OFFERED {
-        return Err(tl!("Encrypting the mailbox isn't offered yet: its search index would stay readable beside it").to_string());
-    }
     if !enabled(app) {
         return Err(tl!("The mailbox's encryption can't be changed here: it isn't kept in a file of this computer").to_string());
     }
@@ -320,6 +311,8 @@ fn begin_queued(app: &mut MailApp) {
         return;
     }
     if let (Some((job, _)), Some(host)) = (app.mailbox_encryption.queued.take(), &app.services.mailbox_keys) {
+        // (The conversion removes the search index of the form the mailbox had: its file is closed first.)
+        app.session.pause_content_index(true);
         app.mailbox_encryption.waiting = Some(host(job));
     }
 }
@@ -360,6 +353,7 @@ pub(crate) fn poll(app: &mut MailApp, ctx: &egui::Context) {
         // The thread ended without a word. (Whatever it was at, one whole mailbox is there.)
         Err(TryRecvError::Disconnected) => Err(tl!("it stopped before it was done; the mailbox is whole, as it was or as it was to be").to_string()),
     };
+    app.session.pause_content_index(false);
     let state = &mut app.mailbox_encryption;
     state.waiting = None;
     state.known = None;
@@ -623,7 +617,7 @@ fn page(ui: &mut Ui, t: &Tokens, step: &mut Step, watch: crate::secret_field::Wa
             ui.label(tl!(
                 "You get a recovery key to write down. If the credential store loses the key and you have no recovery key, nobody can open the mailbox again: only mail that is still on a server comes back."
             ));
-            dim(ui, tl!("It doesn't protect the mailbox while you are signed in to this computer. Messages you export or save, attachments you open and MailCraft's settings aren't encrypted. An older MailCraft can't open the mailbox. Search builds its index anew at each start.").to_string());
+            dim(ui, tl!("It doesn't protect the mailbox while you are signed in to this computer. Messages you export or save, attachments you open and MailCraft's settings aren't encrypted. An older MailCraft can't open the mailbox. The search index is made again, encrypted: until that is done, searches may miss text in messages and attachments.").to_string());
             dim(
                 ui,
                 tl!("The files in the clear are removed afterwards. A solid-state drive, a snapshot or a backup may still hold what was in them.")
@@ -867,9 +861,6 @@ pub(crate) fn section(app: &mut MailApp, ui: &mut Ui, t: &Tokens) {
             known
         }
     };
-    if !OFFERED && !known.encrypted && known.left.is_empty() && known.in_the_clear.is_empty() && known.aside.is_empty() {
-        return;
-    }
     ui.add_space(10.0);
     ui.label(egui::RichText::new(tl!("Encryption")).font(semibold(14.0)).color(t.accent_text));
     let said = if known.encrypted {
@@ -927,7 +918,7 @@ pub(crate) fn section(app: &mut MailApp, ui: &mut Ui, t: &Tokens) {
             if ui.button(tl!("Stop Encrypting This Mailbox…")).clicked() {
                 let _ = app.run("ui.decryptMailbox", json!({}));
             }
-        } else if OFFERED && ui.button(tl!("Encrypt This Mailbox…")).clicked() {
+        } else if ui.button(tl!("Encrypt This Mailbox…")).clicked() {
             let _ = app.run("ui.encryptMailbox", json!({}));
         }
     });

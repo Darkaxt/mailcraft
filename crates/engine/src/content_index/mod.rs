@@ -145,7 +145,7 @@ pub enum QueryOrigin {
 
 pub struct Index {
     mailbox: PathBuf,
-    path: PathBuf,
+    place: crate::store::IndexPlace,
     sender: Option<mpsc::SyncSender<Job>>,
     events: mpsc::Receiver<Event>,
     worker: Option<JoinHandle<()>>,
@@ -202,12 +202,13 @@ pub struct Index {
 
 impl Index {
     pub fn open(mailbox: &Path, render_evidence: Option<PathBuf>) -> Result<Self, String> {
-        let path = crate::store::content_index_file(mailbox);
+        // (Beside an encrypted mailbox the index is encrypted, with a key from the mailbox's.)
+        let place = crate::store::IndexPlace::of(mailbox)?;
         let (sender, jobs) = mpsc::sync_channel::<Job>(1);
         let (events, received) = mpsc::channel();
         let cancelled = Arc::new(AtomicBool::new(false));
         let stop = cancelled.clone();
-        let worker_path = path.clone();
+        let worker_place = place.clone();
         #[cfg(windows)]
         let native_cancel = Arc::new(std::sync::Mutex::new(None));
         #[cfg(windows)]
@@ -215,7 +216,7 @@ impl Index {
         let worker = std::thread::Builder::new()
             .name("mailcraft-content-ingest".into())
             .spawn(move || {
-                let mut database = match db::Database::writer(&worker_path, stop.clone()) {
+                let mut database = match db::Database::writer(&worker_place, stop.clone()) {
                     Ok(database) => database,
                     Err(why) => {
                         let _ = events.send(Event::Failed(why));
@@ -313,7 +314,7 @@ impl Index {
                                     }
                                     return Err(why);
                                 }
-                                rate.log(&worker_path);
+                                rate.log(&worker_place.path);
                                 Event::Documents(committed)
                             }
                             Job::Prune => {
@@ -341,7 +342,7 @@ impl Index {
             .map_err(|why| why.to_string())?;
         Ok(Self {
             mailbox: mailbox.into(),
-            path,
+            place,
             sender: Some(sender),
             events: received,
             worker: Some(worker),
@@ -455,7 +456,7 @@ impl Index {
                     }
                 }
                 self.settled = settled;
-                match (query::Reader::new(self.path.clone()), db::Database::reader(&self.path)) {
+                match (query::Reader::new(self.place.clone()), db::Database::reader(&self.place)) {
                     (Ok(reader), Ok(rows)) => {
                         self.reader = Some(reader);
                         self.rows = Some(rows)

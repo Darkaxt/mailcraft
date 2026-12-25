@@ -109,6 +109,11 @@ name = "webpki-root-certs"
 allow = ["CDLA-Permissive-2.0"]
 
 [[licenses.exceptions]]
+# SQLite3 Multiple Ciphers' C source (MIT, with parts in the public domain), for this crate alone.
+name = "sqlite3mc-src"
+allow = ["CC0-1.0"]
+
+[[licenses.exceptions]]
 # egui's built-in fonts (Ubuntu Light among them): the Ubuntu Font Licence permits redistribution;
 # not OSI, used for this crate alone.
 name = "epaint_default_fonts"

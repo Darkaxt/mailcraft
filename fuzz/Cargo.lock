@@ -1858,7 +1858,6 @@ version = "0.39.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "14a5f01b87b92705d07b433c06f96cbc764637d81a0bffb5734ce17cf0f9a2b3"
 dependencies = [
- "cc",
  "pkg-config",
  "vcpkg",
 ]
@@ -1898,25 +1897,25 @@ checksum = "b0d28e293f2b8c9d2b2d1c0193bd3c1cbdc0d2cf396888dc01162f7cf9d6c3f3"
 
 [[package]]
 name = "mailcraft-assuan"
-version = "0.19.0"
+version = "0.19.1"
 dependencies = [
  "thiserror 2.0.21",
 ]
 
 [[package]]
 name = "mailcraft-ber"
-version = "0.19.0"
+version = "0.19.1"
 
 [[package]]
 name = "mailcraft-charset"
-version = "0.19.0"
+version = "0.19.1"
 dependencies = [
  "encoding_rs",
 ]
 
 [[package]]
 name = "mailcraft-dav"
-version = "0.19.0"
+version = "0.19.1"
 dependencies = [
  "mailcraft-link",
  "mailcraft-model",
@@ -1926,7 +1925,7 @@ dependencies = [
 
 [[package]]
 name = "mailcraft-engine"
-version = "0.19.0"
+version = "0.19.1"
 dependencies = [
  "craft-content",
  "flate2",
@@ -1947,6 +1946,7 @@ dependencies = [
  "mailcraft-pst",
  "mailcraft-smime",
  "mailcraft-spell",
+ "mailcraft-sqlite",
  "mailcraft-time",
  "mailcraft-vcard",
  "quick-xml",
@@ -1966,7 +1966,7 @@ dependencies = [
 
 [[package]]
 name = "mailcraft-ews"
-version = "0.19.0"
+version = "0.19.1"
 dependencies = [
  "hmac 0.13.0",
  "log",
@@ -2019,7 +2019,7 @@ dependencies = [
 
 [[package]]
 name = "mailcraft-html"
-version = "0.19.0"
+version = "0.19.1"
 dependencies = [
  "mailcraft-link",
  "mailcraft-names",
@@ -2028,11 +2028,11 @@ dependencies = [
 
 [[package]]
 name = "mailcraft-i18n"
-version = "0.19.0"
+version = "0.19.1"
 
 [[package]]
 name = "mailcraft-ical"
-version = "0.19.0"
+version = "0.19.1"
 dependencies = [
  "mailcraft-model",
  "mailcraft-time",
@@ -2040,7 +2040,7 @@ dependencies = [
 
 [[package]]
 name = "mailcraft-jmap"
-version = "0.19.0"
+version = "0.19.1"
 dependencies = [
  "log",
  "mailcraft-jmap-types",
@@ -2054,7 +2054,7 @@ dependencies = [
 
 [[package]]
 name = "mailcraft-jmap-types"
-version = "0.19.0"
+version = "0.19.1"
 dependencies = [
  "serde",
  "serde_json",
@@ -2062,7 +2062,7 @@ dependencies = [
 
 [[package]]
 name = "mailcraft-keylock"
-version = "0.19.0"
+version = "0.19.1"
 dependencies = [
  "aes 0.8.4",
  "aes-gcm 0.10.3",
@@ -2084,14 +2084,14 @@ dependencies = [
 
 [[package]]
 name = "mailcraft-link"
-version = "0.19.0"
+version = "0.19.1"
 dependencies = [
  "mailcraft-names",
 ]
 
 [[package]]
 name = "mailcraft-mime"
-version = "0.19.0"
+version = "0.19.1"
 dependencies = [
  "mailcraft-ber",
  "mailcraft-charset",
@@ -2103,7 +2103,7 @@ dependencies = [
 
 [[package]]
 name = "mailcraft-mime-model"
-version = "0.19.0"
+version = "0.19.1"
 dependencies = [
  "mailcraft-html",
  "mailcraft-mime",
@@ -2113,7 +2113,7 @@ dependencies = [
 
 [[package]]
 name = "mailcraft-model"
-version = "0.19.0"
+version = "0.19.1"
 dependencies = [
  "caseless",
  "mailcraft-charset",
@@ -2132,11 +2132,11 @@ dependencies = [
 
 [[package]]
 name = "mailcraft-names"
-version = "0.19.0"
+version = "0.19.1"
 
 [[package]]
 name = "mailcraft-net"
-version = "0.19.0"
+version = "0.19.1"
 dependencies = [
  "cryptoki",
  "flate2",
@@ -2162,11 +2162,11 @@ dependencies = [
 
 [[package]]
 name = "mailcraft-oab"
-version = "0.19.0"
+version = "0.19.1"
 
 [[package]]
 name = "mailcraft-openpgp"
-version = "0.19.0"
+version = "0.19.1"
 dependencies = [
  "aes-kw",
  "hkdf",
@@ -2182,7 +2182,7 @@ dependencies = [
 
 [[package]]
 name = "mailcraft-print"
-version = "0.19.0"
+version = "0.19.1"
 dependencies = [
  "flate2",
  "image",
@@ -2195,7 +2195,7 @@ dependencies = [
 
 [[package]]
 name = "mailcraft-proto"
-version = "0.19.0"
+version = "0.19.1"
 dependencies = [
  "log",
  "mailcraft-charset",
@@ -2205,14 +2205,14 @@ dependencies = [
 
 [[package]]
 name = "mailcraft-pst"
-version = "0.19.0"
+version = "0.19.1"
 dependencies = [
  "mailcraft-charset",
 ]
 
 [[package]]
 name = "mailcraft-smime"
-version = "0.19.0"
+version = "0.19.1"
 dependencies = [
  "aes 0.9.4",
  "aes-gcm 0.11.1",
@@ -2241,11 +2241,19 @@ dependencies = [
 
 [[package]]
 name = "mailcraft-spell"
-version = "0.19.0"
+version = "0.19.1"
+
+[[package]]
+name = "mailcraft-sqlite"
+version = "0.19.1"
+dependencies = [
+ "cc",
+ "sqlite3mc-src",
+]
 
 [[package]]
 name = "mailcraft-time"
-version = "0.19.0"
+version = "0.19.1"
 dependencies = [
  "jiff",
  "js-sys",
@@ -2254,7 +2262,7 @@ dependencies = [
 
 [[package]]
 name = "mailcraft-tnef"
-version = "0.19.0"
+version = "0.19.1"
 dependencies = [
  "mailcraft-charset",
  "mailcraft-pst",
@@ -2262,7 +2270,7 @@ dependencies = [
 
 [[package]]
 name = "mailcraft-vcard"
-version = "0.19.0"
+version = "0.19.1"
 dependencies = [
  "mailcraft-charset",
  "mailcraft-model",
@@ -2272,7 +2280,7 @@ dependencies = [
 
 [[package]]
 name = "mailcraft-zimbra"
-version = "0.19.0"
+version = "0.19.1"
 dependencies = [
  "mailcraft-ews",
  "mailcraft-model",
@@ -3836,6 +3844,12 @@ dependencies = [
  "base64ct",
  "der 0.8.3",
 ]
+
+[[package]]
+name = "sqlite3mc-src"
+version = "208.0.0+sqlite3mc-2.8.0-sqlite-3.54.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f66b8c77e5e072e11de15aabd96ca0569f57dd0f405cb12a63460f7e695d503d"
 
 [[package]]
 name = "stable_deref_trait"

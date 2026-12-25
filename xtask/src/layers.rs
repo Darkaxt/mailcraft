@@ -46,6 +46,8 @@ pub const TABLE: &[(&str, Class)] = &[
     // US English spelling, no workspace crate: the bundled list and a clean-room affix reader.
     ("spell", Class::Standalone),
     ("i18n", Class::Standalone),
+    // (The fork.) The SQLite library `rusqlite` runs on, built from its C source; no Rust code of its own.
+    ("sqlite", Class::Standalone),
     ("model", Class::Layer(1)),
     ("html", Class::Layer(1)),
     ("mime", Class::Layer(2)),

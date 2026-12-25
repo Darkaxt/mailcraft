@@ -54,6 +54,10 @@ first, failed documents are retried with a backoff up to a day and at each start
 and closing the window cancels extraction and SQLite work instead of waiting.
 On a network or mapped drive the sidecar uses a rollback journal, not WAL.
 
+Beside an encrypted mailbox (File › Info › Encryption) the sidecar is encrypted, and is called
+`<mailbox>.sealed.content-v1.sqlite`. Turning the encryption on or off removes the sidecar there was
+and makes it again.
+
 `mail.list` supports `offset`, `limit`, exact totals and `nextOffset`. Its
 `searchIndex` and `unsearched` fields distinguish pending or missing content from
 a complete negative result. Request the same search after its original query is

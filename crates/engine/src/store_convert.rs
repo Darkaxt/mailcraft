@@ -14,7 +14,8 @@
 //! 4. While nothing else may write beside the mailbox ([`super::form_gate`]): content that came
 //!    meanwhile and the calendars' documents, and the new file renamed over the old. This rename is
 //!    the switch.
-//! 5. The old form's folder, documents and word index go; when encryption was turned on, so do the
+//! 5. The old form's folder, documents, word index, content index and attachment scans
+//!    (`store_beside.rs`) go; when encryption was turned on, so do the
 //!    plain copies MailCraft kept beside the mailbox ([`plain_copies`]). Then `<file>.converting`.
 //!
 //! **Stopped at any point, one form is complete, and it is the one the mailbox file has.** Before
@@ -246,7 +247,7 @@ pub fn copies_here(path: &Path) -> Result<(), String> {
 /// through, beside which earlier versions wrote its backups and reports.
 ///
 /// A link it was opened through before counts too ([`Note::links`]), however it is opened now.
-fn places(path: &Path) -> Vec<PathBuf> {
+pub(super) fn places(path: &Path) -> Vec<PathBuf> {
     let file = resolve(path);
     let mut out = vec![file.clone()];
     if file != path {
@@ -356,7 +357,11 @@ pub fn in_the_clear(path: &Path) -> Vec<PathBuf> {
         parts.push(beside(&place, PLAIN_DAV));
         // (A backup that was opened since has a folder of its own beside it, and may be gone itself.)
         parts.extend(crate::cmd::graph_switch::parts_of_backups(&place, &[PLAIN, PLAIN_DAV, WORDS]));
+        // (The fork: and an index and scans of its own.)
+        let ends = beside_files::ends(false);
+        parts.extend(crate::cmd::graph_switch::parts_of_backups(&place, &ends.iter().map(String::as_str).collect::<Vec<_>>()));
     }
+    parts.extend(beside_files::there(path, false));
     parts.extend(moved_aside(&file, &[PLAIN, PLAIN_DAV]));
     out.extend(parts.into_iter().filter(|p| fs::symlink_metadata(p).is_ok()));
     // (What a save of it is writing at this moment begins as it does; one just made is empty.)
@@ -1004,12 +1009,32 @@ fn sealed_aside(file: &Path, content: &Path) -> (Vec<PathBuf>, Keep) {
     (aside, keep.unwrap_or(Keep { all: true, ..Keep::default() }))
 }
 
+/// While it is held, no content file of the mailbox is compressed ([`compress_existing`]).
+struct Still<'a>(&'a std::sync::atomic::AtomicBool);
+
+impl Still<'_> {
+    fn new(converting: &std::sync::atomic::AtomicBool) -> Still<'_> {
+        converting.store(true, Ordering::Release);
+        drop(form_gate().write().unwrap_or_else(std::sync::PoisonError::into_inner));
+        Still(converting)
+    }
+}
+
+impl Drop for Still<'_> {
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::Release);
+    }
+}
+
 fn convert(path: &Path, to: Option<Arc<Vault>>, agreed: &Agreed, progress: &ConvertProgress) -> Result<Converted, Refused> {
     let file = resolve(path);
     let ours = crate::mailbox_lock::share(path).map_err(|crate::mailbox_lock::Taken| ELSEWHERE)?;
     let shared = shared(path);
     // Every save, sweep and opening of the file waits for this from here to the end.
     let mut st = lock(&shared.state);
+    // (The fork: and content files stay plain or compressed, as they are; one being compressed is
+    // waited for.)
+    let _still = Still::new(&shared.converting);
     let from = vault_of(&file)?;
     if from.is_some() == to.is_some() {
         return Err(if to.is_some() { "this mailbox is encrypted already" } else { "this mailbox isn't encrypted" }.into());
@@ -1131,6 +1156,7 @@ fn convert(path: &Path, to: Option<Arc<Vault>>, agreed: &Agreed, progress: &Conv
             keep.all = true;
         }
     }
+    beside_files::carry_scans(path, from.vault.as_deref(), to.vault.as_deref());
     removing();
     // (The file just written, and no other: a cloud drive may have put the old one back already.)
     let is = || header_now(&file).ok().map(|head| head.is_some_and(|head| written.is(&file, head.as_ref())));
@@ -1180,7 +1206,15 @@ fn write_other(
     for (key, item) in items.iter().filter(|(key, item)| key.0 == Coll::Message && !item.refs().is_empty()) {
         messages.push((key.1, load_limit::read_json(item.refs(), &budget).map_err(|e| format!("this mailbox file is damaged ({e})"))?));
     }
-    let files = content_files(&from.content).map_err(|e| format!("{}: {e}", from.content.display()))?;
+    let mut files = content_files(&from.content).map_err(|e| format!("{}: {e}", from.content.display()))?;
+    if from.vault.is_none() {
+        // (How long a compressed one is, only the messages say.)
+        let said: HashMap<Digest, u64> =
+            messages.iter().flat_map(|(_, wire)| wire.parts().all_with_kind().map(|(_, p)| (p.r.hash, p.r.len)).collect::<Vec<_>>()).collect();
+        for (name, len) in &mut files {
+            *len = said.get(name).filter(|said| **said <= MAX_BLOB).map_or(*len, |said| (*len).max(*said));
+        }
+    }
     let away = all_here(&from.content, &messages, &files)?;
     if !away.is_within(&agreed.without) {
         return Err(Refused::Missing(away));
@@ -1447,7 +1481,7 @@ fn all_here(dir: &Path, messages: &[(Id, WireParts)], files: &[(Digest, u64)]) -
     let here: HashSet<Digest> = files.iter().map(|(name, _)| *name).collect();
     for hash in &content {
         let name = disk_name(dir, hash).ok_or(seal::LOCKED)?;
-        if !here.contains(&name) && named_path(dir, &name).is_some_and(|(_, file)| evicted(&file)) {
+        if !here.contains(&name) && named_path(dir, &name).is_some_and(|(_, file)| evicted(&file) || evicted(&packed(&file))) {
             return Err(AWAY.into());
         }
     }
@@ -1568,10 +1602,16 @@ fn check_pieces(to: &Form, content: &[Ref], blocks: &[Ref], progress: &ConvertPr
     if reads(content, &|r| get_in(&to.content, r, &folders).is_some()) { Ok(()) } else { Err(NOT_READ_BACK.into()) }
 }
 
+/// How many times its length on the disk a compressed content file is taken to hold, where nothing
+/// says how much it does.
+const PACKED_TIMES: u64 = 5;
+
 /// The content files in the folder `dir` as they are called there, with their lengths; none when
-/// there is no such folder.
+/// there is no such folder. (The fork: one that is there compressed alone, `<hash>.z`, is among them,
+/// with about the length of what it holds.)
 fn content_files(dir: &Path) -> std::io::Result<Vec<(Digest, u64)>> {
     let mut out = Vec::new();
+    let mut compressed = Vec::new();
     let subs = match fs::read_dir(dir) {
         Ok(subs) => subs,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(out),
@@ -1587,15 +1627,24 @@ fn content_files(dir: &Path) -> std::io::Result<Vec<(Digest, u64)>> {
         for entry in fs::read_dir(sub.path())? {
             let entry = entry?;
             let name = entry.file_name();
-            let Some(digest) = name.to_str().filter(|n| n.starts_with(folder)).and_then(Digest::parse) else { continue };
+            let Some(name) = name.to_str().filter(|n| n.starts_with(folder)) else { continue };
+            let Some(digest) = content_of(name) else { continue };
             let meta = entry.metadata()?;
             if meta.file_type().is_file() {
-                if out.len() >= MAX_ENTRIES {
+                if out.len().saturating_add(compressed.len()) >= MAX_ENTRIES {
                     return Err(std::io::Error::other("the content folder holds too many files"));
                 }
-                out.push((digest, meta.len()));
+                if name.ends_with(PACKED) {
+                    compressed.push((digest, meta.len().saturating_mul(PACKED_TIMES).min(MAX_BLOB)));
+                } else {
+                    out.push((digest, meta.len()));
+                }
             }
         }
+    }
+    if !compressed.is_empty() {
+        let plain: HashSet<Digest> = out.iter().map(|(name, _)| *name).collect();
+        out.extend(compressed.into_iter().filter(|(name, _)| !plain.contains(name)));
     }
     Ok(out)
 }
@@ -1608,6 +1657,10 @@ fn read_named(form: &Form, name: &Digest, len: u64) -> std::io::Result<Option<(R
         return Ok(None);
     }
     let Some((_, file)) = named_path(&form.content, name) else { return Ok(None) };
+    let compressed = form.vault.is_none() && is_plain_file(&packed(&file));
+    if compressed && !is_plain_file(&file) {
+        return read_packed(&file, name);
+    }
     let mut bytes = Vec::new();
     let expected = usize::try_from(len).map_err(|_| std::io::Error::other("not enough memory to read it"))?;
     bytes.try_reserve_exact(expected.saturating_add(1)).map_err(|_| std::io::Error::other("not enough memory to read it"))?;
@@ -1621,7 +1674,24 @@ fn read_named(form: &Form, name: &Digest, len: u64) -> std::io::Result<Option<(R
     };
     let r = Ref::of(&bytes);
     let named = form.vault.as_ref().map_or(r.hash, |v| Digest(v.name(Role::Content, &r.hash.0)));
+    if named != *name && compressed {
+        return read_packed(&file, name);
+    }
     Ok((named == *name).then_some((r, bytes)))
+}
+
+/// [`read_named`], from the compressed form of the content file `file` of a plain mailbox.
+fn read_packed(file: &Path, name: &Digest) -> std::io::Result<Option<(Ref, Vec<u8>)>> {
+    use std::io::ErrorKind::{InvalidData, InvalidInput, UnexpectedEof};
+    let mut bytes = Vec::new();
+    match flate2::read::ZlibDecoder::new(fs::File::open(packed(file))?).take(MAX_BLOB.saturating_add(1)).read_to_end(&mut bytes) {
+        Ok(_) => {}
+        // (No zlib stream, or one cut short: damaged.)
+        Err(e) if matches!(e.kind(), InvalidData | InvalidInput | UnexpectedEof) => return Ok(None),
+        Err(e) => return Err(e),
+    }
+    let r = Ref::of(&bytes);
+    Ok((r.hash == *name && r.len <= MAX_BLOB).then_some((r, bytes)))
 }
 
 /// Write the content files `files` of the form `from` in the form `to`. What was written, with its
@@ -1710,6 +1780,15 @@ fn finish(path: &Path, from: &Form, encrypted: Option<&dyn Fn(&Path) -> bool>, k
             refused |= !watch.holds() || !gone(copy);
         }
     }
+    // (The fork: the content index and the scans of the form the mailbox doesn't have.)
+    let derived = || match header_of(file) {
+        Ok(Some(head)) => beside_files::there(path, head.is_none()),
+        _ => Vec::new(),
+    };
+    for one in derived() {
+        refused |= !watch.holds() || !gone(&one);
+    }
+    left.extend(derived());
     let temps: Vec<PathBuf> = temps.into_iter().filter(|p| !watch.holds() || !gone(p)).collect();
     refused |= !temps.is_empty();
     left.extend(temps);
@@ -1748,12 +1827,13 @@ fn temporaries(file: &Path, with_words: bool) -> Vec<PathBuf> {
     let (Some(parent), Some(stem)) = (file.parent(), file.file_name().and_then(|n| n.to_str())) else { return Vec::new() };
     let parent = if parent.as_os_str().is_empty() { Path::new(".") } else { parent };
     let words = format!("{stem}{WORDS}");
+    let scans = format!("{stem}{}", beside_files::SCANS);
     fs::read_dir(parent)
         .into_iter()
         .flatten()
         .flatten()
         .take(MAX_ENTRIES)
-        .filter(|e| e.file_name().to_str().is_some_and(|n| is_temp_of(n, stem) || with_words && is_temp_of(n, &words)))
+        .filter(|e| e.file_name().to_str().is_some_and(|n| is_temp_of(n, stem) || with_words && (is_temp_of(n, &words) || is_temp_of(n, &scans))))
         .map(|e| e.path())
         .collect()
 }
@@ -1808,9 +1888,9 @@ fn remove_form(form: &Form, keep: &Keep, watch: &mut Watch<'_>) -> Left {
             for entry in listed(&sub.path(), &mut out.again) {
                 let name = entry.file_name();
                 let ours = entry.file_type().is_ok_and(|t| t.is_file())
-                    && name.to_str().is_some_and(|n| match Digest::parse(n) {
+                    && name.to_str().is_some_and(|n| match content_of(n) {
                         Some(name) => n.starts_with(folder) && !keep.stays(&name),
-                        None => n.get(..64).is_some_and(|stem| Digest::parse(stem).is_some() && is_temp_of(n, stem)),
+                        None => is_content_temp(n),
                     });
                 if ours {
                     out.again |= !watch.holds() || !remove_content(&entry.path());
@@ -1931,9 +2011,11 @@ pub(crate) fn look_later(path: &Path) {
 }
 
 /// What `marker` left beside the mailbox `file` other than folders: files saves and the conversion were
-/// writing, and, beside one that is `sealed`, its word index and the plain copies that were to go.
+/// writing, the content index and scans of its other form, and, beside one that is `sealed`, its word
+/// index and the plain copies that were to go.
 fn parts_left(file: &Path, marker: &Marker, sealed: bool) -> Vec<PathBuf> {
     let mut out = temporaries(file, sealed);
+    out.extend(beside_files::there(file, !sealed));
     if sealed {
         out.push(beside(file, WORDS));
         if marker.sealed && !marker.broken {

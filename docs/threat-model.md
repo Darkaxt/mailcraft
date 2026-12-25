@@ -915,9 +915,10 @@ settings files (`crates/engine/src/store.rs`); commands from the control channel
 - **The mailbox isn't encrypted at rest unless its owner turns that on** (File › Info; desktop only).
   Off, it relies on the operating system's disk encryption (BitLocker, FileVault, LUKS, GELI). On,
   the mailbox file, content, header blocks and calendar documents are sealed (AES-256-GCM) under a
-  key in the system's credential store, against somebody who has the disk or a copy of the files.
+  key in the system's credential store, and so are the content index (ChaCha20-Poly1305, by SQLite3
+  Multiple Ciphers) and the attachment scans, against somebody who has the disk or a copy of the files.
   It doesn't protect against a program running as the owner, who can ask that store; it doesn't
-  cover MailCraft's settings, downloaded pictures, opened attachments, logs, or what is exported or
+  cover MailCraft's settings, downloaded pictures, opened attachments, the attachments unpacked one at a time into the system's temporary folder while they are indexed or scanned, logs, or what is exported or
   saved; sizes, counts and times of files show; an earlier state of the whole mailbox put back isn't
   noticed, but a file in the clear put in its place isn't opened until its owner says so. What couldn't
   be removed, or may be another mailbox's, is listed in File › Info while it is there. What was in the clear before it was turned on is deleted, and may survive on an SSD, in
@@ -938,6 +939,7 @@ settings files (`crates/engine/src/store.rs`); commands from the control channel
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-25 | minor | (The fork) The content index and the attachment scans of an encrypted mailbox are encrypted too |
 | 2026-12-23 | minor | Dependabot opens one grouped pull request for actions and none for crates: its alerts cover crates, not actions pinned by SHA |
 | 2026-12-23 | patch | GHSA-hjjv-cgj7-696q: any armour header in an inline signature's block, a program's own `Version:` too, and a `Hash:` line longer than a program writes, make the message at best partly signed |
 | 2026-12-23 | patch | A yes to a picture over plain `http` is only for servers without `https`, also where one leads to another |

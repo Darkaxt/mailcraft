@@ -97,6 +97,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::io::{BackgroundSave, ContentSource, MAX_FILE, MAX_MAILBOX_JSON, OpenProgress, SaveProgress, SaveReport, SaveStage};
 
+#[path = "store_beside.rs"]
+mod beside_files;
 #[path = "store_convert.rs"]
 pub mod convert;
 #[path = "store_export.rs"]
@@ -109,6 +111,9 @@ mod pack;
 pub mod seal;
 #[path = "store_stream.rs"]
 mod stream;
+
+pub(crate) use beside_files::IndexPlace;
+pub use beside_files::{content_index_file, read_scans, scans_file, write_scans};
 
 use index::{Coll, Fp, Key, Tail};
 
@@ -358,6 +363,8 @@ pub fn parts_beside(path: &Path) -> Vec<PathBuf> {
     let file = resolve(path);
     let mut out: Vec<PathBuf> =
         [PLAIN, PLAIN_DAV, seal::FOLDER, SEALED_DAV, WORDS, convert::CONVERTING, convert::NOTE].iter().map(|end| beside(&file, end)).collect();
+    // (The fork: and the content index and the attachment scans, in either form.)
+    out.extend([false, true].into_iter().flat_map(beside_files::ends).map(|end| beside(&file, &end)));
     out.extend(convert::moved_aside(&file, &[PLAIN, PLAIN_DAV, seal::FOLDER, SEALED_DAV]));
     out
 }
@@ -399,20 +406,6 @@ pub(crate) fn while_form_stays<T>(write: impl FnOnce() -> T) -> T {
 /// How many bytes `len` bytes take on disk: as many, or with what sealing them adds.
 fn stored_len(vault: Option<&seal::Vault>, len: u64) -> u64 {
     if vault.is_some() { len.saturating_add(seal::EXTRA) } else { len }
-}
-
-/// Whether the mailbox file at `path`, open in this program, is an encrypted one. (The fork: its
-/// content index is kept in the clear beside the file, so an encrypted mailbox has none.)
-pub fn is_sealed(path: &Path) -> bool {
-    seal::of_file(&resolve(path)).is_some()
-}
-
-/// The maintained derived content index. Its format identity is checked inside
-/// SQLite; the suffix alone never authorizes replacing an existing file.
-pub fn content_index_file(path: &Path) -> PathBuf {
-    let mut name = path.as_os_str().to_os_string();
-    name.push(".content-v1.sqlite");
-    PathBuf::from(name)
 }
 
 /// Reads content of one mailbox file from the content folder beside it, checked as [`fetch`]
@@ -1273,6 +1266,8 @@ struct Shared {
     /// Plain content files [`compress_existing`] looked at and left as they are (not worth
     /// compressing, or not what their name says): not looked at again while the program runs.
     left_plain: Mutex<HashSet<Digest>>,
+    /// The mailbox is being encrypted or decrypted ([`convert`]): nothing is compressed meanwhile.
+    converting: AtomicBool,
 }
 
 /// Most content names waiting to be forgotten ([`forget_when_saved`]); past this the sweep
@@ -5704,7 +5699,13 @@ pub fn compress_existing(path: &Path, most: usize) -> CompressReport {
                 continue;
             }
             looked += 1;
-            match compress_one(&entry.path(), &hash) {
+            // (Not while the mailbox's encryption changes, which lists these files and then reads them;
+            // nor once it has: what is in this folder then isn't the mailbox's any more.)
+            let done = while_form_stays(|| {
+                (!shared.converting.load(Ordering::Acquire) && blob_dir(&resolve(path)) == dir).then(|| compress_one(&entry.path(), &hash))
+            });
+            let Some(done) = done else { break 'folders };
+            match done {
                 Some((before, after)) => {
                     report.files += 1;
                     report.bytes_before = report.bytes_before.saturating_add(before);

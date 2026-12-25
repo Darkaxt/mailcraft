@@ -54,6 +54,7 @@ ring = { workspace = true }
 flate2 = { workspace = true }
 tempfile = { workspace = true }
 rusqlite = { workspace = true }
+mailcraft-sqlite = { workspace = true }
 craft-content = { workspace = true, features = ["runtime"] }
 # Regular-expression search over the persistent content index (`content_index::matcher`).
 regex = { workspace = true }

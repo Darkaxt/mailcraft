@@ -433,7 +433,7 @@ fn junk_and_deleted_items_are_not_indexed_but_still_searched() {
     let (_, junk, deleted) = words_fixture(&path, &[("Inbox", "plain")], "JunkOnlyMarker", "DeletedOnlyMarker");
     let (mut session, _) = open(&path);
     search(&mut session, "plain");
-    let stored = super::db::Database::reader(&crate::store::content_index_file(&path)).unwrap().stored_versions().unwrap();
+    let stored = super::db::Database::reader(&crate::store::IndexPlace::of(&path).unwrap()).unwrap().stored_versions().unwrap();
     assert!(!stored.contains_key(&junk) && !stored.contains_key(&deleted), "junk and deleted mail stay out of the sidecar");
     // (All Mailboxes leaves those folders out: each is searched in the folder itself.)
     let in_folder = |session: &mut Session, id: u64, query: &str| {
@@ -466,7 +466,7 @@ fn an_owned_older_schema_sidecar_is_rebuilt_and_a_foreign_file_preserved() {
     let foreign = scratch.path().join("foreign.sqlite");
     rusqlite::Connection::open(&foreign).unwrap().execute_batch("CREATE TABLE keep(x); PRAGMA user_version=1;").unwrap();
     let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
-    assert!(super::db::Database::writer(&foreign, stop).is_err());
+    assert!(super::db::Database::writer(&crate::store::IndexPlace::plain(&foreign), stop).is_err());
     assert!(foreign.exists(), "a file that is not an owned index is never deleted");
 }
 

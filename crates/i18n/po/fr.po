@@ -6971,11 +6971,6 @@ msgstr[1] "Chiffré à l'envoi pour {n} destinataires et vous"
 
 #. interface
 #: crates/ui-egui/src/mailbox_encryption.rs
-msgid "Encrypting the mailbox isn't offered yet: its search index would stay readable beside it"
-msgstr ""
-
-#. interface
-#: crates/ui-egui/src/mailbox_encryption.rs
 #, fuzzy
 msgid "Encrypting the mailbox…"
 msgstr "Chiffrement de la boîte aux lettres…"
@@ -10199,9 +10194,8 @@ msgstr "Impossible de l'ouvrir : la clé ne l'ouvre pas, ou il était endommagé
 
 #. interface
 #: crates/ui-egui/src/mailbox_encryption.rs
-#, fuzzy
-msgid "It doesn't protect the mailbox while you are signed in to this computer. Messages you export or save, attachments you open and MailCraft's settings aren't encrypted. An older MailCraft can't open the mailbox. Search builds its index anew at each start."
-msgstr "Il ne protège pas la boîte aux lettres pendant que votre session est ouverte sur cet ordinateur. Les messages que vous exportez ou enregistrez, les pièces jointes que vous ouvrez et les paramètres de MailCraft ne sont pas chiffrés. Une version plus ancienne de MailCraft ne peut pas ouvrir la boîte aux lettres. La recherche reconstruit son index à chaque démarrage."
+msgid "It doesn't protect the mailbox while you are signed in to this computer. Messages you export or save, attachments you open and MailCraft's settings aren't encrypted. An older MailCraft can't open the mailbox. The search index is made again, encrypted: until that is done, searches may miss text in messages and attachments."
+msgstr ""
 
 #. interface
 #: crates/ui-egui/src/meeting_dialogs.rs
@@ -36851,6 +36845,10 @@ msgstr "−Bin"
 #: crates/ui-egui/src/credits.rs
 msgid "−Lines"
 msgstr "−Lignes"
+
+#, fuzzy
+#~ msgid "It doesn't protect the mailbox while you are signed in to this computer. Messages you export or save, attachments you open and MailCraft's settings aren't encrypted. An older MailCraft can't open the mailbox. Search builds its index anew at each start."
+#~ msgstr "Il ne protège pas la boîte aux lettres pendant que votre session est ouverte sur cet ordinateur. Les messages que vous exportez ou enregistrez, les pièces jointes que vous ouvrez et les paramètres de MailCraft ne sont pas chiffrés. Une version plus ancienne de MailCraft ne peut pas ouvrir la boîte aux lettres. La recherche reconstruit son index à chaque démarrage."
 
 #~ msgid "A new version is downloaded in the background, kept only when MailCraft's own release signature says it is ours, and installed when you restart to update or quit."
 #~ msgstr "Une nouvelle version est téléchargée en arrière-plan ; elle n'est conservée que si la signature de version propre à MailCraft confirme qu'il s'agit bien de la nôtre, et elle est installée lorsque vous redémarrez l'application pour la mettre à jour ou lorsque vous la fermez."

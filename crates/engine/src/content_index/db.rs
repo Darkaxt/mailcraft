@@ -17,8 +17,12 @@ use rusqlite::{Connection, OpenFlags, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
+// (Links the SQLite `rusqlite` runs on.)
+use mailcraft_sqlite as _;
+
 use super::matcher::{BestHit, Hit, Matcher, field_of};
 use crate::SearchOptions;
+use crate::store::IndexPlace;
 
 const APPLICATION_ID: i64 = 0x4d435831; // MCX1, never inferred from a filename.
 pub(crate) const SCHEMA: i64 = 2;
@@ -106,11 +110,16 @@ impl Database {
     /// The app-owned writer. An owned sidecar of an older schema is a
     /// rebuildable cache: it is deleted and built again. A file that is not an
     /// owned MailCraft index is preserved and refused.
-    pub fn writer(path: &Path, stop: Arc<AtomicBool>) -> Result<Self> {
+    ///
+    /// An encrypted sidecar that doesn't open with the mailbox's key (left from
+    /// an earlier encryption, or damaged) is replaced as well: only MailCraft
+    /// writes under that name, and nobody can read it.
+    pub fn writer(place: &IndexPlace, stop: Arc<AtomicBool>) -> Result<Self> {
+        let path = place.path.as_path();
         if path.try_exists().map_err(error)? {
-            let version = Self::owned_version(path)?;
-            if version != SCHEMA {
-                log::info!("content index: replacing the schema {version} sidecar with a fresh schema {SCHEMA} build");
+            let version = Self::owned_version(place)?;
+            if version != Some(SCHEMA) {
+                log::info!("content index: replacing the schema {version:?} sidecar with a fresh schema {SCHEMA} build");
                 Self::retire(path)?;
             }
         }
@@ -120,11 +129,11 @@ impl Database {
             // zero-identity database which future opens would have to guess at.
             let parent = path.parent().ok_or("the search sidecar has no parent directory")?;
             let temporary = tempfile::NamedTempFile::new_in(parent).map_err(error)?;
-            let database = Self::open_file(temporary.path(), true)?;
+            let database = Self::open_file(&place.at(temporary.path()), true)?;
             database.connection.close().map_err(|(_, why)| error(why))?;
             temporary.persist_noclobber(path).map_err(error)?;
         }
-        let mut database = Self::open_file(path, false)?;
+        let mut database = Self::open_file(place, false)?;
         // Long statements (prune, merge, optimize, a large part) observe the
         // owner's cancellation instead of holding the window's close.
         database.cancellation(stop)?;
@@ -146,17 +155,38 @@ impl Database {
         Ok(())
     }
 
-    /// The schema version of an owned sidecar; refuses any other file.
-    fn owned_version(path: &Path) -> Result<i64> {
-        Self::regular(path)?;
-        let connection = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX).map_err(error)?;
-        let application: i64 = connection.pragma_query_value(None, "application_id", |row| row.get(0)).map_err(error)?;
+    /// The database file of `place`, opened with its key when it has one, which
+    /// SQLite must be told before anything is read or written.
+    fn connect(place: &IndexPlace, flags: OpenFlags) -> Result<Connection> {
+        let connection = Connection::open_with_flags(&place.path, flags | OpenFlags::SQLITE_OPEN_NO_MUTEX).map_err(error)?;
+        if let Some(unlock) = place.unlock() {
+            // (The statement holds the key: an error says nothing of it.)
+            connection.execute_batch(&unlock).map_err(|_| "the encrypted search index couldn't be given its key")?;
+        }
+        Ok(connection)
+    }
+
+    /// The file's mapping isn't used of an encrypted sidecar: it would show the
+    /// pages as they are on the disk.
+    fn mapped(place: &IndexPlace) -> u64 {
+        if place.is_sealed() { 0 } else { 268_435_456 }
+    }
+
+    /// The schema version of an owned sidecar; refuses any other file. `None`
+    /// for an encrypted one that its key doesn't open.
+    fn owned_version(place: &IndexPlace) -> Result<Option<i64>> {
+        Self::regular(&place.path)?;
+        let connection = Self::connect(place, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+        let application: i64 = match connection.pragma_query_value(None, "application_id", |row| row.get(0)) {
+            Err(why) if place.is_sealed() && why.sqlite_error_code() == Some(rusqlite::ErrorCode::NotADatabase) => return Ok(None),
+            application => application.map_err(error)?,
+        };
         if application != APPLICATION_ID {
             return Err("the existing search-path file is not an owned MailCraft index; it was preserved".into());
         }
         let version = connection.pragma_query_value(None, "user_version", |row| row.get(0)).map_err(error)?;
         connection.close().map_err(|(_, why)| error(why))?;
-        Ok(version)
+        Ok(Some(version))
     }
 
     /// Delete an owned older-schema sidecar and its journal files.
@@ -171,9 +201,10 @@ impl Database {
         std::fs::remove_file(path).map_err(error)
     }
 
-    fn open_file(path: &Path, fresh: bool) -> Result<Self> {
+    fn open_file(place: &IndexPlace, fresh: bool) -> Result<Self> {
+        let path = place.path.as_path();
         Self::regular(path)?;
-        let connection = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX).map_err(error)?;
+        let connection = Self::connect(place, OpenFlags::SQLITE_OPEN_READ_WRITE)?;
         let application: i64 = connection.pragma_query_value(None, "application_id", |row| row.get(0)).map_err(error)?;
         if !fresh && application != APPLICATION_ID {
             return Err("the existing search-path file is not an owned MailCraft index; it was preserved".into());
@@ -194,7 +225,7 @@ impl Database {
             .execute_batch(
                 "PRAGMA synchronous=NORMAL; PRAGMA busy_timeout=5000;
             PRAGMA foreign_keys=ON; PRAGMA trusted_schema=OFF; PRAGMA secure_delete=FAST;
-            PRAGMA mmap_size=268435456; PRAGMA temp_store=MEMORY;
+            PRAGMA temp_store=MEMORY;
             CREATE TABLE IF NOT EXISTS metadata(
                 id TEXT PRIMARY KEY, account TEXT NOT NULL, folder TEXT NOT NULL,
                 content_fp TEXT NOT NULL, metadata_fp TEXT NOT NULL,
@@ -227,6 +258,7 @@ impl Database {
             CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT NOT NULL);",
             )
             .map_err(error)?;
+        connection.execute_batch(&format!("PRAGMA mmap_size={}", Self::mapped(place))).map_err(error)?;
         connection.pragma_update(None, "cache_size", -WRITER_CACHE_KIB).map_err(error)?;
         if fresh {
             connection
@@ -241,18 +273,19 @@ impl Database {
         Ok(Self { connection, batch: None })
     }
 
-    pub fn reader(path: &Path) -> Result<Self> {
-        let connection = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX).map_err(error)?;
+    pub fn reader(place: &IndexPlace) -> Result<Self> {
+        let connection = Self::connect(place, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
         let application: i64 = connection.pragma_query_value(None, "application_id", |row| row.get(0)).map_err(error)?;
         let version: i64 = connection.pragma_query_value(None, "user_version", |row| row.get(0)).map_err(error)?;
         if application != APPLICATION_ID || version != SCHEMA {
             return Err("the native search index is not initialized with the expected schema".into());
         }
         connection
-            .execute_batch(
+            .execute_batch(&format!(
                 "PRAGMA query_only=ON; PRAGMA trusted_schema=OFF; PRAGMA busy_timeout=5000;
-            PRAGMA mmap_size=268435456; PRAGMA temp_store=MEMORY;",
-            )
+            PRAGMA mmap_size={}; PRAGMA temp_store=MEMORY;",
+                Self::mapped(place)
+            ))
             .map_err(error)?;
         connection.pragma_update(None, "cache_size", -READER_CACHE_KIB).map_err(error)?;
         Ok(Self { connection, batch: None })

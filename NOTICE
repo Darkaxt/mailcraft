@@ -66,6 +66,10 @@ licence is in vendor/winit/LICENSE, with pinned source and local changes recorde
 in vendor/winit/sources.json. Its documentation/example artwork is attributed in
 ATTRIBUTION.md and is not used as MailCraft interface artwork.
 
+The content index runs on SQLite3 Multiple Ciphers by Ulrich Telle (MIT;
+https://github.com/utelle/SQLite3MultipleCiphers), which is SQLite (public domain) with encrypted
+databases, from the sqlite3mc-src crate.
+
 For pictures in mail: image-webp (the WebP decoder of the image crate; MIT OR Apache-2.0) and flate2 with miniz_oxide
 (gzip and deflate, for a picture a web server sends packed; MIT OR Apache-2.0, and MIT OR Zlib OR
 Apache-2.0). Both are written in Rust throughout; no picture is decoded by anything else.

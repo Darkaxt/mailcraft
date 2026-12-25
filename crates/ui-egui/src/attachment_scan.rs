@@ -11,7 +11,8 @@
 //!   ([`Services::scan_file`](crate::Services::scan_file)), which scans a copy outside the
 //!   mailbox's folders and only reports. The mailbox's files are never touched.
 //! - **What is kept:** by the file's content (its SHA-256), in `<mailbox>.scans.json` beside the
-//!   mailbox file, written whole and then put in place ([`sidecar`]): clean or flagged, the
+//!   mailbox file (encrypted, and called `<mailbox>.sealed.scans`, when the mailbox is), written whole
+//!   and then put in place: clean or flagged, the
 //!   threats, when. A scan that failed is not kept. A clean file is scanned again when it is read
 //!   [`CLEAN_FOR`] later; a flagged one stays flagged.
 //! - **What it does:** a flagged file's chip warns, the message says so above its files, the
@@ -42,9 +43,8 @@ pub const CLEAN_FOR: i64 = 7 * 24 * 60 * 60;
 
 /// Most files waiting to be scanned.
 const MOST_WAITING: usize = 1_000;
-/// Most verdicts read back from the file, and the largest such file read.
+/// Most verdicts read back from the file.
 const MOST_KEPT: usize = 100_000;
-const MOST_FILE_BYTES: u64 = 32 * 1024 * 1024;
 /// Most content hashes of files in memory remembered between frames.
 const MOST_HASHES: usize = 4_096;
 
@@ -165,45 +165,30 @@ pub fn hash_of(a: &Attachment) -> Option<String> {
     }
 }
 
-/// Where the verdicts of the mailbox file `mailbox` are kept: `<mailbox>.scans.json`.
-pub fn sidecar(mailbox: &Path) -> PathBuf {
-    let mut name = mailbox.as_os_str().to_owned();
-    name.push(".scans.json");
-    PathBuf::from(name)
-}
-
-/// The verdicts kept for `mailbox`; none when there is no such file or it can't be read.
+/// The verdicts kept for `mailbox`; none when there are none or they can't be read.
 pub fn read(mailbox: &Path) -> BTreeMap<String, Known> {
-    let path = sidecar(mailbox);
-    let Ok(meta) = std::fs::metadata(&path) else { return BTreeMap::new() };
-    if !meta.is_file() || meta.len() > MOST_FILE_BYTES {
-        log::warn!("the attachment scans file isn't one that can be read");
+    let Some(bytes) = mailcraft_engine::store::read_scans(mailbox) else {
+        if mailcraft_engine::store::scans_file(mailbox).exists() {
+            log::warn!("the attachment scans file couldn't be read");
+        }
         return BTreeMap::new();
-    }
-    let kept = std::fs::read(&path).ok().and_then(|bytes| serde_json::from_slice::<Kept>(&bytes).ok());
-    let Some(kept) = kept else {
+    };
+    let Ok(kept) = serde_json::from_slice::<Kept>(&bytes) else {
         log::warn!("the attachment scans file couldn't be read");
         return BTreeMap::new();
     };
     kept.scans.into_iter().filter(|(hash, _)| hash.len() == 64 && hash.bytes().all(|b| b.is_ascii_hexdigit())).take(MOST_KEPT).collect()
 }
 
-/// Write `known` as the verdicts of `mailbox`: whole, into a file beside it, then put in place.
+/// Write `known` as the verdicts of `mailbox`, encrypted when the mailbox is.
 pub fn write(mailbox: &Path, known: &BTreeMap<String, Known>) -> std::io::Result<()> {
-    let path = sidecar(mailbox);
-    let mut temp = path.as_os_str().to_owned();
-    temp.push(".tmp");
-    let temp = PathBuf::from(temp);
     #[derive(Serialize)]
     struct Written<'a> {
         version: u32,
         scans: &'a BTreeMap<String, Known>,
     }
     let bytes = serde_json::to_vec_pretty(&Written { version: 1, scans: known }).map_err(std::io::Error::other)?;
-    std::fs::write(&temp, bytes)?;
-    std::fs::rename(&temp, &path).inspect_err(|_| {
-        let _ = std::fs::remove_file(&temp);
-    })
+    mailcraft_engine::store::write_scans(mailbox, &bytes)
 }
 
 /// The verdicts are those of the mailbox open now: read when another opens.

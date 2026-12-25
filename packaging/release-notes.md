@@ -1,3 +1,12 @@
+**MailCraft 0.19.1** — The mailbox can be encrypted
+- File › Info › Encryption: upstream's mailbox encryption now works here in full. It is off until you turn it on there.
+- Turned on, it encrypts the mail, attachments, calendars and contacts, and also what this program keeps beside the mailbox: the search index, the attachment scan results and the content files that were stored compressed.
+- The search index is made again, encrypted. Until that is done, searches may miss text in messages and attachments.
+- An encrypted mailbox takes more room on the disk, because its content isn't compressed. MailCraft says so beforehand when there isn't enough.
+- It protects a copied mailbox or a stolen disk, not a computer you are signed in to. Keep the recovery key somewhere safe.
+- Turning it off again gives back a plain mailbox. A mailbox that isn't encrypted keeps its search index as it is.
+- Everything from 0.19.0 stays.
+
 **MailCraft 0.19.0** — Upstream 0.19.0, with its security fixes
 - Security: words, HTML or files that nobody signed can no longer be shown under somebody's Verified signature. Passwords and sign-in tokens are wiped from memory once used, and Windows' libraries are loaded from the system folder alone.
 - A Folders view (the button after Tasks, or Ctrl+6): every folder, with each account's calendars, contacts and tasks under it. Move and Copy show the folders as a tree.

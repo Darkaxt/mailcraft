@@ -192,7 +192,10 @@ can be avoided, no `TODO`); each file carries the SPDX lines (`cargo xtask spdx`
   turn are authenticated with it, so one changed, moved, swapped or left out isn't read; a tail cut
   short is handled as in the plain form. Content is in `<file>.sealed/` and documents in
   `<file>.sealed-dav/`, under names that are a keyed hash, so a name doesn't tell what is in it.
-  There is no `.words` file: the index is built in memory at each start. Files kept aside are sealed
+  (The fork: the content index is `<file>.sealed.content-v1.sqlite`, encrypted by page by SQLite3
+  Multiple Ciphers, `crates/sqlite`, with a key made from the mailbox's; the attachment scans are
+  `<file>.sealed.scans`. `crates/engine/src/store_beside.rs` has both. Compressed content files
+  aren't kept in this form.) Files kept aside are sealed
   as they were. Not hidden: how many pieces there are, their sizes and their times. Not detected: the
   whole mailbox, or its file cut back to the end of a save, put back as it was at an earlier time.
   - **The key is the host's.** The engine asks for it by the mailbox's id (`seal::MailboxKeys`,
@@ -396,6 +399,7 @@ a made-up mailbox of 64,000 messages (ignored by `cargo test`).
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-25 | minor | (The fork) An encrypted mailbox has an encrypted content index and encrypted attachment scans; `rusqlite` runs on SQLite3 Multiple Ciphers |
 | 2026-12-23 | minor | Dependabot opens one grouped pull request for actions and none for crates |
 | 2026-12-23 | patch | Encryption: only the run that has just written the new form removes the old one; what a later start finds is listed, and removed or moved aside when the owner says so |
 | 2026-12-23 | patch | Encryption: the note beside a mailbox also says that it is encrypted and which links it was opened through; reports of a mailbox renamed since are listed |

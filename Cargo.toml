@@ -7,7 +7,7 @@ exclude = ["apps/mailcraft-android", "vendor/winit", "vendor/winit/dpi", "vendor
 default-members = ["crates/*", "apps/mailcraft", "apps/mailcraft-cli", "xtask"]
 
 [workspace.package]
-version = "0.19.0"
+version = "0.19.1"
 edition = "2024"
 license = "MIT OR Apache-2.0"
 rust-version = "1.95"
@@ -109,8 +109,12 @@ flate2 = { version = "1", default-features = false, features = ["rust_backend"] 
 # `mailcraft-net`'s `graph::favorites`). MIT, Rust throughout, and nothing but `memchr` under it. It reads no DTD and expands no entity: a reference in the text is handed over as such.
 # Already in the tree (a build tool of the Linux windowing crates uses it); desktop and CLI only.
 quick-xml = { version = "0.42", default-features = false }
-# Persistent native content/metadata search; SQLite is bundled and has FTS5.
-rusqlite = { version = "0.41.1", default-features = false, features = ["bundled", "hooks", "limits"] }
+# Persistent native content/metadata search. rusqlite gives the bindings alone (`in_gecko`: it builds
+# and links no SQLite); the library is `mailcraft-sqlite`'s, which can encrypt a database. The three
+# go together: sqlite3mc-src has to hold the SQLite version whose bindings libsqlite3-sys ships.
+rusqlite = { version = "0.41.1", default-features = false, features = ["in_gecko", "hooks", "limits"] }
+sqlite3mc-src = "=208.0.0"
+mailcraft-sqlite = { path = "crates/sqlite" }
 # Streaming Unicode full case folding, shared by literal matching and the index.
 caseless = "0.2.2"
 # Streaming HTML tokenization for full retained text, without a DOM or renderer.

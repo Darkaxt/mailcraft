@@ -7349,11 +7349,6 @@ msgstr[1] "Küldéskor titkosítva {n} címzettnek és Önnek"
 
 #. interface
 #: crates/ui-egui/src/mailbox_encryption.rs
-msgid "Encrypting the mailbox isn't offered yet: its search index would stay readable beside it"
-msgstr ""
-
-#. interface
-#: crates/ui-egui/src/mailbox_encryption.rs
 #, fuzzy
 msgid "Encrypting the mailbox…"
 msgstr "A postafiók titkosítása folyamatban…"
@@ -10625,9 +10620,8 @@ msgstr "Nem sikerült megnyitni: a kulcs nem nyitja meg, vagy sérült."
 
 #. interface
 #: crates/ui-egui/src/mailbox_encryption.rs
-#, fuzzy
-msgid "It doesn't protect the mailbox while you are signed in to this computer. Messages you export or save, attachments you open and MailCraft's settings aren't encrypted. An older MailCraft can't open the mailbox. Search builds its index anew at each start."
-msgstr "Nem védi a postafiókot, amíg Ön be van jelentkezve erre a számítógépre. Az exportált vagy mentett üzenetek, a megnyitott mellékletek és a MailCraft beállításai nincsenek titkosítva. Régebbi MailCraft nem tudja megnyitni a postafiókot. A keresés minden indításkor újra felépíti az indexét."
+msgid "It doesn't protect the mailbox while you are signed in to this computer. Messages you export or save, attachments you open and MailCraft's settings aren't encrypted. An older MailCraft can't open the mailbox. The search index is made again, encrypted: until that is done, searches may miss text in messages and attachments."
+msgstr ""
 
 #. interface
 #: crates/ui-egui/src/meeting_dialogs.rs
@@ -37490,6 +37484,10 @@ msgstr "−Bin"
 #, fuzzy
 msgid "−Lines"
 msgstr "−Sorok"
+
+#, fuzzy
+#~ msgid "It doesn't protect the mailbox while you are signed in to this computer. Messages you export or save, attachments you open and MailCraft's settings aren't encrypted. An older MailCraft can't open the mailbox. Search builds its index anew at each start."
+#~ msgstr "Nem védi a postafiókot, amíg Ön be van jelentkezve erre a számítógépre. Az exportált vagy mentett üzenetek, a megnyitott mellékletek és a MailCraft beállításai nincsenek titkosítva. Régebbi MailCraft nem tudja megnyitni a postafiókot. A keresés minden indításkor újra felépíti az indexét."
 
 #, fuzzy
 #~ msgid "A new version is downloaded in the background, kept only when MailCraft's own release signature says it is ours, and installed when you restart to update or quit."

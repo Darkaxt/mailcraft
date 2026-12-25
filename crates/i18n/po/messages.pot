@@ -6226,11 +6226,6 @@ msgstr[1] ""
 
 #. interface
 #: crates/ui-egui/src/mailbox_encryption.rs
-msgid "Encrypting the mailbox isn't offered yet: its search index would stay readable beside it"
-msgstr ""
-
-#. interface
-#: crates/ui-egui/src/mailbox_encryption.rs
 msgid "Encrypting the mailbox…"
 msgstr ""
 
@@ -9008,7 +9003,7 @@ msgstr ""
 
 #. interface
 #: crates/ui-egui/src/mailbox_encryption.rs
-msgid "It doesn't protect the mailbox while you are signed in to this computer. Messages you export or save, attachments you open and MailCraft's settings aren't encrypted. An older MailCraft can't open the mailbox. Search builds its index anew at each start."
+msgid "It doesn't protect the mailbox while you are signed in to this computer. Messages you export or save, attachments you open and MailCraft's settings aren't encrypted. An older MailCraft can't open the mailbox. The search index is made again, encrypted: until that is done, searches may miss text in messages and attachments."
 msgstr ""
 
 #. interface

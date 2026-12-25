@@ -280,6 +280,8 @@ pub enum Role {
     Block,
     /// A calendar's or an address book's document.
     Document,
+    /// (The fork.) The verdicts of attachment scans (`store_beside.rs`).
+    Scans,
 }
 
 impl Role {
@@ -288,6 +290,7 @@ impl Role {
             Role::Content => b"content",
             Role::Block => b"block",
             Role::Document => b"document",
+            Role::Scans => b"scans",
         }
     }
 }
@@ -339,6 +342,20 @@ impl Vault {
     fn key(&self, info: &[&[u8]]) -> std::io::Result<aead::LessSafeKey> {
         let okm = self.keys.expand(info, &aead::AES_256_GCM).map_err(sealing_failed)?;
         Ok(aead::LessSafeKey::new(aead::UnboundKey::from(okm)))
+    }
+
+    /// (The fork.) 256 bits of their own for what `what` says, to be the key of another cipher than
+    /// this one: of a mailbox's content index (`store_beside.rs`).
+    pub(super) fn raw_key(&self, what: &[u8]) -> std::io::Result<Zeroizing<[u8; 32]>> {
+        struct Bits;
+        impl hkdf::KeyType for Bits {
+            fn len(&self) -> usize {
+                32
+            }
+        }
+        let mut out = Zeroizing::new([0u8; 32]);
+        self.keys.expand(&[LABEL, b"raw", what], Bits).and_then(|okm| okm.fill(out.as_mut_slice())).map_err(sealing_failed)?;
+        Ok(out)
     }
 
     fn piece_key(&self, role: Role, salt: &[u8]) -> std::io::Result<aead::LessSafeKey> {
