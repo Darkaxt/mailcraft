@@ -8,7 +8,7 @@ use serde_json::json;
 
 use crate::columns::{person_key, sorts_with_files};
 use crate::list::when;
-use crate::{Session, SortBy};
+use crate::{Session, SortBy, SortKey};
 
 const NOW: i64 = 1_791_993_600;
 
@@ -139,4 +139,35 @@ fn a_free_text_search_lists_by_relevance_and_gives_the_arrangement_back() {
     s.run("view.search", &json!({"query": ""})).unwrap();
     let _ = s.rows();
     assert_eq!((s.view.sort, s.view.sort_descending), (SortBy::Subject, false));
+}
+
+#[test]
+fn the_keys_after_the_first_order_equal_matches_and_come_back_after_a_search() {
+    let mut mb = Mailbox::with_local_account("Avery", "avery@example.org");
+    let folder = mb.inbox().unwrap();
+    let account = mb.accounts[0].id;
+    let mut add = |read, day: i64| {
+        let message = Message { account, folder, subject: "atlas".into(), read, received: NOW + day * 86_400, ..Default::default() };
+        mb.add_message(message).unwrap()
+    };
+    let (unread, read) = (add(false, 0), add(true, 1));
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("mailbox.mailcraft");
+    crate::store::save(&path, &mb).unwrap();
+    let mut s = Session::at(mb, NOW + 10 * 86_400, 0);
+    s.path = Some(path);
+    s.index_words = true;
+    let keys = vec![SortKey { by: SortBy::Read, descending: true }];
+    s.view.then_by = keys.clone();
+    let listed = |s: &mut Session, query: &str| {
+        s.run("view.search", &json!({"query": query})).unwrap();
+        s.wait_for_word_index();
+        s.rows().iter().map(|r| r.id).collect::<Vec<_>>()
+    };
+    assert_eq!(listed(&mut s, ""), [read, unread], "by date first");
+    assert_eq!(listed(&mut s, "atlas"), [unread, read], "as good a match: the unread one first");
+    assert_eq!(s.view.sort, SortBy::Relevance);
+    s.view.then_by = vec![SortKey { by: SortBy::Size, descending: false }];
+    assert_eq!(listed(&mut s, ""), [read, unread]);
+    assert_eq!((s.view.sort, &s.view.then_by), (SortBy::Date, &keys));
 }

@@ -114,15 +114,21 @@ pub(crate) fn run(
 /// Persist changed engine options without writing the windowless host's layout
 /// or navigation over the desktop's settings. Unknown JSON fields stay intact.
 fn save_options_at(app: &MailApp, initial: &mailcraft_engine::Prefs, path: &Path) -> Result<(), String> {
-    if !crate::prefs_enabled() || app.data_removed || app.is_opening() || &app.session.prefs == initial {
+    if !crate::prefs_enabled() || app.data_removed || app.is_opening() {
+        return Ok(());
+    }
+    // (What the file has sealed came back among the options since: it stays sealed there, and isn't
+    // written beside that in the clear.)
+    let (initial, current) = (app.options_to_keep(initial), app.options_to_keep(&app.session.prefs));
+    if current == initial {
         return Ok(());
     }
     if crate::PREFS_LEFT_IN_PLACE.load(std::sync::atomic::Ordering::Relaxed) {
         return Err("the unreadable settings were preserved; changed preferences could not be saved".into());
     }
     let save = || -> std::io::Result<()> {
-        let initial = serde_json::to_value(initial).map_err(std::io::Error::other)?;
-        let current = serde_json::to_value(&app.session.prefs).map_err(std::io::Error::other)?;
+        let initial = serde_json::to_value(&initial).map_err(std::io::Error::other)?;
+        let current = serde_json::to_value(&current).map_err(std::io::Error::other)?;
         let mut saved = match std::fs::read(path) {
             Ok(bytes) => serde_json::from_slice::<serde_json::Value>(&bytes).map_err(std::io::Error::other)?,
             Err(why) if why.kind() == std::io::ErrorKind::NotFound => serde_json::json!({"options": initial.clone()}),

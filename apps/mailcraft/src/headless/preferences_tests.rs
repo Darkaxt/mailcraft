@@ -2,10 +2,12 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 //! Changed headless engine options survive without replacing desktop settings.
 
+use std::collections::HashMap;
 use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
 
 use mailcraft_engine::Session;
-use mailcraft_ui_egui::{MailApp, Services, UiState};
+use mailcraft_ui_egui::{MailApp, SecretError, SecretStore, Services, UiState};
 use serde_json::{Value, json};
 
 use super::save_options_at;
@@ -107,4 +109,64 @@ fn malformed_settings_and_write_failure_are_reported_without_overwriting() {
     assert!(why.contains("preferences could not be saved"));
     app.headless_save_failed(&why);
     assert!(!app.headless_close_ready(), "failed persistence must retain the native owner");
+}
+
+#[derive(Default)]
+struct Store(Mutex<HashMap<String, String>>);
+
+impl SecretStore for Store {
+    fn get(&self, key: &str) -> Option<String> {
+        self.0.lock().unwrap().get(key).cloned()
+    }
+    fn set(&self, key: &str, secret: &str) -> Result<(), SecretError> {
+        self.0.lock().unwrap().insert(key.into(), secret.into());
+        Ok(())
+    }
+    fn delete(&self, key: &str) {
+        self.0.lock().unwrap().remove(key);
+    }
+}
+
+/// An app whose settings are sealed with the key in `store`, once that has answered.
+fn sealed(store: &Arc<Store>, saved: UiState) -> (MailApp, mailcraft_engine::Prefs) {
+    let mut app = app();
+    app.seal_settings = true;
+    app.services.secrets = Some(store.clone());
+    app.apply_prefs(saved);
+    let mut initial = app.session.prefs.clone();
+    initial.follow_conventions(app.date_conventions());
+    let (ctx, _) = super::context();
+    for _ in 0..500 {
+        ctx.begin_pass(egui::RawInput::default());
+        app.logic(&ctx);
+        ctx.end_pass().textures_delta.clear();
+        if app.settings_sealed() {
+            return (app, initial);
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    panic!("the store never answered");
+}
+
+#[test]
+fn what_the_settings_have_sealed_is_never_written_beside_it_in_the_clear() {
+    let settings = Settings::new("sealed");
+    let store = Arc::new(Store::default());
+    let mut before = UiState::default();
+    before.options.recent_searches = vec!["zebracorn".into()];
+    let (app, _) = sealed(&store, before);
+    std::fs::write(&settings.0, serde_json::to_vec(&app.prefs_to_keep()).unwrap()).unwrap();
+    let read = || (std::fs::read_to_string(&settings.0).unwrap(), serde_json::from_value::<UiState>(settings.read()).unwrap());
+    let (text, saved) = read();
+    assert!(!text.contains("zebracorn"));
+
+    let (mut app, initial) = sealed(&store, saved);
+    assert_eq!(app.session.prefs.recent_searches, ["zebracorn"], "back among the options");
+    save_options_at(&app, &initial, &settings.0).unwrap();
+    assert_eq!(read().0, text, "nothing was changed");
+    app.session.run("sync.offline", &json!({"value":true})).unwrap();
+    save_options_at(&app, &initial, &settings.0).unwrap();
+    let (text, saved) = read();
+    assert!(saved.options.offline && !text.contains("zebracorn"));
+    assert_eq!(sealed(&store, saved).0.session.prefs.recent_searches, ["zebracorn"]);
 }

@@ -361,9 +361,9 @@ pub fn in_the_clear(path: &Path) -> Vec<PathBuf> {
         let ends = beside_files::ends(false);
         parts.extend(crate::cmd::graph_switch::parts_of_backups(&place, &ends.iter().map(String::as_str).collect::<Vec<_>>()));
     }
-    parts.extend(beside_files::there(path, false));
     parts.extend(moved_aside(&file, &[PLAIN, PLAIN_DAV]));
     out.extend(parts.into_iter().filter(|p| fs::symlink_metadata(p).is_ok()));
+    out.extend(beside_files::there(path, false));
     // (What a save of it is writing at this moment begins as it does; one just made is empty.)
     out.extend(temporaries(&file, true).into_iter().filter(|p| !begins_sealed(p) && fs::symlink_metadata(p).is_ok_and(|m| m.len() > 0)));
     out.sort();
@@ -934,7 +934,7 @@ pub fn in_sealed_place(path: &Path) -> bool {
     // (A folder that can't be listed has something in it for all that is known.)
     let holds = || {
         fs::symlink_metadata(&sealed).is_ok_and(|m| m.file_type().is_dir())
-            && (!pack::on_disk(&sealed).is_empty() || content_files(&sealed).map_or(true, |files| !files.is_empty()))
+            && (!pack::on_disk(&sealed).is_empty() || content_files(&sealed, &HashMap::new()).map_or(true, |files| !files.is_empty()))
     };
     !note.plain
         && !lock(&ACCEPTED).contains(&file)
@@ -1106,7 +1106,9 @@ fn convert(path: &Path, to: Option<Arc<Vault>>, agreed: &Agreed, progress: &Conv
                 let as_it_was = || header_now(&file).ok().map(|head| head.is_some_and(|head| head.is_some()) == from.vault.is_some());
                 let left = remove_form(&to, &Keep::default(), &mut Watch::new(&file, &as_it_was)).again;
                 let temps = temporaries(&file, false).into_iter().filter(|p| !gone(p)).count();
-                if left || temps > 0 {
+                // (The fork: and the attachment scans, if they were written again already.)
+                let scans = beside_files::unstage_scans(path, to.vault.is_some(), &mut |one| gone(one));
+                if left || scans || temps > 0 {
                     said = said || Marker::add(&file, "undone\n").is_ok();
                     if !said {
                         log::warn!("{}: that the change of its encryption was given up couldn't be noted", file.display());
@@ -1156,7 +1158,6 @@ fn convert(path: &Path, to: Option<Arc<Vault>>, agreed: &Agreed, progress: &Conv
             keep.all = true;
         }
     }
-    beside_files::carry_scans(path, from.vault.as_deref(), to.vault.as_deref());
     removing();
     // (The file just written, and no other: a cloud drive may have put the old one back already.)
     let is = || header_now(&file).ok().map(|head| head.is_some_and(|head| written.is(&file, head.as_ref())));
@@ -1206,15 +1207,11 @@ fn write_other(
     for (key, item) in items.iter().filter(|(key, item)| key.0 == Coll::Message && !item.refs().is_empty()) {
         messages.push((key.1, load_limit::read_json(item.refs(), &budget).map_err(|e| format!("this mailbox file is damaged ({e})"))?));
     }
-    let mut files = content_files(&from.content).map_err(|e| format!("{}: {e}", from.content.display()))?;
-    if from.vault.is_none() {
-        // (How long a compressed one is, only the messages say.)
-        let said: HashMap<Digest, u64> =
-            messages.iter().flat_map(|(_, wire)| wire.parts().all_with_kind().map(|(_, p)| (p.r.hash, p.r.len)).collect::<Vec<_>>()).collect();
-        for (name, len) in &mut files {
-            *len = said.get(name).filter(|said| **said <= MAX_BLOB).map_or(*len, |said| (*len).max(*said));
-        }
-    }
+    // (How long a compressed one is, only the messages say.)
+    let lengths: HashMap<Digest, u64> =
+        messages.iter().flat_map(|(_, wire)| wire.parts().all_with_kind().map(|(_, p)| (p.r.hash, p.r.len)).collect::<Vec<_>>()).collect();
+    let files = content_files(&from.content, &lengths).map_err(|e| format!("{}: {e}", from.content.display()))?;
+    drop(lengths);
     let away = all_here(&from.content, &messages, &files)?;
     if !away.is_within(&agreed.without) {
         return Err(Refused::Missing(away));
@@ -1381,7 +1378,7 @@ fn write_other(
     // Content written ahead of its message meanwhile (an import).
     let late: Vec<(Digest, u64)> = {
         let known: HashSet<Digest> = files.iter().map(|(name, _)| *name).collect();
-        content_files(&from.content).map_err(io_error)?.into_iter().filter(|(name, _)| !known.contains(name)).collect()
+        content_files(&from.content, &HashMap::new()).map_err(io_error)?.into_iter().filter(|(name, _)| !known.contains(name)).collect()
     };
     let more = copy_files(from, to, &late, progress)?;
     let folders = Folders::new();
@@ -1406,6 +1403,8 @@ fn write_other(
     crate::dav_raw::copy_all(&from.documents, &to.documents, from.vault.as_deref(), to.vault.as_deref())
         .map_err(|e| format!("{}: {e}", to.documents.display()))?;
     sync_dir_of(&to.documents);
+    // (The fork: and the attachment scans. The index is made again.)
+    beside_files::stage_scans(path, from.vault.as_deref(), to.vault.as_deref())?;
     #[cfg(test)]
     if let Some(hook) = BEFORE_SWITCH.take() {
         hook();
@@ -1516,7 +1515,7 @@ fn absent(dir: &Path, wire: &WireParts, files: &HashSet<Digest>, packs: &HashSet
 /// knew to be missing (`without`): then the other form's folder has nothing that only it has.
 fn is_complete(file: &Path, without: &HashSet<Digest>) -> bool {
     let dir = blob_dir(file);
-    let Ok(files) = content_files(&dir) else { return false };
+    let Ok(files) = content_files(&dir, &HashMap::new()) else { return false };
     let files: HashSet<Digest> = files.into_iter().map(|(name, _)| name).collect();
     let packs: HashSet<u32> = pack::on_disk(&dir).into_iter().map(|(n, _)| n).collect();
     let mut whole = true;
@@ -1608,8 +1607,8 @@ const PACKED_TIMES: u64 = 5;
 
 /// The content files in the folder `dir` as they are called there, with their lengths; none when
 /// there is no such folder. (The fork: one that is there compressed alone, `<hash>.z`, is among them,
-/// with about the length of what it holds.)
-fn content_files(dir: &Path) -> std::io::Result<Vec<(Digest, u64)>> {
+/// with the length of what it holds: what `lengths` says, else about.)
+fn content_files(dir: &Path, lengths: &HashMap<Digest, u64>) -> std::io::Result<Vec<(Digest, u64)>> {
     let mut out = Vec::new();
     let mut compressed = Vec::new();
     let subs = match fs::read_dir(dir) {
@@ -1635,7 +1634,8 @@ fn content_files(dir: &Path) -> std::io::Result<Vec<(Digest, u64)>> {
                     return Err(std::io::Error::other("the content folder holds too many files"));
                 }
                 if name.ends_with(PACKED) {
-                    compressed.push((digest, meta.len().saturating_mul(PACKED_TIMES).min(MAX_BLOB)));
+                    let said = lengths.get(&digest).copied().filter(|len| *len <= MAX_BLOB);
+                    compressed.push((digest, said.unwrap_or_else(|| meta.len().saturating_mul(PACKED_TIMES).min(MAX_BLOB))));
                 } else {
                     out.push((digest, meta.len()));
                 }
@@ -1781,14 +1781,10 @@ fn finish(path: &Path, from: &Form, encrypted: Option<&dyn Fn(&Path) -> bool>, k
         }
     }
     // (The fork: the content index and the scans of the form the mailbox doesn't have.)
-    let derived = || match header_of(file) {
-        Ok(Some(head)) => beside_files::there(path, head.is_none()),
-        _ => Vec::new(),
-    };
-    for one in derived() {
-        refused |= !watch.holds() || !gone(&one);
+    if let Ok(Some(head)) = header_of(file) {
+        refused |= beside_files::remove_form(path, head.is_none(), &mut |one| watch.holds() && gone(one));
+        left.extend(beside_files::there(path, head.is_none()));
     }
-    left.extend(derived());
     let temps: Vec<PathBuf> = temps.into_iter().filter(|p| !watch.holds() || !gone(p)).collect();
     refused |= !temps.is_empty();
     left.extend(temps);
@@ -1827,13 +1823,12 @@ fn temporaries(file: &Path, with_words: bool) -> Vec<PathBuf> {
     let (Some(parent), Some(stem)) = (file.parent(), file.file_name().and_then(|n| n.to_str())) else { return Vec::new() };
     let parent = if parent.as_os_str().is_empty() { Path::new(".") } else { parent };
     let words = format!("{stem}{WORDS}");
-    let scans = format!("{stem}{}", beside_files::SCANS);
     fs::read_dir(parent)
         .into_iter()
         .flatten()
         .flatten()
         .take(MAX_ENTRIES)
-        .filter(|e| e.file_name().to_str().is_some_and(|n| is_temp_of(n, stem) || with_words && (is_temp_of(n, &words) || is_temp_of(n, &scans))))
+        .filter(|e| e.file_name().to_str().is_some_and(|n| is_temp_of(n, stem) || with_words && is_temp_of(n, &words)))
         .map(|e| e.path())
         .collect()
 }
@@ -2015,7 +2010,6 @@ pub(crate) fn look_later(path: &Path) {
 /// index and the plain copies that were to go.
 fn parts_left(file: &Path, marker: &Marker, sealed: bool) -> Vec<PathBuf> {
     let mut out = temporaries(file, sealed);
-    out.extend(beside_files::there(file, !sealed));
     if sealed {
         out.push(beside(file, WORDS));
         if marker.sealed && !marker.broken {
@@ -2023,6 +2017,7 @@ fn parts_left(file: &Path, marker: &Marker, sealed: bool) -> Vec<PathBuf> {
         }
     }
     out.retain(|p| fs::symlink_metadata(p).is_ok());
+    out.extend(beside_files::there(file, !sealed));
     out
 }
 

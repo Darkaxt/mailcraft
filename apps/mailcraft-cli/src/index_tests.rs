@@ -52,3 +52,19 @@ fn finite_offline_commands_persist_the_index_and_observe_original_completion() {
     assert_eq!(session.rows().len(), 1);
     assert!(session.content_index_status()["complete"].as_bool().unwrap());
 }
+
+#[test]
+fn an_index_isnt_written_beside_a_mailbox_another_program_holds() {
+    let scratch = tempfile::tempdir().unwrap();
+    let (free, held) = (scratch.path().join("free.mailcraft"), scratch.path().join("held.mailcraft"));
+    for path in [&free, &held] {
+        mailcraft_engine::store::save(path, &Mailbox::with_local_account("Avery", "avery@example.org")).unwrap();
+    }
+    let _window = mailcraft_engine::mailbox_lock::lock(&held).unwrap().unwrap();
+    assert!(super::run(&args(&["run", "--file", held.to_str().unwrap(), "--index"])).is_err());
+    let open = format!("file.open={}", serde_json::json!({"path": held}));
+    assert!(super::run(&args(&["run", "--file", free.to_str().unwrap(), "--index", "--cmd", &open])).is_err());
+    for path in [&free, &held] {
+        assert!(!mailcraft_engine::store::content_index_file(path).exists());
+    }
+}

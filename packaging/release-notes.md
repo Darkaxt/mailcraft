@@ -5,7 +5,9 @@
 - An encrypted mailbox takes more room on the disk, because its content isn't compressed. MailCraft says so beforehand when there isn't enough.
 - It protects a copied mailbox or a stolen disk, not a computer you are signed in to. Keep the recovery key somewhere safe.
 - Turning it off again gives back a plain mailbox. A mailbox that isn't encrypted keeps its search index as it is.
-- Audit deferred to 2026-12-26: quota.
+- Fixed: run without a window, 0.19.0 wrote the recent searches the settings keep encrypted into the settings file as plain text when it closed.
+- Fixed: a search ignored Then By for messages that match equally well, and didn't put Then By back when it ended.
+- `mailcraft-cli run --index` no longer indexes a mailbox that is open in MailCraft.
 - Everything from 0.19.0 stays.
 
 **MailCraft 0.19.0** — Upstream 0.19.0, with its security fixes

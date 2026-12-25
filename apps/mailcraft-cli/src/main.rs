@@ -242,6 +242,14 @@ fn written_by(opened: Option<&str>, cmds: &[(String, Value)]) -> Vec<String> {
     written
 }
 
+/// The mailbox files whose search index a run with `--index` writes: the one it opens and each that
+/// `file.open` goes on to.
+fn indexed_by(opened: Option<&str>, cmds: &[(String, Value)]) -> Vec<String> {
+    let opens = cmds.iter().filter(|(id, params)| id == "file.open" && params.get("data").is_none());
+    let named = opens.filter_map(|(_, params)| params.get("path").and_then(Value::as_str));
+    opened.into_iter().chain(named).map(str::to_string).collect()
+}
+
 fn sample() -> Session {
     let now = mailcraft_time::now();
     trusting(Session::new(mailcraft_engine::sample::mailbox(now, mailcraft_time::local_offset_minutes(now))))
@@ -742,8 +750,9 @@ fn run(args: &[String]) -> Result<(), Failure> {
                 i += 1;
             }
             // Every mailbox file it writes, `--save`'s last, is held from before anything is read,
-            // as the window holds the file it has open (#2184, #2432). (A run that only reads
-            // holds nothing.)
+            // as the window holds the file it has open (#2184, #2432), and so is every one it keeps
+            // the index of (the fork): the window may be changing the mailbox's encryption, and the
+            // index with it. (A run that only reads holds nothing.)
             let mut writes = cmds.clone();
             if let Some(out) = arg_value(&rest, "--save") {
                 writes.push(("file.saveAs".to_string(), json!({"path": out})));
@@ -751,6 +760,11 @@ fn run(args: &[String]) -> Result<(), Failure> {
             let mut held = Held::default();
             for path in written_by(arg_value(&rest, "--file").as_deref(), &writes) {
                 held.take(&path)?;
+            }
+            if indexed {
+                for path in indexed_by(arg_value(&rest, "--file").as_deref(), &cmds) {
+                    held.take(&path)?;
+                }
             }
             let mut s = match (arg_value(&rest, "--file"), rest.iter().any(|a| a == "--sample")) {
                 (Some(f), _) => open(&f)?,

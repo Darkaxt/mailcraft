@@ -482,6 +482,11 @@ fn lenient_then_by<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<SortKey
     Ok(items.into_iter().filter_map(|i| serde_json::from_value::<SortKey>(i).ok()).take(8).collect())
 }
 
+/// [`ViewState::then_by_before_search`], read as leniently.
+fn lenient_kept_then_by<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Vec<SortKey>>, D::Error> {
+    lenient_then_by(d).map(Some)
+}
+
 /// An arrangement this build doesn't know (one a later build saved in ui.json) reads as By Date,
 /// so the rest of the view is kept.
 fn sort_or_date<'de, D: serde::Deserializer<'de>>(d: D) -> Result<SortBy, D::Error> {
@@ -534,6 +539,9 @@ pub struct ViewState {
     /// view, so a window closed during a search still gets it back.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sort_before_search: Option<(SortBy, bool)>,
+    /// (fork) The keys after it ([`ViewState::then_by`]) then, put back with it.
+    #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "lenient_kept_then_by")]
+    pub then_by_before_search: Option<Vec<SortKey>>,
     /// How the search's free text is compared ([`SearchOptions`], `view.searchOptions`).
     pub search_options: SearchOptions,
     pub scope: Scope,
@@ -616,6 +624,18 @@ fn lenient_kind<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<mailcra
 }
 
 impl ViewState {
+    /// (fork) The whole arrangement from before a search ([`Session::sync_search_sort`]), if one is
+    /// kept, is the list's again.
+    pub fn end_search_sort(&mut self) {
+        if let Some((sort, descending)) = self.sort_before_search.take() {
+            self.sort = sort;
+            self.sort_descending = descending;
+            if let Some(keys) = self.then_by_before_search.take() {
+                self.then_by = keys;
+            }
+        }
+    }
+
     /// A valid custom row count for the month grid, or None for a full month.
     pub fn selected_weeks(&self) -> Option<i64> {
         (2..=6).contains(&self.weeks).then_some(i64::from(self.weeks))
@@ -643,6 +663,7 @@ impl Default for ViewState {
             unified: None,
             search: String::new(),
             sort_before_search: None,
+            then_by_before_search: None,
             search_options: SearchOptions::default(),
             scope: Scope::Folder,
             all_mail: false,
@@ -3739,14 +3760,11 @@ impl Session {
             // (Only the default arrangement by date: one picked on purpose stays.)
             (true, None) if self.view.sort == SortBy::Date => {
                 self.view.sort_before_search = Some((self.view.sort, self.view.sort_descending));
+                self.view.then_by_before_search = Some(self.view.then_by.clone());
                 self.view.sort = SortBy::Relevance;
                 self.view.sort_descending = true;
             }
-            (false, Some((sort, descending))) => {
-                self.view.sort_before_search = None;
-                self.view.sort = sort;
-                self.view.sort_descending = descending;
-            }
+            (false, Some(_)) => self.view.end_search_sort(),
             _ => {}
         }
     }

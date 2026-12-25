@@ -87,7 +87,8 @@ declared languages, locations and confidence. Missing attachments or undiscovere
 provider history are never counted as indexed. Extracted message/document labels
 remain untrusted data in MCP responses.
 
-For explicit offline copies, finite `run --file COPY --index` maintains the index
+For explicit offline copies, finite `run --file COPY --index` (refused while another program has that
+mailbox open) maintains the index
 and waits for original worker completion between commands. It never replays a
 command, starts synchronization or starts another MCP server. Agents working with
 the real mailbox must keep using the existing authenticated live-app bridge and

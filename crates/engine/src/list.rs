@@ -633,7 +633,7 @@ pub(crate) fn listing(
     let scores = if (0..query.len()).any(|i| query.text_of(i).is_some()) { s.search_scores(shown.iter().map(|m| m.id)) } else { HashMap::new() };
     let desc = s.view.sort_descending;
     if s.view.sort == SortBy::Relevance && !scores.is_empty() {
-        sort_by_relevance(&mut shown, &scores, desc);
+        sort_by_relevance(mb, &mut shown, &scores, desc, &s.view.then_by);
     } else if !s.view.then_by.is_empty() {
         sort_by_keys(mb, &mut shown, s.view.sort, desc, &s.view.then_by);
     } else if matches!(s.view.sort, SortBy::Date | SortBy::Importance | SortBy::Categories | SortBy::Relevance) {
@@ -801,21 +801,26 @@ fn scored(rows: &mut [Row], scores: &HashMap<Id, SearchScore>) {
 
 /// `shown` by relevance ([`SortBy::Relevance`]): pinned first, then the score (high to low
 /// when `desc`), then the part of the best-placed match (subject, people, body, attachment), then
-/// newest first, ids breaking ties. A message without a score counts as 0.
-fn sort_by_relevance(shown: &mut Vec<&Message>, scores: &HashMap<Id, SearchScore>, desc: bool) {
-    let mut keyed: Vec<(bool, u8, crate::ScoreField, Timestamp, Id, &Message)> = shown
+/// by each of `then`, then newest first, ids breaking ties. A message without a score counts as 0.
+fn sort_by_relevance(mb: &mailcraft_model::Mailbox, shown: &mut Vec<&Message>, scores: &HashMap<Id, SearchScore>, desc: bool, then: &[SortKey]) {
+    // First by what orders those that match equally well: the sort after it keeps that order.
+    match then.split_first() {
+        Some((first, rest)) => sort_by_keys(mb, shown, first.by, first.descending, rest),
+        None => sort_by_dates(shown, SortBy::Date, true),
+    }
+    let mut keyed: Vec<(bool, u8, crate::ScoreField, &Message)> = shown
         .iter()
         .map(|m| {
             let score = scores.get(&m.id);
-            (m.pinned, score.map_or(0, |s| s.score), score.map_or(crate::ScoreField::Attachment, SearchScore::field), when(m), m.id, *m)
+            (m.pinned, score.map_or(0, |s| s.score), score.map_or(crate::ScoreField::Attachment, SearchScore::field), *m)
         })
         .collect();
-    keyed.sort_unstable_by(|a, b| {
+    keyed.sort_by(|a, b| {
         let score = if desc { b.1.cmp(&a.1) } else { a.1.cmp(&b.1) };
-        b.0.cmp(&a.0).then(score).then(a.2.cmp(&b.2)).then(b.3.cmp(&a.3)).then(b.4.cmp(&a.4))
+        b.0.cmp(&a.0).then(score).then(a.2.cmp(&b.2))
     });
     shown.clear();
-    shown.extend(keyed.into_iter().map(|k| k.5));
+    shown.extend(keyed.into_iter().map(|k| k.3));
 }
 
 /// `rows` with each group the owner collapsed in the folder in view as one row (#929): its first

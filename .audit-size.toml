@@ -1,0 +1,6 @@
+# SPDX-FileCopyrightText: MailCraft contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# (The fork.) What the size report of a pre-deployment audit leaves out: the catalogues, which
+# `cargo xtask i18n` writes, and code that is copied in whole. Files upstream owns grow with each
+# merge and are split there; the fork splits its own.
+exclude = ["crates/i18n/po/**", "vendor/**"]

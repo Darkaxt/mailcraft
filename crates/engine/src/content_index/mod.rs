@@ -27,6 +27,7 @@ mod input;
 mod matcher;
 mod query;
 mod segments;
+mod sidecar;
 #[cfg(test)]
 mod tests;
 

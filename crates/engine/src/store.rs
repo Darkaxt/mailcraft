@@ -112,7 +112,7 @@ pub mod seal;
 #[path = "store_stream.rs"]
 mod stream;
 
-pub(crate) use beside_files::IndexPlace;
+pub(crate) use beside_files::{INDEX_APPLICATION, IndexPlace};
 pub use beside_files::{content_index_file, read_scans, scans_file, write_scans};
 
 use index::{Coll, Fp, Key, Tail};

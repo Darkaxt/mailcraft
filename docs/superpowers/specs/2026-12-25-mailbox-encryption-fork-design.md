@@ -16,7 +16,7 @@ Owner, 2026-12-25: a sync must deliver upstream's features. Upstream 0.19.0 can 
 
 - `crates/sqlite` builds SQLite3 Multiple Ciphers 2.8.0 (SQLite 3.54.1), ChaCha20-Poly1305 its default and the only cipher used (AES-256 is built too: the amalgamation keeps its shared definitions under the AES ones). `rusqlite` gives its bindings only (`in_gecko`).
 - `crates/engine/src/store_beside.rs` names the index and the scans in both forms, opens and seals the scans, and gives the index its place and key.
-- `store_convert.rs` reads `.z` files, carries the scans over, removes the other form's files and lists what stays. Compression in the background waits while a conversion runs.
+- `store_convert.rs` reads `.z` files, has the scans written in the new form and read back before the mailbox file changes (a failure stops the conversion and leaves everything as it was), removes the other form's files and lists what stays. Compression in the background waits while a conversion runs.
 - The index is made again rather than converted: it is derived, and a copy of it would need its size once more on the disk.
 - The window closes the index before it asks for a conversion, and opens it again after.
 
@@ -24,6 +24,8 @@ Owner, 2026-12-25: a sync must deliver upstream's features. Upstream 0.19.0 can 
 
 - Content is not compressed inside an encrypted mailbox: its files stay upstream's format, so either program opens them. It takes more room; the conversion says so beforehand when there isn't enough.
 - An encrypted index that its key doesn't open is replaced: only MailCraft writes under that name, nobody can read it, and it is derived.
+- A file by the plain index's name that is not an index of ours (its header says which application a SQLite file is of) is never removed. File › Info lists it beside an encrypted mailbox.
+- `mailcraft-cli run --index` holds the lock of every mailbox it indexes, as the window does, so the two never write an index while the other changes the encryption.
 - File mapping (`mmap`) is off for an encrypted index: mapped pages would be read as they are on the disk.
 - Attachments are still unpacked for indexing into the system's temporary folder and removed after each. The threat model says so.
 

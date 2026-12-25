@@ -471,6 +471,17 @@ impl MailApp {
         ui
     }
 
+    /// (The fork.) `options` as they are written beside the sealed part of the settings, for a host
+    /// that changes single options in the file ([`MailApp::prefs_to_keep`] writes it whole): without
+    /// what is sealed, once it is.
+    pub fn options_to_keep(&self, options: &mailcraft_engine::Prefs) -> mailcraft_engine::Prefs {
+        let mut ui = UiState { options: options.clone(), ..UiState::default() };
+        if self.settings_sealed() {
+            Private::take(&mut ui);
+        }
+        ui.options
+    }
+
     /// Whether the settings are written sealed now: a file written before that is written again.
     pub fn settings_sealed(&self) -> bool {
         matches!(self.settings_seal, Seal::Open(_))

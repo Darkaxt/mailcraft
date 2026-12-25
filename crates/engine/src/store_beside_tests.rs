@@ -144,3 +144,85 @@ fn damaged_compressed_content_stops_the_change_and_nothing_goes() {
     fs::write(&kept, &whole).unwrap();
     assert_eq!(turn_on(&path).unwrap().missing, 0);
 }
+
+#[test]
+fn scans_that_cant_be_written_again_stop_the_change_and_stay() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("mailbox.mailcraft");
+    mailbox(&path);
+    write_scans(&path, SCANNED).unwrap();
+    let before = fs::read(&path).unwrap();
+    let in_the_way = beside(&path, SEALED_SCANS);
+    fs::create_dir(&in_the_way).unwrap();
+    assert!(turn_on(&path).is_err());
+    assert_eq!((fs::read(&path).unwrap(), read_scans(&path).as_deref()), (before, Some(SCANNED)));
+    assert!(left_behind(&path).is_empty(), "nothing of the other form stays");
+    fs::remove_dir(&in_the_way).unwrap();
+    turn_on(&path).unwrap();
+    assert_eq!(read_scans(&path).as_deref(), Some(SCANNED));
+}
+
+#[test]
+fn scans_outlive_a_change_cut_short_right_after_the_switch() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("mailbox.mailcraft");
+    mailbox(&path);
+    write_scans(&path, SCANNED).unwrap();
+    let cut_short = |change: &dyn Fn() -> bool| {
+        convert::STOP_AT.set(10);
+        assert!(change(), "it stops there");
+        convert::STOP_AT.set(0);
+        crate::store::clear_cache();
+        assert_eq!(read_scans(&path).as_deref(), Some(SCANNED));
+        assert_eq!(convert::remove_left(&path).unwrap(), Vec::<PathBuf>::new());
+        assert_eq!(read_scans(&path).as_deref(), Some(SCANNED));
+    };
+    cut_short(&|| turn_on(&path).is_err());
+    assert!(!beside(&path, SCANS).exists() && beside(&path, SEALED_SCANS).exists());
+    cut_short(&|| decrypt(&path, &Lost::default(), &ConvertProgress::default()).is_err());
+    assert!(beside(&path, SCANS).exists() && !beside(&path, SEALED_SCANS).exists());
+}
+
+#[test]
+fn a_database_that_isnt_ours_stays_and_is_told() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("mailbox.mailcraft");
+    mailbox(&path);
+    let foreign = beside(&path, INDEX);
+    rusqlite::Connection::open(&foreign).unwrap().execute_batch("CREATE TABLE keep(x); PRAGMA user_version=1;").unwrap();
+    let whole = fs::read(&foreign).unwrap();
+    let done = turn_on(&path).unwrap();
+    assert_eq!((&done.left, in_the_clear(&path)), (&vec![foreign.clone()], vec![foreign.clone()]));
+    assert!(left_behind(&path).is_empty(), "and it is in the way of nothing");
+    decrypt(&path, &Lost::default(), &ConvertProgress::default()).unwrap();
+    assert_eq!(fs::read(&foreign).unwrap(), whole);
+}
+
+#[test]
+fn a_write_of_scans_cut_short_leaves_nothing_readable() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("mailbox.mailcraft");
+    mailbox(&path);
+    let half = dir.path().join("mailbox.mailcraft.scans.json.1234-0abc-5.tmp");
+    fs::write(&half, SCANNED).unwrap();
+    assert_eq!(turn_on(&path).unwrap().left, Vec::<PathBuf>::new());
+    assert!(!half.exists());
+    // One that comes later (from a copy put back, say) is told.
+    fs::write(&half, SCANNED).unwrap();
+    assert_eq!(in_the_clear(&path), [half]);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_write_of_scans_cut_short_beside_a_link_is_found_too() {
+    let (dir, other) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let (path, link) = (dir.path().join("mailbox.mailcraft"), other.path().join("mail.mailcraft"));
+    mailbox(&path);
+    std::os::unix::fs::symlink(&path, &link).unwrap();
+    write_scans(&link, SCANNED).unwrap();
+    let half = other.path().join("mail.mailcraft.scans.json.1234-0abc-5.tmp");
+    fs::write(&half, SCANNED).unwrap();
+    assert_eq!(turn_on(&link).unwrap().left, Vec::<PathBuf>::new());
+    assert!(!half.exists() && !beside(&link, SCANS).exists());
+    assert_eq!(read_scans(&link).as_deref(), Some(SCANNED));
+}
