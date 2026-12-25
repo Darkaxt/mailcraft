@@ -28,7 +28,7 @@ use std::path::{Path, PathBuf};
 use zeroize::Zeroizing;
 
 use super::seal::{self, Role, Vault};
-use super::{MAX_ENTRIES, beside, convert, is_temp_of, resolve, vault_of, while_form_stays, write_atomic};
+use super::{MAX_ENTRIES, beside, convert, create_private, is_temp_of, resolve, vault_of, while_form_stays, write_atomic};
 
 const INDEX: &str = ".content-v1.sqlite";
 const SEALED_INDEX: &str = ".sealed.content-v1.sqlite";
@@ -88,11 +88,7 @@ fn scans_like(place: &Path, sealed: bool, is: impl Fn(&str, &str) -> bool) -> Ve
     let end = if sealed { SEALED_SCANS } else { SCANS };
     let folder = place.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
     // (Whether two spellings are one name, the file system says: they lead to the same file.)
-    let is_ours = |name: &str| {
-        name == ours
-            || name.to_lowercase() == ours.to_lowercase()
-                && matches!((fs::canonicalize(folder.join(name)), fs::canonicalize(place)), (Ok(a), Ok(b)) if a == b)
-    };
+    let is_ours = |name: &str| name == ours || name.to_lowercase() == ours.to_lowercase() && is_same(&folder.join(name), place);
     let entries = match fs::read_dir(folder) {
         Ok(entries) => entries,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Vec::new(),
@@ -256,6 +252,11 @@ pub fn write_scans(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     })
 }
 
+/// Whether the two paths lead to one file.
+fn is_same(a: &Path, b: &Path) -> bool {
+    matches!((fs::canonicalize(a), fs::canonicalize(b)), (Ok(a), Ok(b)) if a == b)
+}
+
 /// Move aside the verdicts of the form `sealed` beside the mailbox at `path`, which has the other form:
 /// they aren't of the conversion about to begin, which removes or replaces only what it writes.
 pub(super) fn clear_the_way(path: &Path, sealed: bool) -> Result<(), String> {
@@ -279,7 +280,11 @@ pub(super) fn stage_scans(path: &Path, from: Option<&Vault>, to: Option<&Vault>,
         let Some(bytes) = scans_in(&place, from).map_err(|e| failed(&scans_beside(&place, from), e))? else { continue };
         let file = scans_beside(&place, to);
         // (Not through a temporary: nobody reads it before the mailbox has this form.)
-        let mut new = fs::OpenOptions::new().write(true).create_new(true).open(&file).map_err(|e| failed(&file, e))?;
+        let mut new = match create_private(&file) {
+            // (Two of the places may be one, spelled in two ways: it has them already.)
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists && made.iter().any(|one| is_same(one, &file)) => continue,
+            new => new.map_err(|e| failed(&file, e))?,
+        };
         made.push(file.clone());
         let write = |new: &mut fs::File| -> std::io::Result<()> {
             new.write_all(&scans_as(to, &bytes)?)?;

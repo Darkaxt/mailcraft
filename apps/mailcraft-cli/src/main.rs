@@ -767,7 +767,8 @@ fn run(args: &[String]) -> Result<(), Failure> {
             }
             let mut held = Held::default();
             for path in written_by(arg_value(&rest, "--file").as_deref(), &writes) {
-                held.take(&path)?;
+                // (With `--index`, the index goes on beside the file the mailbox was saved to.)
+                if indexed { held.take_to_index(&path)? } else { held.take(&path)? }
             }
             if indexed {
                 for path in indexed_by(arg_value(&rest, "--file").as_deref(), &cmds) {

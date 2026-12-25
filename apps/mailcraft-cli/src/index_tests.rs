@@ -70,6 +70,11 @@ fn an_index_isnt_written_beside_a_mailbox_another_program_holds() {
     std::fs::remove_file(mailcraft_engine::mailbox_lock::lock_path(&unlocked)).ok();
     std::fs::create_dir(mailcraft_engine::mailbox_lock::lock_path(&unlocked)).unwrap();
     assert!(super::run(&args(&["run", "--file", unlocked.to_str().unwrap(), "--index"])).is_err());
+    // Nor one that the mailbox would be saved to on the way.
+    let before = std::fs::read(&unlocked).unwrap();
+    let save = format!("file.saveAs={}", serde_json::json!({"path": unlocked}));
+    assert!(super::run(&args(&["run", "--file", free.to_str().unwrap(), "--index", "--cmd", &save])).is_err());
+    assert_eq!(std::fs::read(&unlocked).unwrap(), before);
     for path in [&free, &held, &unlocked] {
         assert!(!mailcraft_engine::store::content_index_file(path).exists());
     }

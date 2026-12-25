@@ -260,3 +260,22 @@ fn a_write_of_scans_under_the_name_in_another_case_is_found_where_that_is_one_na
     turn_on(&path).unwrap();
     assert_eq!(half.exists(), !one_name);
 }
+
+#[test]
+fn scans_are_written_once_for_two_spellings_of_one_place() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("mailbox.mailcraft");
+    mailbox(&path);
+    write_scans(&path, SCANNED).unwrap();
+    // The same mailbox as a link it was opened through before, spelled in another way.
+    fs::create_dir(dir.path().join("sub")).unwrap();
+    let again = dir.path().join("sub").join("..").join("mailbox.mailcraft");
+    let mut made = vec![];
+    let key = MailboxKey::random().unwrap();
+    let vault = Vault::new(MailboxId::random().unwrap(), &key).unwrap();
+    stage_scans(&path, None, Some(&vault), &mut made).unwrap();
+    stage_scans(&again, None, Some(&vault), &mut made).unwrap();
+    assert_eq!(made, [beside(&path, SEALED_SCANS)]);
+    // One that this didn't write is never written over.
+    assert!(stage_scans(&path, None, Some(&vault), &mut Vec::new()).is_err());
+}
