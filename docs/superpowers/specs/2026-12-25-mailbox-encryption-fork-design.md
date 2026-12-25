@@ -14,7 +14,7 @@ Owner, 2026-12-25: a sync must deliver upstream's features. Upstream 0.19.0 can 
 
 ## Design
 
-- `crates/sqlite` builds SQLite3 Multiple Ciphers 2.8.0 (SQLite 3.54.1), ChaCha20-Poly1305 alone. `rusqlite` gives its bindings only (`in_gecko`).
+- `crates/sqlite` builds SQLite3 Multiple Ciphers 2.8.0 (SQLite 3.54.1), ChaCha20-Poly1305 its default and the only cipher used (AES-256 is built too: the amalgamation keeps its shared definitions under the AES ones). `rusqlite` gives its bindings only (`in_gecko`).
 - `crates/engine/src/store_beside.rs` names the index and the scans in both forms, opens and seals the scans, and gives the index its place and key.
 - `store_convert.rs` reads `.z` files, carries the scans over, removes the other form's files and lists what stays. Compression in the background waits while a conversion runs.
 - The index is made again rather than converted: it is derived, and a copy of it would need its size once more on the disk.
