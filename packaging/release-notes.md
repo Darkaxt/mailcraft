@@ -5,6 +5,7 @@
 - An encrypted mailbox takes more room on the disk, because its content isn't compressed. MailCraft says so beforehand when there isn't enough.
 - It protects a copied mailbox or a stolen disk, not a computer you are signed in to. Keep the recovery key somewhere safe.
 - Turning it off again gives back a plain mailbox. A mailbox that isn't encrypted keeps its search index as it is.
+- Audit deferred to 2026-12-26: quota.
 - Everything from 0.19.0 stays.
 
 **MailCraft 0.19.0** — Upstream 0.19.0, with its security fixes
