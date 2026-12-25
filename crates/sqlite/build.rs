@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 //! Builds the SQLite3 Multiple Ciphers amalgamation: the options are those `libsqlite3-sys` 0.39.1
 //! builds its bundled SQLite with, but for extensions nothing here uses (FTS3, R-tree, loading
-//! libraries, `soundex`, file names that are URIs), and of the ciphers only the one MailCraft uses and one it doesn't
-//! ask for, without which the amalgamation can't be compiled.
+//! libraries, `soundex`, file names that are URIs), and of the ciphers only the one MailCraft uses
+//! and one it doesn't ask for, without which the amalgamation can't be compiled.
 
 use std::env;
 

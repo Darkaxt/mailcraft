@@ -81,7 +81,9 @@ fn an_encrypted_mailbox_leaves_nothing_readable_and_is_still_searched_by_its_ind
     let mut session = open(&path);
     assert_eq!(found(&mut session), [id]);
     let plain_index = content_index_file(&path);
-    assert!(telling(dir.path()).contains(&plain_index));
+    // (While it is open, its words may still be in its log alone.)
+    let of_index = |p: &PathBuf| p.to_string_lossy().starts_with(&*plain_index.to_string_lossy());
+    assert!(telling(dir.path()).iter().any(of_index));
 
     session.pause_content_index(true);
     let done = turn_on(&path).unwrap();
