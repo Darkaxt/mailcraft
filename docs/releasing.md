@@ -66,6 +66,33 @@ draft-by-tag lookup as permission to create another release. Published releases,
 changed source/notes and unexpected owner assets are preserved. An uncertain
 upload stops the workflow for inspection; it is not automatically retried.
 
+### Pointing the fork's draft at another commit
+
+`packaging/ci/refresh-draft.py` compares the prepared draft with the tagged commit exactly and
+stops the run at "Make the draft release" when they differ. After every new commit (the runtime
+binding, a CI fix), and before the tag is pushed, send **one** PATCH of the draft with all three:
+
+- `tag_name`: `v<version>`. An edit without it can leave the draft named `untagged-…`.
+- `target_commitish`: the full SHA of the commit the tag points at, never `main`.
+- `body`: that commit's `packaging/release-notes.md`, with `GITHUB_REPOSITORY` replaced by
+  `Darkaxt/mailcraft`.
+
+Read the draft back and check the tag name. If the run already failed on this, correct the draft
+the same way and rerun the failed jobs; the tag stays where it is.
+
+### What an upstream merge must keep for the fork's release
+
+Upstream starts a release by hand on `main`. The fork starts it by pushing the version tag, so
+these stay, each marked "(The fork: …)":
+
+- `.github/workflows/release.yml` runs on a pushed `v*` tag.
+- `packaging/ci/release-gate.sh` also accepts a pushed `refs/tags/v*`, from `darkaxt` alone.
+- `xtask/src/workflows.rs` leaves `release.yml` out of `gates()` and `retention()`.
+
+Without them the gate refuses the tag and nothing is released. New upstream code may also use
+`ews_extra` and `ews_extra_syncing()`: the fork's names are `extra_runs` and
+`extra_runs_syncing()`.
+
 For local packaging, pass the exact qualified folder with
 `packaging/windows/package.ps1 -Arch x64 -ContentRuntime <folder>` (or set
 `MAILCRAFT_CONTENT_RUNTIME` for that child only). Build-only compilation does not
