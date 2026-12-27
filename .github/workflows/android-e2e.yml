@@ -24,9 +24,18 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # (The fork: a run by hand also keeps an unsigned release APK, as the android-unsigned artifact.)
+  apk:
+    name: Release APK (unsigned)
+    if: github.event_name == 'workflow_dispatch' && github.workflow == 'Android end to end'
+    uses: ./.github/workflows/android.yml # zizmor: ignore[self-repository]
+    permissions:
+      contents: read
+    with:
+      sign: false
+
   emulator:
     name: Emulator run against the stand-in
-    if: vars.MAILCRAFT_NON_WINDOWS_ENABLED == 'true' # Unset during Windows-only owner scope.
     runs-on: ubuntu-24.04
     timeout-minutes: 75
     permissions:
