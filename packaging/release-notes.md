@@ -4,6 +4,7 @@
 - The hits shown while a search runs are already in order of relevance.
 - Agents: `list_messages` waits until its search is over. It used to answer at once with nothing found while the search was still running. If a search takes longer than 30 seconds, the answer says that it isn't finished.
 - The indexed words are no longer kept in memory after a search, which held hundreds of megabytes on a large mailbox.
+- Audited by Astra 6.3 at eef14a7a1: AUTHORIZE (10 findings fixed, 4 declined).
 - Everything from 0.19.1 stays.
 
 **MailCraft 0.19.1** — The mailbox can be encrypted
