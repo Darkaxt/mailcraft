@@ -1988,7 +1988,7 @@ struct LineLook<'a> {
     under: Color32,
     /// fork: its origin's colour in a combined view, and ControlD's label of it.
     origin_color: Option<mailcraft_model::Rgb>,
-    controld_label: Option<crate::controld::Label>,
+    controld_label: Option<mailcraft_model::controld::Label>,
 }
 
 /// The row's lines: who, the subject, the time, the marks and the preview (not in columns, #344).
@@ -2315,7 +2315,7 @@ fn row_lines(app: &mut MailApp, ui: &mut Ui, m: Arc<Message>, row: &Row, rect: R
     // A Normal row's sender starts the line under the subject, in at most half of it, and the
     // preview goes on after it; left out where the folder's name already says it (XDA › … from XDA).
     let mut lead = 0.0;
-    if normal && !folder_rows && (m.draft || !folder_prefix.as_ref().is_some_and(|folder| folder.says(&who))) {
+    if normal && !folder_rows && (m.draft || folder_prefix.as_ref().is_none_or(|folder| !folder.says(&who))) {
         let room = ((preview_end - left) * 0.5).max(0.0);
         lead = row_sender.paint(&mut app.hit, ui, row, pos2(left, line2), left, left + room) - left + 8.0;
     }

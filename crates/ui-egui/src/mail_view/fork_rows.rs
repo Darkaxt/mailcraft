@@ -57,7 +57,7 @@ pub(super) fn score(s: &Session, hit: &mut HitMap, ui: &Ui, row: &Row, end: Pos2
 
 /// ControlD's label of the message, a pill ending at `end`; under the pointer, whose it is. Where
 /// it starts.
-pub(super) fn controld_pill(hit: &mut HitMap, ui: &Ui, row: &Row, label: &crate::controld::Label, end: Pos2) -> f32 {
+pub(super) fn controld_pill(hit: &mut HitMap, ui: &Ui, row: &Row, label: &mailcraft_model::controld::Label, end: Pos2) -> f32 {
     let pill = crate::controld::paint_label(ui.painter(), label, end.x, end.y, &Tokens::get(ui.ctx()));
     let _ =
         ui.interact(pill, ui.scope_id().with(("msg_controld", (row.id, row.copy))), Sense::hover()).on_hover_text(crate::controld::label_tip(label));
