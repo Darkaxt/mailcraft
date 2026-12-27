@@ -491,9 +491,7 @@ fn tell(app: &mut MailApp, ctx: &egui::Context, mut found: Vec<Arrival>, opening
     let on = app.ui.alert_new_mail;
     if !focused {
         // (In the fork the whole message can wait, and its rules run once it is here.)
-        let waiting = |a: &&Arrival| {
-            (on || a.rule) && app.session.mailbox.message(a.message).is_some_and(|m| m.rules_waiting.is_some() || m.rules_wait_for_content())
-        };
+        let waiting = |a: &&Arrival| (on || a.rule) && app.session.mailbox.message(a.message).is_some_and(|m| m.rules_still_wait());
         let still: Vec<Id> = found.iter().filter(waiting).map(|a| a.message).collect();
         if !still.is_empty() {
             let told = slot_for(&mut app.alerts.told, opening);

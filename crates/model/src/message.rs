@@ -935,6 +935,12 @@ impl Message {
         matches!(self.rule_processing.as_deref(), Some(RuleProcessing::WaitingForContent))
     }
 
+    /// (The fork.) Whether its rules have still to run, whatever they wait for: time, the rest of
+    /// the message, or its content. Mail told of meanwhile isn't told of again when they do.
+    pub fn rules_still_wait(&self) -> bool {
+        self.rules_waiting.is_some() || self.rules_wait_for_content()
+    }
+
     /// Whether only part of this message is here: headers and a preview, or a message cut
     /// short. An Outbox must send the whole message (#653).
     pub fn only_a_part_here(&self) -> bool {

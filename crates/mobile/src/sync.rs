@@ -1156,7 +1156,7 @@ impl SyncHost {
         // Kept while their rules wait. A rule's alert as they run is in `later` before the next
         // telling (a tick's, a run's or a fetch's answer puts it there), so it was matched above
         // before one is let go of here.
-        let waits = |id: &Id| session.mailbox.message(*id).is_some_and(|m| m.rules_waiting.is_some());
+        let waits = |id: &Id| session.mailbox.message(*id).is_some_and(|m| m.rules_still_wait());
         alerts.told.retain(waits);
         alerts.told.extend(told.iter().map(|a| a.message).filter(waits));
         for n in plan_notifications(session, &told, &mut inner.next_key, self.notify_new_mail_only.load(Ordering::Relaxed)) {
