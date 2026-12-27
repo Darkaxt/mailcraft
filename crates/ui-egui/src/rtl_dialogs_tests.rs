@@ -43,7 +43,7 @@ fn show(h: &mut Window, what: &str) {
 }
 
 /// Every other screen the layout touches: how to bring it up on a window that has the sample mailbox in front.
-const MORE: [(&str, fn(&mut Window)); 15] = [
+const MORE: [(&str, fn(&mut Window)); 16] = [
     ("advanced-search", |h| drop(h.state_mut().execute("ui.advancedSearch", json!({})))),
     ("find", |h| compose_dialog(h, "find")),
     ("replace", |h| compose_dialog(h, "replace")),
@@ -72,6 +72,12 @@ const MORE: [(&str, fn(&mut Window)); 15] = [
     ("settings-notice-left", |h| h.state_mut().settings_unread = Some(crate::SettingsUnread::LeftInPlace)),
     ("page-open", |h| page(h, "open")),
     ("page-signatures", |h| page(h, "signatures")),
+    ("page-for-you", |h| {
+        // (With its table of the folders mail is filed in.)
+        let s = &h.state().session;
+        assert!(s.mailbox.folders.iter().any(|f| mailcraft_engine::for_you::filed_folder(s, f.id)));
+        page(h, crate::for_you_view::PAGE);
+    }),
     ("options-scrolled", |h| {
         page(h, "options");
         h.hover_at(egui::pos2(700.0, 400.0));
@@ -138,7 +144,6 @@ fn shown_up(h: &Window, name: &str) -> bool {
 fn every_hebrew_screen_draws_without_a_panic() {
     let _language = RestoreLanguage::hold();
     let sizes = [egui::vec2(1280.0, 800.0), egui::vec2(320.0, 600.0), egui::vec2(120.0, 200.0), egui::vec2(1280.0, 250.0)];
-    std::panic::set_hook(Box::new(|why| println!("{why}\n{}", std::backtrace::Backtrace::force_capture())));
     let mut failed = Vec::new();
     for size in sizes {
         for (name, setup) in MORE {

@@ -150,27 +150,29 @@ pub(crate) fn page(app: &mut MailApp, ui: &mut Ui, t: &Tokens) {
     for (account, folders) in &groups {
         ui.add_space(4.0);
         ui.label(egui::RichText::new(account.as_str()).font(semibold(12.5)).color(t.text));
-        egui::Grid::new(("for_you_folders", account.as_str())).num_columns(3).spacing(vec2(16.0, 6.0)).show(ui, |ui| {
-            for (id, name) in folders {
-                let mut setting = p.folder(*id).cloned().unwrap_or(ForYouFolder { folder: *id, ..Default::default() });
-                ui.label(name.as_str());
-                ui.checkbox(&mut setting.always, tl!("Always"));
-                ui.horizontal(|ui| {
-                    let mut limited = setting.max_age_minutes.is_some();
-                    ui.checkbox(&mut limited, tl!("Age limit"));
-                    let mut minutes = setting.max_age_minutes.unwrap_or(30);
-                    if limited {
-                        ui.add(egui::DragValue::new(&mut minutes).range(1..=ForYouPrefs::MAX_AGE_MINUTES));
-                        ui.label(egui::RichText::new(tl!("minutes")).color(t.text_dim));
+        crate::rtl::table(ui, |ui| {
+            egui::Grid::new(("for_you_folders", account.as_str())).num_columns(3).spacing(vec2(16.0, 6.0)).show(ui, |ui| {
+                for (id, name) in folders {
+                    let mut setting = p.folder(*id).cloned().unwrap_or(ForYouFolder { folder: *id, ..Default::default() });
+                    ui.label(name.as_str());
+                    ui.checkbox(&mut setting.always, tl!("Always"));
+                    ui.horizontal(|ui| {
+                        let mut limited = setting.max_age_minutes.is_some();
+                        ui.checkbox(&mut limited, tl!("Age limit"));
+                        let mut minutes = setting.max_age_minutes.unwrap_or(30);
+                        if limited {
+                            ui.add(egui::DragValue::new(&mut minutes).range(1..=ForYouPrefs::MAX_AGE_MINUTES));
+                            ui.label(egui::RichText::new(tl!("minutes")).color(t.text_dim));
+                        }
+                        setting.max_age_minutes = limited.then_some(minutes);
+                    });
+                    ui.end_row();
+                    p.folders.retain(|f| f.folder != *id);
+                    if setting.always || setting.max_age_minutes.is_some() {
+                        p.folders.push(setting);
                     }
-                    setting.max_age_minutes = limited.then_some(minutes);
-                });
-                ui.end_row();
-                p.folders.retain(|f| f.folder != *id);
-                if setting.always || setting.max_age_minutes.is_some() {
-                    p.folders.push(setting);
                 }
-            }
+            })
         });
     }
 

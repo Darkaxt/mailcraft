@@ -124,59 +124,62 @@ pub(crate) fn options(app: &mut MailApp, ui: &mut Ui, t: &Tokens) {
     if rows.is_empty() {
         ui.label(egui::RichText::new(tl!("No command matches")).color(t.text_dim));
     }
-    egui::Grid::new("options_shortcuts_grid").num_columns(3).spacing(vec2(12.0, 4.0)).striped(true).show(ui, |ui| {
-        for c in rows {
-            let label = ui.label(egui::RichText::new(tl!(c.label)).color(t.text));
-            label.on_hover_text(tl!(c.location));
-            let keys = c.keys();
-            let capturing = st.capturing == Some(c.id);
-            let text = if capturing {
-                tl!("Press the new keys…").to_string()
-            } else if keys.is_empty() {
-                tl!("None").to_string()
-            } else {
-                keys.split(" / ").map(shown_keys).collect::<Vec<_>>().join(", ")
-            };
-            let (r, resp) = ui.allocate_exact_size(vec2(200.0, 24.0), Sense::click());
-            let fill = if capturing {
-                t.checked
-            } else if resp.hovered() {
-                t.hover
-            } else {
-                t.panel
-            };
-            ui.painter().rect(r, 3.0, fill, egui::Stroke::new(1.0, if capturing { t.accent } else { t.border }), egui::StrokeKind::Inside);
-            let color = if keys.is_empty() && !capturing { t.text_dim } else { t.text };
-            ui.painter().text(r.left_center() + vec2(8.0, 0.0), egui::Align2::LEFT_CENTER, text, regular(12.5), color);
-            app.hit.add("shortcutKeys", 0, r);
-            if resp.on_hover_text(tl!("Click, then press the new keys")).clicked() {
-                st.capturing = if capturing { None } else { Some(c.id) };
-                st.refused = None;
+    crate::rtl::table(ui, |ui| {
+        egui::Grid::new("options_shortcuts_grid").num_columns(3).spacing(vec2(12.0, 4.0)).striped(true).show(ui, |ui| {
+            for c in rows {
+                let label = ui.label(egui::RichText::new(tl!(c.label)).color(t.text));
+                label.on_hover_text(tl!(c.location));
+                let keys = c.keys();
+                let capturing = st.capturing == Some(c.id);
+                let text = if capturing {
+                    tl!("Press the new keys…").to_string()
+                } else if keys.is_empty() {
+                    tl!("None").to_string()
+                } else {
+                    keys.split(" / ").map(shown_keys).collect::<Vec<_>>().join(", ")
+                };
+                let (r, resp) = ui.allocate_exact_size(vec2(200.0, 24.0), Sense::click());
+                let fill = if capturing {
+                    t.checked
+                } else if resp.hovered() {
+                    t.hover
+                } else {
+                    t.panel
+                };
+                ui.painter().rect(r, 3.0, fill, egui::Stroke::new(1.0, if capturing { t.accent } else { t.border }), egui::StrokeKind::Inside);
+                let color = if keys.is_empty() && !capturing { t.text_dim } else { t.text };
+                ui.painter().text(r.left_center() + vec2(8.0, 0.0), egui::Align2::LEFT_CENTER, text, regular(12.5), color);
+                app.hit.add("shortcutKeys", 0, r);
+                if resp.on_hover_text(tl!("Click, then press the new keys")).clicked() {
+                    st.capturing = if capturing { None } else { Some(c.id) };
+                    st.refused = None;
+                }
+                ui.horizontal(|ui| {
+                    if capturing {
+                        if ui.button(tl!("Cancel")).clicked() {
+                            st.capturing = None;
+                        }
+                        return;
+                    }
+                    if !keys.is_empty() {
+                        let clear = ui.small_button("✕").on_hover_text(tl!("No keys"));
+                        if clear.clicked() {
+                            let _ = app.execute("ui.shortcut", json!({"command": c.id, "keys": ""}));
+                        }
+                    }
+                    if app.ui.shortcuts.contains_key(c.id) && ui.small_button(tl!("Reset")).on_hover_text(tl!("Back to its original keys")).clicked()
+                    {
+                        let _ = app.execute("ui.shortcut", json!({"command": c.id, "keys": Value::Null}));
+                    }
+                    if let Some((id, why)) = &st.refused
+                        && *id == c.id
+                    {
+                        ui.label(egui::RichText::new(why).color(t.red));
+                    }
+                });
+                ui.end_row();
             }
-            ui.horizontal(|ui| {
-                if capturing {
-                    if ui.button(tl!("Cancel")).clicked() {
-                        st.capturing = None;
-                    }
-                    return;
-                }
-                if !keys.is_empty() {
-                    let clear = ui.small_button("✕").on_hover_text(tl!("No keys"));
-                    if clear.clicked() {
-                        let _ = app.execute("ui.shortcut", json!({"command": c.id, "keys": ""}));
-                    }
-                }
-                if app.ui.shortcuts.contains_key(c.id) && ui.small_button(tl!("Reset")).on_hover_text(tl!("Back to its original keys")).clicked() {
-                    let _ = app.execute("ui.shortcut", json!({"command": c.id, "keys": Value::Null}));
-                }
-                if let Some((id, why)) = &st.refused
-                    && *id == c.id
-                {
-                    ui.label(egui::RichText::new(why).color(t.red));
-                }
-            });
-            ui.end_row();
-        }
+        })
     });
     if st.capturing.is_some() {
         ui.ctx().request_repaint();

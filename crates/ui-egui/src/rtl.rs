@@ -97,3 +97,10 @@ pub fn anchor() -> egui::Align2 {
 pub fn start_anchor(rect: egui::Rect) -> (egui::Pos2, egui::Align2) {
     if is_rtl() { (rect.right_center(), egui::Align2::RIGHT_CENTER) } else { (rect.left_center(), egui::Align2::LEFT_CENTER) }
 }
+
+/// (The fork.) A table (`egui::Grid`) on a page whose lines start at the reading edge ([`body`]):
+/// egui can't lay a grid out right to left, and a row in one of its cells panicked on a width that
+/// is not a number, so it keeps its columns from the left in Hebrew too.
+pub fn table<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
+    if is_rtl() { ui.with_layout(Layout::top_down(Align::Min), add).inner } else { add(ui) }
+}

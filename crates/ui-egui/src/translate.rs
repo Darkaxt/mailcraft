@@ -491,20 +491,22 @@ pub fn options(app: &mut MailApp, ui: &mut Ui, t: &Tokens) {
     ui.add_space(6.0);
     ui.label(tl!("Languages I read (never offered for translation)"));
     let read = app.ui.translate_read.clone();
-    egui::Grid::new("opt_translate_read").num_columns(4).spacing([12.0, 2.0]).show(ui, |ui| {
-        for (i, code) in readable.iter().enumerate() {
-            let mut on = read.iter().any(|c| c == code);
-            if ui.checkbox(&mut on, name(code)).changed() {
-                let mut next: Vec<String> = read.iter().filter(|c| c.as_str() != *code).cloned().collect();
-                if on {
-                    next.push((*code).to_string());
+    crate::rtl::table(ui, |ui| {
+        egui::Grid::new("opt_translate_read").num_columns(4).spacing([12.0, 2.0]).show(ui, |ui| {
+            for (i, code) in readable.iter().enumerate() {
+                let mut on = read.iter().any(|c| c == code);
+                if ui.checkbox(&mut on, name(code)).changed() {
+                    let mut next: Vec<String> = read.iter().filter(|c| c.as_str() != *code).cloned().collect();
+                    if on {
+                        next.push((*code).to_string());
+                    }
+                    let _ = app.run("ui.translation", json!({"read": next}));
                 }
-                let _ = app.run("ui.translation", json!({"read": next}));
+                if i % 4 == 3 {
+                    ui.end_row();
+                }
             }
-            if i % 4 == 3 {
-                ui.end_row();
-            }
-        }
+        })
     });
     ui.add_space(6.0);
     let now = crate::now_ms();
