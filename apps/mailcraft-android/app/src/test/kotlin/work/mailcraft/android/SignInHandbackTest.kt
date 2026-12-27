@@ -197,14 +197,20 @@ class SignInHandbackTest {
         val record = java.io.File(tmp.newFolder("lost"), "pending")
         PendingSignIn(record).save("ada@example.org")
         val told = mutableListOf<String>()
+        // A process started for a background Send/Receive has no window: it leaves the record.
+        val background = SignInHandback(PendingSignIn(record))
+        background.interrupted = { told.add(it) }
+        background.tellLost(visible = false)
+        assertTrue(told.isEmpty())
+        // The one with a window tells it, once.
         val handback = SignInHandback(PendingSignIn(record))
         handback.interrupted = { told.add(it) }
-        handback.tellLost()
-        handback.tellLost()
+        handback.tellLost(visible = true)
+        handback.tellLost(visible = true)
         assertEquals(listOf("ada@example.org"), told)
         // One of this process's own is not lost: its record stays.
         val ticket = checkNotNull(handback.begin("bob@example.org"))
-        handback.tellLost()
+        handback.tellLost(visible = true)
         assertEquals(1, told.size)
         assertTrue(record.exists())
         handback.end(ticket)

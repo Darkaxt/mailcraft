@@ -93,10 +93,11 @@ internal class SignInHandback(private val pending: PendingSignIn? = null) {
     /**
      * Tells of a sign-in that the system cut short by closing the app, once, as soon as [interrupted]
      * is set. (The fork: the page comes back to a port that went with the process, so no redirect
-     * will ever arrive to say it.)
+     * will ever arrive to say it.) Only with a window in front ([visible]): a process started for a
+     * background Send/Receive may be gone before the owner looks, and leaves the record as it is.
      */
-    fun tellLost() {
-        if (!live.get()) pending?.take()?.let(::tellInterrupted)
+    fun tellLost(visible: Boolean) {
+        if (visible && !live.get()) pending?.take()?.let(::tellInterrupted)
     }
 
     /** Called on the way out of every [end] that counted: the page is done with. */

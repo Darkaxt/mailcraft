@@ -10,7 +10,10 @@ import android.app.Service
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.os.Build
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import androidx.core.app.NotificationCompat
 import java.lang.ref.WeakReference
 
@@ -61,8 +64,13 @@ internal class SignInWindow(private val context: Context, private val foreground
     private fun service() = Intent(context, SignInWaitService::class.java)
 }
 
-/** Keeps the process awake while a sign-in's page is open, and does nothing else. */
+/**
+ * Keeps the process awake while a sign-in's page is open, for a few minutes at most, and does nothing
+ * else. The sign-in itself goes on waiting after that, for as long as the system leaves the app awake.
+ */
 class SignInWaitService : Service() {
+    private val limit = Handler(Looper.getMainLooper())
+
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -82,6 +90,11 @@ class SignInWaitService : Service() {
             .build()
         try {
             startForeground(NOTIFICATION, notification)
+            // (Before Android 14 the system sets a short service no limit: the same one is kept here.)
+            limit.removeCallbacksAndMessages(null)
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                limit.postDelayed({ stopSelf(startId) }, LIMIT_MILLIS)
+            }
         } catch (_: IllegalStateException) {
             // The app left the screen before this ran: the system no longer allows it.
             stopSelf()
@@ -92,8 +105,14 @@ class SignInWaitService : Service() {
     /** The system's limit for a short service (Android 14 and later); not stopping would be an error. */
     override fun onTimeout(startId: Int) = stopSelf()
 
+    override fun onDestroy() {
+        limit.removeCallbacksAndMessages(null)
+        super.onDestroy()
+    }
+
     internal companion object {
         const val WORDS = "words"
         private const val NOTIFICATION = 0x51
+        private const val LIMIT_MILLIS = 3 * 60 * 1000L
     }
 }

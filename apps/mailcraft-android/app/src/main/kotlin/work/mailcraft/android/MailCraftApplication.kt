@@ -62,6 +62,7 @@ class MailCraftApplication : Application() {
                 foreground.resumed(activity)
                 // The owner may have turned notifications on or off in the system's settings meanwhile.
                 followNotificationSwitch()
+                if (startup.readyOrNull() != null) handback.tellLost(visible = true)
             }
 
             override fun onActivityPaused(activity: Activity) = foreground.paused(activity)
@@ -244,7 +245,8 @@ class MailCraftApplication : Application() {
             handback.interrupted = opened.hub.controller::signInInterrupted
             handback.over = signInWindow::pageDone
             signInWindow.words = { SignInWaitingText.of(opened.core::t) }
-            handback.tellLost()
+            // (With the window there already; one that comes later asks as it comes to the front.)
+            handback.tellLost(visible = foreground.get() != null)
             events.register(opened.hub::handle)
             val onlyNewMail = { DeviceSwitches(applicationContext).load().newMailOnly }
             val remindersOn = { DeviceSwitches(applicationContext).load().reminders }

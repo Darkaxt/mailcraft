@@ -23,8 +23,9 @@ tools="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d -name 
 # (The jar itself: on Windows the tool beside it is a .bat.)
 apksigner() { java -jar "$tools/lib/apksigner.jar" "$@"; }
 
-aligned="$signed.aligned"
-trap 'rm -f -- "$aligned"' EXIT
+work="$(mktemp -d "$(dirname "$signed")/sign-test-build.XXXXXX")"
+trap 'rm -rf -- "$work"' EXIT
+aligned="$work/aligned.apk"
 "$tools/zipalign" -f -P 16 4 "$unsigned" "$aligned"
 # (The store's password is the key's too: a PKCS#12 store has one.)
 apksigner sign --ks "$keystore" --ks-key-alias "$alias" --ks-pass "file:$password" \
