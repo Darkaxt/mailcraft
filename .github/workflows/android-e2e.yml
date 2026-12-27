@@ -74,11 +74,19 @@ jobs:
           sudo udevadm trigger --name-match=kvm
       - name: Start the emulator
         run: |
+          # (The fork: avdmanager and the emulator each choose a folder for the devices, and don't
+          # always choose the same one: an emulator that doesn't find its device ends at once.)
+          echo "XDG_CONFIG_HOME=${XDG_CONFIG_HOME:-unset} ANDROID_USER_HOME=${ANDROID_USER_HOME:-unset}"
+          export ANDROID_AVD_HOME="$HOME/.android/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
           echo no | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd -n e2e -k "$IMAGE" -d pixel_6 > /dev/null
+          echo "Devices the emulator finds here: $("$ANDROID_HOME/emulator/emulator" -list-avds | tr '\n' ' ')"
+          echo "Devices it finds by itself: $(env -u ANDROID_AVD_HOME "$ANDROID_HOME/emulator/emulator" -list-avds | tr '\n' ' ')"
           nohup "$ANDROID_HOME/emulator/emulator" -avd e2e -port 5554 -no-window -no-audio -no-boot-anim -no-snapshot \
             -gpu swiftshader_indirect > "$RUNNER_TEMP/emulator.log" 2>&1 &
           adb="$ANDROID_HOME/platform-tools/adb"
-          timeout 600 "$adb" wait-for-device
+          # (No device in three minutes: say why, rather than wait the whole time out.)
+          timeout 180 "$adb" wait-for-device || { cat "$RUNNER_TEMP/emulator.log"; exit 1; }
           timeout 600 "$adb" shell "while [ \"\$(getprop sys.boot_completed)\" != 1 ]; do sleep 2; done"
           for scale in window_animation_scale transition_animation_scale animator_duration_scale; do
             "$adb" shell settings put global "$scale" 0
@@ -100,7 +108,9 @@ jobs:
       - name: What the emulator said
         if: failure()
         run: |
-          "$ANDROID_HOME/platform-tools/adb" logcat -d > "$RUNNER_TEMP/logcat.txt" 2>&1 || true
+          tail -n 60 "$RUNNER_TEMP/emulator.log" || true
+          # (With no device adb waits for one for ever, and the logs were never kept.)
+          timeout 60 "$ANDROID_HOME/platform-tools/adb" logcat -d > "$RUNNER_TEMP/logcat.txt" 2>&1 || true
       - if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

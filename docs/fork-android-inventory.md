@@ -96,8 +96,8 @@ Grep verification across `crates/mobile/src` and `apps/mailcraft-android/app/src
 
 | ID | What the user can do, set or see on Windows | Where (file:line) | Logic lives in | Android today: works / data only / missing (file:line evidence) | Needs to get it |
 |---|---|---|---|---|---|
-| ARC-1 | Configure per-account automatic local archiving after N years (`archive_after`) and run archive moves into twin local folders (`twin_of`) | `crates/model/src/mailbox.rs:180`, `crates/model/src/mailbox.rs:738`, `crates/engine/src/cmd/archive.rs:28-172`, `crates/ui-egui/src/archive.rs:74` | model / engine / ui-egui | **missing** (grep for `twin_of` / `local_archive`: 0 matches) | Bridge calls for archive settings/commands + account settings UI + sync of settings |
-| ARC-2 | Pack (park) unused Local archive messages in compressed form after 15 min idle while preserving folder counts, thawing automatically on access | `crates/model/src/parked.rs:18-135`, `crates/model/src/mailbox.rs:2066`, `crates/engine/src/parking.rs:28-332` | model / engine | **missing** (grep for `parked`: 0 matches in `crates/mobile` / `apps/mailcraft-android`) | Wire `tend_archive` / `load_archive` in `crates/mobile` lifecycle |
+| ARC-1 | Configure per-account automatic local archiving after N years (`archive_after`) and run archive moves into twin local folders (`twin_of`) | `crates/model/src/mailbox.rs:180`, `crates/model/src/mailbox.rs:738`, `crates/engine/src/cmd/archive.rs:28-172`, `crates/ui-egui/src/archive.rs:74` | model / engine / ui-egui | **missing** (grep for `twin_of` / `local_archive`: 0 matches) | The setting is shown and changed on the phone and carried out by Windows alone; archived mail listed from what Windows shares (C4) |
+| ARC-2 | Pack (park) unused Local archive messages in compressed form after 15 min idle while preserving folder counts, thawing automatically on access | `crates/model/src/parked.rs:18-135`, `crates/model/src/mailbox.rs:2066`, `crates/engine/src/parking.rs:28-332` | model / engine | **missing** (grep for `parked`: 0 matches in `crates/mobile` / `apps/mailcraft-android`) | Nothing is packed on the phone; its list never unpacks the archive on Windows (C4) |
 
 ---
 
@@ -180,7 +180,7 @@ Grep verification across `crates/mobile/src` and `apps/mailcraft-android/app/src
 | OTH-3 | Live directory (GAL/Microsoft Graph) recipient search while typing in composer | `apps/mailcraft/src/directory_job.rs:29`, `crates/ui-egui/src/directory_search.rs:131-394` | model / ui-egui / app | **missing** (Android `directory` matches are local filesystem dirs only) | Move directory job to shared crate + bridge call + composer autocomplete |
 | OTH-4 | Syntax-highlighted raw message source pane and source export | `crates/engine/src/source_exports.rs:1`, `crates/ui-egui/src/source_pane.rs:222-356` | engine / ui-egui | **missing** (grep for `source_pane`: 0 matches) | Bridge call + source viewer screen |
 | OTH-5 | Send preview confirmation window before sending | `crates/ui-egui/src/send_preview.rs:38-161` | ui-egui | **missing** (grep for `send_preview`: 0 matches) | Compose confirmation dialog in Android |
-| OTH-6 | See the keyboard shortcuts and give commands keys of the owner's own (for a keyboard on the phone) | `crates/ui-egui/src/shortcuts_page.rs:88` | ui-egui | **missing** (grep for `shortcuts`: 0 matches) | Optional help screen (relevant for external keyboards) |
+| OTH-6 | See the keyboard shortcuts and give commands keys of the owner's own (for a keyboard on the phone) | `crates/ui-egui/src/shortcuts_page.rs:88` | ui-egui | **missing** (grep for `shortcuts`: 0 matches) | Keys for commands from an attached keyboard, a page to see and change them |
 | OTH-7 | Updates window with parsed release changelog (`newer_than`) and MSI self-update | `crates/ui-egui/src/updates.rs:747`, `crates/ui-egui/src/update_changelog.rs:20`, `apps/mailcraft/src/self_update.rs:1` | ui-egui / app | **missing** (Android `update` matches are UI state updates, not app updater) | Windows-only MSI updater; Android uses Play Store or APK updater |
 | OTH-8 | Custom frameless window chrome and caption buttons | `crates/ui-egui/src/window_chrome.rs:9-126`, `apps/mailcraft/src/window_caption.rs:1` | ui-egui / app | **missing** (not applicable to Android) | Windows-only; see list (b) |
 | OTH-9 | Headless mode and MCP agent owner-question dialog | `apps/mailcraft/src/headless.rs:1`, `apps/mailcraft/src/owner_question.rs:1` | app | **missing** (desktop MCP host feature) | Desktop-only; see list (b) |
@@ -242,7 +242,7 @@ These settings live only in the local Windows mailbox file or desktop `UiState` 
 |---|---|
 | 3 The Fold7's screens | ROW-4 |
 | 4 Mail the moment it arrives | FLD-8 |
-| 5 One set-up for both | every setting under (a) and the rules themselves (`crates/model/src/mailbox.rs:1861`); the shared decisions of CD-1, TR-1, ALR-1, ROW-6, OTH-3 |
+| 5 One set-up for both | every setting under (a), without the caches named there, and the rules themselves (`crates/model/src/mailbox.rs:1861`); the shared decisions of CD-1, TR-1, ALR-1, ROW-6, OTH-3 |
 | 6 Our mailbox on the phone | UNI-1 to UNI-6, FIL-1 to FIL-3, SL-1, SL-2, TAG-1, TAG-2, ICO-1, ICO-2, ARC-1, ARC-2, ROW-1 to ROW-3, ROW-5, ROW-7, FLD-1 to FLD-5 |
 | 7 For you and alerts | FY-1 to FY-4, ALR-1, FLD-9 |
 | 8 Search and attachments | TAG-3, SRCH-1 to SRCH-6, FLD-6, FLD-7 |

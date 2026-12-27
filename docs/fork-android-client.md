@@ -40,7 +40,7 @@ Checked in the source, on the fork's main and on upstream's main of 2026-12-27:
 | Sign in with Google | no | no |
 | New mail while closed | about every 15 minutes, and not while the battery is low | the same |
 | List beside the message | from 840 dp of width | the same |
-| All Accounts views (five folders), pin, swipes, notification buttons, dark mail | yes | yes |
+| All Accounts views (five folders), swipes, notification buttons, dark mail | yes | yes |
 | The fork's own features | see the inventory | none |
 
 What follows from it:
