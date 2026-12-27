@@ -30,6 +30,7 @@ mod segments;
 mod sidecar;
 #[cfg(test)]
 mod tests;
+mod vocabulary;
 
 /// The ZIP guard of the content index, for an attachment's preview too ([`crate::attachment_pages`]).
 #[cfg(windows)]
@@ -875,6 +876,11 @@ impl Index {
         self.answers.iter().find(|answer| &answer.query == query && &answer.options == options).map(|answer| &**answer)
     }
 
+    /// The hits a search still running has found so far.
+    fn found_so_far(&self, query: &Query, options: &SearchOptions) -> Option<&query::Answer> {
+        self.partial.as_deref().filter(|held| &held.query == query && &held.options == options)
+    }
+
     /// The frame of a message the answer may speak for: tracked, unchanged
     /// since it was indexed, and in the answer's snapshot.
     fn frame<'a>(&self, answer: Option<&'a query::Answer>, message: &Message) -> Option<&'a db::MatchFrame> {
@@ -890,7 +896,7 @@ impl Index {
         }
         let full = self.answer(query, options);
         // While the search runs, the hits it has found so far show at once; the rest wait for it.
-        let answer = full.or_else(|| self.partial.as_deref().filter(|held| &held.query == query && &held.options == options));
+        let answer = full.or_else(|| self.found_so_far(query, options));
         // Without a `-` word, a message the index hasn't got as it is (new, or changed since it
         // was read) is searched on the message itself: the index only speeds a search up and
         // never hides new mail. A message it holds waits for the answer, so no bodies are read
@@ -955,7 +961,7 @@ impl Index {
     /// (searching at least one part) of each term's best score, a term without
     /// a hit counting 0. Messages without an indexed hit have no score.
     pub fn scores(&self, session: &Session, query: &Query, options: &SearchOptions, ids: &[Id]) -> HashMap<Id, SearchScore> {
-        let Some(answer) = self.answer(query, options) else { return HashMap::new() };
+        let Some(answer) = self.answer(query, options).or_else(|| self.found_so_far(query, options)) else { return HashMap::new() };
         let terms: Vec<usize> = (0..query.len())
             .filter(|&index| !query.term_negated(index) && query.text_of(index).is_some_and(|term| term.fields & options.fields() != 0))
             .collect();

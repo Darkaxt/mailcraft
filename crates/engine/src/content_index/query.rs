@@ -12,21 +12,14 @@ use std::sync::{
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use mailcraft_model::search::text::fold_words;
 use mailcraft_model::{Id, search::Query};
 use serde_json::Value;
 
 use super::db::{Database, MatchFrame};
 use super::matcher::{EXPANSION_CAP, Matcher, group, pieces};
+use super::vocabulary::{self, Expansion};
 use crate::SearchOptions;
 use crate::store::IndexPlace;
-
-/// A cached vocabulary is reused this long across index generations before it
-/// is read again (reading it takes seconds on a large mailbox, and new mail
-/// changes the generation often). While it is from an older generation, every
-/// piece also matches the words starting with it, so new words are still found
-/// by their beginning.
-const VOCABULARY_AGE: Duration = Duration::from_secs(30);
 
 /// How often a running search sends the hits it has found since ([`Event::Partial`]).
 const PARTIAL_EVERY: Duration = Duration::from_millis(250);
@@ -96,58 +89,217 @@ pub struct Reader {
     pub progress: Arc<(AtomicU64, AtomicU64)>,
 }
 
-/// The vocabulary (token, units holding it) of one index generation.
-struct Vocabulary {
+/// The words that contain each piece searched for, of one index generation.
+#[derive(Default)]
+struct Known {
     generation: u64,
-    loaded: Instant,
-    tokens: Vec<(Box<str>, u32)>,
+    expansions: HashMap<String, Expansion>,
 }
 
-/// Stage 1 for one term: the FTS5 candidate expression (pieces ANDed), or
-/// `None` for a bounded scan (a regex without literal text). The inner
-/// `Err(())`: some piece is in no token, so the term matches nothing.
-fn expression(
-    source: &str,
-    regex: bool,
-    vocabulary: &[(Box<str>, u32)],
-    older: bool,
-    expansions: &mut HashMap<String, (Vec<String>, bool)>,
-    notes: &mut Vec<String>,
-    cancelled: &AtomicBool,
-) -> Result<Result<Option<String>, ()>, String> {
-    let mut groups = Vec::new();
-    for piece in pieces(source, regex) {
-        if !expansions.contains_key(&piece) {
-            let mut found: Vec<(&str, u32)> = Vec::new();
-            for (index, (token, documents)) in vocabulary.iter().enumerate() {
-                if index % 8192 == 0 && cancelled.load(Ordering::Acquire) {
-                    return Err("search cancelled".into());
-                }
-                // (The tokenizer drops the accents of Latin letters only: a token in another
-                // script, `καλημέρα`, is folded as the pieces are before it is compared.)
-                let holds = if token.is_ascii() { token.contains(piece.as_str()) } else { fold_words(token).contains(piece.as_str()) };
-                if holds {
-                    found.push((token, *documents));
-                }
-            }
-            let too_broad = found.len() > EXPANSION_CAP;
-            if too_broad {
-                found.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(b.0)));
-                found.truncate(EXPANSION_CAP);
-            }
-            let tokens = found.into_iter().map(|(token, _)| token.to_owned()).collect();
-            expansions.insert(piece.clone(), (tokens, too_broad));
-        }
-        let Some((tokens, too_broad)) = expansions.get(&piece) else { continue };
-        if *too_broad {
-            notes.push(format!("\"{piece}\" is very common: matched through its {EXPANSION_CAP} most frequent words and words starting with it"));
-        }
-        match group(&piece, tokens, *too_broad || older) {
-            Some(group) => groups.push(group),
-            None => return Ok(Err(())),
+/// One free-text term of the search, of the parts it looks in.
+struct Term {
+    index: usize,
+    bit: u64,
+    fields: u8,
+    negated: bool,
+    matcher: Matcher,
+    /// Its folded word pieces; none for a regular expression without literal text, which is
+    /// answered by a bounded scan.
+    pieces: Vec<String>,
+}
+
+/// Sends the hits of a running search as they are found: the first at once, the rest at most
+/// every [`PARTIAL_EVERY`], and what is left at the end of a pass.
+struct Stream<'a> {
+    query: &'a Query,
+    options: &'a SearchOptions,
+    generation: u64,
+    events: &'a mpsc::Sender<Event>,
+    held: HashMap<Id, MatchFrame>,
+    sent: Option<Instant>,
+}
+
+impl Stream<'_> {
+    fn push(&mut self, id: Id, frame: MatchFrame) {
+        self.held.insert(id, frame);
+        if self.sent.is_none_or(|at| at.elapsed() >= PARTIAL_EVERY) {
+            self.flush();
         }
     }
-    Ok(Ok((!groups.is_empty()).then(|| groups.join(" AND "))))
+
+    fn flush(&mut self) {
+        if self.held.is_empty() {
+            return;
+        }
+        self.sent = Some(Instant::now());
+        let partial = Answer {
+            query: self.query.clone(),
+            options: self.options.clone(),
+            generation: self.generation,
+            notes: Vec::new(),
+            frames: std::mem::take(&mut self.held),
+            coverage: Value::Null,
+        };
+        let _ = self.events.send(Event::Partial(Box::new(partial)));
+    }
+}
+
+/// The shortest piece looked up by itself before the words that contain it are known: a single
+/// letter starts too many words for its first hit to come any sooner.
+const QUICK_PIECE: usize = 2;
+
+/// The free-text terms of `query`.
+fn terms(query: &Query, options: &SearchOptions) -> Result<Vec<Term>, String> {
+    let mut terms = Vec::new();
+    for index in 0..query.len() {
+        let Some(term) = query.text_of(index) else { continue };
+        let fields = term.fields & options.fields();
+        if fields == 0 {
+            continue;
+        }
+        let bit = 1u64.checked_shl(u32::try_from(index).map_err(|why| why.to_string())?).ok_or("query exceeds its term-bit allowance")?;
+        terms.push(Term {
+            index,
+            bit,
+            fields,
+            negated: query.term_negated(index),
+            matcher: Matcher::new(&term.source, term.case_sensitive, options)?,
+            pieces: pieces(&term.source, options.regex),
+        });
+    }
+    Ok(terms)
+}
+
+/// Stage 1 for one term: the FTS5 candidate expression (its pieces ANDed), or `None` for a
+/// bounded scan. The `Err(())`: some piece is in no word, so the term matches nothing.
+fn expression(term: &Term, expansions: &HashMap<String, Expansion>) -> Result<Option<String>, ()> {
+    let mut groups = Vec::new();
+    for piece in &term.pieces {
+        let found = expansions.get(piece).ok_or(())?;
+        groups.push(group(piece, &found.tokens, found.too_broad).ok_or(())?);
+    }
+    Ok((!groups.is_empty()).then(|| groups.join(" AND ")))
+}
+
+/// The same with only the words that start with each piece, which needs no list of words.
+fn quick_expression(term: &Term) -> Option<String> {
+    let groups: Vec<_> = term.pieces.iter().filter_map(|piece| group(piece, &[], true)).collect();
+    (!groups.is_empty()).then(|| groups.join(" AND "))
+}
+
+/// Read every term's hits into `frames`. The hits of the last term go to `stream` as they are
+/// found, when every term before it is known for each message: with no `-` word, a message that
+/// has every term so far and this one matches whatever comes after.
+fn pass(
+    database: &Database,
+    terms: &[Term],
+    candidates: &dyn Fn(&Term) -> Result<Option<String>, ()>,
+    frames: &mut HashMap<Id, MatchFrame>,
+    stream: &mut Stream<'_>,
+    stopped: &dyn Fn() -> bool,
+    progress: &AtomicU64,
+) -> Result<(), String> {
+    let streaming = terms.iter().all(|term| !term.negated);
+    let mut required = 0u64;
+    for (at, term) in terms.iter().enumerate() {
+        if stopped() {
+            return Err("search cancelled".into());
+        }
+        if let Ok(candidates) = candidates(term) {
+            let last = streaming && at + 1 == terms.len();
+            let hits = database.matching(&term.matcher, candidates.as_deref(), term.fields, stopped, progress, &mut |id, hit| {
+                let Some(frame) = frames.get(&id).filter(|frame| last && frame.hits & required == required) else { return };
+                let mut frame = frame.clone();
+                frame.hits |= term.bit;
+                frame.terms.push((term.index, hit.clone()));
+                stream.push(id, frame);
+            });
+            stream.flush();
+            for (id, hit) in hits? {
+                if let Some(frame) = frames.get_mut(&id) {
+                    frame.hits |= term.bit;
+                    frame.terms.push((term.index, hit));
+                }
+            }
+        }
+        if !term.negated {
+            required |= term.bit;
+        }
+    }
+    Ok(())
+}
+
+/// Answer one search. The words that contain its pieces are looked up in millions of words, which
+/// takes seconds on a large mailbox: meanwhile the words that start with them are read, which are
+/// at hand, and their hits are sent.
+fn answer(
+    place: &IndexPlace,
+    database: &Database,
+    (query, options): (Query, SearchOptions),
+    generation: u64,
+    known: &mut Known,
+    cancelled: &Arc<AtomicBool>,
+    progress: &(AtomicU64, AtomicU64),
+    events: &mpsc::Sender<Event>,
+) -> Result<Answer, String> {
+    if let Some(why) = query.error() {
+        return Err(why.into());
+    }
+    progress.0.store(0, Ordering::Relaxed);
+    progress.1.store(0, Ordering::Relaxed);
+    if known.generation != generation || known.expansions.len() > 64 {
+        *known = Known { generation, expansions: HashMap::new() };
+    }
+    let terms = terms(&query, &options)?;
+    let mut wanted: Vec<String> = Vec::new();
+    for piece in terms.iter().flat_map(|term| &term.pieces) {
+        if !known.expansions.contains_key(piece) && !wanted.contains(piece) {
+            wanted.push(piece.clone());
+        }
+    }
+    let quick = !wanted.is_empty()
+        && terms.iter().all(|term| !term.negated && !term.pieces.is_empty() && term.pieces.iter().all(|piece| piece.chars().count() >= QUICK_PIECE));
+    let mut stream = Stream { query: &query, options: &options, generation, events, held: HashMap::new(), sent: None };
+    let mut frames = database.frames()?;
+    let (expansions, coverage) = std::thread::scope(|scope| {
+        let words = scope.spawn(|| vocabulary::expand(place, &wanted, cancelled));
+        let coverage = scope.spawn(|| -> Result<Value, String> {
+            let mut database = Database::reader(place)?;
+            database.cancellation(cancelled.clone())?;
+            database.coverage()
+        });
+        if quick {
+            // (It ends when the words are known: the whole search then finds the same hits again.)
+            let stopped = || cancelled.load(Ordering::Acquire) || words.is_finished();
+            if let Err(why) = pass(database, &terms, &|term| Ok(quick_expression(term)), &mut frames, &mut stream, &stopped, &progress.0)
+                && !stopped()
+            {
+                log::debug!("content search: the first hits couldn't be read: {why}");
+            }
+            for frame in frames.values_mut() {
+                frame.hits = 0;
+                frame.terms.clear();
+            }
+        }
+        let panicked = "a part of the content search stopped unexpectedly";
+        (words.join().unwrap_or_else(|_| Err(panicked.into())), coverage.join().unwrap_or_else(|_| Err(panicked.into())))
+    });
+    known.expansions.extend(expansions?);
+    let mut notes = Vec::new();
+    for term in &terms {
+        for piece in term.pieces.iter().filter(|piece| known.expansions.get(*piece).is_some_and(|found| found.too_broad)) {
+            let note = format!("\"{piece}\" is very common: matched through its {EXPANSION_CAP} most frequent words and words starting with it");
+            if !notes.contains(&note) {
+                notes.push(note);
+            }
+        }
+        if term.pieces.is_empty() {
+            progress.1.fetch_add(database.unit_count()?, Ordering::Relaxed);
+        }
+    }
+    let stopped = || cancelled.load(Ordering::Acquire);
+    pass(database, &terms, &|term| expression(term, &known.expansions), &mut frames, &mut stream, &stopped, &progress.0)?;
+    Ok(Answer { query, options, generation, notes, frames, coverage: coverage? })
 }
 
 impl Reader {
@@ -160,7 +312,7 @@ impl Reader {
             .name("mailcraft-content-search".into())
             .spawn(move || {
                 let progress = shared;
-                let mut vocabulary: Option<Vocabulary> = None;
+                let mut known = Known::default();
                 while let Ok(request) = requests.recv() {
                     if let Request::Detail { token, request, generation, cancelled } = request {
                         let result = (|| -> Result<Value, String> {
@@ -194,87 +346,16 @@ impl Reader {
                         database.cancellation(cancelled.clone())?;
                         database.begin_read()?;
                         let result = if let Some((query, options)) = query {
-                            if let Some(why) = query.error() {
-                                return Err(why.into());
-                            }
-                            progress.0.store(0, Ordering::Relaxed);
-                            progress.1.store(0, Ordering::Relaxed);
-                            let stale = match &vocabulary {
-                                None => true,
-                                Some(known) => known.generation != generation && known.loaded.elapsed() >= VOCABULARY_AGE,
-                            };
-                            if stale {
-                                vocabulary = None;
-                                let tokens = database.vocabulary(&cancelled)?;
-                                vocabulary = Some(Vocabulary { generation, loaded: Instant::now(), tokens });
-                            }
-                            let tokens: &[(Box<str>, u32)] = vocabulary.as_ref().map_or(&[][..], |known| known.tokens.as_slice());
-                            let older = vocabulary.as_ref().is_some_and(|known| known.generation != generation);
-                            let mut frames = database.frames()?;
-                            let mut expansions = HashMap::new();
-                            let mut notes = Vec::new();
-                            // The hits of the last term read are sent as they are found, when every
-                            // term before it is known for each message: with no `-` word, a
-                            // message that has every term so far and this one matches whatever
-                            // comes after (the whole answer still follows).
-                            let wanted = |index: usize| query.text_of(index).is_some_and(|term| term.fields & options.fields() != 0);
-                            let negated = (0..query.len()).any(|index| wanted(index) && query.term_negated(index));
-                            let last = (0..query.len()).rev().find(|index| wanted(*index));
-                            let mut required = 0u64;
-                            for index in 0..query.len() {
-                                if cancelled.load(Ordering::Acquire) {
-                                    return Err("search cancelled".into());
-                                }
-                                let Some(term) = query.text_of(index) else { continue };
-                                let fields = term.fields & options.fields();
-                                if fields == 0 {
-                                    continue;
-                                }
-                                let bit = 1u64
-                                    .checked_shl(u32::try_from(index).map_err(|why| why.to_string())?)
-                                    .ok_or("query exceeds its term-bit allowance")?;
-                                let matcher = Matcher::new(&term.source, term.case_sensitive, &options)?;
-                                let Ok(candidates) = expression(&term.source, options.regex, tokens, older, &mut expansions, &mut notes, &cancelled)?
-                                else {
-                                    continue;
-                                };
-                                if candidates.is_none() {
-                                    progress.1.fetch_add(database.unit_count()?, Ordering::Relaxed);
-                                }
-                                let streaming = !negated && last == Some(index);
-                                let mut so_far: HashMap<Id, MatchFrame> = HashMap::new();
-                                // (The first hit goes at once, the rest at most every PARTIAL_EVERY.)
-                                let mut sent: Option<Instant> = None;
-                                let mut found = |id: Id| {
-                                    let Some(frame) = frames.get(&id).filter(|frame| streaming && frame.hits & required == required) else { return };
-                                    so_far.insert(id, MatchFrame { hits: required | bit, terms: Vec::new(), ..frame.clone() });
-                                    if sent.is_none_or(|at| at.elapsed() >= PARTIAL_EVERY) {
-                                        sent = Some(Instant::now());
-                                        let frames = std::mem::take(&mut so_far);
-                                        let partial = Answer {
-                                            query: query.clone(),
-                                            options: options.clone(),
-                                            generation,
-                                            notes: Vec::new(),
-                                            frames,
-                                            coverage: Value::Null,
-                                        };
-                                        let _ = events.send(Event::Partial(Box::new(partial)));
-                                    }
-                                };
-                                let hits = database.matching(&matcher, candidates.as_deref(), fields, &cancelled, &progress.0, &mut found)?;
-                                for (id, hit) in hits {
-                                    if let Some(frame) = frames.get_mut(&id) {
-                                        frame.hits |= bit;
-                                        frame.terms.push((index, hit));
-                                    }
-                                }
-                                if !query.term_negated(index) {
-                                    required |= bit;
-                                }
-                            }
-                            notes.dedup();
-                            Event::Answer(Box::new(Answer { query, options, generation, notes, frames, coverage: database.coverage()? }))
+                            Event::Answer(Box::new(answer(
+                                &place,
+                                &database,
+                                (query, options),
+                                generation,
+                                &mut known,
+                                &cancelled,
+                                &progress,
+                                &events,
+                            )?))
                         } else {
                             Event::Coverage { generation, coverage: database.coverage()? }
                         };

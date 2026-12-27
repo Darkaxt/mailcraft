@@ -402,6 +402,39 @@ fn substrings_expand_through_the_vocabulary_and_terms_are_anded() {
     assert!(search(&mut session, "invoice").is_empty(), "the body is not searched");
 }
 
+/// (The fork.) The index's words are read in ranges, side by side: a word that contains the term
+/// is found in every range and script, and what a running search shows is part of its answer.
+#[test]
+fn containing_words_are_found_in_every_range_and_first_hits_are_part_of_the_answer() {
+    let scratch = tempfile::tempdir().unwrap();
+    let path = scratch.path().join("mailbox.mailcraft");
+    let bodies = ["voice", "0voice", "25voice", "9voice", "avoice", "mvoice", "yvoice", "zzvoice", "évoice", "Ωvoice", "見voice"];
+    let mut messages: Vec<(&str, &str)> = bodies.iter().map(|body| ("Subject", *body)).collect();
+    messages.push(("Subject", "nothing"));
+    let (mut ids, _, _) = words_fixture(&path, &messages, "", "");
+    ids.pop();
+    ids.sort_unstable();
+    let (mut session, _) = open(&path);
+    assert_eq!(search(&mut session, "voice"), ids);
+
+    let place = crate::store::IndexPlace::of(&path).unwrap();
+    let mut reader = super::query::Reader::new(place).unwrap();
+    reader.request(Some((session.search_query(), session.view.search_options.clone())), 1).unwrap();
+    let mut shown = std::collections::HashSet::new();
+    let answer = loop {
+        match reader.poll() {
+            Some(super::query::Event::Partial(found)) => shown.extend(found.frames.into_keys()),
+            Some(super::query::Event::Answer(answer)) => break answer,
+            Some(_) => panic!("the search failed"),
+            None => std::thread::yield_now(),
+        }
+    };
+    let mut shown: Vec<_> = shown.into_iter().collect();
+    shown.sort_unstable();
+    assert_eq!(shown, ids, "every hit was sent before the answer, and nothing else");
+    assert_eq!(answer.frames.values().filter(|frame| frame.hits != 0).count(), ids.len());
+}
+
 #[test]
 fn relevance_scores_whole_words_above_containing_words_and_ties_by_date() {
     let scratch = tempfile::tempdir().unwrap();

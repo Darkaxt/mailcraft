@@ -32,6 +32,12 @@ status line and `searchIndex.queryNotes` say so. A regular expression without
 literal text is answered by a cancellable scan whose progress is reported as
 `searchIndex.queryProgress`.
 
+(The fork.) The vocabulary of a large mailbox holds millions of words. It is read for
+each new fragment by several read-only connections, each a range of words, and only
+the words found are kept in memory. Meanwhile a search without a `-` word reads the
+words that start with each fragment of two or more characters. Its hits, and then
+those of the whole search, show as they are found, with their scores.
+
 `view.searchOptions` (and the per-call `searchOptions` of `mail.list`) sets
 `matchCase`, `wholeWord`, `regex` and `searchIn` (one or more of `subject`,
 `people`, `body`, `attachments`). Options apply to the stored text; they do not

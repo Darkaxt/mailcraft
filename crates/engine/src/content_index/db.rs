@@ -602,22 +602,27 @@ impl Database {
             .transpose()
     }
 
-    /// Every vocabulary token with the number of units holding it (FTS5
-    /// `fts5vocab` 'row'), for stage-1 substring expansion. Cached by the
-    /// reader per index generation.
-    pub fn vocabulary(&self, cancelled: &AtomicBool) -> Result<Vec<(Box<str>, u32)>> {
-        let mut statement = self.connection.prepare("SELECT term,doc FROM content_vocab").map_err(error)?;
-        let mut rows = statement.query([]).map_err(error)?;
-        let mut terms = Vec::new();
+    /// Each vocabulary token from `from` up to `until` (not itself), with the number of units
+    /// holding it (FTS5 `fts5vocab` 'row'), for stage-1 substring expansion.
+    pub fn words(&self, from: &str, until: Option<&str>, cancelled: &AtomicBool, each: &mut dyn FnMut(&str, u32)) -> Result<()> {
+        let sql = if until.is_some() {
+            "SELECT term,doc FROM content_vocab WHERE term>=?1 AND term<?2"
+        } else {
+            "SELECT term,doc FROM content_vocab WHERE term>=?1 AND ?2 IS NULL"
+        };
+        let mut statement = self.connection.prepare(sql).map_err(error)?;
+        let mut rows = statement.query(params![from, until]).map_err(error)?;
+        let mut read = 0u32;
         while let Some(row) = rows.next().map_err(error)? {
-            if terms.len() % 4096 == 0 && cancelled.load(Ordering::Acquire) {
+            read = read.wrapping_add(1);
+            if read % 4096 == 0 && cancelled.load(Ordering::Acquire) {
                 return Err("search cancelled".into());
             }
-            let term: String = row.get(0).map_err(error)?;
-            let documents: i64 = row.get(1).map_err(error)?;
-            terms.push((term.into_boxed_str(), u32::try_from(documents).unwrap_or(u32::MAX)));
+            let units: i64 = row.get(1).map_err(error)?;
+            let term = row.get_ref(0).map_err(error)?.as_str().map_err(error)?;
+            each(term, u32::try_from(units).unwrap_or(u32::MAX));
         }
-        Ok(terms)
+        Ok(())
     }
 
     /// Units a bounded scan reads, for its progress.
@@ -635,9 +640,9 @@ impl Database {
         matcher: &Matcher,
         expression: Option<&str>,
         fields: u8,
-        cancelled: &AtomicBool,
+        stopped: &dyn Fn() -> bool,
         progress: &AtomicU64,
-        found: &mut dyn FnMut(Id),
+        found: &mut dyn FnMut(Id, &BestHit),
     ) -> Result<HashMap<Id, BestHit>> {
         let sql = if expression.is_some() {
             "SELECT u.id,u.raw,u.starts_word,u.ends_word,l.document,l.fields FROM content_fts
@@ -654,7 +659,7 @@ impl Database {
         // verified once.
         let mut verified: HashMap<i64, Option<Hit>> = HashMap::new();
         while let Some(row) = rows.next().map_err(error)? {
-            if cancelled.load(Ordering::Acquire) {
+            if stopped() {
                 return Err("search cancelled".into());
             }
             let unit: i64 = row.get(0).map_err(error)?;
@@ -678,7 +683,7 @@ impl Database {
                 Some(known) if !candidate.better_than(known) => {}
                 _ => {
                     if new {
-                        found(id);
+                        found(id, &candidate);
                     }
                     best.insert(id, candidate);
                 }

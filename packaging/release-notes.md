@@ -1,3 +1,10 @@
+**MailCraft 0.19.2** — Search shows its first hits at once
+- A search lists the messages it finds as it finds them. Words that start with what you type come first, and words that contain it elsewhere follow. Before, a large mailbox showed nothing until millions of indexed words had been read, again after every new mail.
+- That reading is now shared between processor cores and takes about 2 to 3 seconds instead of 10 to 20 on a mailbox of 97,000 messages.
+- The hits shown while a search runs are already in order of relevance.
+- The indexed words are no longer kept in memory after a search, which held hundreds of megabytes on a large mailbox.
+- Everything from 0.19.1 stays.
+
 **MailCraft 0.19.1** — The mailbox can be encrypted
 - File › Info › Encryption: upstream's mailbox encryption now works here in full. It is off until you turn it on there.
 - Turned on, it encrypts the mail, attachments, calendars and contacts, and also what this program keeps beside the mailbox: the search index, the attachment scan results and the content files that were stored compressed.
