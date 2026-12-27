@@ -32,6 +32,13 @@ on:
         type: boolean
         required: false
         default: false
+      # (The fork: a test build that goes onto a phone is a release candidate of the next version, so
+      # that each has a version code above the last one's and below the release's.)
+      version:
+        description: "The version to build as (X.Y.Z or X.Y.Z-rc.N); the workspace's when empty"
+        type: string
+        required: false
+        default: ""
     secrets:
       ANDROID_UPLOAD_KEYSTORE_BASE64:
         required: false
@@ -71,6 +78,8 @@ jobs:
           targets: aarch64-linux-android,x86_64-linux-android
       - id: v
         name: Version and version code
+        env:
+          MAILCRAFT_VERSION: ${{ inputs.version }}
         run: |
           set -euo pipefail
           . packaging/env.sh

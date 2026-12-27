@@ -35,6 +35,20 @@ are still in line stay there. A pull in a shared mailbox's folder brings the acc
 to. A background run that comes while a pull runs adds the other accounts to the round, so it
 brings all of them as before.
 
+## Test builds of the fork
+
+A build that goes onto a phone before a release is a release candidate of the next version, so its
+version code is above the last build's and below the release's. *Actions › Android end to end › Run
+workflow* takes the version (`0.19.3-rc.1`) and keeps the unsigned APK as the `android-unsigned`
+artifact. It is signed off CI, with the same key as the releases:
+
+```bash
+packaging/android/sign-test-build.sh <unsigned.apk> <signed.apk> <keystore> <alias> <password file>
+```
+
+The script prints the package, the version code and the certificate; the certificate must be the same
+for every build, or Android refuses the update.
+
 ## End to end
 
 One instrumented test (`app/src/androidTest/.../EndToEndTest.kt`) runs the whole app on an

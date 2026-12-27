@@ -15,6 +15,12 @@ on:
   schedule:
     - cron: '41 3 * * 2'
   workflow_dispatch:
+    inputs:
+      version:
+        description: "Version of the unsigned release APK, such as 0.19.3-rc.1 (empty: the workspace's)"
+        type: string
+        required: false
+        default: ""
   workflow_call:
 
 permissions: {}
@@ -33,6 +39,7 @@ jobs:
       contents: read
     with:
       sign: false
+      version: ${{ inputs.version }}
 
   emulator:
     name: Emulator run against the stand-in
