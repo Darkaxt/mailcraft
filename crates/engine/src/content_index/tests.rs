@@ -435,6 +435,23 @@ fn containing_words_are_found_in_every_range_and_first_hits_are_part_of_the_answ
     assert_eq!(answer.frames.values().filter(|frame| frame.hits != 0).count(), ids.len());
 }
 
+/// (The fork.) Before the words are known, a term too short to look up is checked in the messages
+/// that have the others.
+#[test]
+fn a_short_term_is_checked_in_one_message() {
+    let scratch = tempfile::tempdir().unwrap();
+    let path = scratch.path().join("mailbox.mailcraft");
+    let (ids, _, _) = words_fixture(&path, &[("Bill", "invoice ω"), ("Bill", "invoice ψ")], "", "");
+    let (mut session, _) = open(&path);
+    assert_eq!(search(&mut session, "invoice ω"), [ids[0]]);
+    let database = super::db::Database::reader(&crate::store::IndexPlace::of(&path).unwrap()).unwrap();
+    let matcher = super::matcher::Matcher::new("ω", false, &crate::SearchOptions::default()).unwrap();
+    let hit = |id| database.matching_in(id, &matcher, mailcraft_model::words::ALL).unwrap();
+    assert_eq!(hit(ids[0]).map(|hit| hit.score), Some(100));
+    let subject = database.matching_in(ids[0], &matcher, mailcraft_model::words::SUBJECT).unwrap();
+    assert!(subject.is_none() && hit(ids[1]).is_none());
+}
+
 /// (The fork.) The words read by several connections and by one are the same.
 #[test]
 fn the_words_of_a_piece_are_the_same_read_side_by_side_or_by_one_connection() {

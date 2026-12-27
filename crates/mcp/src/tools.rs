@@ -455,7 +455,7 @@ pub fn tool_definitions() -> Value {
         tool(
             "list_messages",
             "List messages",
-            "The message list of a folder, newest first, optionally narrowed by a search (from:, subject:, has:attachment, is:unread, before:/after:YYYY-MM-DD, neither with the day itself, on:YYYY-MM-DD for one day…). With `query` and `folder` or `scope` named, the answer comes once the search is over; `searchUnfinished` says when it isn't, and then a message missing from it may still match. `searchIndex.complete` is false when some message or attachment could not be read into the index; every other one is searched. The folder is an id, a standard folder's kind (inbox, sent, drafts, deleted, junk, archive, outbox), which works whatever the mailbox's language calls it, or a path of the folders' names as list_folders shows them (framed or not), such as \"Inbox/Projects\". A kind is of the account that account names, else of the account the window shows, and comes before a folder of the owner's own called that, which is still reached by its id or by its full path. `unsearched` counts the messages a search had no time to read the text of (a body that is costly to work out, or kept on disk and not brought in in time): they are not listed, and are not known not to match; a narrower search (one folder, a date range) reads them.",
+            "The message list of a folder, newest first, optionally narrowed by a search (from:, subject:, has:attachment, is:unread, before:/after:YYYY-MM-DD, neither with the day itself, on:YYYY-MM-DD for one day…). With `query` named, the answer comes once the search is over; `searchUnfinished` says when it isn't, and then a message missing from it may still match. `searchIndex.complete` is false when some message or attachment could not be read into the index; every other one is searched. The folder is an id, a standard folder's kind (inbox, sent, drafts, deleted, junk, archive, outbox), which works whatever the mailbox's language calls it, or a path of the folders' names as list_folders shows them (framed or not), such as \"Inbox/Projects\". A kind is of the account that account names, else of the account the window shows, and comes before a folder of the owner's own called that, which is still reached by its id or by its full path. `unsearched` counts the messages a search had no time to read the text of (a body that is costly to work out, or kept on disk and not brought in in time): they are not listed, and are not known not to match; a narrower search (one folder, a date range) reads them.",
             obj(
                 json!({"folder": s("Folder id, kind (inbox, sent, drafts, deleted, junk, archive, outbox) or path (default: the folder in view)"), "account": n("Whose folder `folder` means, and only with it: an account that is there, and the folder has to be that account's. Without it, a kind is of the account in view, and a path is looked for there before any other account. list_folders says each account's id"), "scope":s("folder, subfolders, mailbox, everywhere or inboxes; inboxes combines actual account inboxes and must omit folder"), "query": s("Search; quoted phrases preserve spacing and punctuation; case:sensitive selects exact letter case"), "limit": n("Most messages per page (default 50)"),"offset":n("Message offset (default 0); follow nextOffset; no aggregate count cap")}),
                 &[]
@@ -612,13 +612,12 @@ const SEARCH_WAIT: Duration = Duration::from_secs(30);
 /// and until it is done the command lists what was found so far, for the window to show: an agent
 /// took that for "no such message". A listing whose search isn't over in [`SEARCH_WAIT`] says so.
 ///
-/// It waits only for a search the agent named, of a place it named: anything else is what the
-/// window shows, which can change between two looks. Should the place be another one all the same
-/// (a scope without a folder is of the account in view), the first place's listing is the answer.
+/// It waits only for a search the agent named: another is the window's, which changes as it is
+/// typed. A place the agent didn't name whole is the window's too: when that is another one at the
+/// next look, the listing of the first is the answer.
 fn list_settled(b: &mut dyn Backend, pol: &Policy, params: &Value) -> Result<Value, String> {
-    let named = |key: &str| params.get(key).is_some_and(|v| !v.is_null());
-    let waits = named("query") && (named("folder") || named("scope"));
-    let place = |listed: &Value| ["folder", "scope", "filingAccount", "searchOptions"].map(|key| listed.get(key).cloned());
+    let waits = params.get("query").is_some_and(|v| !v.is_null());
+    let place = |listed: &Value| ["place", "searchOptions"].map(|key| listed.get(key).cloned());
     let until = Instant::now() + SEARCH_WAIT;
     let mut pause = Duration::from_millis(100);
     let mut listed = exec(b, pol, "mail.list", params.clone())?;
@@ -631,6 +630,9 @@ fn list_settled(b: &mut dyn Backend, pol: &Policy, params: &Value) -> Result<Val
             break;
         }
         std::thread::sleep(pause);
+        if Instant::now() >= until {
+            break;
+        }
         pause = (pause * 2).min(Duration::from_secs(1));
         let next = exec(b, pol, "mail.list", params.clone())?;
         if place(&next) != looked_at {

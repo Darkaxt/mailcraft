@@ -1022,10 +1022,14 @@ fn list_in_view(s: &mut Session, limit: usize, offset: usize) -> CmdResult {
     // How many messages the search couldn't say of in its time (`Session::unsearched`): not
     // listed, and not to be taken for no match.
     let unsearched = if s.search_query().is_empty() { 0 } else { s.unsearched };
+    // (The fork.) What tells one place from another, for whoever asks again while a search runs:
+    // the folder alone is the same for one account's Inbox and for every account's.
+    let v = &s.view;
+    let place = format!("{:?}", (v.folder, v.scope, v.unified, v.filing, v.gmail, v.all_mail, v.kind, v.search_folder));
     Ok(json!({"folder":s.view.folder,"scope":s.view.scope,"filingAccount":s.view.filing,
         "scopeProblem":super::search_folders::active_problem(s),"total":listed(&rows),"rows":rows.len(),"messages":items,
         "offset":offset,"nextOffset":(next<rows.len()).then_some(next),"searchIndex":s.content_index_status(),
-        "searchOptions":s.view.search_options,"unsearched":unsearched}))
+        "searchOptions":s.view.search_options,"unsearched":unsearched,"place":place}))
 }
 
 fn delete(s: &mut Session, v: &Value) -> CmdResult {

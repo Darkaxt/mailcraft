@@ -638,6 +638,29 @@ impl Database {
         Ok(u64::try_from(count).unwrap_or(0))
     }
 
+    /// The best hit of `matcher` in the parts `fields` names of one document.
+    pub fn matching_in(&self, document: Id, matcher: &Matcher, fields: u8) -> Result<Option<BestHit>> {
+        let mut statement = self
+            .connection
+            .prepare_cached(
+                "SELECT u.raw,u.starts_word,u.ends_word,l.fields FROM links l JOIN units u ON u.part_key=l.part_key
+                 WHERE l.document=?1 AND (l.fields & ?2)<>0 AND l.available=1",
+            )
+            .map_err(error)?;
+        let mut rows = statement.query(params![document.to_string(), i64::from(fields)]).map_err(error)?;
+        let mut best: Option<BestHit> = None;
+        while let Some(row) = rows.next().map_err(error)? {
+            let raw = row.get_ref(0).map_err(error)?.as_str().map_err(error)?;
+            let Some(hit) = matcher.best(raw, row.get(1).map_err(error)?, row.get(2).map_err(error)?) else { continue };
+            let link_fields: u8 = row.get(3).map_err(error)?;
+            let hit = BestHit { score: hit.score, matched: hit.matched, extra: hit.extra, field: field_of(link_fields & fields) };
+            if best.as_ref().is_none_or(|known| hit.better_than(known)) {
+                best = Some(hit);
+            }
+        }
+        Ok(best)
+    }
+
     /// Stage 2: verify each candidate unit's stored text with `matcher` and
     /// keep each document's best hit in the parts `fields` names. Candidates
     /// come from the FTS5 `expression` (stage 1), or without one from a

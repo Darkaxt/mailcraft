@@ -193,10 +193,12 @@ fn quick_expression(term: &Term) -> Option<String> {
 
 /// Read every term's hits into `frames`. The hits of the last term go to `stream` as they are
 /// found, when every term before it is known for each message: with no `-` word, a message that
-/// has every term so far and this one matches whatever comes after.
+/// has every term so far and this one matches whatever comes after. The terms of `rest` are looked
+/// for only in a message that has all of `terms`, before it is sent.
 fn pass(
     database: &Database,
-    terms: &[Term],
+    terms: &[&Term],
+    rest: &[&Term],
     candidates: &dyn Fn(&Term) -> Result<Option<String>, ()>,
     frames: &mut HashMap<Id, MatchFrame>,
     stream: &mut Stream<'_>,
@@ -216,6 +218,11 @@ fn pass(
                 let mut frame = frame.clone();
                 frame.hits |= term.bit;
                 frame.terms.push((term.index, hit.clone()));
+                for term in rest {
+                    let Ok(Some(hit)) = database.matching_in(id, &term.matcher, term.fields) else { return };
+                    frame.hits |= term.bit;
+                    frame.terms.push((term.index, hit));
+                }
                 stream.push(id, frame);
             });
             stream.flush();
@@ -261,8 +268,10 @@ fn answer(
             wanted.push(piece.clone());
         }
     }
-    // (Each term is checked whole: a piece too short to look up only leaves more to check.)
-    let quick = !wanted.is_empty() && terms.iter().all(|term| !term.negated && quick_expression(term).is_some());
+    // (Each term is checked whole: a piece too short to look up only leaves more to check, and a
+    // term with nothing to look up is checked in the messages that have the others.)
+    let (looked_up, rest): (Vec<&Term>, Vec<&Term>) = terms.iter().partition(|term| quick_expression(term).is_some());
+    let quick = !wanted.is_empty() && !looked_up.is_empty() && terms.iter().all(|term| !term.negated);
     let mut stream = Stream { query: &query, options: &options, generation, events, held: HashMap::new(), sent: None };
     let mut frames = database.frames()?;
     let mut first_hits = |over: &dyn Fn() -> bool| {
@@ -270,7 +279,7 @@ fn answer(
             return;
         }
         let stopped = || cancelled.load(Ordering::Acquire) || over();
-        if let Err(why) = pass(database, &terms, &|term| Ok(quick_expression(term)), &mut frames, &mut stream, &stopped, &progress.0)
+        if let Err(why) = pass(database, &looked_up, &rest, &|term| Ok(quick_expression(term)), &mut frames, &mut stream, &stopped, &progress.0)
             && !stopped()
         {
             log::debug!("content search: the first hits couldn't be read: {why}");
@@ -312,7 +321,16 @@ fn answer(
         }
     }
     let stopped = || cancelled.load(Ordering::Acquire);
-    pass(database, &terms, &|term| expression(term, &known.expansions), &mut frames, &mut stream, &stopped, &progress.0)?;
+    pass(
+        database,
+        &terms.iter().collect::<Vec<_>>(),
+        &[],
+        &|term| expression(term, &known.expansions),
+        &mut frames,
+        &mut stream,
+        &stopped,
+        &progress.0,
+    )?;
     Ok(Answer { query, options, generation, notes, frames, coverage: coverage? })
 }
 

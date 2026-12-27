@@ -18,7 +18,7 @@ use crate::store::IndexPlace;
 /// Where each range of words begins; it ends where the next one begins. About equal parts of a
 /// real mailbox, whose words are to a large part numbers and identifiers.
 const STARTS: [&str; 22] = ["", "1", "2", "25", "3", "5", "8", "a", "b", "c", "d", "e", "g", "i", "k", "m", "o", "q", "s", "u", "w", "y"];
-/// The most connections that read at once.
+/// The most connections a search reads with at once, its own and the one for the coverage too.
 const READERS: usize = 8;
 
 /// The words that contain one piece: all of them, or the most frequent when there are too many.
@@ -98,7 +98,7 @@ pub fn expand(place: &IndexPlace, pieces: &[String], cancelled: &Arc<AtomicBool>
     let next = AtomicUsize::new(0);
     // Half the processors at most, the search's own connection and the one for the coverage
     // among them.
-    let readers = std::thread::available_parallelism().map_or(1, |n| (n.get() / 2).saturating_sub(2)).clamp(1, READERS);
+    let readers = std::thread::available_parallelism().map_or(1, |n| (n.get() / 2).min(READERS).saturating_sub(2).max(1));
     let part = || -> Result<Vec<Found>, String> {
         let mut database = Database::reader(place)?;
         database.cancellation(cancelled.clone())?;
