@@ -7,11 +7,20 @@ use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use mailcraft_model::Id;
-use mailcraft_model::search::text::fold_words;
 use rusqlite::params;
 
 use super::super::matcher::{BestHit, Hit, Matcher, field_of};
 use super::{Database, Result, error};
+
+/// Whether the index surely has a word of `raw` starting with `piece`. Its tokenizer and
+/// `char::is_alphanumeric` differ on accents and marks outside ASCII, so only a plain piece after
+/// a plain separator counts; anything else is left to the whole answer.
+fn starts_a_word(raw: &str, piece: &str) -> bool {
+    piece.is_ascii()
+        && raw
+            .split(|ch: char| ch.is_ascii() && !ch.is_ascii_alphanumeric())
+            .any(|word| word.get(..piece.len()).is_some_and(|start| start.eq_ignore_ascii_case(piece)))
+}
 
 impl Database {
     /// The best hit of `matcher` in the parts `fields` names of one document, in a text that has a
@@ -30,8 +39,7 @@ impl Database {
         while let Some(row) = rows.next().map_err(error)? {
             let raw = row.get_ref(0).map_err(error)?.as_str().map_err(error)?;
             let Some(hit) = matcher.best(raw, row.get(1).map_err(error)?, row.get(2).map_err(error)?) else { continue };
-            let folded = if pieces.is_empty() { String::new() } else { fold_words(raw) };
-            if !pieces.iter().all(|piece| folded.split(|ch: char| !ch.is_alphanumeric()).any(|word| word.starts_with(piece.as_str()))) {
+            if !pieces.iter().all(|piece| starts_a_word(raw, piece)) {
                 continue;
             }
             let link_fields: u8 = row.get(3).map_err(error)?;

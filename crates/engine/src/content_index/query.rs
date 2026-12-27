@@ -184,10 +184,12 @@ fn expression(term: &Term, expansions: &HashMap<String, Expansion>) -> Result<Op
 }
 
 /// The same with only the words that start with each piece, which needs no list of words. `None`:
-/// every piece is too short.
+/// there is no piece, or one is too short.
 fn quick_expression(term: &Term) -> Option<String> {
-    let groups: Vec<_> =
-        term.pieces.iter().filter(|piece| piece.chars().count() >= QUICK_PIECE).filter_map(|piece| group(piece, &[], true)).collect();
+    if term.pieces.iter().any(|piece| piece.chars().count() < QUICK_PIECE) {
+        return None;
+    }
+    let groups: Vec<_> = term.pieces.iter().filter_map(|piece| group(piece, &[], true)).collect();
     (!groups.is_empty()).then(|| groups.join(" AND "))
 }
 
@@ -268,8 +270,7 @@ fn answer(
             wanted.push(piece.clone());
         }
     }
-    // (Each term is checked whole: a piece too short to look up only leaves more to check, and a
-    // term with nothing to look up is checked in the messages that have the others.)
+    // (A term with a piece too short to look up is checked in the messages that have the others.)
     let (looked_up, rest): (Vec<&Term>, Vec<&Term>) = terms.iter().partition(|term| quick_expression(term).is_some());
     let quick = !wanted.is_empty() && !looked_up.is_empty() && terms.iter().all(|term| !term.negated);
     let mut stream = Stream { query: &query, options: &options, generation, events, held: HashMap::new(), sent: None };

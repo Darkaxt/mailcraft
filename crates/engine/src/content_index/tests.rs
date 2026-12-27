@@ -441,18 +441,25 @@ fn containing_words_are_found_in_every_range_and_first_hits_are_part_of_the_answ
 fn a_short_term_is_checked_in_one_message() {
     let scratch = tempfile::tempdir().unwrap();
     let path = scratch.path().join("mailbox.mailcraft");
-    let (ids, _, _) = words_fixture(&path, &[("Bill", "invoice ω"), ("Bill", "invoice ψ"), ("Bill", "invoice zω")], "", "");
+    let (ids, _, _) = words_fixture(&path, &[("Bill", "invoice 9"), ("Bill", "invoice 8"), ("Bill", "z9 invoice"), ("Bill", "invoice άλφα")], "", "");
     let (mut session, _) = open(&path);
     let mut both = vec![ids[0], ids[2]];
     both.sort_unstable();
-    assert_eq!(search(&mut session, "invoice ω"), both);
+    assert_eq!(search(&mut session, "invoice 9"), both);
+    assert_eq!(search(&mut session, "\"9 invoice\""), vec![ids[2]]);
     let database = super::db::Database::reader(&crate::store::IndexPlace::of(&path).unwrap()).unwrap();
-    let matcher = super::matcher::Matcher::new("ω", false, &crate::SearchOptions::default()).unwrap();
-    let hit = |id| database.matching_in(id, &matcher, &["ω".to_owned()], mailcraft_model::words::ALL).unwrap();
+    let matching = |id, term: &str, pieces: &[&str], fields| {
+        let matcher = super::matcher::Matcher::new(term, false, &crate::SearchOptions::default()).unwrap();
+        let pieces: Vec<String> = pieces.iter().map(|piece| (*piece).to_owned()).collect();
+        database.matching_in(id, &matcher, &pieces, fields).unwrap()
+    };
+    let hit = |id| matching(id, "9", &["9"], mailcraft_model::words::ALL);
     assert_eq!(hit(ids[0]).map(|hit| hit.score), Some(100));
-    let subject = database.matching_in(ids[0], &matcher, &[], mailcraft_model::words::SUBJECT).unwrap();
+    let subject = matching(ids[0], "9", &[], mailcraft_model::words::SUBJECT);
     assert!(subject.is_none() && hit(ids[1]).is_none());
     assert!(hit(ids[2]).is_none(), "inside a word: only the whole answer says so");
+    assert!(matching(ids[2], "9 invoice", &["9", "invoice"], mailcraft_model::words::ALL).is_none(), "the same in a phrase");
+    assert!(matching(ids[3], "α", &["α"], mailcraft_model::words::ALL).is_none(), "the index keeps the accent of ά");
 }
 
 /// (The fork.) The words read by several connections and by one are the same.
