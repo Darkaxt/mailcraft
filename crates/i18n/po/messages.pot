@@ -15359,7 +15359,7 @@ msgid "Relevance"
 msgstr ""
 
 #. interface
-#: crates/ui-egui/src/mail_view.rs
+#: crates/ui-egui/src/mail_view/fork_rows.rs
 msgid "Relevance {score} of 100"
 msgstr ""
 
@@ -23680,7 +23680,7 @@ msgid "Unavailable"
 msgstr ""
 
 #. interface
-#: crates/ui-egui/src/mail_view.rs
+#: crates/ui-egui/src/mail_view/fork_rows.rs
 msgid "Unavailable account"
 msgstr ""
 
@@ -25345,7 +25345,7 @@ msgid "Zoom the Message"
 msgstr ""
 
 #. interface
-#: crates/ui-egui/src/mail_view.rs crates/ui-egui/src/mail_view/columns.rs
+#: crates/ui-egui/src/mail_view.rs crates/ui-egui/src/mail_view/columns.rs crates/ui-egui/src/mail_view/fork_rows.rs
 msgid "[Draft]"
 msgstr ""
 
@@ -29868,7 +29868,7 @@ msgid "{folder} ({owner})"
 msgstr ""
 
 #. interface
-#: crates/ui-egui/src/forms.rs crates/ui-egui/src/lib.rs crates/ui-egui/src/mail_view.rs crates/ui-egui/src/nav.rs
+#: crates/ui-egui/src/forms.rs crates/ui-egui/src/lib.rs crates/ui-egui/src/mail_view/fork_rows.rs crates/ui-egui/src/nav.rs
 msgid "{folder} - {mailbox}"
 msgstr ""
 
