@@ -14,6 +14,10 @@ id = "RUSTSEC-2026-0372"
 reason = "Unmaintained notice, not a vulnerability: zvariant_derive was merged into zbus 6; zbus 5 waits on accesskit/atspi and secret-service"
 
 [[IgnoredVulns]]
+id = "RUSTSEC-2026-0724"
+reason = "zbus 5 stops reading the bus at an unknown header field: a denial of service on Linux and FreeBSD only, and zbus is never in a Windows build, the only one the fork releases. Fixed in zbus 6.9, which waits on accesskit/atspi (kept in step with deny.toml)"
+
+[[IgnoredVulns]]
 id = "RUSTSEC-2023-0071"
 reason = "rsa Marvin attack: a timing leak of a private key while it decrypts or signs. rsa is reached only through rPGP 0.21, whose RSA code never runs on a key MailCraft holds: mailcraft-keylock's SecretKey is made only by make_key or check_secret_key, both of which hold it to SLH-DSA-SHAKE-256s and ML-KEM-1024+X448, and mailcraft-openpgp only verifies. This ignore must be justified again before MailCraft signs or decrypts with any other kind of key it holds (#30, #2336; kept in step with deny.toml)"
 
