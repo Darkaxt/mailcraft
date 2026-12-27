@@ -193,6 +193,37 @@ class SignInHandbackTest {
     }
 
     @Test
+    fun aSignInCutShortIsToldAtTheNextStartWithoutAnyRedirect() {
+        val record = java.io.File(tmp.newFolder("lost"), "pending")
+        PendingSignIn(record).save("ada@example.org")
+        val told = mutableListOf<String>()
+        val handback = SignInHandback(PendingSignIn(record))
+        handback.interrupted = { told.add(it) }
+        handback.tellLost()
+        handback.tellLost()
+        assertEquals(listOf("ada@example.org"), told)
+        // One of this process's own is not lost: its record stays.
+        val ticket = checkNotNull(handback.begin("bob@example.org"))
+        handback.tellLost()
+        assertEquals(1, told.size)
+        assertTrue(record.exists())
+        handback.end(ticket)
+    }
+
+    @Test
+    fun thePageIsSaidToBeDoneOnceForTheSignInThatEnded() {
+        var done = 0
+        val handback = SignInHandback()
+        handback.over = { done += 1 }
+        val ticket = checkNotNull(handback.begin("ada@example.org"))
+        handback.end(ticket + 1)
+        assertEquals(0, done)
+        handback.end(ticket)
+        handback.end(ticket)
+        assertEquals(1, done)
+    }
+
+    @Test
     fun aStrangersAddressWithNoSignInUnderWayTellsNothing() {
         val handback = SignInHandback(PendingSignIn(java.io.File(tmp.newFolder("q"), "pending")))
         val told = mutableListOf<String>()

@@ -36,7 +36,9 @@ android {
     ndkVersion = "28.2.13676358"
 
     defaultConfig {
-        applicationId = "work.mailcraft.android"
+        // (The fork: an id of its own, so that it installs beside the original project's app. The
+        // namespace, and with it every class name, stays as it is there.)
+        applicationId = "io.github.darkaxt.mailcraft"
         minSdk = 29
         targetSdk = 36
         // The release workflow passes both (-PversionCode, -PversionName) from the tag's version;

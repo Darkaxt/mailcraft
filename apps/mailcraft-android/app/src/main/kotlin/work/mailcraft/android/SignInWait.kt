@@ -1,0 +1,99 @@
+// SPDX-FileCopyrightText: MailCraft contributors
+// SPDX-License-Identifier: MIT OR Apache-2.0
+//
+// The fork: the app's side of a sign-in page that comes back to a port of the phone itself.
+package work.mailcraft.android
+
+import android.app.Activity
+import android.app.PendingIntent
+import android.app.Service
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.os.IBinder
+import androidx.core.app.NotificationCompat
+import java.lang.ref.WeakReference
+
+/**
+ * The window a sign-in's page opens over. While the page is in front the app is kept awake
+ * ([SignInWaitService]): Android freezes a program that has been out of sight for about a minute, and
+ * a frozen one would leave the browser waiting for its answer. When the sign-in is over the window
+ * comes forward again, which closes the browser's tab above it.
+ */
+internal class SignInWindow(private val context: Context, private val foreground: () -> Activity?) {
+    /** The words of the waiting notification; set once the core can give them. */
+    @Volatile
+    var words: () -> String = { "" }
+
+    /** The window the page was opened from; null when no page is open. */
+    @Volatile
+    private var opener: WeakReference<Activity>? = null
+
+    /** A page is about to open: gives the window to open it from, null when there is none. */
+    fun pageOpening(): Activity? {
+        // (A sign-in that asks a second time does so while its first page still covers the window.)
+        val from = foreground() ?: opener?.get()?.takeUnless { it.isFinishing || it.isDestroyed }
+        opener = WeakReference(from)
+        // (Refused, the sign-in still works for as long as the system leaves the app awake.)
+        runCatching { context.startService(service().putExtra(SignInWaitService.WORDS, words())) }
+        return from
+    }
+
+    /** The sign-in is over, however it ended. */
+    fun pageDone() {
+        val from = opener ?: return
+        opener = null
+        if (foreground() == null) runCatching { bringForward(from.get()) }
+        runCatching { context.stopService(service()) }
+    }
+
+    /** The same window, with what lies over it in its task closed; nothing else of it changes. */
+    private fun bringForward(window: Activity?) {
+        val intent = Intent(context, MainActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        if (window != null && !window.isFinishing && !window.isDestroyed) {
+            window.startActivity(intent)
+        } else {
+            context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        }
+    }
+
+    private fun service() = Intent(context, SignInWaitService::class.java)
+}
+
+/** Keeps the process awake while a sign-in's page is open, and does nothing else. */
+class SignInWaitService : Service() {
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        val open = PendingIntent.getActivity(
+            this,
+            0,
+            Intent.makeMainActivity(ComponentName(this, MainActivity::class.java)),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        val notification = NotificationCompat.Builder(this, CHANNEL_MAIL)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setContentTitle(getString(R.string.app_name))
+            .setContentText(intent?.getStringExtra(WORDS).orEmpty())
+            .setContentIntent(open)
+            .setSilent(true)
+            .setOngoing(true)
+            .build()
+        try {
+            startForeground(NOTIFICATION, notification)
+        } catch (_: IllegalStateException) {
+            // The app left the screen before this ran: the system no longer allows it.
+            stopSelf()
+        }
+        return START_NOT_STICKY
+    }
+
+    /** The system's limit for a short service (Android 14 and later); not stopping would be an error. */
+    override fun onTimeout(startId: Int) = stopSelf()
+
+    internal companion object {
+        const val WORDS = "words"
+        private const val NOTIFICATION = 0x51
+    }
+}

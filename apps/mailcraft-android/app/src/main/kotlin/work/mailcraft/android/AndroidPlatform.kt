@@ -23,19 +23,22 @@ internal class AndroidPlatform(
     context: Context,
     private val handback: SignInHandback,
     foreground: () -> android.app.Activity?,
+    signInWindow: SignInWindow,
 ) : Platform {
     private val device = DeviceState(context)
     private val secrets: SecretStore = SecretFiles(
         java.io.File(context.noBackupFilesDir, "secrets"),
         AesGcmSealer { KeystoreKey().get() },
     )
-    private val page = SignInPage(context, handback, foreground)
+    private val page = SignInPage(context, handback, signInWindow)
     private val files = OpenedFiles(context)
     private val links = SystemLinks(context, foreground)
 
     override fun secrets(): SecretStore? = secrets
 
-    override fun redirect(): RedirectKind = RedirectKind.CustomScheme(Redirect.SCHEME)
+    // (The fork: a port of the phone's own loopback address, as on Windows. The original project's
+    // app keeps its scheme to itself, and nothing has to be registered for this one.)
+    override fun redirect(): RedirectKind = RedirectKind.Loopback
 
     override fun openSignInPage(url: String) = guarded { page.open(url) }
 

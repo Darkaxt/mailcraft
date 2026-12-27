@@ -38,9 +38,10 @@ internal typealias Started = Phase<Opened>
 
 /** Holds the one [Core] for the life of the process. */
 class MailCraftApplication : Application() {
-    /** Where the sign-in's redirect lands ([RedirectActivity]). */
+    /** Which sign-in is under way, and whether one was cut short. */
     internal val handback by lazy { SignInHandback(PendingSignIn(File(noBackupFilesDir, "pending-signin"))) }
     private val foreground = ForegroundActivity()
+    private val signInWindow by lazy { SignInWindow(applicationContext, foreground::get) }
 
     /** Outlives every window: the sign-in, the account work and the save in `onStop` run here. */
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -190,7 +191,7 @@ class MailCraftApplication : Application() {
             // The accounts the owner said "Not now" to are held from the core's opening, before
             // anything of its own starts (the core keeps them in memory only).
             val core = Core.openHolding(
-                AndroidPlatform(applicationContext, handback, foreground::get),
+                AndroidPlatform(applicationContext, handback, foreground::get, signInWindow),
                 File(noBackupFilesDir, "mailbox").path,
                 DeviceHolds(applicationContext).load().toList(),
             )
@@ -241,6 +242,9 @@ class MailCraftApplication : Application() {
             // The address the sign-in's page comes back to goes to the core as it is.
             handback.sink = opened.core::handBackRedirect
             handback.interrupted = opened.hub.controller::signInInterrupted
+            handback.over = signInWindow::pageDone
+            signInWindow.words = { signInWaitingText(opened.core::t) }
+            handback.tellLost()
             events.register(opened.hub::handle)
             val onlyNewMail = { DeviceSwitches(applicationContext).load().newMailOnly }
             val remindersOn = { DeviceSwitches(applicationContext).load().reminders }

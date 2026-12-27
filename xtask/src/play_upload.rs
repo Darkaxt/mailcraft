@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: MailCraft contributors
 // SPDX-License-Identifier: MIT OR Apache-2.0
 //! `cargo xtask play-upload <file.aab>`: the signed Android App Bundle to Google Play's internal
-//! track, as a draft release of `work.mailcraft.android` that the owner promotes in Play Console.
+//! track, as a draft release of `io.github.darkaxt.mailcraft` that the owner promotes in Play Console.
 //!
 //! Google Play Android Developer API v3, in five requests: a service account's signed JWT for an
 //! access token (`oauth2.googleapis.com/token`), then `edits.insert`, `edits.bundles.upload`
@@ -22,7 +22,7 @@ use ring::rand::SystemRandom;
 use ring::signature::{RSA_PKCS1_SHA256, RsaKeyPair};
 
 pub const ACCOUNT_VARIABLE: &str = "PLAY_SERVICE_ACCOUNT_JSON";
-pub const PACKAGE: &str = "work.mailcraft.android";
+pub const PACKAGE: &str = "io.github.darkaxt.mailcraft";
 pub const TRACK: &str = "internal";
 pub const SCOPE: &str = "https://www.googleapis.com/auth/androidpublisher";
 /// The token endpoint, which is also the JWT's audience.

@@ -226,7 +226,8 @@ pub fn redirect_scheme(platform: &dyn Platform) -> Option<String> {
 }
 
 /// Run a sign-in on the page, waiting for the address on `landed` (taken: the wait holds it) as long as the owner takes
-/// (five minutes at most) and not past `cancel`. Blocks.
+/// and not past `cancel`. Blocks. (The fork: a platform that comes back by [`Redirect::Loopback`] is waited for on a port
+/// of its own loopback address, as the desktop does, and `landed` then gets nothing.)
 pub fn page(
     platform: &dyn Platform,
     landed: Receiver<String>,
@@ -237,7 +238,7 @@ pub fn page(
     cancel: &AtomicBool,
 ) -> Page {
     let Some(oauth) = client_oauth() else { return Page::Unable("this build of MailCraft has no Microsoft sign-in set up") };
-    let Some(scheme) = redirect_scheme(platform) else { return Page::Unable("this phone can't take a sign-in back through the app's own address") };
+    let scheme = redirect_scheme(platform);
     let no_browser = AtomicBool::new(false);
     // (No page opened means nothing will come back: the wait is over.)
     let open = |url: &str| {
@@ -258,9 +259,10 @@ pub fn page(
         Ok(address)
     };
     let handback: &Handback = &handback;
-    let via = match CustomScheme::with_host_only(&scheme, DEFAULT_REDIRECT_HOST, handback) {
-        Ok(custom) => RedirectStrategy::CustomScheme(custom),
-        Err(_) => return Page::Unable("this app's sign-in address is not one Microsoft's page can come back to"),
+    let via = match scheme.as_deref().map(|scheme| CustomScheme::with_host_only(scheme, DEFAULT_REDIRECT_HOST, handback)) {
+        None => RedirectStrategy::Loopback,
+        Some(Ok(custom)) => RedirectStrategy::CustomScheme(custom),
+        Some(Err(_)) => return Page::Unable("this app's sign-in address is not one Microsoft's page can come back to"),
     };
     match why {
         Why::Account => match sign_in_ending_via(endpoints, &oauth, hint, &open, cancel, &via) {

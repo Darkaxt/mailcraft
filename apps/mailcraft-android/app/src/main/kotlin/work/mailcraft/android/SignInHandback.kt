@@ -91,6 +91,19 @@ internal class SignInHandback(private val pending: PendingSignIn? = null) {
     }
 
     /**
+     * Tells of a sign-in that the system cut short by closing the app, once, as soon as [interrupted]
+     * is set. (The fork: the page comes back to a port that went with the process, so no redirect
+     * will ever arrive to say it.)
+     */
+    fun tellLost() {
+        if (!live.get()) pending?.take()?.let(::tellInterrupted)
+    }
+
+    /** Called on the way out of every [end] that counted: the page is done with. */
+    @Volatile
+    var over: () -> Unit = {}
+
+    /**
      * A sign-in (for [email]: should the app be closed meanwhile, the next start knows) or a grant
      * (null) begins. Gives its ticket, which alone [end]s it; null while another is under way, which is
      * left exactly as it is: one at a time, as the core has it.
@@ -113,6 +126,7 @@ internal class SignInHandback(private val pending: PendingSignIn? = null) {
             armed.set(0L)
             pending?.clear()
         }
+        over()
     }
 
     /** A sign-in is about to open its page: the next address is for it. Gives the token that alone [disarm]s it. */
@@ -152,7 +166,7 @@ internal class SignInHandback(private val pending: PendingSignIn? = null) {
  * no-backup storage, and nothing else (no state, no verifier, no token: the Rust side keeps those in
  * memory, so a sign-in the system cut short can't be finished, only started again). It is made when the
  * sign-in begins and removed when it ends; one still there at the next start is a lost sign-in. A
- * record is believed for ten minutes (the sign-in itself waits five).
+ * record is believed for ten minutes.
  */
 internal class PendingSignIn(private val file: File, private val now: () -> Long = System::currentTimeMillis) {
     fun save(email: String) {

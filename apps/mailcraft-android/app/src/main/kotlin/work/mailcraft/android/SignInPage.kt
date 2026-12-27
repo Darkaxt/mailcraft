@@ -27,13 +27,14 @@ internal fun isSignInUrl(url: String): Boolean {
 /**
  * Opens the provider's sign-in page in a Custom Tab (the system browser's own tab: the app never
  * sees the password, and the owner's browser session and its compliance checks apply) and arms the
- * [handback] that waits for the redirect. No web view is involved.
+ * [handback] that waits for the redirect. No web view is involved. (The fork: [window] keeps the app
+ * awake while the page is open and brings it back in front afterwards.)
  */
 @Suppress("ThrowsCount")
 internal class SignInPage(
     private val context: Context,
     private val handback: SignInHandback,
-    private val foreground: () -> Activity?,
+    private val window: SignInWindow,
 ) {
     fun open(url: String) {
         if (!isSignInUrl(url)) throw HostException.Failed()
@@ -44,7 +45,7 @@ internal class SignInPage(
             .intent
         intent.data = url.toUri()
         val armed = handback.arm()
-        val activity = foreground()
+        val activity = window.pageOpening()
         try {
             if (activity != null) {
                 activity.startActivity(intent)

@@ -50,8 +50,9 @@ Nothing reaches Microsoft or any real account. The test needs a build made with
 x86_64 alone): that library sends the sign-in's token endpoint and every call to Microsoft Graph to
 the stand-in on the device's own loopback address, `127.0.0.1:8780`, and names the sign-in page at
 `https://stand-in.invalid`, a name that is never found. The test plays that page: it takes the
-app's start of it before any browser sees it and hands the app the address the page would send it
-back to, as the system would. A build with that property refuses to make a release app, and
+app's start of it before any browser sees it and comes back to the app's port on the device, as the
+browser would (the fork's app takes a sign-in back on `http://localhost:<port>`, as on Windows, and
+claims no address scheme). A build with that property refuses to make a release app, and
 without it the test is skipped and nothing of the seam is built.
 
 To run it on your own computer, on an emulator (not a phone of yours: the test adds an account and

@@ -23,6 +23,7 @@ import androidx.compose.ui.test.printToString
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import java.net.Socket
 import java.time.LocalDateTime
 import java.time.temporal.ChronoUnit
 import java.util.concurrent.atomic.AtomicReference
@@ -46,8 +47,7 @@ import uniffi.mailcraft_mobile.standInSentTo
  * (`adb reverse tcp:8780 tcp:8780` joins it to the computer's, where
  * `cargo run -p mailcraft-net --features stand-in --example standin -- --port 8780 --e2e` runs),
  * and names the sign-in page at `https://stand-in.invalid`, which this test plays: the browser is
- * never opened, and the address the page would send the app back to is handed to the app as the
- * system would. Without that build the test is skipped. See docs/android.md › End to end.
+ * never opened, and the test comes back to the app's port on the phone as the browser would. Without that build the test is skipped. See docs/android.md › End to end.
  */
 @RunWith(AndroidJUnit4::class)
 class EndToEndTest {
@@ -66,10 +66,9 @@ class EndToEndTest {
         val page = SignInPageStandIn()
         instrumentation.addMonitor(page)
         try {
-            // (Not closed: the redirect hands the window a new intent, after which the scenario no
-            // longer knows it; the runner finishes the app's windows when the test ends.)
-            val scenario = ActivityScenario.launch(MainActivity::class.java)
-            signIn(page, scenario)
+            // (Not closed: the runner finishes the app's windows when the test ends.)
+            ActivityScenario.launch(MainActivity::class.java)
+            signIn(page)
             read()
             reply()
             reminder()
@@ -79,7 +78,7 @@ class EndToEndTest {
     }
 
     /** Add Account, the page (played here), and the app back with the account. */
-    private fun signIn(page: SignInPageStandIn, scenario: ActivityScenario<MainActivity>) {
+    private fun signIn(page: SignInPageStandIn) {
         waitFor(hasText("Add account"))
         compose.onAllNodes(hasText("Add account")).onFirst().performClick()
         waitFor(hasText("Sign in with Microsoft"))
@@ -91,14 +90,19 @@ class EndToEndTest {
         assertNotNull("the page is told where to come back to", returnTo)
         assertNotNull("the page carries a state", state)
         assertNotNull("the sign-in uses PKCE", asked.getQueryParameter("code_challenge"))
-        // What the page does once the owner has signed in: back to the app's own address.
+        // What the page does once the owner has signed in: back to the app's port on the phone.
         val redirect = Uri.parse(returnTo).buildUpon()
             .appendQueryParameter("code", "stand-in-code")
             .appendQueryParameter("state", state)
             .build()
-        // (From the app's window, as the browser's tab over it would: the app comes back in its own task.)
-        val back = Intent(Intent.ACTION_VIEW, redirect).setPackage(context.packageName)
-        scenario.onActivity { it.startActivity(back) }
+        assertEquals("the page comes back to the phone itself", "localhost", redirect.host)
+        val answer = Socket("127.0.0.1", redirect.port).use { browser ->
+            browser.soTimeout = UI_WAIT.toInt()
+            val request = "GET /?${redirect.encodedQuery} HTTP/1.1\r\nHost: localhost:${redirect.port}\r\n\r\n"
+            browser.getOutputStream().apply { write(request.toByteArray()) }.flush()
+            browser.getInputStream().bufferedReader().readLine()
+        }
+        assertEquals("the browser is told that it worked", "HTTP/1.1 200 OK", answer)
     }
 
     /** Send/Receive brings the stand-in's Inbox; the message opens with its body. */
