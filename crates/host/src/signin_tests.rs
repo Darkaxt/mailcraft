@@ -220,8 +220,9 @@ fn a_sign_in_called_off_while_its_tokens_are_traded_gives_no_tokens() {
     }
 }
 
-/// A device whose browser comes back to the port the page was told, as the fork's phone does.
-struct ByPort;
+/// A device whose browser comes back to the port the page was told, as the fork's phone does. Holds
+/// whether it was told so.
+struct ByPort(Arc<std::sync::atomic::AtomicBool>);
 
 impl Platform for ByPort {
     fn open_sign_in_page(&self, url: &str) -> Result<(), PlatformError> {
@@ -237,11 +238,22 @@ impl Platform for ByPort {
         });
         Ok(())
     }
+
+    fn sign_in_returned(&self) {
+        self.0.store(true, std::sync::atomic::Ordering::Release);
+    }
 }
 
 #[test]
 fn a_platform_without_a_scheme_signs_in_through_its_own_port() {
-    let (port, server) = token_endpoint_once(|| {});
+    use std::sync::atomic::{AtomicBool, Ordering};
+    // (A phone keeps an app that has long been behind the browser off the network: it has to be told,
+    // so that it comes to the front, before the tokens are asked for and not after.)
+    let (told, told_before) = (Arc::new(AtomicBool::new(false)), Arc::new(AtomicBool::new(false)));
+    let (port, server) = {
+        let (told, told_before) = (told.clone(), told_before.clone());
+        token_endpoint_once(move || told_before.store(told.load(Ordering::Acquire), Ordering::Release))
+    };
     let signins = Arc::new(SignIns::default());
     let endpoints = Endpoints {
         authorize: "http://127.0.0.1:9/authorize".into(),
@@ -251,12 +263,13 @@ fn a_platform_without_a_scheme_signs_in_through_its_own_port() {
         fewer: String::new(),
         lesser: String::new(),
     };
-    let cancel = std::sync::atomic::AtomicBool::new(false);
+    let cancel = AtomicBool::new(false);
     let landed = signins.arm();
-    let result = page(&ByPort, landed, &signins.armer(), &endpoints, "", Why::Account, &cancel);
+    let result = page(&ByPort(told), landed, &signins.armer(), &endpoints, "", Why::Account, &cancel);
     assert!(matches!(result, Page::Tokens(_)), "the sign-in didn't come back through the port");
     let asked = server.join().unwrap();
     assert!(asked.contains("the-code") && asked.contains("localhost"), "the trade names the same address");
+    assert!(told_before.load(Ordering::Acquire), "the platform is told before the tokens are asked for");
 }
 
 #[test]

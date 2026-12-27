@@ -113,6 +113,11 @@ pub trait Platform: Send + Sync {
         Err(PlatformError::Unsupported)
     }
 
+    /// (The fork: the browser came back to our port with a sign-in, and the tokens are fetched as soon as
+    /// this returns. A phone keeps a program that has been behind the browser for a few minutes off the
+    /// network: here it comes to the front first. Blocks.)
+    fn sign_in_returned(&self) {}
+
     /// Show `notification` now.
     fn notify(&self, _notification: &Notification) -> Result<(), PlatformError> {
         Err(PlatformError::Unsupported)

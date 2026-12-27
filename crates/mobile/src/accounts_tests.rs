@@ -149,6 +149,10 @@ impl Platform for Phone {
         Ok(())
     }
 
+    fn sign_in_returned(&self) -> Result<(), HostError> {
+        Ok(())
+    }
+
     fn notify(&self, _: NotificationRecord) -> Result<(), HostError> {
         Err(HostError::Unsupported)
     }

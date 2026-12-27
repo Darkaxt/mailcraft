@@ -65,6 +65,8 @@ internal class SignInPage(
 
 /** Remembers the window that is in front, so that a page opens over it. Held weakly. */
 internal class ForegroundActivity {
+    // (Looked at from the sign-in's own thread too: SignInWindow.pageReturned.)
+    @Volatile
     private var current: WeakReference<Activity>? = null
 
     fun resumed(activity: Activity) {

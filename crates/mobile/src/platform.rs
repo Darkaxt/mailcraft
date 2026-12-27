@@ -90,6 +90,9 @@ pub trait Platform: Send + Sync {
     /// Show the provider's sign-in page at `url` in the system's browser (Custom Tabs,
     /// `ASWebAuthenticationSession`). An error means nothing was opened.
     fn open_sign_in_page(&self, url: String) -> Result<(), HostError>;
+    /// (The fork: the browser came back with a sign-in; returns once the app may use the network. A
+    /// failure changes nothing: the tokens are then asked for all the same.)
+    fn sign_in_returned(&self) -> Result<(), HostError>;
     fn notify(&self, notification: NotificationRecord) -> Result<(), HostError>;
     /// Have the system show `notification` at `at` (seconds since 1970, UTC), even when the app
     /// isn't running.
@@ -184,6 +187,10 @@ impl mailcraft_host::Platform for Native {
 
     fn open_sign_in_page(&self, url: &str) -> Result<(), mailcraft_host::PlatformError> {
         self.inner.open_sign_in_page(url.to_string()).map_err(Into::into)
+    }
+
+    fn sign_in_returned(&self) {
+        let _ = self.inner.sign_in_returned();
     }
 
     fn notify(&self, notification: &Notification) -> Result<(), mailcraft_host::PlatformError> {

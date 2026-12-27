@@ -23,7 +23,7 @@ internal class AndroidPlatform(
     context: Context,
     private val handback: SignInHandback,
     foreground: () -> android.app.Activity?,
-    signInWindow: SignInWindow,
+    private val signInWindow: SignInWindow,
 ) : Platform {
     private val device = DeviceState(context)
     private val secrets: SecretStore = SecretFiles(
@@ -41,6 +41,8 @@ internal class AndroidPlatform(
     override fun redirect(): RedirectKind = RedirectKind.Loopback
 
     override fun openSignInPage(url: String) = guarded { page.open(url) }
+
+    override fun signInReturned() = guarded { signInWindow.pageReturned() }
 
     override fun notify(notification: NotificationRecord) {
         throw HostException.Unsupported()

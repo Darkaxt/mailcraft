@@ -14,6 +14,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.os.SystemClock
 import androidx.core.app.NotificationCompat
 import java.lang.ref.WeakReference
 
@@ -42,6 +43,20 @@ internal class SignInWindow(private val context: Context, private val foreground
         return from
     }
 
+    /**
+     * The browser came back; the tokens are fetched next, over the network. The system keeps an app that
+     * has been behind the browser for longer than [SignInWaitService] runs off the network, so the window
+     * comes forward first, and this waits until it is there. (Where the system leaves the browser in front,
+     * its page asks the owner to close it: that is waited for as well, for a while.) Not on the main thread.
+     */
+    fun pageReturned() {
+        if (foreground() == null) runCatching { bringForward(opener?.get()) }
+        val until = SystemClock.elapsedRealtime() + RETURN_MILLIS
+        while (foreground() == null && !SignInWaitService.running && SystemClock.elapsedRealtime() < until) {
+            Thread.sleep(POLL_MILLIS)
+        }
+    }
+
     /** The sign-in is over, however it ended. */
     fun pageDone() {
         val from = opener ?: return
@@ -62,6 +77,11 @@ internal class SignInWindow(private val context: Context, private val foreground
     }
 
     private fun service() = Intent(context, SignInWaitService::class.java)
+
+    private companion object {
+        const val RETURN_MILLIS = 2 * 60 * 1000L
+        const val POLL_MILLIS = 50L
+    }
 }
 
 /**
@@ -90,6 +110,7 @@ class SignInWaitService : Service() {
             .build()
         try {
             startForeground(NOTIFICATION, notification)
+            running = true
             // (Before Android 14 the system sets a short service no limit: the same one is kept here.)
             limit.removeCallbacksAndMessages(null)
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
@@ -103,15 +124,25 @@ class SignInWaitService : Service() {
     }
 
     /** The system's limit for a short service (Android 14 and later); not stopping would be an error. */
-    override fun onTimeout(startId: Int) = stopSelf()
+    override fun onTimeout(startId: Int) {
+        running = false
+        stopSelf()
+    }
 
     override fun onDestroy() {
+        running = false
         limit.removeCallbacksAndMessages(null)
         super.onDestroy()
     }
 
     internal companion object {
         const val WORDS = "words"
+
+        /** It holds the app awake now, and so on the network. */
+        @Volatile
+        var running = false
+            private set
+
         private const val NOTIFICATION = 0x51
         private const val LIMIT_MILLIS = 3 * 60 * 1000L
     }

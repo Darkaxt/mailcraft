@@ -133,11 +133,23 @@ impl<'a> CustomScheme<'a> {
     }
 }
 
+/// (The fork: what is called, and waited for, once the browser has come back with a code and before the
+/// code is traded in: the program gets itself where it may use the network.)
+pub struct Returned<'a>(pub &'a dyn Fn());
+
+impl std::fmt::Debug for Returned<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Returned(…)")
+    }
+}
+
 /// How the owner comes back from the provider's page.
 #[derive(Debug)]
 pub enum RedirectStrategy<'a> {
     /// A port of this machine's loopback address: what a desktop does.
     Loopback,
+    /// (The fork: the same port, on a system that may keep a program behind the browser off the network.)
+    LoopbackThen(Returned<'a>),
     /// A custom scheme the system hands back to the program: what a phone does.
     CustomScheme(CustomScheme<'a>),
 }
@@ -256,14 +268,15 @@ pub(super) fn read_return(address: &str, scheme: &CustomScheme<'_>, state: &str,
 
 /// Where this sign-in's page is sent back to, once it is ready for that.
 pub(super) enum Landing<'a, 'b> {
-    Port(Redirect),
+    Port(Redirect, Option<&'b Returned<'a>>),
     Scheme(&'b CustomScheme<'a>),
 }
 
 impl<'a, 'b> Landing<'a, 'b> {
     pub(super) fn open(via: &'b RedirectStrategy<'a>) -> Result<Landing<'a, 'b>, NetError> {
         match via {
-            RedirectStrategy::Loopback => Ok(Landing::Port(Redirect::listen()?)),
+            RedirectStrategy::Loopback => Ok(Landing::Port(Redirect::listen()?, None)),
+            RedirectStrategy::LoopbackThen(returned) => Ok(Landing::Port(Redirect::listen()?, Some(returned))),
             RedirectStrategy::CustomScheme(scheme) => Ok(Landing::Scheme(scheme)),
         }
     }
@@ -271,14 +284,14 @@ impl<'a, 'b> Landing<'a, 'b> {
     /// The `redirect_uri` the page and the trade of the code are told.
     pub(super) fn uri(&self) -> String {
         match self {
-            Landing::Port(redirect) => format!("http://localhost:{}", redirect.port),
+            Landing::Port(redirect, _) => format!("http://localhost:{}", redirect.port),
             Landing::Scheme(scheme) => scheme.redirect_uri(),
         }
     }
 
     pub(super) fn port(&self) -> Option<u16> {
         match self {
-            Landing::Port(redirect) => Some(redirect.port),
+            Landing::Port(redirect, _) => Some(redirect.port),
             Landing::Scheme(_) => None,
         }
     }
@@ -286,7 +299,13 @@ impl<'a, 'b> Landing<'a, 'b> {
     /// Wait for the code that goes with `state`.
     pub(super) fn wait_code(&self, state: &str, cancel: &AtomicBool, patience: Option<Duration>) -> Result<String, Refused> {
         match self {
-            Landing::Port(redirect) => redirect.wait(state, cancel, patience),
+            Landing::Port(redirect, returned) => {
+                let code = redirect.wait(state, cancel, patience)?;
+                if let Some(Returned(returned)) = returned {
+                    returned();
+                }
+                Ok(code)
+            }
             Landing::Scheme(scheme) => {
                 let address = handed_back(scheme, cancel, patience)?;
                 code_of(&read_return(&address, scheme, state, SIGN_IN_FIELDS)?)
@@ -297,7 +316,7 @@ impl<'a, 'b> Landing<'a, 'b> {
     /// Wait for the answer of an administrator's approval that goes with `state`.
     pub(super) fn wait_consent(&self, state: &str, cancel: &AtomicBool, patience: Option<Duration>) -> Result<(), Refused> {
         match self {
-            Landing::Port(redirect) => redirect.wait_for(state, cancel, patience, super::judge_consent),
+            Landing::Port(redirect, _) => redirect.wait_for(state, cancel, patience, super::judge_consent),
             Landing::Scheme(scheme) => {
                 let address = handed_back(scheme, cancel, patience)?;
                 consent_of(&read_return(&address, scheme, state, CONSENT_FIELDS)?)

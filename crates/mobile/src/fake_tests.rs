@@ -161,6 +161,10 @@ impl Platform for FakePlatform {
         Ok(())
     }
 
+    fn sign_in_returned(&self) -> Result<(), HostError> {
+        Ok(())
+    }
+
     fn notify(&self, notification: NotificationRecord) -> Result<(), HostError> {
         self.shown.lock().unwrap().push(notification);
         self.notified.fetch_add(1, Ordering::Relaxed);

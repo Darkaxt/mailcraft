@@ -45,6 +45,10 @@ impl Platform for Throws {
         Err(HostError::Native)
     }
 
+    fn sign_in_returned(&self) -> Result<(), HostError> {
+        Err(HostError::Native)
+    }
+
     fn notify(&self, _notification: NotificationRecord) -> Result<(), HostError> {
         Err(HostError::Native)
     }
