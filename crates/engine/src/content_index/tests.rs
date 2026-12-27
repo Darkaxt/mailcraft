@@ -439,35 +439,36 @@ fn containing_words_are_found_in_every_range_and_first_hits_are_part_of_the_answ
 /// that have the others.
 #[test]
 fn a_short_term_is_checked_in_one_message() {
+    // (No digit: every message has a date, which the search reads too.)
     let scratch = tempfile::tempdir().unwrap();
     let path = scratch.path().join("mailbox.mailcraft");
-    let (ids, _, _) = words_fixture(&path, &[("Bill", "invoice 9"), ("Bill", "invoice 8"), ("Bill", "z9 invoice"), ("Bill", "invoice άλφα")], "", "");
+    let (ids, _, _) = words_fixture(&path, &[("Bill", "invoice q"), ("Bill", "invoice w"), ("Bill", "zq invoice"), ("Bill", "invoice άλφα")], "", "");
     let (mut session, _) = open(&path);
     let mut both = vec![ids[0], ids[2]];
     both.sort_unstable();
-    assert_eq!(search(&mut session, "invoice 9"), both);
-    assert_eq!(search(&mut session, "\"9 invoice\""), vec![ids[2]]);
+    assert_eq!(search(&mut session, "invoice q"), both);
+    assert_eq!(search(&mut session, "\"q invoice\""), vec![ids[2]]);
     let database = super::db::Database::reader(&crate::store::IndexPlace::of(&path).unwrap()).unwrap();
     let matching = |id, term: &str, pieces: &[&str], fields| {
         let matcher = super::matcher::Matcher::new(term, false, &crate::SearchOptions::default()).unwrap();
         let pieces: Vec<String> = pieces.iter().map(|piece| (*piece).to_owned()).collect();
         database.matching_in(id, &matcher, &pieces, fields).unwrap()
     };
-    let hit = |id| matching(id, "9", &["9"], mailcraft_model::words::ALL);
+    let hit = |id| matching(id, "q", &["q"], mailcraft_model::words::ALL);
     assert_eq!(hit(ids[0]).map(|hit| hit.score), Some(100));
-    let subject = matching(ids[0], "9", &[], mailcraft_model::words::SUBJECT);
+    let subject = matching(ids[0], "q", &[], mailcraft_model::words::SUBJECT);
     assert!(subject.is_none() && hit(ids[1]).is_none());
     assert!(hit(ids[2]).is_none(), "inside a word: only the whole answer says so");
-    // The same in a phrase, whose long piece is looked up: found at once only where 9 starts a word.
+    // The same in a phrase, whose long piece is looked up: found at once only where q starts a word.
     let first = |phrase: &str| {
         let matcher = super::matcher::Matcher::new(phrase, false, &crate::SearchOptions::default()).unwrap();
         let (progress, mut found) = (std::sync::atomic::AtomicU64::new(0), Vec::new());
-        let looked_up = (Some("\"invoice\"*"), &["9".to_owned()][..]);
+        let looked_up = (Some("\"invoice\"*"), &["q".to_owned()][..]);
         database.matching(&matcher, looked_up, mailcraft_model::words::ALL, &|| false, &progress, &mut |id, _| found.push(id)).unwrap();
         found
     };
-    assert_eq!(first("invoice 9"), vec![ids[0]]);
-    assert!(first("9 invoice").is_empty());
+    assert_eq!(first("invoice q"), vec![ids[0]]);
+    assert!(first("q invoice").is_empty());
     assert!(matching(ids[3], "α", &["α"], mailcraft_model::words::ALL).is_none(), "the index keeps the accent of ά");
 }
 
