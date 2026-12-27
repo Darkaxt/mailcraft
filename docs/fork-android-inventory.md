@@ -17,7 +17,7 @@ Grep verification across `crates/mobile/src` and `apps/mailcraft-android/app/src
 | UNI-1 | View All Accounts combined standard folders (All Inboxes, All Drafts, All Sent Items, All Deleted Items, All Archives) with aggregated unread counts | `crates/ui-egui/src/unified_inbox.rs:59` | engine / ui-egui | **works** (`apps/mailcraft-android/app/src/main/kotlin/work/mailcraft/android/UnifiedFolder.kt:6-29`, `crates/mobile/src/list.rs:154`) | Already present for the 5 standard folders |
 | UNI-2 | Unified mailbox root node in folder tree with filing account's custom folder tree merged underneath | `crates/ui-egui/src/unified_inbox.rs:17`, `crates/ui-egui/src/unified_inbox.rs:42-55` | ui-egui | **missing** (grep for `unified_filing` / `UNIFIED_ROOT` in `crates/mobile` and `apps/mailcraft-android`: 0 matches) | Bridge call for filing-account tree + drawer tree UI |
 | UNI-3 | Choose which account supplies the unified filing tree (`unified_filing_account`) via root context menu | `crates/ui-egui/src/unified_inbox.rs:66`, `crates/ui-egui/src/unified_inbox.rs:94`, `crates/ui-egui/src/lib.rs:1425` | ui-egui | **missing** (0 matches in `crates/mobile` / `apps/mailcraft-android`) | Setting + picker UI + sync of settings |
-| UNI-4 | Per-account origin colour stripe on rows in combined views | `crates/model/src/mailbox.rs:668`, `crates/ui-egui/src/unified_inbox.rs:146` | model / ui-egui | **works** (`apps/mailcraft-android/app/src/main/kotlin/work/mailcraft/android/RowAccount.kt:34`, `crates/mobile/src/records.rs:18`) | Already present for account stripe |
+| UNI-4 | Per-account origin colour stripe on rows in combined views; mail filed into another account keeps its origin's colour | `crates/model/src/mailbox.rs:668`, `crates/ui-egui/src/mail_view.rs:1742-1744` | model / ui-egui | **data only**: a stripe is drawn, in the colour of the account the mail is in now (`crates/mobile/src/queries.rs:130`, `apps/mailcraft-android/app/src/main/kotlin/work/mailcraft/android/MailListScreen.kt:190`) | Origin account and alias on the row's record |
 | UNI-5 | Per-alias origin colour (`alias_row_colors`) and custom colour picker for accounts/aliases | `crates/model/src/mailbox.rs:671`, `crates/ui-egui/src/unified_inbox.rs:194` | model / ui-egui | **missing** (grep for `origin_color` / `alias_row_colors`: 0 matches) | Bridge exposure of `alias_row_colors` + colour picker screen + sync of settings |
 | UNI-6 | Choose origin colour display mode (`Stripe` vs `FullRow` tint with 4.5:1 contrast clamping) via dropdown or root menu | `crates/ui-egui/src/unified_inbox.rs:23-30`, `crates/ui-egui/src/unified_inbox.rs:103`, `crates/ui-egui/src/unified_inbox.rs:175`, `crates/ui-egui/src/lib.rs:1437` | ui-egui | **missing** (only fixed `StripeWidth = 3.dp` in `RowAccount.kt:28`) | Local UI setting + full-row tint painter in `MailRowView.kt` |
 
@@ -88,6 +88,7 @@ Grep verification across `crates/mobile/src` and `apps/mailcraft-android/app/src
 |---|---|---|---|---|---|
 | TR-1 | Detect message language and offer one-click offline translation bar in reading pane using local Bergamot/translation packs | `crates/ui-egui/src/translate.rs:233`, `crates/ui-egui/src/translate.rs:308`, `crates/ui-egui/src/translate.rs:417`, `apps/mailcraft/src/translate.rs:98-177` | ui-egui / app | **missing** (grep for `translate` in Android only hits unrelated coordinate/scroll translation) | Move language detection + pack manager to shared crate (or use Android ML Kit / offline packs) + reader banner UI |
 | TR-2 | Configure target language (`translate_to`) and languages already read (`translate_read`) in Options | `crates/ui-egui/src/translate.rs:466`, `crates/ui-egui/src/lib.rs:1501-1503` | ui-egui | **missing** (0 matches) | Settings screen + sync of settings |
+| TR-3 | See the downloaded language packs and remove them | `apps/mailcraft/src/translate.rs:98-177` | app | **missing** | Settings screen |
 
 ---
 
@@ -128,6 +129,7 @@ Grep verification across `crates/mobile/src` and `apps/mailcraft-android/app/src
 | ROW-4 | Auto-hide reading pane when no message is selected (`view.paneAutoHide`) | `crates/engine/src/cmd/view.rs:105`, `crates/engine/src/cmd/view.rs:846`, `crates/engine/src/session.rs:1541`, `crates/ui-egui/src/mail_view.rs:239-252` | engine / ui-egui | **missing** (grep for `auto_hide`: 0 matches) | Adaptive multi-pane layout rule for foldable/tablet expanded mode |
 | ROW-5 | Choose a light or dark page for messages, and for one message alone | `crates/ui-egui/src/reading/appearance.rs:17-134`, `crates/ui-egui/src/lib.rs:1326` | ui-egui | **works** (`apps/mailcraft-android/app/src/main/kotlin/work/mailcraft/android/ReadingPrefs.kt:11`, `apps/mailcraft-android/app/src/main/kotlin/work/mailcraft/android/ReadingScreen.kt:92`) | Compare the choices one by one |
 | ROW-6 | Tracking pixel / tracker image scanner and indicator in reading pane | `crates/ui-egui/src/reading/trackers.rs:42-291` | ui-egui | **missing** (grep for `tracker`: 0 matches) | Move tracker detector to shared crate (`crates/model` or `crates/html`) + reader badge |
+| ROW-7 | Open a message's menu without selecting, loading or marking it read, and without touching a draft | `crates/ui-egui/src/menu_hold.rs:1` | ui-egui | **missing** as a checked behaviour (a long press opens the menu) | Test, and a fix where it differs |
 
 ---
 
@@ -139,6 +141,8 @@ Grep verification across `crates/mobile/src` and `apps/mailcraft-android/app/src
 | SRCH-2 | Narrow search to specific fields (`Subject`, `People`, `Body`, `Attachments`) via search options | `crates/ui-egui/src/search_options.rs:19-64`, `crates/ui-egui/src/search_options.rs:160-182` | engine / ui-egui | **missing** (0 matches) | Bridge query params + filter chips in search bar |
 | SRCH-3 | Full-text content search index (sidecar DB) with instant hits, index status pane, and pause/resume indexing | `crates/engine/src/content_index/mod.rs:1`, `crates/engine/src/cmd/search_index.rs:15`, `crates/ui-egui/src/search_index_ui.rs:12-105`, `crates/ui-egui/src/mailbox_encryption.rs:315` | engine / ui-egui | **missing** (grep for `content_index`: 0 matches) | Bridge status/pause calls + background indexing policy for battery/storage |
 | SRCH-4 | Saved Search Folders (`search_folders`) in navigation tree with create/edit form | `crates/model/src/mailbox.rs:1864`, `crates/engine/src/cmd/search_folders.rs:10`, `crates/ui-egui/src/search_folders.rs:16-100` | model / engine / ui-egui | **missing** (grep for `search_folder`: 0 matches) | Bridge CRUD calls + drawer section + editor screen + sync of settings |
+| SRCH-5 | Search with case, whole words or a pattern | `crates/ui-egui/src/search_options.rs:1`, `crates/model/src/rule_text.rs:1` | model / ui-egui | **missing** | Bridge parameters + options in the search bar |
+| SRCH-6 | See what a search could not cover, where a hit was found, and its details | `crates/engine/src/content_index/evidence.rs:1`, `crates/ui-egui/src/search_index_ui.rs:1` | engine / ui-egui | **missing** | Bridge call + line under the results |
 
 ---
 
@@ -163,6 +167,7 @@ Grep verification across `crates/mobile/src` and `apps/mailcraft-android/app/src
 | ID | What the user can do, set or see on Windows | Where (file:line) | Logic lives in | Android today: works / data only / missing (file:line evidence) | Needs to get it |
 |---|---|---|---|---|---|
 | RUL-1 | Detect and inspect rule conflicts (`rules_conflicts`), merge rules (`rules_merge`), and edit advanced rule conditions | `crates/engine/src/cmd/rules_conflicts.rs:75`, `crates/engine/src/cmd/rules_merge.rs:1`, `crates/ui-egui/src/forms/rules/advanced.rs:1` | model / engine / ui-egui | **missing** (no rules management screens in `apps/mailcraft-android`) | Bridge calls + rules management screens |
+| RUL-2 | Preview what a rule would touch, and run it now | `docs/local-rules.md` (Preview; manual execution) | engine / ui-egui | **missing** | Bridge calls + rule screen |
 
 ---
 
@@ -235,23 +240,26 @@ These settings live only in the local Windows mailbox file or desktop `UiState` 
 
 | Stage of the plan | Rows |
 |---|---|
-| 2 Your accounts work | FLD-8 |
 | 3 The Fold7's screens | ROW-4 |
-| 5 One set-up for both | every setting under (a); the shared logic of CD-1, TR-1, ALR-1, ROW-6, OTH-3 |
-| 6 Our mailbox on the phone | UNI-1 to UNI-6, FIL-1 to FIL-3, SL-1, SL-2, TAG-1, TAG-2, ICO-1, ICO-2, ARC-1, ARC-2, ROW-1 to ROW-3, ROW-5, FLD-1 to FLD-5 |
-| 7 The rest of our features | FY-1 to FY-4, TAG-3, CD-2, CD-3, TR-1, TR-2, STY-1 to STY-3, ALR-1, ROW-6, SRCH-1 to SRCH-4, SYN-1, ENC-1, RUL-1, OTH-1, OTH-3 to OTH-6, OTH-11, FLD-6, FLD-7, FLD-9, FLD-10 |
-| 8 Released with Windows | OTH-7 (the phone's own update notice and what changed) |
+| 4 Mail the moment it arrives | FLD-8 |
+| 5 One set-up for both | every setting under (a) and the rules themselves (`crates/model/src/mailbox.rs:1861`); the shared decisions of CD-1, TR-1, ALR-1, ROW-6, OTH-3 |
+| 6 Our mailbox on the phone | UNI-1 to UNI-6, FIL-1 to FIL-3, SL-1, SL-2, TAG-1, TAG-2, ICO-1, ICO-2, ARC-1, ARC-2, ROW-1 to ROW-3, ROW-5, ROW-7, FLD-1 to FLD-5 |
+| 7 For you and alerts | FY-1 to FY-4, ALR-1, FLD-9 |
+| 8 Search and attachments | TAG-3, SRCH-1 to SRCH-6, FLD-6, FLD-7 |
+| 9 Reading and writing | CD-1 to CD-3, TR-1 to TR-3, ROW-6, STY-1 to STY-3, OTH-3 to OTH-5 |
+| 10 Rules and the rest | RUL-1, RUL-2, SYN-1, ENC-1, OTH-1, OTH-6, OTH-11, FLD-10 |
+| 11 Released with Windows | OTH-7 (the phone's own update notice and what changed) |
 
 Left out, because something better for the same job is already on the phone:
 
 | Row | In its place |
 |---|---|
-| OTH-10 emoji picker | the phone's keyboard: every emoji of the system, with search and recents, in every field |
+| OTH-10 emoji picker | the phone's keyboard: the system's emoji with search and recents, in every field |
 | OTH-8 window buttons | Android's own navigation, split screen and pop-up windows |
 
-Cannot exist on a phone, and what the owner has there:
+Exceptions, named in requirement C1:
 
 | Row | On the phone |
 |---|---|
-| OTH-2 Defender scan | Defender's command line is Windows' own. The engine's opening verdict and its questions apply as on Windows, and the program that opens a file runs apart from the mail |
-| OTH-9 agents' control | agents work with the same accounts through MailCraft on Windows; the phone lets no other program control it |
+| OTH-2 Defender scan | Defender's scanner is a Windows program. The engine's verdict and questions before opening apply (`apps/mailcraft-android/app/src/main/kotlin/work/mailcraft/android/AttachmentController.kt:132-144`); nothing says that opening a file in another app scanned it |
+| OTH-9 agents' control | kept to the Windows program by choice; agents can't reach what only the phone holds |
