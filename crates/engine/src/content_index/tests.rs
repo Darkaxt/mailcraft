@@ -458,7 +458,16 @@ fn a_short_term_is_checked_in_one_message() {
     let subject = matching(ids[0], "9", &[], mailcraft_model::words::SUBJECT);
     assert!(subject.is_none() && hit(ids[1]).is_none());
     assert!(hit(ids[2]).is_none(), "inside a word: only the whole answer says so");
-    assert!(matching(ids[2], "9 invoice", &["9", "invoice"], mailcraft_model::words::ALL).is_none(), "the same in a phrase");
+    // The same in a phrase, whose long piece is looked up: found at once only where 9 starts a word.
+    let first = |phrase: &str| {
+        let matcher = super::matcher::Matcher::new(phrase, false, &crate::SearchOptions::default()).unwrap();
+        let (progress, mut found) = (std::sync::atomic::AtomicU64::new(0), Vec::new());
+        let looked_up = (Some("\"invoice\"*"), &["9".to_owned()][..]);
+        database.matching(&matcher, looked_up, mailcraft_model::words::ALL, &|| false, &progress, &mut |id, _| found.push(id)).unwrap();
+        found
+    };
+    assert_eq!(first("invoice 9"), vec![ids[0]]);
+    assert!(first("9 invoice").is_empty());
     assert!(matching(ids[3], "α", &["α"], mailcraft_model::words::ALL).is_none(), "the index keeps the accent of ά");
 }
 

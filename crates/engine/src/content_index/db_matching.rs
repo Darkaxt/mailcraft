@@ -54,11 +54,12 @@ impl Database {
     /// Stage 2: verify each candidate unit's stored text with `matcher` and
     /// keep each document's best hit in the parts `fields` names. Candidates
     /// come from the FTS5 `expression` (stage 1), or without one from a
-    /// bounded, cancellable scan of every unit that reports its progress.
+    /// bounded, cancellable scan of every unit that reports its progress. A unit also needs a word
+    /// starting with each of `pieces`, those a first look leaves out of the expression.
     pub fn matching(
         &self,
         matcher: &Matcher,
-        expression: Option<&str>,
+        (expression, pieces): (Option<&str>, &[String]),
         fields: u8,
         stopped: &dyn Fn() -> bool,
         progress: &AtomicU64,
@@ -88,7 +89,9 @@ impl Database {
                 None => {
                     progress.fetch_add(1, Ordering::Relaxed);
                     let raw: String = row.get(1).map_err(error)?;
-                    let hit = matcher.best(&raw, row.get(2).map_err(error)?, row.get(3).map_err(error)?);
+                    let hit = matcher
+                        .best(&raw, row.get(2).map_err(error)?, row.get(3).map_err(error)?)
+                        .filter(|_| pieces.iter().all(|piece| starts_a_word(&raw, piece)));
                     verified.insert(unit, hit.clone());
                     hit
                 }

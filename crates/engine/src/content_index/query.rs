@@ -184,13 +184,11 @@ fn expression(term: &Term, expansions: &HashMap<String, Expansion>) -> Result<Op
 }
 
 /// The same with only the words that start with each piece, which needs no list of words. `None`:
-/// there is no piece, or one is too short.
-fn quick_expression(term: &Term) -> Option<String> {
-    if term.pieces.iter().any(|piece| piece.chars().count() < QUICK_PIECE) {
-        return None;
-    }
-    let groups: Vec<_> = term.pieces.iter().filter_map(|piece| group(piece, &[], true)).collect();
-    (!groups.is_empty()).then(|| groups.join(" AND "))
+/// every piece is too short. With it, the pieces too short to look up, to check in each text.
+fn quick_expression(term: &Term) -> Option<(String, Vec<String>)> {
+    let (short, long): (Vec<String>, Vec<String>) = term.pieces.iter().cloned().partition(|piece| piece.chars().count() < QUICK_PIECE);
+    let groups: Vec<_> = long.iter().filter_map(|piece| group(piece, &[], true)).collect();
+    (!groups.is_empty()).then(|| (groups.join(" AND "), short))
 }
 
 /// Read every term's hits into `frames`. The hits of the last term go to `stream` as they are
@@ -201,7 +199,7 @@ fn pass(
     database: &Database,
     terms: &[&Term],
     rest: &[&Term],
-    candidates: &dyn Fn(&Term) -> Result<Option<String>, ()>,
+    candidates: &dyn Fn(&Term) -> Result<(Option<String>, Vec<String>), ()>,
     frames: &mut HashMap<Id, MatchFrame>,
     stream: &mut Stream<'_>,
     stopped: &dyn Fn() -> bool,
@@ -213,9 +211,9 @@ fn pass(
         if stopped() {
             return Err("search cancelled".into());
         }
-        if let Ok(candidates) = candidates(term) {
+        if let Ok((expression, short)) = candidates(term) {
             let last = streaming && at + 1 == terms.len();
-            let hits = database.matching(&term.matcher, candidates.as_deref(), term.fields, stopped, progress, &mut |id, hit| {
+            let hits = database.matching(&term.matcher, (expression.as_deref(), &short), term.fields, stopped, progress, &mut |id, hit| {
                 let Some(frame) = frames.get(&id).filter(|frame| last && frame.hits & required == required) else { return };
                 let mut frame = frame.clone();
                 frame.hits |= term.bit;
@@ -270,7 +268,7 @@ fn answer(
             wanted.push(piece.clone());
         }
     }
-    // (A term with a piece too short to look up is checked in the messages that have the others.)
+    // (A term with nothing to look up is checked in the messages that have the others.)
     let (looked_up, rest): (Vec<&Term>, Vec<&Term>) = terms.iter().partition(|term| quick_expression(term).is_some());
     let quick = !wanted.is_empty() && !looked_up.is_empty() && terms.iter().all(|term| !term.negated);
     let mut stream = Stream { query: &query, options: &options, generation, events, held: HashMap::new(), sent: None };
@@ -280,8 +278,16 @@ fn answer(
             return;
         }
         let stopped = || cancelled.load(Ordering::Acquire) || over();
-        if let Err(why) = pass(database, &looked_up, &rest, &|term| Ok(quick_expression(term)), &mut frames, &mut stream, &stopped, &progress.0)
-            && !stopped()
+        if let Err(why) = pass(
+            database,
+            &looked_up,
+            &rest,
+            &|term| quick_expression(term).map(|(expression, short)| (Some(expression), short)).ok_or(()),
+            &mut frames,
+            &mut stream,
+            &stopped,
+            &progress.0,
+        ) && !stopped()
         {
             log::debug!("content search: the first hits couldn't be read: {why}");
         }
@@ -326,7 +332,7 @@ fn answer(
         database,
         &terms.iter().collect::<Vec<_>>(),
         &[],
-        &|term| expression(term, &known.expansions),
+        &|term| Ok((expression(term, &known.expansions)?, Vec::new())),
         &mut frames,
         &mut stream,
         &stopped,
