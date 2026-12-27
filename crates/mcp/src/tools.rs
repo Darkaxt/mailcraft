@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 //! MCP tools: names, schemas and implementations on top of a [`Backend`].
 
+use std::time::{Duration, Instant};
+
 use mailcraft_engine::agent::{self, Access, Class, FileUse};
 use serde_json::{Value, json};
 
@@ -453,7 +455,7 @@ pub fn tool_definitions() -> Value {
         tool(
             "list_messages",
             "List messages",
-            "The message list of a folder, newest first, optionally narrowed by a search (from:, subject:, has:attachment, is:unread, before:/after:YYYY-MM-DD…). The folder is an id, a standard folder's kind (inbox, sent, drafts, deleted, junk, archive, outbox), which works whatever the mailbox's language calls it, or a path of the folders' names as list_folders shows them (framed or not), such as \"Inbox/Projects\". A kind is of the account that account names, else of the account the window shows, and comes before a folder of the owner's own called that, which is still reached by its id or by its full path. `unsearched` counts the messages a search had no time to read the text of (a body that is costly to work out, or kept on disk and not brought in in time): they are not listed, and are not known not to match; a narrower search (one folder, a date range) reads them.",
+            "The message list of a folder, newest first, optionally narrowed by a search (from:, subject:, has:attachment, is:unread, before:/after:YYYY-MM-DD, neither with the day itself, on:YYYY-MM-DD for one day…). The answer comes once the search is over; `searchUnfinished` says when it isn't, and then a message missing from it may still match. `searchIndex.complete` is false when some message or attachment could not be read into the index; every other one is searched. The folder is an id, a standard folder's kind (inbox, sent, drafts, deleted, junk, archive, outbox), which works whatever the mailbox's language calls it, or a path of the folders' names as list_folders shows them (framed or not), such as \"Inbox/Projects\". A kind is of the account that account names, else of the account the window shows, and comes before a folder of the owner's own called that, which is still reached by its id or by its full path. `unsearched` counts the messages a search had no time to read the text of (a body that is costly to work out, or kept on disk and not brought in in time): they are not listed, and are not known not to match; a narrower search (one folder, a date range) reads them.",
             obj(
                 json!({"folder": s("Folder id, kind (inbox, sent, drafts, deleted, junk, archive, outbox) or path (default: the folder in view)"), "account": n("Whose folder `folder` means, and only with it: an account that is there, and the folder has to be that account's. Without it, a kind is of the account in view, and a path is looked for there before any other account. list_folders says each account's id"), "scope":s("folder, subfolders, mailbox, everywhere or inboxes; inboxes combines actual account inboxes and must omit folder"), "query": s("Search; quoted phrases preserve spacing and punctuation; case:sensitive selects exact letter case"), "limit": n("Most messages per page (default 50)"),"offset":n("Message offset (default 0); follow nextOffset; no aggregate count cap")}),
                 &[]
@@ -602,6 +604,35 @@ pub fn exec(b: &mut dyn Backend, pol: &Policy, id: &str, params: Value) -> Resul
     Ok(frame(r))
 }
 
+/// (The fork.) How long a listing waits for the index to finish reading its search: seconds at
+/// most on a large mailbox, and well within the time a call may take.
+const SEARCH_WAIT: Duration = Duration::from_secs(30);
+
+/// (The fork.) `mail.list` once its search is over. The index reads a search in the background,
+/// and until it is done the command lists what was found so far, for the window to show: an agent
+/// took that for "no such message". A search that takes longer than [`SEARCH_WAIT`] says so.
+fn list_settled(b: &mut dyn Backend, pol: &Policy, params: &Value) -> Result<Value, String> {
+    let started = Instant::now();
+    let mut pause = Duration::from_millis(100);
+    loop {
+        let mut listed = exec(b, pol, "mail.list", params.clone())?;
+        if listed.pointer("/searchIndex/queryPending").and_then(Value::as_bool) != Some(true) {
+            return Ok(listed);
+        }
+        if started.elapsed() >= SEARCH_WAIT {
+            if let Some(listed) = listed.as_object_mut() {
+                listed.insert(
+                    "searchUnfinished".into(),
+                    json!("The search is still running: these are the messages found so far, not all of them. Call list_messages again with the same arguments for the rest."),
+                );
+            }
+            return Ok(listed);
+        }
+        std::thread::sleep(pause);
+        pause = (pause * 2).min(Duration::from_secs(1));
+    }
+}
+
 fn wrap(r: Result<Value, String>) -> ToolResult {
     match r {
         Ok(v) => ToolResult::json(&v),
@@ -715,7 +746,7 @@ pub fn call_tool(b: &mut dyn Backend, pol: &Policy, name: &str, a: &Value) -> To
                 params["account"] = account.clone();
             }
             if let Some(scope)=a.get("scope") {params["scope"]=scope.clone();}
-            wrap(exec(b, "mail.list", params))
+            wrap(list_settled(b, pol, &params))
         }
         "read_message" => wrap(exec(b, "mail.get", pick_with_id(a, &["id"])).and_then(|message| {
             let content = message.get("content").unwrap_or(&Value::Null);

@@ -39,6 +39,33 @@ fn an_agent_names_the_messages_it_deletes() {
     assert!(h.session.mailbox.message(selected).is_some_and(|m| !in_bin(&h.session, m.folder)));
 }
 
+/// (The fork.) A window whose index still reads the search for the first `pending` listings.
+struct Searching {
+    pending: usize,
+}
+
+impl crate::backend::Backend for Searching {
+    fn call(&mut self, _: &str, _: serde_json::Value) -> Result<serde_json::Value, String> {
+        let running = self.pending > 0;
+        self.pending = self.pending.saturating_sub(1);
+        Ok(json!({"messages": if running { json!([]) } else { json!([{"id": 7}]) }, "searchIndex": {"queryPending": running}}))
+    }
+    fn has_ui(&self) -> bool {
+        true
+    }
+    fn describe(&self) -> String {
+        "searching".into()
+    }
+}
+
+#[test]
+fn a_listing_waits_for_its_search_to_be_over() {
+    let pol = Policy { files: None, allow: Vec::new() };
+    let r = call_tool(&mut Searching { pending: 2 }, &pol, "list_messages", &json!({"query": "subject:daybreak"}));
+    let listed: serde_json::Value = serde_json::from_str(r.content[0]["text"].as_str().unwrap()).unwrap();
+    assert_eq!(listed["messages"][0]["id"], 7, "what was found before the search was over isn't the answer: {listed}");
+}
+
 fn in_bin(s: &Session, folder: u64) -> bool {
     s.mailbox.folder(folder).is_some_and(|f| f.kind == FolderKind::Deleted)
 }
