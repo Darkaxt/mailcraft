@@ -47,7 +47,8 @@ import uniffi.mailcraft_mobile.standInSentTo
  * (`adb reverse tcp:8780 tcp:8780` joins it to the computer's, where
  * `cargo run -p mailcraft-net --features stand-in --example standin -- --port 8780 --e2e` runs),
  * and names the sign-in page at `https://stand-in.invalid`, which this test plays: the browser is
- * never opened, and the test comes back to the app's port on the phone as the browser would. Without that build the test is skipped. See docs/android.md › End to end.
+ * never opened, and the test comes back to the app's port on the phone
+ * as the browser would. Without that build the test is skipped. See docs/android.md › End to end.
  */
 @RunWith(AndroidJUnit4::class)
 class EndToEndTest {
