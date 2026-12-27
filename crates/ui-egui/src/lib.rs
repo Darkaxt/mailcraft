@@ -69,6 +69,8 @@ pub mod archive;
 #[cfg(test)]
 mod attachment_menu_tests;
 mod attachment_open;
+#[cfg(test)]
+mod rtl_dialogs_tests;
 pub use attachment_open::{no_kind_teller_text, sandbox_kind_text};
 pub mod attachment_preview;
 pub mod attachment_scan;
