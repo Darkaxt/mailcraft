@@ -211,7 +211,7 @@ impl MailApp {
         // (While a run waits for its marks to be written, the account first in line keeps its place
         // and waits when it has a message to send, which `start_extra` would turn down. One with
         // nothing to send has no use for the gate and goes.)
-        let gate_shut = self.send_gate.is_some() || self.session.driver.sending.gate_waits();
+        let gate_shut = self.gate_shut();
         let most = if parallel && !self.run_under_way() { MOST_FULL + 1 } else { MOST_FULL };
         if (exchange_run || parallel)
             && full < most
@@ -301,22 +301,20 @@ impl MailApp {
 
     /// Start a whole run of `account` beside the others, by its kind, or say why it can't go now.
     fn start_extra(&mut self, account: Id, quiet: bool) -> ExtraStart {
-        let started = match self.session.mailbox.account(account).map(|a| a.kind) {
-            Some(AccountKind::Exchange) => return self.start_ews_extra(account, quiet),
+        match self.session.mailbox.account(account).map(|a| a.kind) {
+            Some(AccountKind::Exchange) => self.start_ews_extra(account, quiet),
             Some(AccountKind::Jmap) => self.start_jmap_extra(account, quiet),
-            Some(AccountKind::Imap) => self.start_imap_extra(account, quiet),
+            // (Never beside the others with mail to send, so the gate doesn't concern it.)
+            Some(AccountKind::Imap) if self.start_imap_extra(account, quiet) => ExtraStart::Started,
             Some(AccountKind::Microsoft) => self.start_graph_extra(account, quiet),
-            _ => false,
-        };
-        // (The fork, audit 2026-12-16.) One that only waits for another run's send marks goes
-        // later in this round; it isn't left out of it.
-        if started {
-            ExtraStart::Started
-        } else if self.send_gate.is_some() || self.session.driver.sending.gate_waits() {
-            ExtraStart::GateShut
-        } else {
-            ExtraStart::Failed
+            _ => ExtraStart::Failed,
         }
+    }
+
+    /// Whether a run's marks of what it is about to send are still being written: another run with
+    /// mail to send waits until they are.
+    fn gate_shut(&self) -> bool {
+        self.send_gate.is_some() || self.session.driver.sending.gate_waits()
     }
 
     /// Whether nothing of `account` waits in its Outbox (held or not: either way, a run beside the
@@ -335,31 +333,31 @@ impl MailApp {
     }
 
     /// Start a whole run of the Microsoft account `account` (kept in step through Graph) beside the
-    /// others, with a cancel of its own; false when it can't go now (no sign-in at hand: nothing
+    /// others, with a cancel of its own, or say why it can't go now (no sign-in at hand: nothing
     /// beside the first asks the owner to sign in).
-    fn start_graph_extra(&mut self, account: Id, quiet: bool) -> bool {
+    fn start_graph_extra(&mut self, account: Id, quiet: bool) -> ExtraStart {
         use mailcraft_engine::sync_driver::{MailStart, plan_graph_mail};
         if self.services.graph.is_none() || self.session.mailbox.account(account).is_none_or(|a| a.is_shared()) {
-            return false;
+            return ExtraStart::Failed;
         }
-        let Some(refresh) = self.graph_refresh_at_hand(account) else { return false };
+        let Some(refresh) = self.graph_refresh_at_hand(account) else { return ExtraStart::Failed };
         // (The fork, audit 2026-12-16.) What an earlier run handed to the server without an answer
         // is held before the plan is made, as the first run and EWS's do: not sent a second time.
         if let Some(first) = self.session.send_hold_unanswered(account) {
             self.status(first);
         }
-        let Ok(MailStart::Run(plan)) = plan_graph_mail(&self.session, account, true, refresh) else { return false };
+        let Ok(MailStart::Run(plan)) = plan_graph_mail(&self.session, account, true, refresh) else { return ExtraStart::Failed };
         // One mark of what is being sent at a time: a send waits while another run's marks are written.
-        if !plan.mail.sends.is_empty() && (self.send_gate.is_some() || self.session.driver.sending.gate_waits()) {
-            return false;
+        if !plan.mail.sends.is_empty() && self.gate_shut() {
+            return ExtraStart::GateShut;
         }
         let cancel = Arc::new(AtomicBool::new(false));
         let baseline = self.waiting_to_go(account);
         let (ask, taken) = self.graph_mail_ask(*plan, cancel.clone());
-        let Ok(rx) = self.hand_graph(account, ask) else { return false };
+        let Ok(rx) = self.hand_graph(account, ask) else { return ExtraStart::Failed };
         self.push_extra(account, ExtraKind::Graph { rx, pieces: Some(taken) }, cancel, None, false, quiet, baseline);
         log::info!("graph run: this account's Send/Receive goes beside the one under way");
-        true
+        ExtraStart::Started
     }
 
     /// Start a whole run of the IMAP account `account` beside the others, with a cancel of its own;
@@ -393,27 +391,29 @@ impl MailApp {
     }
 
     /// Start a whole run of the JMAP account `account` beside the others, with a cancel of its
-    /// own; false when it can't go now (no secret at hand: nothing beside the first asks).
-    fn start_jmap_extra(&mut self, account: Id, quiet: bool) -> bool {
-        let Some(secret) = self.jmap_secret(account) else { return false };
+    /// own, or say why it can't go now (no secret at hand: nothing beside the first asks).
+    fn start_jmap_extra(&mut self, account: Id, quiet: bool) -> ExtraStart {
+        let Some(secret) = self.jmap_secret(account) else { return ExtraStart::Failed };
         // (The fork, audit 2026-12-16.) As for Graph above: held, not sent again.
         if let Some(first) = self.session.send_hold_unanswered(account) {
             self.status(first);
         }
-        let Ok(request) = self.jmap_request(account, quiet) else { return false };
+        let Ok(request) = self.jmap_request(account, quiet) else { return ExtraStart::Failed };
         // One mark of what is being sent at a time: a send waits while another run's marks are written.
-        if !request.sends.is_empty() && (self.send_gate.is_some() || self.session.driver.sending.gate_waits()) {
-            return false;
+        if !request.sends.is_empty() && self.gate_shut() {
+            return ExtraStart::GateShut;
         }
         let cancel = Arc::new(AtomicBool::new(false));
         let baseline = self.waiting_to_go(account);
         // (The fork: as a first run does, #1524.)
         self.remote_pictures.run_started(account, &secret);
-        let Ok(pieces) = self.hand_jmap(account, JmapJob { request, secret: secret.into(), cancel: cancel.clone() }) else { return false };
+        let Ok(pieces) = self.hand_jmap(account, JmapJob { request, secret: secret.into(), cancel: cancel.clone() }) else {
+            return ExtraStart::Failed;
+        };
         self.push_extra(account, ExtraKind::Jmap { pieces }, cancel, None, false, quiet, baseline);
         log::info!("jmap run: this account's Send/Receive goes beside the one under way");
         self.session.sync_progress.phase(account, SyncPhase::Folders);
-        true
+        ExtraStart::Started
     }
 
     /// Start a whole run of `account` beside the others, or say why it can't go now.
@@ -425,7 +425,7 @@ impl MailApp {
         let params = json!({"account": account, "background": quiet, "inboxPass": false});
         let Ok(request) = self.session.run("sync.ewsRequest", &params) else { return ExtraStart::Failed };
         let Ok(mut request) = serde_json::from_value::<EwsMailRequest>(request) else { return ExtraStart::Failed };
-        if !request.sends.is_empty() && (self.send_gate.is_some() || self.session.driver.sending.gate_waits()) {
+        if !request.sends.is_empty() && self.gate_shut() {
             return ExtraStart::GateShut;
         }
         if self.unconfirmed {
@@ -524,7 +524,7 @@ impl MailApp {
         let Ok(request) = self.session.run("sync.ewsRequest", &params) else { return false };
         let Ok(mut request) = serde_json::from_value::<EwsMailRequest>(request) else { return false };
         // One mark of what is being sent at a time: a send waits while another run's marks are written.
-        if !request.sends.is_empty() && (self.send_gate.is_some() || self.session.driver.sending.gate_waits()) {
+        if !request.sends.is_empty() && self.gate_shut() {
             return false;
         }
         // A certificate a file trusts counts once the owner has confirmed the file (AU3-02).
