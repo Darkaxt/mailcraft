@@ -219,6 +219,13 @@ impl Database {
         Ok(Self { connection, batch: None })
     }
 
+    /// Whether other connections may read while this one does and the writer commits: with a
+    /// write-ahead log. With a rollback journal (a network drive) a commit waits for this reader
+    /// and holds back every new one, so a search that waited for those would wait for itself.
+    pub fn reads_side_by_side(&self) -> bool {
+        self.connection.pragma_query_value(None, "journal_mode", |row| row.get::<_, String>(0)).is_ok_and(|mode| mode.eq_ignore_ascii_case("wal"))
+    }
+
     /// Start a write batch: many parts and documents share one transaction,
     /// committed by [`Database::commit_batch`] (about every 250 ms).
     pub fn begin_batch(&mut self) -> Result<()> {
@@ -615,7 +622,7 @@ impl Database {
         let mut read = 0u32;
         while let Some(row) = rows.next().map_err(error)? {
             read = read.wrapping_add(1);
-            if read % 4096 == 0 && cancelled.load(Ordering::Acquire) {
+            if read.is_multiple_of(4096) && cancelled.load(Ordering::Acquire) {
                 return Err("search cancelled".into());
             }
             let units: i64 = row.get(1).map_err(error)?;

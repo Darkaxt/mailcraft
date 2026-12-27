@@ -435,6 +435,49 @@ fn containing_words_are_found_in_every_range_and_first_hits_are_part_of_the_answ
     assert_eq!(answer.frames.values().filter(|frame| frame.hits != 0).count(), ids.len());
 }
 
+/// (The fork.) The words read by several connections and by one are the same.
+#[test]
+fn the_words_of_a_piece_are_the_same_read_side_by_side_or_by_one_connection() {
+    let scratch = tempfile::tempdir().unwrap();
+    let path = scratch.path().join("mailbox.mailcraft");
+    words_fixture(&path, &[("Subject", "voice 1voice bvoice évoice Ωvoice other")], "", "");
+    let (mut session, _) = open(&path);
+    search(&mut session, "voice");
+    let place = crate::store::IndexPlace::of(&path).unwrap();
+    let database = super::db::Database::reader(&place).unwrap();
+    assert!(database.reads_side_by_side());
+    let (pieces, cancelled) = (["voice".to_owned()], Arc::new(std::sync::atomic::AtomicBool::new(false)));
+    let sorted = |mut found: std::collections::HashMap<String, super::vocabulary::Expansion>| {
+        let mut tokens = found.remove("voice").unwrap().tokens;
+        tokens.sort_unstable();
+        tokens
+    };
+    let together = sorted(super::vocabulary::expand(&place, &pieces, &cancelled).unwrap());
+    assert_eq!(together.len(), 5, "{together:?}");
+    assert_eq!(sorted(super::vocabulary::expand_on(&database, &pieces, &cancelled).unwrap()), together);
+}
+
+/// (The fork.) A new message the index hasn't read is not shown for a part that isn't searched,
+/// and an emptied search box ends the search that was running.
+#[test]
+fn new_mail_keeps_to_the_search_options_and_an_emptied_box_ends_the_search() {
+    let scratch = tempfile::tempdir().unwrap();
+    let path = scratch.path().join("mailbox.mailcraft");
+    let (id, _, _) = fixture(&path);
+    let (mut session, _) = open(&path);
+    search(&mut session, "anything");
+    with_options(&mut session, json!({"searchIn": ["subject"]}));
+    let (folder, account) = session.mailbox.message(id).map(|message| (message.folder, message.account)).unwrap();
+    let body = Body { text: "OnlyInTheBody".into(), html: None };
+    let new = session.mailbox.add_message(Message { account, folder, subject: "Invoice".into(), body, ..Default::default() }).unwrap();
+    session.mailbox_changed();
+    session.view.search = "OnlyInTheBody".into();
+    assert!(!session.rows().iter().any(|row| row.id == new), "its body isn't searched");
+    session.view.search.clear();
+    session.rows();
+    assert!(!session.window_search_wanted(), "the search went on without its text");
+}
+
 #[test]
 fn relevance_scores_whole_words_above_containing_words_and_ties_by_date() {
     let scratch = tempfile::tempdir().unwrap();

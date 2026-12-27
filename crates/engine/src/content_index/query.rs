@@ -147,6 +147,8 @@ impl Stream<'_> {
 /// The shortest piece looked up by itself before the words that contain it are known: a single
 /// letter starts too many words for its first hit to come any sooner.
 const QUICK_PIECE: usize = 2;
+/// How long the first hits are read for when nothing else is read meanwhile.
+const QUICK_ALONE: Duration = Duration::from_secs(1);
 
 /// The free-text terms of `query`.
 fn terms(query: &Query, options: &SearchOptions) -> Result<Vec<Term>, String> {
@@ -181,9 +183,11 @@ fn expression(term: &Term, expansions: &HashMap<String, Expansion>) -> Result<Op
     Ok((!groups.is_empty()).then(|| groups.join(" AND ")))
 }
 
-/// The same with only the words that start with each piece, which needs no list of words.
+/// The same with only the words that start with each piece, which needs no list of words. `None`:
+/// every piece is too short.
 fn quick_expression(term: &Term) -> Option<String> {
-    let groups: Vec<_> = term.pieces.iter().filter_map(|piece| group(piece, &[], true)).collect();
+    let groups: Vec<_> =
+        term.pieces.iter().filter(|piece| piece.chars().count() >= QUICK_PIECE).filter_map(|piece| group(piece, &[], true)).collect();
     (!groups.is_empty()).then(|| groups.join(" AND "))
 }
 
@@ -257,33 +261,43 @@ fn answer(
             wanted.push(piece.clone());
         }
     }
-    let quick = !wanted.is_empty()
-        && terms.iter().all(|term| !term.negated && !term.pieces.is_empty() && term.pieces.iter().all(|piece| piece.chars().count() >= QUICK_PIECE));
+    // (Each term is checked whole: a piece too short to look up only leaves more to check.)
+    let quick = !wanted.is_empty() && terms.iter().all(|term| !term.negated && quick_expression(term).is_some());
     let mut stream = Stream { query: &query, options: &options, generation, events, held: HashMap::new(), sent: None };
     let mut frames = database.frames()?;
-    let (expansions, coverage) = std::thread::scope(|scope| {
-        let words = scope.spawn(|| vocabulary::expand(place, &wanted, cancelled));
-        let coverage = scope.spawn(|| -> Result<Value, String> {
-            let mut database = Database::reader(place)?;
-            database.cancellation(cancelled.clone())?;
-            database.coverage()
-        });
-        if quick {
-            // (It ends when the words are known: the whole search then finds the same hits again.)
-            let stopped = || cancelled.load(Ordering::Acquire) || words.is_finished();
-            if let Err(why) = pass(database, &terms, &|term| Ok(quick_expression(term)), &mut frames, &mut stream, &stopped, &progress.0)
-                && !stopped()
-            {
-                log::debug!("content search: the first hits couldn't be read: {why}");
-            }
-            for frame in frames.values_mut() {
-                frame.hits = 0;
-                frame.terms.clear();
-            }
+    let mut first_hits = |over: &dyn Fn() -> bool| {
+        if !quick {
+            return;
         }
-        let panicked = "a part of the content search stopped unexpectedly";
-        (words.join().unwrap_or_else(|_| Err(panicked.into())), coverage.join().unwrap_or_else(|_| Err(panicked.into())))
-    });
+        let stopped = || cancelled.load(Ordering::Acquire) || over();
+        if let Err(why) = pass(database, &terms, &|term| Ok(quick_expression(term)), &mut frames, &mut stream, &stopped, &progress.0)
+            && !stopped()
+        {
+            log::debug!("content search: the first hits couldn't be read: {why}");
+        }
+        for frame in frames.values_mut() {
+            frame.hits = 0;
+            frame.terms.clear();
+        }
+    };
+    let (expansions, coverage) = if database.reads_side_by_side() {
+        std::thread::scope(|scope| {
+            let words = scope.spawn(|| vocabulary::expand(place, &wanted, cancelled));
+            let coverage = scope.spawn(|| -> Result<Value, String> {
+                let mut database = Database::reader(place)?;
+                database.cancellation(cancelled.clone())?;
+                database.coverage()
+            });
+            // (It ends when the words are known: the whole search then finds the same hits again.)
+            first_hits(&|| words.is_finished());
+            let panicked = "a part of the content search stopped unexpectedly";
+            (words.join().unwrap_or_else(|_| Err(panicked.into())), coverage.join().unwrap_or_else(|_| Err(panicked.into())))
+        })
+    } else {
+        let started = Instant::now();
+        first_hits(&|| started.elapsed() >= QUICK_ALONE);
+        (vocabulary::expand_on(database, &wanted, cancelled), database.coverage())
+    };
     known.expansions.extend(expansions?);
     let mut notes = Vec::new();
     for term in &terms {
@@ -389,6 +403,11 @@ impl Reader {
         self.cancellation = Some(cancelled);
         self.active = true;
         Ok(())
+    }
+
+    #[cfg(test)]
+    pub fn cancelled(&self) -> bool {
+        self.cancellation.as_ref().is_some_and(|cancelled| cancelled.load(Ordering::Acquire))
     }
 
     pub fn cancel(&self) {

@@ -910,6 +910,9 @@ impl Index {
         let newest = self.answers.iter().max_by_key(|answer| answer.generation).map(|answer| &**answer);
         let direct = |message: &Message| {
             !negated
+                // (The message itself is searched in every part and by the start of words only:
+                // with other options it waits for the index, rather than show what isn't a match.)
+                && *options == SearchOptions::default()
                 && self.initialized
                 && self.problem.is_none()
                 && (self.dirty.contains(&message.id)
@@ -1047,6 +1050,14 @@ impl Index {
     /// Whether the search `query` is being read now (or waits its turn), with nothing wrong.
     pub fn searching(&self, query: &Query, options: &SearchOptions) -> bool {
         self.problem.is_none() && self.query_problem.is_none() && self.query_pending(query, options)
+    }
+
+    /// Whether a search of the window's is running (and not told to stop) or waits its turn.
+    #[cfg(test)]
+    pub fn window_search_wanted(&self) -> bool {
+        let window = |origin: &QueryOrigin| *origin == QueryOrigin::Window;
+        self.pending_queries.iter().any(|(_, _, origin)| window(origin))
+            || self.requested.as_ref().is_some_and(|(_, _, _, origin)| window(origin)) && !self.reader.as_ref().is_some_and(query::Reader::cancelled)
     }
 
     pub fn query_pending(&self, query: &Query, options: &SearchOptions) -> bool {

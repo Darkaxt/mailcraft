@@ -42,13 +42,17 @@ fn an_agent_names_the_messages_it_deletes() {
 /// (The fork.) A window whose index still reads the search for the first `pending` listings.
 struct Searching {
     pending: usize,
+    /// The folder it lists, one more each time when the window moves on.
+    folder: u64,
+    moves: bool,
 }
 
 impl crate::backend::Backend for Searching {
     fn call(&mut self, _: &str, _: serde_json::Value) -> Result<serde_json::Value, String> {
         let running = self.pending > 0;
+        self.folder += u64::from(self.moves);
         self.pending = self.pending.saturating_sub(1);
-        Ok(json!({"messages": if running { json!([]) } else { json!([{"id": 7}]) }, "searchIndex": {"queryPending": running}}))
+        Ok(json!({"folder": self.folder, "messages": if running { json!([]) } else { json!([{"id": 7}]) }, "searchIndex": {"queryPending": running}}))
     }
     fn has_ui(&self) -> bool {
         true
@@ -61,9 +65,17 @@ impl crate::backend::Backend for Searching {
 #[test]
 fn a_listing_waits_for_its_search_to_be_over() {
     let pol = Policy { files: None, allow: Vec::new() };
-    let r = call_tool(&mut Searching { pending: 2 }, &pol, "list_messages", &json!({"query": "subject:daybreak"}));
+    let search = json!({"query": "subject:daybreak", "scope": "mailbox"});
+    let r = call_tool(&mut Searching { pending: 2, folder: 1, moves: false }, &pol, "list_messages", &search);
     let listed: serde_json::Value = serde_json::from_str(r.content[0]["text"].as_str().unwrap()).unwrap();
     assert_eq!(listed["messages"][0]["id"], 7, "what was found before the search was over isn't the answer: {listed}");
+    assert!(listed.get("searchUnfinished").is_none());
+    // The window went to another folder meanwhile, or the agent named no place: said, not waited for.
+    for (moves, args) in [(true, search), (false, json!({"query": "subject:daybreak"}))] {
+        let r = call_tool(&mut Searching { pending: 9, folder: 0, moves }, &pol, "list_messages", &args);
+        let listed: serde_json::Value = serde_json::from_str(r.content[0]["text"].as_str().unwrap()).unwrap();
+        assert!(listed["searchUnfinished"].is_string() && listed["folder"] == u64::from(moves), "{listed}");
+    }
 }
 
 fn in_bin(s: &Session, folder: u64) -> bool {

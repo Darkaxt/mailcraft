@@ -3079,7 +3079,7 @@ impl Session {
         self.sync_search_sort();
         self.poll_content_index();
         #[cfg(not(target_arch = "wasm32"))]
-        self.words_in_step(!mailcraft_model::search::Query::parse(&self.view.search).is_empty());
+        self.words_in_step(true); // (An emptied box too: it ends the search that was running.)
         let key = |s: &Session| s.list_key();
         let list = self.list_of();
         Stays::follow(&mut self.sel.stays, &self.sel.messages, &list);
@@ -3782,6 +3782,12 @@ impl Session {
         }
         // (An index not open yet: it will read the search once it is.)
         self.native_content_index_enabled() && self.search_query().reads_bodies()
+    }
+
+    /// Whether the index reads (or is to read) a search of the window's.
+    #[cfg(all(test, not(target_arch = "wasm32")))]
+    pub(crate) fn window_search_wanted(&self) -> bool {
+        self.words.as_ref().is_some_and(crate::content_index::Index::window_search_wanted)
     }
 
     pub fn content_index_busy(&self) -> bool {
