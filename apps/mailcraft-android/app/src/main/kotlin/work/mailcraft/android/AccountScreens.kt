@@ -139,14 +139,16 @@ internal fun NoticeCard(text: String) {
 }
 
 /** What is said while the sign-in's page is open, in the window and by [SignInWaitService]. */
-internal fun signInWaitingText(t: (String) -> String): String =
-    t("Finish signing in on Microsoft's page in your browser. MailCraft is waiting.")
+internal object SignInWaitingText {
+    fun of(t: (String) -> String): String =
+        t("Finish signing in on Microsoft's page in your browser. MailCraft is waiting.")
+}
 
 @Composable
 private fun SignInWaiting(texts: Texts, onCancel: () -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Gap)) {
         CircularProgressIndicator(modifier = Modifier.size(Spinner))
-        Text(signInWaitingText(texts::t), modifier = Modifier.weight(1f))
+        Text(SignInWaitingText.of(texts::t), modifier = Modifier.weight(1f))
     }
     OutlinedButton(onClick = onCancel, modifier = Modifier.fillMaxWidth()) { Text(texts.t("Cancel")) }
 }

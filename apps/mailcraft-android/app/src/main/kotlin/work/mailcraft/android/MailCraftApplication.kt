@@ -243,7 +243,7 @@ class MailCraftApplication : Application() {
             handback.sink = opened.core::handBackRedirect
             handback.interrupted = opened.hub.controller::signInInterrupted
             handback.over = signInWindow::pageDone
-            signInWindow.words = { signInWaitingText(opened.core::t) }
+            signInWindow.words = { SignInWaitingText.of(opened.core::t) }
             handback.tellLost()
             events.register(opened.hub::handle)
             val onlyNewMail = { DeviceSwitches(applicationContext).load().newMailOnly }
