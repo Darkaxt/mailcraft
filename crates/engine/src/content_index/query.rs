@@ -116,9 +116,6 @@ struct Stream<'a> {
     generation: u64,
     events: &'a mpsc::Sender<Event>,
     held: HashMap<Id, MatchFrame>,
-    /// The hits checked in the message itself: the index's words may leave one out of the whole
-    /// answer when a term is in too many of them, and what was shown stays.
-    checked: HashMap<Id, MatchFrame>,
     sent: Option<Instant>,
 }
 
@@ -222,12 +219,9 @@ fn pass(
                 frame.hits |= term.bit;
                 frame.terms.push((term.index, hit.clone()));
                 for term in rest {
-                    let Ok(Some(hit)) = database.matching_in(id, &term.matcher, term.fields) else { return };
+                    let Ok(Some(hit)) = database.matching_in(id, &term.matcher, &term.pieces, term.fields) else { return };
                     frame.hits |= term.bit;
                     frame.terms.push((term.index, hit));
-                }
-                if !rest.is_empty() {
-                    stream.checked.insert(id, frame.clone());
                 }
                 stream.push(id, frame);
             });
@@ -278,7 +272,7 @@ fn answer(
     // term with nothing to look up is checked in the messages that have the others.)
     let (looked_up, rest): (Vec<&Term>, Vec<&Term>) = terms.iter().partition(|term| quick_expression(term).is_some());
     let quick = !wanted.is_empty() && !looked_up.is_empty() && terms.iter().all(|term| !term.negated);
-    let mut stream = Stream { query: &query, options: &options, generation, events, held: HashMap::new(), checked: HashMap::new(), sent: None };
+    let mut stream = Stream { query: &query, options: &options, generation, events, held: HashMap::new(), sent: None };
     let mut frames = database.frames()?;
     let mut first_hits = |over: &dyn Fn() -> bool| {
         if !quick {
@@ -337,15 +331,6 @@ fn answer(
         &stopped,
         &progress.0,
     )?;
-    for (id, found) in std::mem::take(&mut stream.checked) {
-        let Some(frame) = frames.get_mut(&id) else { continue };
-        for (index, hit) in found.terms {
-            if !frame.terms.iter().any(|(known, _)| *known == index) {
-                frame.terms.push((index, hit));
-            }
-        }
-        frame.hits |= found.hits;
-    }
     Ok(Answer { query, options, generation, notes, frames, coverage: coverage? })
 }
 

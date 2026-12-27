@@ -7,14 +7,17 @@ use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use mailcraft_model::Id;
+use mailcraft_model::search::text::fold_words;
 use rusqlite::params;
 
 use super::super::matcher::{BestHit, Hit, Matcher, field_of};
 use super::{Database, Result, error};
 
 impl Database {
-    /// The best hit of `matcher` in the parts `fields` names of one document.
-    pub fn matching_in(&self, document: Id, matcher: &Matcher, fields: u8) -> Result<Option<BestHit>> {
+    /// The best hit of `matcher` in the parts `fields` names of one document, in a text that has a
+    /// word starting with each of `pieces`: such a hit is in the whole answer too, which finds a
+    /// piece inside a word only as far as [`super::super::matcher::EXPANSION_CAP`] goes.
+    pub fn matching_in(&self, document: Id, matcher: &Matcher, pieces: &[String], fields: u8) -> Result<Option<BestHit>> {
         let mut statement = self
             .connection
             .prepare(
@@ -27,6 +30,10 @@ impl Database {
         while let Some(row) = rows.next().map_err(error)? {
             let raw = row.get_ref(0).map_err(error)?.as_str().map_err(error)?;
             let Some(hit) = matcher.best(raw, row.get(1).map_err(error)?, row.get(2).map_err(error)?) else { continue };
+            let folded = if pieces.is_empty() { String::new() } else { fold_words(raw) };
+            if !pieces.iter().all(|piece| folded.split(|ch: char| !ch.is_alphanumeric()).any(|word| word.starts_with(piece.as_str()))) {
+                continue;
+            }
             let link_fields: u8 = row.get(3).map_err(error)?;
             let hit = BestHit { score: hit.score, matched: hit.matched, extra: hit.extra, field: field_of(link_fields & fields) };
             if best.as_ref().is_none_or(|known| hit.better_than(known)) {
