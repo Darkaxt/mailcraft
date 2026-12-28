@@ -3,7 +3,7 @@
 MailCraft is an open-source, Rust-native mail, calendar, contacts and tasks program targeting Microsoft Outlook parity — and going further on speed, openness, privacy and agent control. It runs natively on macOS, Windows, Linux and BSD, and on the web via WASM. It follows the conventions of its siblings: `../wordcraft` (Word), `../photocraft` (Photoshop), `../pdfcraft` (Acrobat), `../gridcraft` (Excel), `../designcraft` (InDesign) and the rest.
 
 ## Start every session here
-1. Read `plan/STATUS.md` (current milestone, next task) if it exists. `plan/` is gitignored (local only); if it's missing, start from `ROADMAP.md` (the beta checklist and the steps to it) and `docs/gaps.md`.
+1. Read the open issues of the fork (`gh issue list -R Darkaxt/mailcraft`): status, plan stages and next actions live there, never in a local file. For upstream's own plan read `ROADMAP.md` (the beta checklist and the steps to it) and `docs/gaps.md`.
 2. Don't stop to ask unless a decision is genuinely the owner's (licensing, publishing, pushing to new remotes, secrets, anything that touches a real mail account).
 
 ## Never crash
