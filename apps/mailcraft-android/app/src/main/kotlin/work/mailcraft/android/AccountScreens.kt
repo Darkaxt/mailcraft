@@ -6,20 +6,13 @@
 package work.mailcraft.android
 
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.consumeWindowInsets
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBars
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -43,11 +36,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
 
 private val Gutter = 16.dp
 private val Gap = 12.dp
@@ -252,46 +243,5 @@ private fun PermissionRow(
             PermissionStatus.SignInNeeded -> TextButton(onClick = onSignInAgain) { Text(texts.t("Sign in again")) }
             else -> Unit
         }
-    }
-}
-
-/** [content] under what is wrong with keeping the mailbox, or with a sign-in the system cut short. */
-@Composable
-@Suppress("LongParameterList")
-internal fun WithAppNotices(
-    texts: Texts,
-    ui: AccountsUi,
-    actions: AccountActions,
-    onRestart: () -> Unit,
-    /** A message that is held in the Outbox. */
-    held: @Composable (() -> Unit)?,
-    content: @Composable () -> Unit,
-) {
-    val notices = ui.savingOff || ui.saveFailed || ui.interrupted != null || held != null
-    Column(modifier = Modifier.fillMaxSize()) {
-        if (notices) {
-            // (They never take the room the app needs: more than fits scrolls.)
-            val room = Modifier.heightIn(max = noticeRoom(LocalScreen.current, LocalDensity.current.fontScale)).verticalScroll(rememberScrollState())
-            Column(modifier = Modifier.beforeHinge().statusBarsPadding().then(room).padding(horizontal = Gutter, vertical = Gap)) {
-                if (ui.savingOff) {
-                    AppNotice(texts.t("MailCraft couldn't set aside the saved mailbox it couldn't read, so changes aren't saved this time. Free up space and restart the app."))
-                }
-                if (ui.saveFailed) {
-                    AppNotice(texts.t("MailCraft couldn't save your latest changes yet. It will try again; if the app closes first they may be lost.")) {
-                        TextButton(onClick = actions.onRetrySave) { Text(texts.t("Retry")) }
-                    }
-                }
-                if (ui.interrupted != null) {
-                    AppNotice(texts.t("Android closed MailCraft while Microsoft's page was open, so that sign-in could not be finished. Nothing was added.")) {
-                        TextButton(onClick = { actions.onRestartInterrupted(); onRestart() }) { Text(texts.t("Sign in again")) }
-                        TextButton(onClick = actions.onDismissInterrupted) { Text(texts.t("Not now")) }
-                    }
-                }
-                held?.invoke()
-            }
-        }
-        // (The notices took the status bar's room: the screen below is not padded for it twice.)
-        val below = if (notices) Modifier.consumeWindowInsets(WindowInsets.statusBars) else Modifier
-        Box(modifier = Modifier.weight(1f).then(below)) { content() }
     }
 }

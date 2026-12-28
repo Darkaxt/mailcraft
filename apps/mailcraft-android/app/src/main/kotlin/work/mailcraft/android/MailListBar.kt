@@ -20,6 +20,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.InputChip
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.PrimaryScrollableTabRow
+import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
@@ -202,6 +204,26 @@ private fun FunnelMenu(texts: Texts, query: MailQuery, actions: MailListActions,
         }
     }
 }
+
+@Composable
+internal fun SplitTabs(tabs: List<SplitTabItem>, selected: String, texts: Texts, onSplit: (String) -> Unit) {
+    if (tabs.isEmpty()) return
+    val at = tabs.indexOfFirst { it.code == selected }.takeIf { it >= 0 } ?: 0
+    // A scrollable row of underlined tabs, with no scrollbar; each tab says its unread count.
+    PrimaryScrollableTabRow(selectedTabIndex = at, edgePadding = Gutter) {
+        tabs.forEachIndexed { index, tab ->
+            Tab(
+                selected = index == at,
+                onClick = { onSplit(tab.code) },
+                text = { Text(tabLabel(texts, tab), maxLines = 1) },
+            )
+        }
+    }
+}
+
+/** A tab's name, with its unread count when it has any. */
+internal fun tabLabel(texts: Texts, tab: SplitTabItem): String =
+    if (tab.unread > 0) "${texts.t(tab.name)} ${tab.unread}" else texts.t(tab.name)
 
 @Composable
 private fun ActiveChips(texts: Texts, query: MailQuery, actions: MailListActions) {

@@ -16,12 +16,10 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.PrimaryScrollableTabRow
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
-import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
@@ -36,6 +34,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.flow.distinctUntilChanged
 
@@ -117,61 +116,90 @@ internal fun MailListScreen(
     val snackbar = remember { SnackbarHostState() }
     if (onShow) NoticeEffect(texts, ui.notice, snackbar, actions)
     Box(modifier = modifier.fillMaxSize()) {
+        // (The fork: where there is little height, what stands above the rows scrolls with them.)
+        val low = LocalScreen.current.low
         Column(modifier = Modifier.fillMaxSize()) {
-            if (query != null) {
-                MailListBar(texts, query, actions)
-                SplitTabs(ui.tabs, query.split, texts, actions.onSplit)
-            }
-            freshnessLine(texts, context.nowMillis, ui.updatedAtMillis, ui.offline)?.let {
-                Text(
-                    it,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = Gutter, vertical = 4.dp),
-                )
-            }
-            unsearchedLine(texts, ui)?.let {
-                Text(
-                    it,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = Gutter, vertical = 4.dp),
-                )
-            }
-            ListBody(context, ui, actions, onShow)
+            if (!low) ListHead(context, ui, actions)
+            ListBody(context, ui, actions, onShow) { if (low) ListHead(context, ui, actions) }
         }
         SnackbarHost(snackbar, modifier = Modifier.align(Alignment.BottomCenter))
     }
 }
 
+/** What stands above the rows: the filter's chips, the split's tabs, how fresh the list is, what was not searched. */
 @Composable
-private fun ListBody(context: MailListContext, ui: MailListUi, actions: MailListActions, onShow: Boolean) {
+private fun ListHead(context: MailListContext, ui: MailListUi, actions: MailListActions) {
+    val texts = context.texts
+    Column(modifier = Modifier.fillMaxWidth()) {
+        ui.query?.let { query ->
+            MailListBar(texts, query, actions)
+            SplitTabs(ui.tabs, query.split, texts, actions.onSplit)
+        }
+        val fresh = freshnessLine(texts, context.nowMillis, ui.updatedAtMillis, ui.offline)
+        listOfNotNull(fresh, unsearchedLine(texts, ui)).forEach {
+            Text(
+                it,
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = Gutter, vertical = 4.dp),
+            )
+        }
+    }
+}
+
+/** The rows, or why there are none, after the head that scrolls with them ([content]). */
+@Composable
+private fun ListBody(
+    context: MailListContext,
+    ui: MailListUi,
+    actions: MailListActions,
+    onShow: Boolean,
+    content: @Composable () -> Unit,
+) {
     val texts = context.texts
     if (ui.load == LoadState.Loading) {
-        Centered(texts.t("Loading…"))
+        PullableLine(texts.t("Loading…"), content)
         return
     }
     // A list that could not be read is pulled to try again, as an empty one is to check for mail.
     PullToRefreshBox(isRefreshing = ui.refreshing, onRefresh = actions.onRefresh) {
         when {
-            ui.load == LoadState.Failed -> PullableLine(texts.t("The mailbox could not be read."))
+            ui.load == LoadState.Failed -> PullableLine(texts.t("The mailbox could not be read."), content)
             ui.snapshot.total == 0 ->
-                PullableLine(if (ui.query?.narrowed == true) texts.t("No messages match.") else texts.t("No messages."))
-            else -> Rows(context, ui, actions, onShow)
+                PullableLine(
+                    if (ui.query?.narrowed == true) texts.t("No messages match.") else texts.t("No messages."),
+                    content,
+                )
+            else -> Rows(context, ui, actions, onShow, content)
         }
     }
 }
 
 /** A line in the middle of the list's space, scrollable so that a pull reaches the refresh. */
 @Composable
-private fun PullableLine(text: String) {
+private fun PullableLine(text: String, content: @Composable () -> Unit) {
+    val low = LocalScreen.current.low
     LazyColumn(modifier = Modifier.fillMaxSize()) {
-        item { Centered(text, Modifier.fillParentMaxSize()) }
+        item { content() }
+        // (Under a head that scrolls it stands right below it, where it is seen.)
+        item {
+            if (low) {
+                Text(text, Modifier.fillMaxWidth().padding(Gutter), textAlign = TextAlign.Center)
+            } else {
+                Centered(text, Modifier.fillParentMaxSize())
+            }
+        }
     }
 }
 
 @Composable
-private fun Rows(context: MailListContext, ui: MailListUi, actions: MailListActions, onShow: Boolean) {
+private fun Rows(
+    context: MailListContext,
+    ui: MailListUi,
+    actions: MailListActions,
+    onShow: Boolean,
+    content: @Composable () -> Unit,
+) {
     // During a search the visible rows can still belong to the previous query.
     val visibleQuery = ui.rowsOf ?: ui.query
     val markers = remember(visibleQuery, context.accounts) { rowAccounts(visibleQuery, context.accounts) }
@@ -186,7 +214,7 @@ private fun Rows(context: MailListContext, ui: MailListUi, actions: MailListActi
         }
         snapshotFlow { state.firstVisibleItemIndex to (state.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0) }
             .distinctUntilChanged()
-            .collect { (first, last) -> actions.onRange(first, last) }
+            .collect { (first, last) -> actions.onRange(rowAt(first), rowAt(last)) }
     }
     // (Gone from the screen with another tab, Settings or an empty list.)
     val told by rememberUpdatedState(actions)
@@ -203,6 +231,8 @@ private fun Rows(context: MailListContext, ui: MailListUi, actions: MailListActi
         contentPadding = PaddingValues(bottom = FabClearance),
         modifier = Modifier.fillMaxSize(),
     ) {
+        // (Always there, and empty where the head does not scroll: a fold does not move the rows' places.)
+        item(key = "head") { content() }
         items(
             count = ui.snapshot.total,
             key = { index -> ui.snapshot.row(index)?.id?.toString() ?: "page-$index" },
@@ -219,6 +249,9 @@ private fun Rows(context: MailListContext, ui: MailListUi, actions: MailListActi
         RowActionsSheet(context, row, actions.onTriage, actions.onReply) { menuFor = null }
     }
 }
+
+/** The row that is item [index] of the list, which begins with its head. */
+private fun rowAt(index: Int) = (index - 1).coerceAtLeast(0)
 
 @Composable
 private fun LazyItemScope.ListedRow(
@@ -248,26 +281,6 @@ private fun LazyItemScope.ListedRow(
         HorizontalDivider(modifier = Modifier.fillMaxWidth())
     }
 }
-
-@Composable
-private fun SplitTabs(tabs: List<SplitTabItem>, selected: String, texts: Texts, onSplit: (String) -> Unit) {
-    if (tabs.isEmpty()) return
-    val at = tabs.indexOfFirst { it.code == selected }.takeIf { it >= 0 } ?: 0
-    // A scrollable row of underlined tabs, with no scrollbar; each tab says its unread count.
-    PrimaryScrollableTabRow(selectedTabIndex = at, edgePadding = Gutter) {
-        tabs.forEachIndexed { index, tab ->
-            Tab(
-                selected = index == at,
-                onClick = { onSplit(tab.code) },
-                text = { Text(tabLabel(texts, tab), maxLines = 1) },
-            )
-        }
-    }
-}
-
-/** A tab's name, with its unread count when it has any. */
-internal fun tabLabel(texts: Texts, tab: SplitTabItem): String =
-    if (tab.unread > 0) "${texts.t(tab.name)} ${tab.unread}" else texts.t(tab.name)
 
 /** Shows each notice once, as a snackbar with an Undo button when the change can be taken back. */
 @Composable

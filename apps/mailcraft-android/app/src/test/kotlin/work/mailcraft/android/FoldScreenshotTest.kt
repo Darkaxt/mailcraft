@@ -121,7 +121,46 @@ class FoldScreenshotTest {
     @Test
     fun laptopHeldNotice() = shoot("laptop_held", INNER.turned(), data = read.copy(held = listOf(other)), fold = LAPTOP)
 
-    /** Low, narrow and in the largest text: why it is held comes first, and the rest scrolls. */
+    /** A tiny window in the largest text, with a warning that stays: the filtered mail has its room. */
+    @Test
+    fun tinyFiltered() = shoot("tiny_filtered", TINY, NavState(), data = warned.copy(mail = unread))
+
+    /** The same with nothing found. */
+    @Test
+    fun tinyNothingFound() =
+        shoot("tiny_nothing", TINY, NavState(), data = warned.copy(mail = ShellShots.listUi(emptyList(), UNREAD)))
+
+    @Test
+    fun tinyPeople() = shoot("tiny_people", TINY, NavState().select(Tab.People), data = warnedWithPeople)
+
+    @Test
+    fun tinyTasks() = shoot("tiny_tasks", TINY, NavState().select(Tab.Tasks), data = warnedWithPeople)
+
+    @Test
+    fun tinyCalendar() {
+        paparazzi.unsafeUpdateConfig(TINY)
+        paparazzi.snapshot("fold_tiny_calendar") {
+            val pane = CalendarPane(CalendarShots.state(CalendarMode.Agenda), CalendarActions())
+            ShellShots.Shell(NavState().select(Tab.Calendar), with = warned, calendar = pane)
+        }
+    }
+
+    @Test
+    fun tinyWriting() = shoot("tiny_writing", TINY, data = warned.copy(compose = writing.compose))
+
+    @Test
+    fun tinySettings() = shoot("tiny_settings", TINY, NavState().openSettings(), data = warned)
+
+    @Test
+    fun tinyMessage() = shoot("tiny_message", TINY, data = warned)
+
+    private val warned = read.copy(accountsUi = read.accountsUi.copy(savingOff = true, saveFailed = true))
+    private val warnedWithPeople = PeopleTasksShots.shown(warned).copy(accountsUi = warned.accountsUi)
+    private val unread = ShellShots.listUi(
+        ShellShots.rows.filter { it.unread }, UNREAD, offline = true,
+    )
+
+    /** Low, narrow and in the largest text: that it is held, in one line that opens the rest. */
     @Test
     fun lowHeldNotice() = shoot(
         "low_held_largest", COVER.turned().copy(screenWidth = COVER.screenHeight / 2, fontScale = LARGEST), NavState(),
@@ -170,6 +209,10 @@ class FoldScreenshotTest {
         val LAPTOP = Fold(upright = false, from = 984, to = 984)
         const val LARGE = 1.3f
         const val LARGEST = 2f
+
+        /** 480 by 320 dp, in the largest text. */
+        val TINY = COVER.turned().copy(screenWidth = 1260, screenHeight = 840, fontScale = LARGEST)
+        val UNREAD = MailQuery(1uL, filter = ListFilter.Unread)
 
         fun DeviceConfig.turned() =
             copy(screenWidth = screenHeight, screenHeight = screenWidth, orientation = ScreenOrientation.LANDSCAPE)

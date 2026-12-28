@@ -139,26 +139,26 @@ private fun Browse(
     val weekStart = weekStartOf(locale)
     val events = rememberShownEvents(state.events)
     Box(modifier = modifier.fillMaxSize()) {
-        Column(modifier = Modifier.fillMaxSize()) {
+        val controls = @Composable {
             val ready = (state.events as? Loaded.Ready)?.events
             Controls(texts, state, pageDescription(texts, state, ready, weekStart, locale), actions)
             HorizontalDivider()
-            Box(modifier = Modifier.weight(1f)) {
-                val loaded = state.events
-                when {
-                    loaded is Loaded.Failed -> Centered(loaded.message)
-                    state.mode == CalendarMode.Agenda -> if (loaded is Loaded.Ready) {
-                        Agenda(texts, loaded.events, state, locale, actions)
-                    } else {
-                        Centered(texts.t("Loading…"))
-                    }
-                    events == null -> Centered(texts.t("Loading…"))
-                    else -> CalendarPager(state.mode, state.anchor, weekStart, actions.onGoTo, Modifier.fillMaxSize()) {
-                        when (state.mode) {
-                            CalendarMode.Week -> WeekView(texts, events, it, state.today, weekStart, locale, actions)
-                            CalendarMode.Month -> MonthView(texts, events, it, state.today, weekStart, locale, actions)
-                            else -> DayView(texts, events, it, zone, locale, actions)
-                        }
+        }
+        UnderHead(controls) {
+            val loaded = state.events
+            when {
+                loaded is Loaded.Failed -> Centered(loaded.message)
+                state.mode == CalendarMode.Agenda -> if (loaded is Loaded.Ready) {
+                    Agenda(texts, loaded.events, state, locale, actions)
+                } else {
+                    Centered(texts.t("Loading…"))
+                }
+                events == null -> Centered(texts.t("Loading…"))
+                else -> CalendarPager(state.mode, state.anchor, weekStart, actions.onGoTo, Modifier.fillMaxSize()) {
+                    when (state.mode) {
+                        CalendarMode.Week -> WeekView(texts, events, it, state.today, weekStart, locale, actions)
+                        CalendarMode.Month -> MonthView(texts, events, it, state.today, weekStart, locale, actions)
+                        else -> DayView(texts, events, it, zone, locale, actions)
                     }
                 }
             }

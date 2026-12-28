@@ -25,6 +25,7 @@ import androidx.compose.material3.NavigationBarDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.DpSize
@@ -328,7 +329,7 @@ private fun rememberHeldNotice(
     data: ShellData,
     open: ULong?,
     onOpen: (HeldMail) -> Unit,
-): (@Composable () -> Unit)? {
+): NoticeSaid? {
     var dismissed by rememberSaveable { mutableStateOf(emptyList<String>()) }
     // (Sent again and held once more, it is said again.)
     LaunchedEffect(data.outline, data.held) {
@@ -336,7 +337,7 @@ private fun rememberHeldNotice(
         if (data.outline == OutlineStatus.Ready) dismissed = dismissed.filter { it in now }
     }
     val mail = heldToSay(data.held, dismissed, open) ?: return null
-    return { HeldNotice(texts, mail, HeldActions(onOpen) { dismissed = dismissed + it.id.toString() }) }
+    return heldNotice(texts, mail, HeldActions(onOpen) { dismissed = dismissed + it.id.toString() })
 }
 
 /** The screen the navigation state says: Add Account, Settings, or a tab. */
@@ -664,18 +665,21 @@ private val PillSize = DpSize(56.dp, 28.dp)
 
 /**
  * Icons for every tab and the name under the one on show; large text keeps that name and the bar grows
- * to fit it. (Drawn here rather than by `NavigationBar`, whose items are never less than 80 dp high.)
+ * to fit it, or goes where the height is needed ([crowded]). (Drawn here rather than by `NavigationBar`,
+ * whose items are never less than 80 dp high.)
  */
 @Composable
 private fun TabBar(texts: Texts, tab: Tab, onTab: (Tab) -> Unit) {
+    val short = crowded(LocalScreen.current, LocalDensity.current.fontScale)
     Surface(color = NavigationBarDefaults.containerColor, tonalElevation = NavigationBarDefaults.Elevation) {
         val insets = NavigationBarDefaults.windowInsets
         Row(modifier = Modifier.fillMaxWidth().windowInsetsPadding(insets).selectableGroup()) {
             Tab.entries.forEach { entry ->
                 val on = entry == tab
+                val named = on && !short
                 val label = entry.label(texts)
                 Column(
-                    modifier = Modifier.weight(1f).heightIn(min = BarHeight)
+                    modifier = Modifier.weight(1f).heightIn(min = if (short) TapHeight else BarHeight)
                         .selectable(selected = on, role = Role.Tab, onClick = { onTab(entry) }),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center,
@@ -686,10 +690,10 @@ private fun TabBar(texts: Texts, tab: Tab, onTab: (Tab) -> Unit) {
                         contentAlignment = Alignment.Center,
                     ) {
                         // (The label names the tab on show; the others are named by their icon.)
-                        Icon(entry.icon(), contentDescription = if (on) null else label)
+                        Icon(entry.icon(), contentDescription = if (named) null else label)
                     }
                     // (A long name wraps and the bar grows, at large text on a narrow phone.)
-                    if (on) Text(label, style = MaterialTheme.typography.labelMedium, textAlign = TextAlign.Center)
+                    if (named) Text(label, style = MaterialTheme.typography.labelMedium, textAlign = TextAlign.Center)
                 }
             }
         }

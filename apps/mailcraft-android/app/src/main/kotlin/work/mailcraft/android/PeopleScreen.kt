@@ -127,7 +127,7 @@ private fun PeopleList(texts: Texts, data: PeopleData, actions: PeopleActions, m
 
 @Composable
 private fun PeopleColumn(texts: Texts, data: PeopleData, actions: PeopleActions) {
-    Column(modifier = Modifier.fillMaxSize()) {
+    val search = @Composable {
         OutlinedTextField(
             value = data.query,
             onValueChange = actions.onQuery,
@@ -135,6 +135,8 @@ private fun PeopleColumn(texts: Texts, data: PeopleData, actions: PeopleActions)
             singleLine = true,
             modifier = Modifier.fillMaxWidth().padding(horizontal = Gutter, vertical = 8.dp),
         )
+    }
+    UnderHead(search) {
         when (val state = data.state) {
             PeopleState.Loading -> Centered(texts.t("Loading…"))
             is PeopleState.Failed -> Centered(state.message)

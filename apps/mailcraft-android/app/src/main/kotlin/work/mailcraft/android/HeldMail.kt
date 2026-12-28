@@ -33,14 +33,13 @@ internal fun heldToSay(held: List<HeldMail>, dismissed: List<String>, open: ULon
 private val Gutter = 16.dp
 
 /** Over whatever screen is showing: [mail] is held, and the way to it. */
-@Composable
-internal fun HeldNotice(texts: Texts, mail: HeldMail, actions: HeldActions) {
+internal fun heldNotice(texts: Texts, mail: HeldMail, actions: HeldActions): NoticeSaid {
     // (Why first: that it may have gone matters more than which it is.)
     val subject = mail.subject.ifBlank { texts.t("(no subject)") }
-    AppNotice("${texts.t("Held:")} ${mail.reason}\n$subject") {
-        TextButton(onClick = { actions.onOpen(mail) }) { Text(texts.t("Open")) }
-        TextButton(onClick = { actions.onDismiss(mail) }) { Text(texts.t("Dismiss")) }
-    }
+    return NoticeSaid(
+        "${texts.t("Held:")} ${mail.reason}\n$subject",
+        listOf(texts.t("Open") to { actions.onOpen(mail) }, texts.t("Dismiss") to { actions.onDismiss(mail) }),
+    )
 }
 
 /** In the message itself: why it is held, and the owner's say-so to send it again. */

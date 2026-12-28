@@ -125,9 +125,10 @@ internal object ShellShots {
         with: ShellData = data,
         fold: Fold? = null,
         typing: Boolean = false,
+        calendar: CalendarPane? = null,
     ) = Fixed {
         WithScreen(fold) {
-            AppShell(EnglishTexts, with, actions, initialNav = nav, initialDrawer = drawer, typing = typing)
+            AppShell(EnglishTexts, with, actions, calendar = calendar, initialNav = nav, initialDrawer = drawer, typing = typing)
         }
     }
 

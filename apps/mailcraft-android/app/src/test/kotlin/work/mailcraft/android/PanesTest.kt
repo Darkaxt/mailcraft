@@ -104,8 +104,20 @@ class PanesTest {
         assertTrue(noticeRoom(Screen(960.dp, 411.dp, Panes.One), 1f) <= 103.dp)
         assertEquals(480.dp, noticeRoom(Screen(411.dp, 960.dp, Panes.One), 1f))
         assertTrue(actionsBeside(laptop, 1.3f))
-        assertTrue("under the words", !actionsBeside(Screen(480.dp, 320.dp, Panes.One), 2f))
+        assertTrue("under the words", !actionsBeside(tiny, 2f))
     }
+
+    /** What a list keeps between the bars holds a row, or else the notices are one line. */
+    @Test
+    fun `notices are one line only where they would leave a list no room`() {
+        assertTrue("the largest text in a tiny window", crowded(tiny, 2f))
+        assertTrue("and above the hinge", crowded(laptop, 2f))
+        for (scale in listOf(1f, 1.3f)) assertTrue("a phone on its side at $scale", !crowded(laptop, scale))
+        assertTrue(!crowded(tiny, 1f))
+        assertTrue("high enough", !crowded(Screen(480.dp, 480.dp, Panes.One), 2f))
+    }
+
+    private val tiny = Screen(480.dp, 320.dp, Panes.One)
 
     private val book = Screen(750.dp, 832.dp, Panes.Book, Hinge(true, 367.dp, 383.dp))
     private val laptop = Screen(832.dp, 750.dp, Panes.Laptop, Hinge(false, 367.dp, 383.dp))
