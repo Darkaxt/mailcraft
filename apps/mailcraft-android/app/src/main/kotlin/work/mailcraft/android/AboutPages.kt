@@ -28,7 +28,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
 
 private val Gutter = 16.dp
 private val Gap = 8.dp
@@ -171,11 +170,11 @@ internal fun RemovalNoticeCard(texts: Texts, message: String, actions: SettingsA
 internal fun RemovalDialogs(texts: Texts, removal: Removal, actions: SettingsActions) {
     when (removal) {
         Removal.Asking, Removal.Working, Removal.Failed ->
-            Dialog(onDismissRequest = actions.onRemoveCancel) {
+            AppDialog(onDismissRequest = actions.onRemoveCancel) {
                 Box(modifier = Modifier.verticalScroll(rememberScrollState())) { RemoveDataCard(texts, removal, actions) }
             }
         is Removal.Notice ->
-            Dialog(onDismissRequest = actions.onRemoveNoticeRead) {
+            AppDialog(onDismissRequest = actions.onRemoveNoticeRead) {
                 Box(modifier = Modifier.verticalScroll(rememberScrollState())) { RemovalNoticeCard(texts, removal.message, actions) }
             }
         Removal.Idle, Removal.Done -> Unit
@@ -184,7 +183,7 @@ internal fun RemovalDialogs(texts: Texts, removal: Removal, actions: SettingsAct
 
 @Composable
 internal fun SpaceDialog(texts: Texts, ask: SpaceAsk, actions: SettingsActions) {
-    Dialog(onDismissRequest = actions.onSpaceNo) {
+    AppDialog(onDismissRequest = actions.onSpaceNo) {
         Box(modifier = Modifier.verticalScroll(rememberScrollState())) { SpaceCard(texts, ask, actions) }
     }
 }

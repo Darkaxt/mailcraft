@@ -135,7 +135,9 @@ internal object CalendarShots {
             MailCraftTheme {
                 Surface {
                     val pane = CalendarPane(state, CalendarActions())
-                    AppShell(EnglishTexts, ShellShots.data, ShellShots.actions, pane, initialNav = NavState(tab = Tab.Calendar))
+                    WithScreen(fold = null) {
+                        AppShell(EnglishTexts, ShellShots.data, ShellShots.actions, pane, initialNav = NavState(tab = Tab.Calendar))
+                    }
                 }
             }
         }

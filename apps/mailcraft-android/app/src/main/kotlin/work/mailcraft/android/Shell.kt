@@ -6,12 +6,17 @@
 package work.mailcraft.android
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.calculateStartPadding
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
@@ -20,6 +25,8 @@ import androidx.compose.material3.NavigationBarDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -27,7 +34,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
@@ -42,7 +48,6 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.VerticalDivider
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -171,13 +176,10 @@ internal class WritingActions(
     val onSnackShown: () -> Unit = {},
 )
 
-/** The window is "expanded" from this width: the rail and the tablet layout. */
-private val ExpandedWidth = 840.dp
-
 /**
- * The app's frame. Phone: a top bar with the ☰ button, the bottom bar of five tabs. Tablet (an
- * expanded window): the same top bar, and a rail of the five tabs down the side. On both the ☰
- * drawer holds the accounts with their folders, and Settings at its foot.
+ * The app's frame. Phone: a top bar with the ☰ button, the bottom bar of five tabs. Tablet: the same top
+ * bar, and a rail of the five tabs down the side. The ☰ drawer holds the accounts with their folders, and
+ * Settings at its foot; where there is room the folders have a pane of their own instead ([Screen]).
  */
 @Composable
 internal fun AppShell(
@@ -191,15 +193,21 @@ internal fun AppShell(
     /** A tab something outside asked for (an .ics file was opened): the shell goes to it, then says so. */
     requestTab: Tab? = null,
     onTabRequested: () -> Unit = {},
+    typing: Boolean = keyboardUp(),
 ) {
     // The composer covers the app and the app stays composed under it (where the owner was is kept); what
-    // is under it is hidden from the screen reader while it is open.
+    // is under it is hidden from the screen reader while it is open. Half folded it covers one half only.
     val composing = data.compose.open
+    val screen = LocalScreen.current
+    val over = screen.panes == Panes.Laptop && typing
     Box(modifier = Modifier.fillMaxSize()) {
-        Box(modifier = if (composing) Modifier.clearAndSetSemantics {} else Modifier) {
+        val covered = composing && (screen.hinge == null || over)
+        Box(modifier = if (covered) Modifier.clearAndSetSemantics {} else Modifier) {
             AppFrame(texts, data, actions, calendar, initialNav, initialDrawer, requestTab, onTabRequested)
         }
-        if (composing) ComposerRoute(texts, data.compose, actions.writing.composer)
+        if (composing) {
+            ComposerRoute(texts, data.compose, actions.writing.composer, Modifier.at(composerPlace(screen, typing)))
+        }
     }
 }
 
@@ -244,36 +252,36 @@ private fun AppFrame(
         if (adding is AddAccountState.Done) leaveAdd()
     }
 
+    val showingMail = !nav.settings && !nav.adding && nav.tab == Tab.Mail
+    // The folders, in the drawer or in a pane of their own: the same tree, and what choosing in it does.
+    val tree: @Composable ColumnScope.(ScrollState) -> Unit = { scroll ->
+        val leave = { next: NavState ->
+            nav = next
+            scope.launch { drawer.close() }
+        }
+        FolderTree(
+            texts = texts,
+            accounts = data.accounts,
+            selectedFolder = data.folderId.takeIf { showingMail },
+            onFolder = { account, folder ->
+                actions.onFolder(account, folder)
+                leave(nav.select(Tab.Mail))
+            },
+            onAddAccount = { leave(nav.openAddAccount()) },
+            onSettings = { leave(nav.openSettings()) },
+            scroll = scroll,
+            selectedUnified = data.unified.takeIf { showingMail },
+            onUnified = { kind ->
+                actions.onUnified(kind)
+                leave(nav.select(Tab.Mail))
+            },
+        )
+    }
+    val paneScroll = rememberScrollState()
     ModalNavigationDrawer(
         drawerState = drawer,
         gesturesEnabled = drawer.isOpen || !(nav.settings || nav.adding),
-        drawerContent = {
-            val showingMail = !nav.settings && !nav.adding && nav.tab == Tab.Mail
-            AppDrawer(
-                texts = texts,
-                accounts = data.accounts,
-                selectedFolder = data.folderId.takeIf { showingMail },
-                selectedUnified = data.unified.takeIf { showingMail },
-                onUnified = { kind ->
-                    actions.onUnified(kind)
-                    nav = nav.select(Tab.Mail)
-                    scope.launch { drawer.close() }
-                },
-                onFolder = { account, folder ->
-                    actions.onFolder(account, folder)
-                    nav = nav.select(Tab.Mail)
-                    scope.launch { drawer.close() }
-                },
-                onAddAccount = {
-                    nav = nav.openAddAccount()
-                    scope.launch { drawer.close() }
-                },
-                onSettings = {
-                    nav = nav.openSettings()
-                    scope.launch { drawer.close() }
-                },
-            )
-        },
+        drawerContent = { AppDrawer { tree(rememberScrollState()) } },
     ) {
         WithAppNotices(texts, data.accountsUi, actions.accounts, onRestart = { nav = nav.openAddAccount() }) {
             ShellScreen(
@@ -286,6 +294,7 @@ private fun AppFrame(
                 onLeaveAdd = leaveAdd,
                 onMenu = { scope.launch { drawer.open() } },
                 snackbar = snackbar,
+                folders = { insets -> FolderPane(insets) { tree(paneScroll) } },
             )
         }
     }
@@ -306,20 +315,34 @@ private fun ShellScreen(
     onLeaveAdd: () -> Unit,
     onMenu: () -> Unit,
     snackbar: SnackbarHostState,
+    /** The folders in a pane of their own (true: one that reaches the window's edges). */
+    folders: @Composable (Boolean) -> Unit,
 ) {
+    val composing = data.compose.open
     if (nav.adding) {
-        AddAccountScreen(texts, data.accountsUi.add, actions.accounts, onBack = onLeaveAdd)
+        BesideHinge({ folders(true) }, composing) {
+            AddAccountScreen(texts, data.accountsUi.add, actions.accounts, onBack = onLeaveAdd)
+        }
     } else if (nav.settings) {
-        SettingsScreen(
-            texts = texts,
-            page = nav.page,
-            data = data,
-            actions = actions,
-            onOpen = { onNav(nav.openPage(it)) },
-            onBack = { nav.back()?.let(onNav) },
-            onAddAccount = { onNav(nav.openAddAccount()) },
-        )
+        BesideHinge({ folders(true) }, composing) {
+            SettingsScreen(
+                texts = texts,
+                page = nav.page,
+                data = data,
+                actions = actions,
+                onOpen = { onNav(nav.openPage(it)) },
+                onBack = { nav.back()?.let(onNav) },
+                onAddAccount = { onNav(nav.openAddAccount()) },
+            )
+        }
     } else {
+        val several = LocalScreen.current.several
+        // (Beside a message the list keeps its buttons.)
+        val listed = nav.tab == Tab.Mail && (nav.message == null || several)
+        val buttons = ListButtons(
+            onNew = actions.writing.onNewMessage.takeIf { listed },
+            onDrafts = if (listed) draftsOpener(data, actions, onNav, nav) else null,
+        )
         MainFrame(
             texts = texts,
             tab = nav.tab,
@@ -328,20 +351,54 @@ private fun ShellScreen(
             onMenu = onMenu,
             onBack = if (nav.message != null) ({ nav.back()?.let(onNav) }) else null,
             snackbar = snackbar,
-            onNewMessage = if (nav.tab == Tab.Mail && nav.message == null) actions.writing.onNewMessage else null,
+            // (With several panes they are in the list's.)
+            buttons = buttons.takeIf { !several },
+            composing = composing,
             mailBar = if (nav.tab == Tab.Mail) data.mail.query?.let { MailBar(it, actions.mail) } else null,
-            onDrafts = if (nav.tab == Tab.Mail && nav.message == null) {
-                draftsOpener(data, actions, onNav, nav)
+        ) { origin ->
+            val around = TabFrame(origin, buttons, composing) { folders(false) }
+            if (nav.tab == Tab.Mail && !(data.accounts.isEmpty() && data.outline == OutlineStatus.Ready)) {
+                val opening = mailOpening(data, actions, nav, onNav)
+                MailTab(texts, data, actions.copy(mail = opening), around, nav.messageId) {
+                    nav.back()?.let(onNav)
+                }
             } else {
-                null
-            },
-        ) { modifier, expanded ->
-            TabBody(texts, data, actions, calendar, nav, onNav, modifier, expanded)
+                BesideHinge(around.folders, composing, origin = origin) {
+                    TabBody(texts, data, actions, calendar, nav, onNav, Modifier)
+                }
+            }
         }
     }
 }
 
-/** What the tab on show draws. */
+/** What stands around the panes of the tab on show. */
+private class TabFrame(
+    /** Where the tab's room begins in the window. */
+    val origin: DpOffset,
+    val buttons: ListButtons,
+    val composing: Boolean,
+    val folders: @Composable () -> Unit,
+)
+
+/** The list's floating buttons; one that is null is not there. */
+private class ListButtons(val onNew: (() -> Unit)?, val onDrafts: (() -> Unit)?)
+
+/** The list's actions with a tap that opens the message, and the reply that a row's menu starts. */
+private fun mailOpening(
+    data: ShellData,
+    actions: ShellActions,
+    nav: NavState,
+    onNav: (NavState) -> Unit,
+): MailListActions {
+    val reply = { row: InboxRow ->
+        actions.reading.onCompose(
+            if (isDraftRow(data.accounts, row)) ComposeStart.Draft(row.id) else ComposeStart.Reply(row.id),
+        )
+    }
+    return actions.mail.withOpen { row -> onNav(nav.openMessage(row.id)) }.withReply(reply)
+}
+
+/** What a tab without panes draws. */
 @Composable
 @Suppress("LongParameterList")
 private fun TabBody(
@@ -352,23 +409,10 @@ private fun TabBody(
     nav: NavState,
     onNav: (NavState) -> Unit,
     modifier: Modifier,
-    expanded: Boolean,
 ) {
     when (nav.tab) {
         // (No account is said only after a read that worked and found none.)
-        Tab.Mail -> if (data.accounts.isEmpty() && data.outline == OutlineStatus.Ready) {
-            NoAccount(texts, onAdd = { onNav(nav.openAddAccount()) }, modifier = modifier)
-        } else {
-            val reply = { row: InboxRow ->
-                actions.reading.onCompose(
-                    if (isDraftRow(data.accounts, row)) ComposeStart.Draft(row.id) else ComposeStart.Reply(row.id),
-                )
-            }
-            val opening = actions.mail.withOpen { row -> onNav(nav.openMessage(row.id)) }.withReply(reply)
-            MailTab(texts, data, actions.copy(mail = opening), modifier, expanded, nav.messageId) {
-                nav.back()?.let(onNav)
-            }
-        }
+        Tab.Mail -> NoAccount(texts, onAdd = { onNav(nav.openAddAccount()) }, modifier = modifier)
         Tab.Calendar -> calendar?.let { CalendarScreen(texts, it.state, it.actions, modifier) }
             ?: Centered(texts.t("Pending development"), modifier)
         Tab.Today -> TodayTab(texts, data, actions.organiser.tasks, modifier) { onNav(nav.select(it)) }
@@ -456,28 +500,22 @@ private fun MainFrame(
     onMenu: () -> Unit,
     onBack: (() -> Unit)?,
     snackbar: SnackbarHostState,
-    onNewMessage: (() -> Unit)?,
+    buttons: ListButtons?,
+    composing: Boolean,
     mailBar: MailBar?,
-    onDrafts: (() -> Unit)?,
-    content: @Composable (Modifier, Boolean) -> Unit,
+    /** Draws the tab, given where its room begins in the window. */
+    content: @Composable (DpOffset) -> Unit,
 ) {
     var searchOpen by rememberSaveable { mutableStateOf(false) }
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-        val expanded = maxWidth >= ExpandedWidth
+        val screen = LocalScreen.current
+        val expanded = screen.several
+        val above = screen.height - maxHeight
         // A message open on a phone has the screen to itself: its own bar, no tabs.
         val reading = readsFullScreen(onBack != null, expanded, tab)
         Row(modifier = Modifier.fillMaxSize()) {
-            if (expanded) {
-                NavigationRail {
-                    Tab.entries.forEach { entry ->
-                        NavigationRailItem(
-                            selected = entry == tab,
-                            onClick = { onTab(entry) },
-                            icon = { Icon(entry.icon(), contentDescription = null) },
-                            label = { TabLabel(entry.label(texts)) },
-                        )
-                    }
-                }
+            if (screen.rail) {
+                TabRail(texts, tab, onTab)
             }
             Scaffold(
                 modifier = Modifier.weight(1f),
@@ -487,6 +525,7 @@ private fun MainFrame(
                     val bar = mailBar?.takeIf { onBack == null || expanded }
                     val searching = bar != null && (searchOpen || bar.query.search.isNotBlank())
                     TopAppBar(
+                        modifier = Modifier.beforeHinge(),
                         title = {
                             if (bar != null && searching) {
                                 MailSearchField(texts, bar.query, bar.actions)
@@ -499,41 +538,72 @@ private fun MainFrame(
                                 MailBarActions(texts, bar.query, bar.actions, searching, { searchOpen = it })
                             }
                         },
-                        navigationIcon = {
-                            if (onBack != null) {
-                                IconButton(onClick = onBack) {
-                                    Icon(AppIcons.Back, contentDescription = texts.t("Back"))
-                                }
-                            } else {
-                                IconButton(onClick = onMenu) {
-                                    Icon(AppIcons.Menu, contentDescription = texts.t("Menu"))
-                                }
-                            }
-                        },
+                        navigationIcon = { BarNavigation(texts, tab, onMenu, onBack) },
                     )
                   }
                 },
-                snackbarHost = { SnackbarHost(snackbar) },
-                floatingActionButton = {
-                    if (onNewMessage != null) {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = FabGap) {
-                            if (onDrafts != null) {
-                                SmallFloatingActionButton(onClick = onDrafts) {
-                                    Icon(ListIcons.Drafts, contentDescription = texts.t("Drafts"))
-                                }
-                            }
-                            FloatingActionButton(onClick = onNewMessage) {
-                                Icon(AppIcons.Plus, contentDescription = texts.t("New message"))
-                            }
-                        }
+                snackbarHost = { SnackbarHost(snackbar, modifier = Modifier.beforeHinge()) },
+                floatingActionButton = { if (buttons != null) NewMessageButtons(texts, buttons) },
+                bottomBar = {
+                    // (The message being written has the lower half, half folded with the hinge across.)
+                    val under = composing && screen.panes == Panes.Laptop
+                    if (showBottomBar(screen.rail, reading || under)) {
+                        Box(modifier = Modifier.beforeHinge()) { TabBar(texts, tab, onTab) }
                     }
                 },
-                bottomBar = {
-                    if (showBottomBar(expanded, reading)) TabBar(texts, tab, onTab)
-                },
             ) { padding ->
-                Box(modifier = Modifier.padding(padding)) { content(Modifier, expanded) }
+                val start = padding.calculateStartPadding(LocalLayoutDirection.current)
+                Box(modifier = Modifier.padding(padding).consumeWindowInsets(padding)) {
+                    content(DpOffset(start, above + padding.calculateTopPadding()))
+                }
             }
+        }
+    }
+}
+
+/** The tabs of a wide window, at its side. */
+@Composable
+private fun TabRail(texts: Texts, tab: Tab, onTab: (Tab) -> Unit) {
+    NavigationRail {
+        Tab.entries.forEach { entry ->
+            NavigationRailItem(
+                selected = entry == tab,
+                onClick = { onTab(entry) },
+                icon = { Icon(entry.icon(), contentDescription = null) },
+                label = { TabLabel(entry.label(texts)) },
+            )
+        }
+    }
+}
+
+/** The bar's first button: back to the list on a phone, or else the menu. */
+@Composable
+private fun BarNavigation(texts: Texts, tab: Tab, onMenu: () -> Unit, onBack: (() -> Unit)?) {
+    val screen = LocalScreen.current
+    if (onBack != null && !screen.several) {
+        IconButton(onClick = onBack) {
+            Icon(AppIcons.Back, contentDescription = texts.t("Back"))
+        }
+    } else if (screen.panes != Panes.Three || tab != Tab.Mail) {
+        // (With the folders in a pane beside the list there is nothing more to open.)
+        IconButton(onClick = onMenu) {
+            Icon(AppIcons.Menu, contentDescription = texts.t("Menu"))
+        }
+    }
+}
+
+/** New message, and Drafts beside it. */
+@Composable
+private fun NewMessageButtons(texts: Texts, buttons: ListButtons, modifier: Modifier = Modifier) {
+    val onNew = buttons.onNew ?: return
+    Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = FabGap) {
+        buttons.onDrafts?.let {
+            SmallFloatingActionButton(onClick = it) {
+                Icon(ListIcons.Drafts, contentDescription = texts.t("Drafts"))
+            }
+        }
+        FloatingActionButton(onClick = onNew) {
+            Icon(AppIcons.Plus, contentDescription = texts.t("New message"))
         }
     }
 }
@@ -581,54 +651,66 @@ private fun TabBar(texts: Texts, tab: Tab, onTab: (Tab) -> Unit) {
     }
 }
 
-/** How wide the list is beside the reading pane, on a tablet. */
-private val ListWidth = 400.dp
+private val FabEdge = 16.dp
 
 /**
- * The Mail tab. A phone shows the list, or the message that was opened on a screen of its own; an
- * expanded window shows the list beside the reading pane.
+ * The Mail tab: the folders, the list and the message, each in its place ([mailPlaces]). A phone shows the
+ * list, or the message that was opened; the list stays as it was behind the message.
  */
 @Composable
 private fun MailTab(
     texts: Texts,
     data: ShellData,
     actions: ShellActions,
-    modifier: Modifier,
-    expanded: Boolean,
+    around: TabFrame,
     messageId: ULong?,
     onLeave: () -> Unit,
 ) {
-    val context = MailListContext(texts, data.nowMillis, data.swipe, data.accounts, data.categories, data.avatars)
+    val screen = LocalScreen.current
+    val open = messageId != null
+    // The message has the list's place: on a phone, or half folded with an answer being written beside it.
+    val alone = open && (!screen.several || (screen.hinge != null && around.composing))
+    val context = MailListContext(
+        texts, data.nowMillis, data.swipe, data.accounts, data.categories, data.avatars,
+        openId = messageId.takeIf { !alone },
+    )
     val prefs = data.readingPrefs
     // (The place in the list is kept while a message is open; leaving to the list forgets it.)
     val order = remember(messageId == null) { SwipeOrder() }
-    val around = messageId?.let { order.around(data.mail.snapshot, it) }
+    val near = messageId?.let { order.around(data.mail.snapshot, it) }
     // The rows either side are read when they are not yet (a list on a phone isn't drawn to ask for them).
-    LaunchedEffect(around?.at) {
-        around?.takeIf { it.at >= 0 }?.let { actions.mail.onRange((it.at - 1).coerceAtLeast(0), it.at + 1) }
+    LaunchedEffect(near?.at) {
+        near?.takeIf { it.at >= 0 }?.let { actions.mail.onRange((it.at - 1).coerceAtLeast(0), it.at + 1) }
     }
-    val swipe = around?.takeIf { it.at >= 0 }?.let { n ->
+    val swipe = near?.takeIf { it.at >= 0 }?.let { n ->
         MessageSwipe(n.previous, n.next, actions.mail.onOpen)
     }
-    val tools = ReadingTools(context, actions.mail.onTriage, onLeave, prefs, actions.onReadingPrefs, !expanded, swipe)
-    if (expanded) {
-        Row(modifier = modifier.fillMaxSize()) {
-            MailListScreen(context, data.mail, actions.mail, Modifier.width(ListWidth))
-            VerticalDivider()
-            if (messageId != null) {
-                ReadingPane(
-                    texts, messageId, data.reading, actions.reading, Modifier.weight(1f),
-                    data.attachments, isDraft(data), tools,
-                )
-            } else {
-                Centered(texts.t("Select a message to read it."), Modifier.weight(1f))
-            }
-        }
-    } else if (messageId != null) {
-        ReadingPane(texts, messageId, data.reading, actions.reading, modifier, data.attachments, isDraft(data), tools)
-    } else {
-        MailListScreen(context, data.mail, actions.mail, modifier)
-    }
+    val tools = ReadingTools(context, actions.mail.onTriage, onLeave, prefs, actions.onReadingPrefs, alone, swipe)
+    val shown = MailShown(open, prefs.hideEmptyPane, around.composing)
+    PaneLayout(
+        places = { room -> mailPlaces(screen, room, around.origin, shown).all },
+        contents = listOf(
+            { if (screen.panes == Panes.Three) around.folders() },
+            {
+                Box(modifier = Modifier.fillMaxSize()) {
+                    MailListScreen(context, data.mail, actions.mail, onShow = !alone)
+                    if (screen.several) {
+                        NewMessageButtons(texts, around.buttons, Modifier.align(Alignment.BottomEnd).padding(FabEdge))
+                    }
+                }
+            },
+            {
+                if (messageId != null) {
+                    ReadingPane(
+                        texts, messageId, data.reading, actions.reading,
+                        attachments = data.attachments, draft = isDraft(data), tools = tools,
+                    )
+                } else if (screen.several) {
+                    Centered(texts.t("Select a message to read it."))
+                }
+            },
+        ),
+    )
 }
 
 /** Whether the message in the reading pane is in a Drafts folder: it is continued, not answered. */

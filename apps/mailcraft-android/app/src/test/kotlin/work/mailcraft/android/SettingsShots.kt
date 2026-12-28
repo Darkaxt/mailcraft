@@ -43,7 +43,7 @@ internal object SettingsShots {
 
     @Composable
     private fun Themed(theme: ThemeChoice = ThemeChoice.System, content: @Composable () -> Unit) {
-        MailCraftTheme(theme.dark(isSystemInDarkTheme())) { Surface(modifier = Modifier.fillMaxSize()) { content() } }
+        MailCraftTheme(theme.dark(isSystemInDarkTheme())) { Surface(modifier = Modifier.fillMaxSize()) { WithScreen(fold = null, content) } }
     }
 
     @Composable

@@ -265,7 +265,7 @@ internal fun WithAppNotices(
     val notices = ui.savingOff || ui.saveFailed || ui.interrupted != null
     Column(modifier = Modifier.fillMaxSize()) {
         if (notices) {
-            Column(modifier = Modifier.statusBarsPadding().padding(horizontal = Gutter, vertical = Gap)) {
+            Column(modifier = Modifier.beforeHinge().statusBarsPadding().padding(horizontal = Gutter, vertical = Gap)) {
                 if (ui.savingOff) {
                     NoticeCard(texts.t("MailCraft couldn't set aside the saved mailbox it couldn't read, so changes aren't saved this time. Free up space and restart the app."))
                 }

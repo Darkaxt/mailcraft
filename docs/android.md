@@ -55,7 +55,11 @@ One instrumented test (`app/src/androidTest/.../EndToEndTest.kt`) runs the whole
 emulator against the Graph stand-in: it adds an account and signs in, asks for Send/Receive until it
 brings the Inbox, opens a message and finds its body, writes an answer and sends it, checks that the
 stand-in has it in Sent Items, and makes a meeting two minutes away whose reminder the system then
-raises as a notification. It takes a few minutes once the app is built. CI runs it every week, by
+raises as a notification. In between it folds and unfolds the window (`Folds.kt`: the sizes of a
+foldable's cover and inner screens, by `wm size`) while a message is open, a reply is half written, a
+file is being attached, the reply is on its way, the list is scrolled and a search runs. Everything
+has to be where it was, in the same window, with the reply sent once and no message asked for again.
+It takes a few minutes once the app is built. CI runs it every week, by
 hand (Actions › Android end to end) and from the release workflow, never on a pull request
 (`.github/workflows/android-e2e.yml`).
 
@@ -96,9 +100,20 @@ Until the phone brings calendars down from the server (the shared host's calenda
 meeting of the reminder step is made on the phone through `calendar.new`, as the calendar's editor
 makes one, and not taken from the stand-in.
 
+## Panes and folding
+
+What stands side by side depends on the window's size and on the fold Android reports, never on the
+device's name (`Screen.kt`): folders, list and message; list and message with the folders in a
+drawer; or one at a time. Larger text asks for wider panes. Half folded, each half holds one of them,
+and nothing lies across the hinge (`PaneLayout.kt`). Dialogs, menus, sheets and pickers are opened
+through `HingeWindows.kt` and `DatePickers.kt`, which keep them on one side: use those for new ones.
+The window is not rebuilt when it folds, turns or changes size (`configChanges` in the manifest).
+`PanesTest.kt` checks the rules and `FoldScreenshotTest.kt` draws each case.
+
 ## Revision history
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-28 | minor | The fork: panes by window size and fold, and the folds in the end-to-end test |
 | 2026-11-26 | minor | #1981: the Send/Receive timings in the device log (`adb logcat -s MailCraftSync`), and what a pull to refresh brings and waits for |
 | 2026-11-17 | minor | MB3.15: how the app is built and checked, and the end-to-end run on an emulator against the Graph stand-in |

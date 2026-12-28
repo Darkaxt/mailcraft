@@ -16,7 +16,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
@@ -265,7 +264,7 @@ private fun Page(page: androidx.compose.ui.graphics.Color?, content: @Composable
 
 @Composable
 private fun LinkDetails(texts: Texts, link: LinkInfo, onOpen: () -> Unit, onDismiss: () -> Unit) {
-    AlertDialog(
+    AppAlert(
         onDismissRequest = onDismiss,
         title = { Text(texts.t("This link goes to")) },
         text = { Text(link.shown, style = MaterialTheme.typography.bodyLarge) },

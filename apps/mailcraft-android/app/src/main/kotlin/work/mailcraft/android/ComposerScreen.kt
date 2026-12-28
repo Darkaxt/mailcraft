@@ -28,8 +28,6 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
@@ -207,7 +205,7 @@ private fun ComposerBar(texts: Texts, ui: ComposeUi, actions: ComposerActions, p
             }
             Box {
                 IconButton(onClick = { menu = true }) { Icon(AppIcons.More, contentDescription = texts.t("More")) }
-                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                AppMenu(expanded = menu, onDismissRequest = { menu = false }) {
                     DropdownMenuItem(
                         text = { Text(texts.t("Discard")) },
                         onClick = {
@@ -290,7 +288,7 @@ private fun FromRow(texts: Texts, choices: List<FromChoice>, current: ULong, onF
             Text(texts.t("From"), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.widthIn(min = 48.dp))
             Text(chosen?.let { fromLabel(texts, it) }.orEmpty(), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
         }
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+        AppMenu(expanded = open, onDismissRequest = { open = false }) {
             fromOrder(choices, current).forEach { choice ->
                 DropdownMenuItem(
                     text = { Text(fromLabel(texts, choice)) },
@@ -461,7 +459,7 @@ private fun LookButton(description: String, on: Boolean, onClick: () -> Unit, co
 @Composable
 private fun LinkDialog(texts: Texts, onDismiss: () -> Unit, onApply: (String?) -> Unit) {
     var url by remember { mutableStateOf("https://") }
-    AlertDialog(
+    AppAlert(
         onDismissRequest = onDismiss,
         title = { Text(texts.t("Link")) },
         text = {

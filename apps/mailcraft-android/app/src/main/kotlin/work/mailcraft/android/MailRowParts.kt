@@ -11,6 +11,13 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 
 private val Gutter = 16.dp
@@ -62,4 +69,18 @@ private val BarHeight = 16.dp
 internal fun ImportanceMark(row: InboxRow) {
     if (row.important) MarkIcon(ListIcons.Important, MaterialTheme.colorScheme.error)
     if (row.lowImportance) MarkIcon(ListIcons.LowImportance)
+}
+
+private val OpenMark = 4.dp
+
+/** The bar at the start of the row whose message is open beside the list. */
+internal fun Modifier.openMark(open: Boolean, color: Color): Modifier = if (!open) {
+    this
+} else {
+    semantics { selected = true }.drawWithContent {
+        drawContent()
+        val wide = OpenMark.toPx()
+        val x = if (layoutDirection == LayoutDirection.Rtl) size.width - wide else 0f
+        drawRect(color, Offset(x, 0f), Size(wide, size.height))
+    }
 }

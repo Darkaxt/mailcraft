@@ -9,6 +9,7 @@ import android.app.Notification
 import android.app.NotificationManager
 import android.content.Intent
 import android.net.Uri
+import android.util.Log
 import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasContentDescription
@@ -30,7 +31,6 @@ import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
@@ -57,6 +57,7 @@ class EndToEndTest {
 
     private val instrumentation: Instrumentation = InstrumentationRegistry.getInstrumentation()
     private val context get() = instrumentation.targetContext
+    private val folds by lazy { Folds(compose, instrumentation, SUBJECT, BODY) }
 
     @Test
     fun signInSyncReadReplyAndReminder() {
@@ -68,13 +69,22 @@ class EndToEndTest {
         instrumentation.addMonitor(page)
         try {
             // (Not closed: the runner finishes the app's windows when the test ends.)
-            ActivityScenario.launch(MainActivity::class.java)
-            signIn(page)
-            read()
-            reply()
-            reminder()
+            val window = ActivityScenario.launch(MainActivity::class.java)
+            // (Logged here: what the Compose rule does last can fail too, and then hides this one.)
+            runCatching {
+                signIn(page)
+                read()
+                folds.reads(window)
+                reply()
+                folds.keepsTheList()
+                reminder()
+            }.onFailure {
+                Log.e("EndToEndTest", "the run failed", it)
+                compose.onAllNodes(isRoot()).printToString().lines().forEach { line -> Log.e("EndToEndTest", line) }
+            }.getOrThrow()
         } finally {
             instrumentation.removeMonitor(page)
+            folds.close()
         }
     }
 
@@ -129,12 +139,18 @@ class EndToEndTest {
         waitFor(hasText(BODY, substring = true))
     }
 
-    /** An answer, written and sent; the stand-in has it in Sent Items. */
+    /**
+     * An answer, written and sent; the stand-in has it in Sent Items, once. The phone is folded and unfolded
+     * while the answer is half written, while a file is on its way into it, and while it is being sent.
+     */
     private fun reply() {
         compose.onAllNodes(hasText("Reply")).onFirst().performClick()
         waitFor(hasContentDescription("Message"))
         compose.onAllNodes(hasContentDescription("Message")).onFirst().performTextInput(REPLY)
+        folds.writes(hasText(REPLY, substring = true))
         compose.onAllNodes(hasText("Send")).onFirst().performClick()
+        folds.to(Folds.UPRIGHT)
+        folds.to(Folds.COVER)
         // (The Outbox goes with the next Send/Receive: one is asked for now and then while the
         // answer isn't there.)
         var asked = 0L
@@ -146,7 +162,9 @@ class EndToEndTest {
                 }
             }
         }
-        assertTrue("the answer is to the sender: $sent", sent.contains(SENDER))
+        // (Another Send/Receive: an answer that a fold had put in the Outbox twice would go with it.)
+        runBlocking { core().syncNow() }
+        assertEquals("the answer is to the sender, once", listOf(SENDER), sentToStandIn() ?: sent)
     }
 
     /** A meeting a minute or two away, with a reminder at its start: the system raises it. */

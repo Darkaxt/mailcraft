@@ -44,7 +44,7 @@ internal object AccountShots {
 
     @Composable
     private fun Themed(content: @Composable () -> Unit) {
-        MailCraftTheme { Surface(modifier = Modifier.fillMaxSize()) { content() } }
+        MailCraftTheme { Surface(modifier = Modifier.fillMaxSize()) { WithScreen(fold = null, content) } }
     }
 
     @Composable

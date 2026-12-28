@@ -16,6 +16,8 @@ jna = "5.17.0"
 platformVerifier = "0.2.0"
 # Background Send/Receive while the app is closed (Apache-2.0; no Play Services).
 work = "2.10.5"
+# Where a folding phone is folded (Apache-2.0). (The fork.)
+window = "1.5.1"
 junit = "4.13.2"
 # The end-to-end run on an emulator (Apache-2.0); test-only, never in the app.
 androidxTestRunner = "1.7.0"
@@ -35,6 +37,7 @@ kotlinx-coroutines-android = { module = "org.jetbrains.kotlinx:kotlinx-coroutine
 jna = { module = "net.java.dev.jna:jna", version.ref = "jna" }
 platform-verifier = { module = "org.rustls:rustls-platform-verifier", version.ref = "platformVerifier" }
 androidx-work-runtime = { module = "androidx.work:work-runtime-ktx", version.ref = "work" }
+androidx-window = { module = "androidx.window:window", version.ref = "window" }
 junit = { module = "junit:junit", version.ref = "junit" }
 compose-ui-test-junit4 = { module = "androidx.compose.ui:ui-test-junit4" }
 androidx-test-runner = { module = "androidx.test:runner", version.ref = "androidxTestRunner" }

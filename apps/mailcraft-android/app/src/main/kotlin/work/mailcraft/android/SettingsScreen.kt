@@ -230,6 +230,9 @@ private fun ReadingPage(texts: Texts, prefs: ReadingPrefs, onPrefs: (ReadingEdit
         ),
         prefs.lightMessages,
     ) { onPrefs { p -> p.copy(lightMessages = it) } }
+    SwitchRow(texts.t("Hide When Nothing Is Selected"), texts.t("Reading Pane"), prefs.hideEmptyPane) {
+        onPrefs { p -> p.copy(hideEmptyPane = it) }
+    }
     Text(
         texts.t("Attachments"),
         style = MaterialTheme.typography.labelLarge,

@@ -23,7 +23,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
 
 private val Gutter = 16.dp
 private val Gap = 12.dp
@@ -67,7 +66,7 @@ internal fun PermissionQuestionCard(texts: Texts, state: QuestionState, account:
 /** The question, in a window over the screen. */
 @Composable
 internal fun PermissionQuestionDialog(texts: Texts, state: QuestionState, account: String, actions: AccountActions) {
-    Dialog(onDismissRequest = { if (state !is QuestionState.Waiting) actions.onNotNow() }) {
+    AppDialog(onDismissRequest = { if (state !is QuestionState.Waiting) actions.onNotNow() }) {
         // (Scrolls: with large text or a short window the buttons stay reachable.)
         Box(modifier = Modifier.verticalScroll(rememberScrollState())) { PermissionQuestionCard(texts, state, account, actions) }
     }
@@ -101,7 +100,7 @@ internal fun RemoveAccountCard(texts: Texts, account: AccountItem, actions: Acco
 
 @Composable
 internal fun RemoveAccountDialog(texts: Texts, account: AccountItem, actions: AccountActions, failed: Boolean = false) {
-    Dialog(onDismissRequest = actions.onRemoveCancel) {
+    AppDialog(onDismissRequest = actions.onRemoveCancel) {
         Box(modifier = Modifier.verticalScroll(rememberScrollState())) { RemoveAccountCard(texts, account, actions, failed) }
     }
 }

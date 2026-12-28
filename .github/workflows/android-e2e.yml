@@ -112,6 +112,24 @@ jobs:
         run: |
           export JAVA_HOME="$JAVA_HOME_21_X64"
           ./gradlew --no-daemon -Pmailcraft.e2e=true connectedDebugAndroidTest
+      # (The fork: the run folds the phone while a message is open and while an answer is written and
+      # sent; Folds.kt marks the log. The answer goes out once, and nothing of a message that was
+      # read before the folds is asked for again by them.)
+      - name: What folding asked of the stand-in
+        run: |
+          log="$RUNNER_TEMP/standin.log"
+          sent=$(grep -cE '^POST .*/(send|sendMail) -> 20' "$log" || true)
+          echo "Messages sent: $sent"
+          [ "$sent" = 1 ]
+          awk '
+            /fold-mark-start/ { folding = 1; marks++; next }
+            /fold-mark-end/ { folding = 0; marks++; next }
+            /^GET .*\/messages\/[^\/ ]+/ && !/delta/ {
+              if (folding && ($2 in read)) { print "asked for again by a fold: " $2; again++ }
+              read[$2] = 1; count++
+            }
+            END { print count + 0 " reads of messages, " again + 0 " again"; exit (marks != 2 || again > 0) }
+          ' "$log"
       - name: What the emulator said
         if: failure()
         run: |

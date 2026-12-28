@@ -17,8 +17,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -41,7 +39,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import uniffi.mailcraft_mobile.OpenVerdict
 
@@ -145,7 +142,7 @@ private fun AttachmentRow(texts: Texts, id: ULong, item: AttachmentItem, actions
             IconButton(onClick = { menu = true }) {
                 Icon(AppIcons.More, contentDescription = texts.t("More actions for {name}").replace("{name}", item.name))
             }
-            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+            AppMenu(expanded = menu, onDismissRequest = { menu = false }) {
                 offered.forEach { action ->
                     DropdownMenuItem(
                         text = { Text(actionLabel(texts, action)) },
@@ -164,7 +161,7 @@ private fun AttachmentRow(texts: Texts, id: ULong, item: AttachmentItem, actions
 @Composable
 internal fun AttachmentLayers(texts: Texts, ui: AttachmentUi, actions: AttachmentActions, say: (String) -> Unit) {
     ui.question?.let { q ->
-        AlertDialog(
+        AppAlert(
             onDismissRequest = actions.onDismiss,
             title = { Text(texts.t("Open this attachment?")) },
             text = { Text(question(texts, q.item)) },
@@ -221,7 +218,7 @@ private fun SaveLauncher(request: SaveRequest, actions: AttachmentActions) {
 /** A picture of a message, drawn inside the app: PNG, JPEG, GIF or WebP by their own bytes, and nothing else. */
 @Composable
 private fun PicturePreview(texts: Texts, preview: Preview, actions: AttachmentActions) {
-    Dialog(onDismissRequest = actions.onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+    AppDialog(onDismissRequest = actions.onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         PreviewContent(texts, preview, actions)
     }
 }

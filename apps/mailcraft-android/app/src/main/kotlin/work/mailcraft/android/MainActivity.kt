@@ -121,7 +121,7 @@ class MainActivity : AppCompatActivity() {
             }
             MailCraftTheme(dark) {
                 DeviceDateSettings {
-                    Surface(modifier = Modifier.fillMaxSize()) {
+                    AppSurface {
                         var chosen by remember { mutableStateOf(LanguageChoice.current()) }
                         val handedOver by window.handoff.file.collectAsState()
                         val asked = Asked({ incoming.value }, { incoming.value = null })
@@ -141,6 +141,12 @@ class MainActivity : AppCompatActivity() {
             }
         }
     }
+}
+
+/** The window's ground, and its size and fold for what is on it. */
+@Composable
+internal fun AppSurface(content: @Composable () -> Unit) {
+    Surface(modifier = Modifier.fillMaxSize()) { WithScreen(rememberFold(), content) }
 }
 
 /**

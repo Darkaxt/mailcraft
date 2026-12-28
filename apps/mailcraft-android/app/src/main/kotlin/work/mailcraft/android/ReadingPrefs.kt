@@ -18,6 +18,8 @@ internal data class ReadingPrefs(
     val markRead: MarkRead = MarkRead.WhenOpened,
     /** Light, dark, or the phone's setting. */
     val theme: ThemeChoice = ThemeChoice.System,
+    /** Where the message has a pane of its own: the pane goes while nothing is selected. On. */
+    val hideEmptyPane: Boolean = true,
 )
 
 /** The reading prefs the window holds, and how it changes them (kept by the window: the theme is outside the shell). */
@@ -93,6 +95,7 @@ internal fun readingPrefsFrom(
     foldAttachments = get("fold_attachments", true),
     markRead = MarkRead.fromCode(text("mark_read")),
     theme = ThemeChoice.fromCode(text("theme")),
+    hideEmptyPane = get("hide_empty_pane", true),
 )
 
 /** [ReadingPrefs] in the app's private preferences. A store that cannot be read gives the defaults. */
@@ -111,6 +114,7 @@ internal class DeviceReadingPrefs(context: Context) {
                 ?.putBoolean(LIGHT, value.lightMessages)
                 ?.putBoolean(HEADER, value.headerOpen)
                 ?.putBoolean(FOLD, value.foldAttachments)
+                ?.putBoolean(HIDE, value.hideEmptyPane)
                 ?.putString(MARK, value.markRead.code)
                 ?.putString(THEME, value.theme.code)
                 ?.apply()
@@ -130,6 +134,7 @@ internal class DeviceReadingPrefs(context: Context) {
         const val LIGHT = "light_messages"
         const val HEADER = "header_open"
         const val FOLD = "fold_attachments"
+        const val HIDE = "hide_empty_pane"
         const val MARK = "mark_read"
         const val THEME = "theme"
     }

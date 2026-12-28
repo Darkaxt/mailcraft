@@ -115,6 +115,7 @@ dependencies {
     implementation("${libs.jna.get()}@aar")
     implementation(libs.platform.verifier)
     implementation(libs.androidx.work.runtime)
+    implementation(libs.androidx.window)
 
     testImplementation(libs.junit)
 

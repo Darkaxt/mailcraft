@@ -16,10 +16,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.DatePicker
-import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -30,7 +27,6 @@ import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -132,18 +128,6 @@ private fun DueChoices(texts: Texts, due: String?, today: String, onDue: (String
 }
 
 @Composable
-private fun DatePickChoice(texts: Texts, due: String?, onDone: (String?) -> Unit) {
-    val state = rememberDatePickerState(initialSelectedDateMillis = dateToMillis(due))
-    DatePickerDialog(
-        onDismissRequest = { onDone(null) },
-        confirmButton = {
-            TextButton(onClick = { onDone(state.selectedDateMillis?.let(::millisToDate)) }) { Text(texts.t("OK")) }
-        },
-        dismissButton = { TextButton(onClick = { onDone(null) }) { Text(texts.t("Cancel")) } },
-    ) { DatePicker(state = state) }
-}
-
-@Composable
 private fun SwitchRow(label: String, on: Boolean, onChange: (Boolean) -> Unit) {
     Row(
         modifier = Modifier
@@ -195,7 +179,7 @@ private fun EditorButtons(texts: Texts, draft: TaskDraft, actions: EditorActions
         }
     }
     if (confirming) {
-        AlertDialog(
+        AppAlert(
             onDismissRequest = { confirming = false },
             title = { Text(texts.t("Delete this task?")) },
             confirmButton = {

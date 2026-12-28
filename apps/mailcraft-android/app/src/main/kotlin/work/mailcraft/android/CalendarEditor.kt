@@ -4,10 +4,6 @@
 
 package work.mailcraft.android
 
-import android.app.DatePickerDialog
-import android.app.TimePickerDialog
-import android.content.Context
-import android.text.format.DateFormat
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -22,9 +18,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
@@ -45,7 +39,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -180,7 +173,6 @@ internal fun EventEditorPage(
 ) {
     val d = page.draft
     val locale = LocalMessageLocale.current
-    val context = LocalContext.current
     // While a save is on its way nothing of the draft is changed: a successful save closes the editor,
     // and what was typed meanwhile would be lost.
     val on = !state.saving
@@ -203,9 +195,9 @@ internal fun EventEditorPage(
             modifier = Modifier.fillMaxWidth(),
         )
         SwitchRow(texts.t("All day"), d.allDay, on) { actions.onChange(d.copy(allDay = it)) }
-        DateTimeRow(texts.t("Starts"), d.startDate, d.startTime, d.allDay, locale, context, on,
+        DateTimeRow(texts, texts.t("Starts"), d.startDate, d.startTime, d.allDay, locale, on,
             onDate = { actions.onChange(d.withStartDate(it)) }, onTime = { actions.onChange(d.withStartTime(it)) })
-        DateTimeRow(texts.t("Ends"), d.endDate, d.endTime, d.allDay, locale, context, on,
+        DateTimeRow(texts, texts.t("Ends"), d.endDate, d.endTime, d.allDay, locale, on,
             onDate = { actions.onChange(d.copy(endDate = it)) }, onTime = { actions.onChange(d.copy(endTime = it)) })
         CalendarPicker(texts, d, state.calendars, on, actions)
         Choice(
@@ -216,7 +208,7 @@ internal fun EventEditorPage(
         ) {
             actions.onChange(d.copy(reminder = it))
         }
-        RepeatEditor(texts, d, locale, context, on, actions)
+        RepeatEditor(texts, d, locale, on, actions)
         EditorTextFields(texts, d, on, actions)
     }
 }
@@ -282,12 +274,12 @@ private fun SwitchRow(label: String, value: Boolean, enabled: Boolean, onChange:
 
 @Composable
 private fun DateTimeRow(
+    texts: Texts,
     label: String,
     date: LocalDate,
     time: LocalTime,
     allDay: Boolean,
     locale: Locale,
-    context: Context,
     enabled: Boolean,
     onDate: (LocalDate) -> Unit,
     onTime: (LocalTime) -> Unit,
@@ -297,32 +289,41 @@ private fun DateTimeRow(
     Column(modifier = Modifier.padding(top = Small)) {
         Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Row(horizontalArrangement = Arrangement.spacedBy(Small)) {
-            OutlinedButton(
-                onClick = { pickDate(context, date, onDate) },
-                enabled = enabled,
-                modifier = Modifier.weight(1f),
-            ) {
-                Text(date.format(dateFmt), maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-            if (!allDay) {
-                OutlinedButton(onClick = { pickTime(context, time, onTime) }, enabled = enabled) {
-                    Text(time.format(timeFmt), maxLines = 1)
-                }
-            }
+            DateButton(texts, date, date.format(dateFmt), enabled, Modifier.weight(1f), onDate)
+            if (!allDay) TimeButton(texts, time, time.format(timeFmt), enabled, onTime)
         }
     }
 }
 
-/** The system's own date picker. */
-private fun pickDate(context: Context, date: LocalDate, onPicked: (LocalDate) -> Unit) {
-    DatePickerDialog(context, { _, year, month, day -> onPicked(LocalDate.of(year, month + 1, day)) },
-        date.year, date.monthValue - 1, date.dayOfMonth).show()
+/** A button that shows [date] and asks for another. */
+@Composable
+private fun DateButton(
+    texts: Texts,
+    date: LocalDate,
+    shown: String,
+    enabled: Boolean,
+    modifier: Modifier = Modifier,
+    onDate: (LocalDate) -> Unit,
+) {
+    var picking by remember { mutableStateOf(false) }
+    OutlinedButton(onClick = { picking = true }, enabled = enabled, modifier = modifier) {
+        Text(shown, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+    if (picking) DatePickChoice(texts, date.toString()) { picked ->
+        picking = false
+        if (picked != null) onDate(LocalDate.parse(picked))
+    }
 }
 
-/** The system's own time picker, in the clock style the phone is set to. */
-private fun pickTime(context: Context, time: LocalTime, onPicked: (LocalTime) -> Unit) {
-    TimePickerDialog(context, { _, hour, minute -> onPicked(LocalTime.of(hour, minute)) },
-        time.hour, time.minute, DateFormat.is24HourFormat(context)).show()
+/** A button that shows [time] and asks for another. */
+@Composable
+private fun TimeButton(texts: Texts, time: LocalTime, shown: String, enabled: Boolean, onTime: (LocalTime) -> Unit) {
+    var picking by remember { mutableStateOf(false) }
+    OutlinedButton(onClick = { picking = true }, enabled = enabled) { Text(shown, maxLines = 1) }
+    if (picking) TimePickChoice(texts, time) { picked ->
+        picking = false
+        if (picked != null) onTime(picked)
+    }
 }
 
 /** A row that opens a menu of [options] and says which is chosen. */
@@ -341,7 +342,7 @@ private fun <T> Choice(
             OutlinedButton(onClick = { open = true }, enabled = enabled, modifier = Modifier.fillMaxWidth()) {
                 Text(shown, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            DropdownMenu(expanded = open && enabled, onDismissRequest = { open = false }) {
+            AppMenu(expanded = open && enabled, onDismissRequest = { open = false }) {
                 options.forEach { (value, text) ->
                     DropdownMenuItem(text = { Text(text) }, onClick = {
                         open = false
@@ -378,7 +379,6 @@ private fun RepeatEditor(
     texts: Texts,
     d: EventDraft,
     locale: Locale,
-    context: Context,
     enabled: Boolean,
     actions: CalendarActions,
 ) {
@@ -430,7 +430,7 @@ private fun RepeatEditor(
             }
         }
     }
-    if (r.repeat != null) RepeatEnds(texts, d, locale, context, enabled, actions)
+    if (r.repeat != null) RepeatEnds(texts, d, locale, enabled, actions)
 }
 
 @Composable
@@ -438,7 +438,6 @@ private fun RepeatEnds(
     texts: Texts,
     d: EventDraft,
     locale: Locale,
-    context: Context,
     enabled: Boolean,
     actions: CalendarActions,
 ) {
@@ -457,13 +456,9 @@ private fun RepeatEnds(
     }
     Choice(texts.t("Ends"), shown, ends, enabled) { actions.onChange(d.copy(repeat = r.copy(end = it))) }
     (r.end as? RepeatEnd.On)?.let { on ->
-        OutlinedButton(
-            onClick = {
-                pickDate(context, on.day) { actions.onChange(d.copy(repeat = r.copy(end = RepeatEnd.On(it)))) }
-            },
-            enabled = enabled,
-            modifier = Modifier.padding(top = Small),
-        ) { Text(on.day.format(mediumDate)) }
+        DateButton(texts, on.day, on.day.format(mediumDate), enabled, Modifier.padding(top = Small)) {
+            actions.onChange(d.copy(repeat = r.copy(end = RepeatEnd.On(it))))
+        }
     }
 }
 
@@ -489,7 +484,7 @@ internal fun AskDialog(texts: Texts, ask: Ask, actions: CalendarActions) {
         }
         is Ask.Delete -> deleteChoices(texts, ask, actions)
     }
-    AlertDialog(
+    AppAlert(
         onDismissRequest = actions.onCancelAsk,
         title = { Text(title) },
         text = {

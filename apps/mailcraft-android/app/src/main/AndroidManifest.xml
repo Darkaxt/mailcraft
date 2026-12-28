@@ -74,8 +74,11 @@
             android:name=".NoticeActionReceiver"
             android:exported="false" />
 
+        <!-- (The fork: folding, turning, splitting the screen and changing its zoom or theme lay the window
+             out anew; Android does not build it again, which would end a message being written.) -->
         <activity
             android:name=".MainActivity"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|density|keyboard|keyboardHidden|navigation|uiMode"
             android:exported="true"
             android:launchMode="singleTop">
             <intent-filter>

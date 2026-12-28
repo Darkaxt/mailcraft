@@ -87,6 +87,8 @@ internal class MailListContext(
     val categories: List<CategoryItem>,
     /** Senders' pictures by row id, for the rows whose own message may show one (null: sender images are off). */
     val avatars: Map<ULong, ByteArray>? = null,
+    /** The message that is open beside the list: its row is marked. */
+    val openId: ULong? = null,
 )
 
 /**
@@ -100,11 +102,13 @@ internal fun MailListScreen(
     ui: MailListUi,
     actions: MailListActions,
     modifier: Modifier = Modifier,
+    /** The list is on screen; kept but covered by a message, it says nothing yet. */
+    onShow: Boolean = true,
 ) {
     val texts = context.texts
     val query = ui.query
     val snackbar = remember { SnackbarHostState() }
-    NoticeEffect(texts, ui.notice, snackbar, actions)
+    if (onShow) NoticeEffect(texts, ui.notice, snackbar, actions)
     Box(modifier = modifier.fillMaxSize()) {
         Column(modifier = Modifier.fillMaxSize()) {
             if (query != null) {
@@ -204,12 +208,15 @@ private fun LazyItemScope.ListedRow(
     account: RowAccount?,
     onMenu: () -> Unit,
 ) {
+    val mark = MaterialTheme.colorScheme.primary
+    val open = context.openId == row.id
     Column(modifier = Modifier.animateItem()) {
         row.group?.let { GroupHeader(context.texts, it, row.groupIsCategory) }
         SwipeableRow(
             texts = context.texts,
             row = row,
             swipe = context.swipe,
+            modifier = Modifier.openMark(open, mark),
             actions = RowActions(
                 onTriage = { actions.onTriage(it, row) },
                 onMenu = onMenu,

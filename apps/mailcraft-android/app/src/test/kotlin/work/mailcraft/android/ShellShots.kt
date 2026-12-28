@@ -4,10 +4,15 @@
 
 package work.mailcraft.android
 
+import androidx.activity.compose.LocalActivityResultRegistryOwner
+import androidx.activity.result.ActivityResultRegistry
+import androidx.activity.result.ActivityResultRegistryOwner
+import androidx.activity.result.contract.ActivityResultContract
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.core.app.ActivityOptionsCompat
 import java.time.ZoneOffset
 import java.util.Locale
 
@@ -105,6 +110,7 @@ internal object ShellShots {
             LocalMessageZone provides ZoneOffset.UTC,
             LocalMessageLocale provides Locale.US,
             LocalDecodeInPlace provides true,
+            LocalActivityResultRegistryOwner provides NoPickers,
         ) {
             MailCraftTheme {
                 Surface { content() }
@@ -113,8 +119,16 @@ internal object ShellShots {
     }
 
     @Composable
-    fun Shell(nav: NavState = NavState(), drawer: DrawerValue = DrawerValue.Closed, with: ShellData = data) = Fixed {
-        AppShell(EnglishTexts, with, actions, initialNav = nav, initialDrawer = drawer)
+    fun Shell(
+        nav: NavState = NavState(),
+        drawer: DrawerValue = DrawerValue.Closed,
+        with: ShellData = data,
+        fold: Fold? = null,
+        typing: Boolean = false,
+    ) = Fixed {
+        WithScreen(fold) {
+            AppShell(EnglishTexts, with, actions, initialNav = nav, initialDrawer = drawer, typing = typing)
+        }
     }
 
     /** The window while the core opens the mailbox. */
@@ -122,11 +136,27 @@ internal object ShellShots {
     fun Starting() = Fixed { Opening() }
 }
 
+/** Stands in for the activity, which a shot has not: the message being written registers its file pickers with it. */
+private object NoPickers : ActivityResultRegistryOwner {
+    override val activityResultRegistry = object : ActivityResultRegistry() {
+        override fun <I, O> onLaunch(
+            requestCode: Int,
+            contract: ActivityResultContract<I, O>,
+            input: I,
+            options: ActivityOptionsCompat?,
+        ) = Unit
+    }
+}
+
 /** The same data with another list, pictures settings or sender pictures. */
+@Suppress("LongParameterList")
 internal fun ShellData.copy(
     mail: MailListUi = this.mail,
     pictures: PicturesUi = this.pictures,
     avatars: Map<ULong, ByteArray>? = this.avatars,
+    reading: ReadingUi = this.reading,
+    compose: ComposeUi = this.compose,
+    prefs: ReadingPrefs = this.readingPrefs,
 ) = ShellData(
     accounts = accounts,
     folderName = folderName,
@@ -142,6 +172,8 @@ internal fun ShellData.copy(
     reading = reading,
     pictures = pictures,
     avatars = avatars,
+    compose = compose,
+    readingPrefs = prefs,
 )
 
 internal fun ShellData.withMail(ui: MailListUi) = copy(mail = ui)

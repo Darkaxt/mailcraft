@@ -2,18 +2,26 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 package work.mailcraft.android
 
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.NavigationDrawerItem
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -27,48 +35,69 @@ private val Indent = 16.dp
 private val ItemGutter = 12.dp
 private val HeaderGutter = 28.dp
 
+/** The ☰ drawer: the tree of folders. Half folded, it ends at the hinge. */
+@Composable
+internal fun AppDrawer(content: @Composable ColumnScope.() -> Unit) {
+    val hinge = LocalScreen.current.hinge
+    val modifier = when {
+        hinge == null -> Modifier
+        hinge.upright -> Modifier.widthIn(max = hinge.from)
+        else -> Modifier.heightIn(max = hinge.from)
+    }
+    ModalDrawerSheet(modifier, content = content)
+}
+
+/** The drawer's folders in a pane of their own; [insets]: it reaches the window's edges (see [PaneLayout]). */
+@Composable
+internal fun FolderPane(insets: Boolean, content: @Composable ColumnScope.() -> Unit) {
+    Surface(color = MaterialTheme.colorScheme.surfaceContainerLow) {
+        val clear = if (insets) Modifier.windowInsetsPadding(WindowInsets.systemBars) else Modifier
+        Column(modifier = Modifier.fillMaxSize().then(clear), content = content)
+    }
+}
+
 /**
- * The ☰ drawer: each account with its folders (as the core's folder query lists them, with their
- * unread counts), and Settings pinned at the bottom whatever the length of the list.
+ * Each account with its folders (as the core's folder query lists them, with their unread counts), scrolling,
+ * and Add account and Settings pinned under them whatever the length of the list.
  */
 @Composable
 @Suppress("LongParameterList")
-internal fun AppDrawer(
+internal fun ColumnScope.FolderTree(
     texts: Texts,
     accounts: List<AccountItem>,
     selectedFolder: ULong?,
     onFolder: (AccountItem, FolderItem) -> Unit,
     onAddAccount: () -> Unit,
     onSettings: () -> Unit,
-    selectedUnified: UnifiedFolder? = null,
-    onUnified: (UnifiedFolder) -> Unit = {},
+    /** Kept by the caller, so that the place in a long tree is kept while its pane is away. */
+    scroll: ScrollState,
+    selectedUnified: UnifiedFolder?,
+    onUnified: (UnifiedFolder) -> Unit,
 ) {
-    ModalDrawerSheet {
-        Column(modifier = Modifier.weight(1f).verticalScroll(rememberScrollState())) {
-            AllAccounts(texts, accounts, selectedUnified, onUnified)
-            accounts.forEach { account ->
-                AccountHeader(account)
-                account.folders.forEach { folder ->
-                    FolderRow(texts, folder, selected = folder.id == selectedFolder) { onFolder(account, folder) }
-                }
+    Column(modifier = Modifier.weight(1f).verticalScroll(scroll)) {
+        AllAccounts(texts, accounts, selectedUnified, onUnified)
+        accounts.forEach { account ->
+            AccountHeader(account)
+            account.folders.forEach { folder ->
+                FolderRow(texts, folder, selected = folder.id == selectedFolder) { onFolder(account, folder) }
             }
         }
-        HorizontalDivider()
-        NavigationDrawerItem(
-            label = { Text(texts.t("Add account")) },
-            icon = { Icon(AppIcons.Add, contentDescription = null) },
-            selected = false,
-            onClick = onAddAccount,
-            modifier = Modifier.padding(NavigationDrawerItemDefaultsPadding),
-        )
-        NavigationDrawerItem(
-            label = { Text(texts.t("Settings")) },
-            icon = { Icon(AppIcons.Settings, contentDescription = null) },
-            selected = false,
-            onClick = onSettings,
-            modifier = Modifier.padding(NavigationDrawerItemDefaultsPadding),
-        )
     }
+    HorizontalDivider()
+    NavigationDrawerItem(
+        label = { Text(texts.t("Add account")) },
+        icon = { Icon(AppIcons.Add, contentDescription = null) },
+        selected = false,
+        onClick = onAddAccount,
+        modifier = Modifier.padding(NavigationDrawerItemDefaultsPadding),
+    )
+    NavigationDrawerItem(
+        label = { Text(texts.t("Settings")) },
+        icon = { Icon(AppIcons.Settings, contentDescription = null) },
+        selected = false,
+        onClick = onSettings,
+        modifier = Modifier.padding(NavigationDrawerItemDefaultsPadding),
+    )
 }
 
 private val NavigationDrawerItemDefaultsPadding = PaddingValues(horizontal = ItemGutter, vertical = 8.dp)
