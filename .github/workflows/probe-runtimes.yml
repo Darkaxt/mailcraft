@@ -1,0 +1,187 @@
+# A throwaway probe on a branch of its own: do the document, scan-text and translation runtimes run on Android?
+name: Probe Android runtimes
+on:
+  push:
+    branches: [probe/android-runtimes]
+permissions:
+  contents: read
+concurrency:
+  group: probe-runtimes
+  cancel-in-progress: true
+env:
+  NDK: 28.2.13676358
+jobs:
+  office:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [wordcraft, gridcraft, deckcraft, pdfcraft, photocraft, vectorcraft, figcraft]
+    env:
+      RUSTUP_TOOLCHAIN: 1.98.1
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Tools
+        run: |
+          rustup toolchain install 1.98.1 --profile minimal --target aarch64-linux-android,x86_64-linux-android
+          (yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;$NDK" > /dev/null) &
+          cargo install cargo-ndk --locked --version 4.1.2
+          wait
+      - name: Build
+        run: |
+          python3 probe/office.py ${{ matrix.engine }} "$RUNNER_TEMP/w"
+          export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/$NDK"
+          if [ -d "$RUNNER_TEMP/w/fonts" ]; then export CRAFT_FONTS_DIR="$RUNNER_TEMP/w/fonts/${{ matrix.engine }}" CRAFT_FONTS_REQUIRED=1; fi
+          cd "$RUNNER_TEMP/w/sources/${{ matrix.engine }}"
+          cargo metadata --format-version 1 > /dev/null
+          cargo ndk -t arm64-v8a -t x86_64 --platform 29 build --locked --release --package mailcraft-content-${{ matrix.engine }}
+          strip="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip"
+          for a in aarch64 x86_64; do
+            mkdir -p "$RUNNER_TEMP/out/$a/bin"
+            "$strip" -o "$RUNNER_TEMP/out/$a/bin/mailcraft-content-${{ matrix.engine }}" target/$a-linux-android/release/mailcraft-content-${{ matrix.engine }}
+          done
+          mkdir -p "$RUNNER_TEMP/out/fix"
+          if [ ${{ matrix.engine }} = figcraft ]; then
+            for x in figcraft fig; do f=$(find . -path ./target -prune -o -name "*.$x" -size -900k -print | head -1); if [ -n "$f" ]; then echo "sample $f"; cp "$f" "$RUNNER_TEMP/out/fix/a.$x"; fi; done
+          fi
+          find "$RUNNER_TEMP/out" -type f -exec ls -l {} + | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { name: "run-${{ matrix.engine }}", path: "${{ runner.temp }}/out", retention-days: 2 }
+
+  ocr:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include: [{ triplet: arm64, arch: aarch64, abi: arm64-v8a, target: arm64 }, { triplet: x64, arch: x86_64, abi: x86_64, target: x64 }]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build Tesseract 5.5.4
+        run: |
+          (yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;$NDK" > /dev/null) || true
+          export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/$NDK"
+          git clone -q --filter=blob:none https://github.com/microsoft/vcpkg "$RUNNER_TEMP/vcpkg"
+          git -C "$RUNNER_TEMP/vcpkg" checkout -q d7d5eee2611cd25a114e65ac4d148738f206be81
+          "$RUNNER_TEMP/vcpkg/bootstrap-vcpkg.sh" -disableMetrics > /dev/null
+          mkdir -p "$RUNNER_TEMP/m/triplets"; cd "$RUNNER_TEMP/m"
+          cat > vcpkg.json <<'J'
+          {"name":"probe","version":"1.0.0","builtin-baseline":"d7d5eee2611cd25a114e65ac4d148738f206be81",
+           "dependencies":[{"name":"tesseract","default-features":false}],"overrides":[{"name":"tesseract","version":"5.5.4"}]}
+          J
+          cat > triplets/probe.cmake <<T
+          set(VCPKG_TARGET_ARCHITECTURE ${{ matrix.target }})
+          set(VCPKG_CRT_LINKAGE static)
+          set(VCPKG_LIBRARY_LINKAGE static)
+          set(VCPKG_BUILD_TYPE release)
+          set(VCPKG_CMAKE_SYSTEM_NAME Android)
+          set(VCPKG_CMAKE_SYSTEM_VERSION 29)
+          set(VCPKG_MAKE_BUILD_TRIPLET "--host=${{ matrix.arch }}-linux-android")
+          set(VCPKG_CMAKE_CONFIGURE_OPTIONS -DANDROID_ABI=${{ matrix.abi }})
+          T
+          "$RUNNER_TEMP/vcpkg/vcpkg" install --triplet probe --overlay-triplets=triplets || { tail -n 60 "$RUNNER_TEMP"/vcpkg/buildtrees/*/*-err.log; exit 1; }
+          o="$RUNNER_TEMP/out/${{ matrix.arch }}/bin"; mkdir -p "$o"
+          "$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip" -o "$o/tesseract" vcpkg_installed/probe/tools/tesseract/tesseract
+          ls -l "$o" | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { name: "run-ocr-${{ matrix.arch }}", path: "${{ runner.temp }}/out", retention-days: 2 }
+
+  translate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include: [{ arch: aarch64, abi: arm64-v8a }, { arch: x86_64, abi: x86_64 }]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build the translation engine
+        run: |
+          (yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;$NDK" > /dev/null) || true
+          sudo apt-get install -y -q ninja-build > /dev/null
+          tk="$RUNNER_TEMP/tk"; git clone -q https://github.com/marcosholgado/translate-kit "$tk"; git -C "$tk" checkout -q 2dcdcb1559ed405d65ae1ff1e786d3a5ebb933c4
+          git -C "$tk" submodule update -q --init --recursive --depth 1 third_party/cld2
+          git -C "$tk" submodule update -q --init --depth 1 third_party/translations
+          git -C "$tk/third_party/translations" submodule update -q --init --recursive inference/3rd_party/ssplit-cpp inference/marian-fork/src/3rd_party/sentencepiece inference/marian-fork/src/3rd_party/intgemm inference/marian-fork/src/3rd_party/ruy inference/marian-fork/src/3rd_party/simd_utils
+          bash "$tk/scripts/apply-engine-patches.sh"
+          n="$ANDROID_HOME/ndk/$NDK"
+          cmake -S probe/translate -B "$RUNNER_TEMP/b" -G Ninja -DTK="$tk" -DCMAKE_BUILD_TYPE=Release -DCMAKE_TOOLCHAIN_FILE="$n/build/cmake/android.toolchain.cmake" -DANDROID_ABI=${{ matrix.abi }} -DANDROID_PLATFORM=android-29 -DANDROID_STL=c++_static > "$RUNNER_TEMP/cfg.log" 2>&1 || { tail -n 60 "$RUNNER_TEMP/cfg.log"; exit 1; }
+          cmake --build "$RUNNER_TEMP/b" --target translate-probe > "$RUNNER_TEMP/build.log" 2>&1 || { grep -n -m 12 -A6 "error:\|FAILED" "$RUNNER_TEMP/build.log"; exit 1; }
+          o="$RUNNER_TEMP/out/${{ matrix.arch }}/bin"; mkdir -p "$o"
+          "$n/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip" -o "$o/translate-probe" "$RUNNER_TEMP/b/translate-probe"
+          ls -l "$o" | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { name: "run-translate-${{ matrix.arch }}", path: "${{ runner.temp }}/out", retention-days: 2 }
+
+  files:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: |
+          sudo apt-get install -y -q fonts-dejavu-core > /dev/null
+          pip install --break-system-packages -q python-docx openpyxl python-pptx pillow
+          python3 probe/fixtures.py "$RUNNER_TEMP/out/fix"
+          python3 probe/pack.py "$RUNNER_TEMP/out/esen"
+          python3 - "$RUNNER_TEMP/out/models" <<'P'
+          import hashlib,json,pathlib,sys,urllib.request
+          out=pathlib.Path(sys.argv[1]); out.mkdir(parents=True)
+          for m in json.load(open("native/craft-content/ocr-sources.json"))["models"]["files"]:
+              b=urllib.request.urlopen(m["url"]).read(); assert hashlib.sha256(b).hexdigest()==m["sha256"]; (out/pathlib.Path(m["path"]).name).write_bytes(b)
+          P
+          cp probe/device.sh "$RUNNER_TEMP/out/"; find "$RUNNER_TEMP/out" -type f -exec ls -l {} +
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { name: run-files, path: "${{ runner.temp }}/out", retention-days: 2 }
+
+  arm:
+    name: On ARM, in Android's own libraries
+    needs: [office, ocr, translate, files]
+    if: always() && needs.files.result == 'success'
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 20
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: { pattern: run-*, merge-multiple: true, path: p }
+      - run: |
+          mv p/aarch64/bin p/bin; rm -rf p/x86_64; chmod -R 777 p
+          docker run --rm --privileged -v "$PWD/p:/data/p" termux/termux-docker:aarch64 bash /data/p/device.sh /data/p 2>&1 | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with: { name: result-arm, path: p/out, retention-days: 2 }
+
+  emulator:
+    name: On the Android 15 emulator
+    needs: [office, ocr, translate, files]
+    if: always() && needs.files.result == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      IMAGE: system-images;android-35;aosp_atd;x86_64
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: { pattern: run-*, merge-multiple: true, path: p }
+      - run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules > /dev/null
+          sudo udevadm control --reload-rules; sudo udevadm trigger --name-match=kvm
+          (yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" emulator platform-tools "$IMAGE" > /dev/null) || true
+          export ANDROID_AVD_HOME="$HOME/.android/avd"; mkdir -p "$ANDROID_AVD_HOME"
+          echo no | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd -n probe -k "$IMAGE" -d pixel_6 > /dev/null
+          nohup "$ANDROID_HOME/emulator/emulator" -avd probe -port 5554 -memory 4096 -partition-size 6000 -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect > emulator.log 2>&1 &
+          adb="$ANDROID_HOME/platform-tools/adb"
+          timeout 180 "$adb" wait-for-device || { cat emulator.log; exit 1; }
+          timeout 600 "$adb" shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done'
+          mv p/x86_64/bin p/bin; rm -rf p/aarch64
+          "$adb" push p /data/local/tmp/ > /dev/null
+          "$adb" shell sh /data/local/tmp/p/device.sh /data/local/tmp/p 2>&1 | tee -a "$GITHUB_STEP_SUMMARY"
+          "$adb" pull /data/local/tmp/p/out result > /dev/null
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with: { name: result-emulator, path: result, retention-days: 2 }

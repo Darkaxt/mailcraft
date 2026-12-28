@@ -1,0 +1,7 @@
+cmake_minimum_required(VERSION 3.22)
+project(translate_probe LANGUAGES C CXX)
+set(TRANSLATEKIT_WITH_ENGINE ON CACHE BOOL "" FORCE)
+add_subdirectory(${TK}/core tk)
+add_executable(translate-probe main.cpp)
+target_link_libraries(translate-probe PRIVATE translatekit_core log)
+target_link_options(translate-probe PRIVATE "-Wl,-z,max-page-size=16384" "-Wl,--gc-sections")
