@@ -11,8 +11,8 @@
 //! page asks for all of those now; these pages are for an older sign-in that doesn't cover one.
 
 use super::{
-    AtomicBool, Duration, Endpoints, FavoritesRefusal, NetError, OAuth, OAuthProvider, Policy, RedirectStrategy, Refused, Resource, Tokens,
-    attempt_via, shared_scope, shared_send_scope, sign_in_refused_via, tasks_scope,
+    AtomicBool, Duration, Endpoints, FavoritesRefusal, GOOGLE_DESKTOP_SECRET, NetError, OAuth, OAuthProvider, Policy, RedirectStrategy, Refused,
+    Resource, Tokens, attempt_via, google, shared_scope, shared_send_scope, sign_in_refused_via, tasks_scope,
 };
 
 /// A permission an older sign-in may not cover, asked for by itself after the program has asked
@@ -110,7 +110,7 @@ impl From<Refused> for Ending {
 }
 
 /// A sign-in at `endpoints` coming back the way `via` says, saying how it ended when it brought
-/// no tokens. Microsoft only.
+/// no tokens. (The fork: Google too, by a loopback port.)
 pub fn sign_in_ending_via(
     endpoints: &Endpoints,
     oauth: &OAuth,
@@ -120,7 +120,7 @@ pub fn sign_in_ending_via(
     via: &RedirectStrategy,
 ) -> Result<Tokens, Ending> {
     if oauth.provider == OAuthProvider::Google {
-        return Err(Ending::Other(NetError::Config("Google sign-in comes back through a loopback port only".into())));
+        return google::sign_in_google_refused(endpoints, oauth, GOOGLE_DESKTOP_SECRET, login_hint, open, cancel, None, via).map_err(Ending::from);
     }
     sign_in_refused_via(endpoints, oauth, login_hint, open, cancel, None, via).map_err(Ending::from)
 }

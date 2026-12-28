@@ -64,9 +64,12 @@ pub fn sign_in_google_at(
     open: &dyn Fn(&str),
     cancel: &AtomicBool,
 ) -> Result<Tokens, NetError> {
-    sign_in_google_refused(endpoints, oauth, client_secret, login_hint, open, cancel, None).map_err(|refused| refused.error)
+    sign_in_google_refused(endpoints, oauth, client_secret, login_hint, open, cancel, None, &RedirectStrategy::Loopback)
+        .map_err(|refused| refused.error)
 }
 
+/// (The fork: `via` is one of the loopback ways; a phone gets its window forward before the code is traded.)
+#[allow(clippy::too_many_arguments)]
 pub(super) fn sign_in_google_refused(
     endpoints: &Endpoints,
     oauth: &OAuth,
@@ -75,7 +78,11 @@ pub(super) fn sign_in_google_refused(
     open: &dyn Fn(&str),
     cancel: &AtomicBool,
     patience: Option<Duration>,
+    via: &RedirectStrategy,
 ) -> Result<Tokens, Refused> {
+    if matches!(via, RedirectStrategy::CustomScheme(_)) {
+        return Err(NetError::Config("Google sign-in comes back through a loopback port only".into()).into());
+    }
     let (id, secret) = registration(oauth, client_secret)?;
     Url::parse(&endpoints.authorize)?;
     let endpoint = Url::parse(&endpoints.token)?;
@@ -85,14 +92,15 @@ pub(super) fn sign_in_google_refused(
     if cancel.load(Ordering::Relaxed) {
         return Err(NetError::SignInCancelled.into());
     }
-    let redirect = Redirect::listen()?;
+    let landing = Landing::open(via)?;
+    let port = landing.port().unwrap_or_default();
     // RFC 8252: Google's native client redirects directly to the IPv4 loopback address.
-    let redirect_uri = format!("http://127.0.0.1:{}", redirect.port);
+    let redirect_uri = format!("http://127.0.0.1:{port}");
     let verifier = random(32)?;
     let state = random(24)?;
     open(&authorization_page(endpoints, id, &redirect_uri, &state, &challenge(&verifier), login_hint));
-    let code = redirect.wait(&state, cancel, patience)?;
-    drop(redirect);
+    let code = landing.wait_code(&state, cancel, patience)?;
+    drop(landing);
     let fields = [
         ("grant_type", "authorization_code"),
         ("client_id", id),

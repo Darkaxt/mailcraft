@@ -109,6 +109,35 @@ fn google_authorization_uses_pkce_state_ipv4_loopback_and_desktop_secret() {
     assert!(!format!("{got:?}").contains("fake-refresh"));
 }
 
+/// The phone's way back: a port as on the desktop, and the window forward before Google is asked for the tokens
+/// (Android keeps a program behind the browser off the network). A return by an app address stays refused unopened.
+#[test]
+fn google_comes_back_to_the_phones_port_and_the_window_is_forward_before_the_tokens_are_asked_for() {
+    let server = FakeHttp::answering(good("one@example.org", 3600));
+    let (open, seen) = browser(false);
+    let asked_by_then = Mutex::new(Vec::new());
+    let returned = || asked_by_then.lock().unwrap().push(server.asked());
+    let sign_in = |via: &RedirectStrategy| {
+        google::sign_in_google_refused(&endpoint(&server), &google(), STAND_IN_SECRET, "", &open, &AtomicBool::new(false), Some(PATIENCE), via)
+            .map_err(SignInEnd::from)
+    };
+    let got = sign_in(&RedirectStrategy::LoopbackThen(Returned(&returned))).unwrap();
+    assert_eq!((got.email.as_str(), server.asked()), ("one@example.org", 1));
+    assert_eq!(*asked_by_then.lock().unwrap(), [0]);
+    seen.lock().unwrap().clear();
+    let handback = |_: &AtomicBool, _: Duration| -> Result<String, NetError> { panic!("nothing is waited for") };
+    let scheme = RedirectStrategy::CustomScheme(CustomScheme::new("org.example.app", "/oauth2redirect", &handback).unwrap());
+    assert!(matches!(sign_in(&scheme), Err(SignInEnd::Other(NetError::Config(_)))));
+    assert!(seen.lock().unwrap().is_empty());
+    // (What a program calls lets the phone's way through too, and doesn't turn it down as an app address.)
+    let nowhere = Endpoints { scope: String::new(), ..endpoint(&server) };
+    let (phone, stop) = (RedirectStrategy::LoopbackThen(Returned(&returned)), AtomicBool::new(false));
+    let explained = sign_in_explained_via(&nowhere, &google(), "", &open, &stop, &phone);
+    let ending = sign_in_ending_via(&nowhere, &google(), "", &open, &stop, &phone);
+    let said = format!("{explained:?} {ending:?}");
+    assert!(explained.is_err() && ending.is_err() && !said.contains("loopback port only"), "{said}");
+}
+
 #[test]
 fn google_denied_consent_never_exchanges_a_code() {
     let server = FakeHttp::answering(good("one@example.org", 3600));
@@ -135,6 +164,7 @@ fn google_denied_consent_never_exchanges_a_code() {
         &open,
         &AtomicBool::new(false),
         Some(PATIENCE),
+        &RedirectStrategy::Loopback,
     )
     .map_err(SignInEnd::from);
     assert_eq!(classified, Err(SignInEnd::Declined));
