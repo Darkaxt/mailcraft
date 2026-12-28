@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.recalculateWindowInsets
 import androidx.compose.material3.MaterialTheme
@@ -172,15 +173,14 @@ internal fun keyboardUp(): Boolean {
 
 /**
  * Lays [contents] out at their [places] of the room there is, with a line between neighbours. A pane without
- * a place stays as it was, out of sight. [insets]: the panes reach the window's edges and keep clear of the
- * system bars themselves.
+ * a place stays as it was, out of sight. Each pane ends above the keyboard, where that reaches into it: the
+ * places themselves, and with them the hinge, stay where they are.
  */
 @Composable
 internal fun PaneLayout(
     places: (DpSize) -> List<Place?>,
     contents: List<@Composable () -> Unit>,
     modifier: Modifier = Modifier,
-    insets: Boolean = false,
 ) {
     val line = MaterialTheme.colorScheme.outlineVariant
     val lines = Modifier.drawBehind {
@@ -191,7 +191,7 @@ internal fun PaneLayout(
             drawLine(line, Offset(x, 0f), Offset(x, size.height), Rule.toPx())
         }
     }
-    val pane = Modifier.clipToBounds().then(if (insets) Modifier.recalculateWindowInsets() else Modifier)
+    val pane = Modifier.clipToBounds().recalculateWindowInsets().imePadding()
     Layout(
         contents = contents.map { content ->
             { Box(modifier = pane, propagateMinConstraints = true) { content() } }
@@ -233,6 +233,5 @@ internal fun BesideHinge(
         },
         contents = listOf({ if (screen.hinge != null && !composing) folders() }, content),
         modifier = modifier,
-        insets = screen.hinge != null && origin == null,
     )
 }

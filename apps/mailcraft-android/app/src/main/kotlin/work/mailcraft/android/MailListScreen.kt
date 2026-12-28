@@ -25,6 +25,7 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -97,6 +98,15 @@ internal class MailListContext(
     val openId: ULong? = null,
 )
 
+/** What the list says for a moment ([host]), and whether it has no room to say it above the round buttons. */
+internal class ListSays {
+    val host = SnackbarHostState()
+    var low by mutableStateOf(false)
+
+    /** The buttons are away while something is said where they would be: it may have an Undo. */
+    val hidesButtons: Boolean get() = low && host.currentSnackbarData != null
+}
+
 /**
  * The Mail tab's list: the filter chips (search and funnel are in the top bar), the Inbox split's tabs, how fresh the
  * list is, and the rows. A row swipes (the two actions the owner chose) and a long press opens all
@@ -110,19 +120,21 @@ internal fun MailListScreen(
     modifier: Modifier = Modifier,
     /** The list is on screen; kept but covered by a message, it says nothing yet and reports no rows. */
     onShow: Boolean = true,
+    says: ListSays = remember { ListSays() },
 ) {
     val texts = context.texts
-    val snackbar = remember { SnackbarHostState() }
-    if (onShow) NoticeEffect(texts, ui.notice, snackbar, actions)
+    if (onShow) NoticeEffect(texts, ui.notice, says.host, actions)
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
         // (The fork: where this pane is low for its text, what stands above the rows scrolls with them.)
         val low = maxHeight < headStays(LocalDensity.current.fontScale)
+        SideEffect { says.low = low }
         Column(modifier = Modifier.fillMaxSize()) {
             if (!low) ListHead(context, ui, actions)
             ListBody(context, ui, actions, onShow, low) { if (low) ListHead(context, ui, actions) }
         }
-        // (The fork: over the round buttons, which would hide its Undo.)
-        SnackbarHost(snackbar, modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = FabClearance))
+        // (The fork: over the round buttons, which would hide its Undo; where it is low, in their place.)
+        val foot = if (low) 0.dp else FabClearance
+        SnackbarHost(says.host, modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = foot))
     }
 }
 

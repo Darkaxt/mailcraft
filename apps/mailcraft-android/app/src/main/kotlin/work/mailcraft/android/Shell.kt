@@ -24,6 +24,7 @@ import androidx.compose.material3.NavigationBarDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.DpSize
@@ -257,7 +258,9 @@ private fun AppFrame(
         nav = next
     }
     val leaveAdd = { go(nav.leaveAddAccount()) }
-    BackSteps(nav, data.compose.open) { if (nav.adding) leaveAdd() else back?.let(go) }
+    CompositionLocalProvider(LocalUnderDrawer provides drawer.isOpen) {
+        BackSteps(nav, data.compose.open) { if (nav.adding) leaveAdd() else back?.let(go) }
+    }
     BackWhile(drawer.isOpen) { scope.launch { drawer.close() } }
     // An account is in: the screen closes.
     LaunchedEffect(adding) {
@@ -298,6 +301,7 @@ private fun AppFrame(
         gesturesEnabled = drawer.isOpen || !(nav.settings || nav.adding),
         drawerContent = { AppDrawer { tree(rememberScrollState()) } },
     ) {
+      CompositionLocalProvider(LocalUnderDrawer provides drawer.isOpen) {
         WithAppNotices(texts, data.accountsUi, actions.accounts, { nav = nav.openAddAccount() }, held) {
             ShellScreen(
                 texts = texts,
@@ -312,6 +316,7 @@ private fun AppFrame(
                 folders = { insets -> FolderPane(insets) { tree(paneScroll) } },
             )
         }
+      }
     }
     AccountDialogs(texts, data, actions.accounts)
     SpaceQuestion(texts, data, actions.settings)
@@ -372,7 +377,9 @@ private fun ShellScreen(
         val several = LocalScreen.current.several
         // (Beside a message the list keeps its buttons.)
         val listed = nav.tab == Tab.Mail && (nav.message == null || several)
+        val says = remember { ListSays() }
         val buttons = ListButtons(
+            says,
             onNew = actions.writing.onNewMessage.takeIf { listed },
             onDrafts = if (listed) draftsOpener(data, actions, onNav, nav) else null,
         )
@@ -414,7 +421,7 @@ private class TabFrame(
 )
 
 /** The list's floating buttons; one that is null is not there. */
-private class ListButtons(val onNew: (() -> Unit)?, val onDrafts: (() -> Unit)?)
+private class ListButtons(val says: ListSays, val onNew: (() -> Unit)?, val onDrafts: (() -> Unit)?)
 
 /** The list's actions with a tap that opens the message, and the reply that a row's menu starts. */
 private fun mailOpening(
@@ -602,7 +609,9 @@ private fun MainFrame(
 /** What the frame says for a moment: over the list's own buttons, where they are not the frame's. */
 @Composable
 private fun FrameSnackbar(snackbar: SnackbarHostState, tab: Tab) {
-    val foot = if (LocalScreen.current.several && tab == Tab.Mail) ButtonRoom else 0.dp
+    val screen = LocalScreen.current
+    val room = screen.height >= headStays(LocalDensity.current.fontScale)
+    val foot = if (screen.several && tab == Tab.Mail && room) ButtonRoom else 0.dp
     SnackbarHost(snackbar, modifier = Modifier.beforeHinge().padding(bottom = foot))
 }
 
@@ -640,7 +649,7 @@ private fun BarNavigation(texts: Texts, tab: Tab, onMenu: () -> Unit, onBack: ((
 /** New message, and Drafts beside it. */
 @Composable
 private fun NewMessageButtons(texts: Texts, buttons: ListButtons, modifier: Modifier = Modifier) {
-    val onNew = buttons.onNew ?: return
+    val onNew = buttons.onNew?.takeUnless { buttons.says.hidesButtons } ?: return
     Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = FabGap) {
         buttons.onDrafts?.let {
             SmallFloatingActionButton(onClick = it) {
@@ -747,7 +756,11 @@ private fun MailTab(
             { if (screen.panes == Panes.Three || (screen.hinge != null && shown.empty)) around.folders() },
             {
                 Box(modifier = Modifier.fillMaxSize()) {
-                    MailListScreen(context, data.mail, actions.mail, onShow = !alone && !LocalCovered.current)
+                    MailListScreen(
+                        context, data.mail, actions.mail,
+                        onShow = !alone && !LocalCovered.current,
+                        says = around.buttons.says,
+                    )
                     if (screen.several) {
                         NewMessageButtons(texts, around.buttons, Modifier.align(Alignment.BottomEnd).padding(FabEdge))
                     }

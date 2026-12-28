@@ -3,6 +3,7 @@
 package work.mailcraft.android
 
 import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
@@ -60,7 +61,7 @@ internal fun FolderPane(insets: Boolean, content: @Composable ColumnScope.() -> 
 /**
  * Each account with its folders (as the core's folder query lists them, with their unread counts), scrolling,
  * and Add account and Settings pinned under them whatever the length of the list (half folded with the hinge
- * across, or in a window that is low for its text, they scroll with it: pinned, they would leave two folders room).
+ * across, or in a pane that is low for its text, they scroll with it: pinned, they would leave two folders room).
  */
 @Composable
 @Suppress("LongParameterList")
@@ -76,19 +77,23 @@ internal fun ColumnScope.FolderTree(
     selectedUnified: UnifiedFolder?,
     onUnified: (UnifiedFolder) -> Unit,
 ) {
-    val screen = LocalScreen.current
-    val low = screen.hinge?.upright == false || screen.height < headStays(LocalDensity.current.fontScale)
-    Column(modifier = Modifier.weight(1f).verticalScroll(scroll)) {
-        AllAccounts(texts, accounts, selectedUnified, onUnified)
-        accounts.forEach { account ->
-            AccountHeader(account)
-            account.folders.forEach { folder ->
-                FolderRow(texts, folder, selected = folder.id == selectedFolder) { onFolder(account, folder) }
+    val across = LocalScreen.current.hinge?.upright == false
+    BoxWithConstraints(modifier = Modifier.weight(1f)) {
+        val low = across || maxHeight < headStays(LocalDensity.current.fontScale)
+        Column(modifier = Modifier.fillMaxSize()) {
+            Column(modifier = Modifier.weight(1f).verticalScroll(scroll)) {
+                AllAccounts(texts, accounts, selectedUnified, onUnified)
+                accounts.forEach { account ->
+                    AccountHeader(account)
+                    account.folders.forEach { folder ->
+                        FolderRow(texts, folder, selected = folder.id == selectedFolder) { onFolder(account, folder) }
+                    }
+                }
+                if (low) FolderFoot(texts, onAddAccount, onSettings)
             }
+            if (!low) FolderFoot(texts, onAddAccount, onSettings)
         }
-        if (low) FolderFoot(texts, onAddAccount, onSettings)
     }
-    if (!low) FolderFoot(texts, onAddAccount, onSettings)
 }
 
 /** What comes after the folders. */
