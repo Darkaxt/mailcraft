@@ -127,13 +127,15 @@ private fun KeepOnPhone(texts: Texts, keep: KeepChoice, actions: AccountActions)
 }
 
 @Composable
-internal fun NoticeCard(text: String) {
+internal fun NoticeCard(text: String, maxLines: Int = Int.MAX_VALUE) {
     Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)) {
         Text(
             text,
             modifier = Modifier.padding(Gutter),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onErrorContainer,
+            maxLines = maxLines,
+            overflow = TextOverflow.Ellipsis,
         )
     }
 }
@@ -255,14 +257,17 @@ private fun PermissionRow(
 
 /** [content] under what is wrong with keeping the mailbox, or with a sign-in the system cut short. */
 @Composable
+@Suppress("LongParameterList")
 internal fun WithAppNotices(
     texts: Texts,
     ui: AccountsUi,
     actions: AccountActions,
     onRestart: () -> Unit,
+    /** A message that is held in the Outbox. */
+    held: @Composable (() -> Unit)?,
     content: @Composable () -> Unit,
 ) {
-    val notices = ui.savingOff || ui.saveFailed || ui.interrupted != null
+    val notices = ui.savingOff || ui.saveFailed || ui.interrupted != null || held != null
     Column(modifier = Modifier.fillMaxSize()) {
         if (notices) {
             Column(modifier = Modifier.beforeHinge().statusBarsPadding().padding(horizontal = Gutter, vertical = Gap)) {
@@ -280,6 +285,7 @@ internal fun WithAppNotices(
                         TextButton(onClick = actions.onDismissInterrupted) { Text(texts.t("Not now")) }
                     }
                 }
+                held?.invoke()
             }
         }
         // (The notices took the status bar's room: the screen below is not padded for it twice.)

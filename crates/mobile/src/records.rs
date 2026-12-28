@@ -34,10 +34,21 @@ pub struct FolderRecord {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct HeldMessage {
+    pub id: u64,
+    pub account: u64,
+    pub subject: String,
+    pub reason: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
 pub struct FolderList {
     pub rev: u64,
     pub accounts: Vec<AccountRecord>,
     pub folders: Vec<FolderRecord>,
+    /// Messages waiting in an Outbox with a held reason (never sent again by themselves).
+    #[uniffi(default = [])]
+    pub held: Vec<HeldMessage>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]

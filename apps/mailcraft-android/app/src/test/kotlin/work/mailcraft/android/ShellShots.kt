@@ -157,6 +157,7 @@ internal fun ShellData.copy(
     reading: ReadingUi = this.reading,
     compose: ComposeUi = this.compose,
     prefs: ReadingPrefs = this.readingPrefs,
+    held: List<HeldMail> = this.held,
 ) = ShellData(
     accounts = accounts,
     folderName = folderName,
@@ -174,6 +175,7 @@ internal fun ShellData.copy(
     avatars = avatars,
     compose = compose,
     readingPrefs = prefs,
+    held = held,
 )
 
 internal fun ShellData.withMail(ui: MailListUi) = copy(mail = ui)

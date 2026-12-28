@@ -28,6 +28,10 @@ import java.net.Socket
 import java.time.LocalDateTime
 import java.time.temporal.ChronoUnit
 import java.util.concurrent.atomic.AtomicReference
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -36,6 +40,9 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import uniffi.mailcraft_mobile.Core
+import uniffi.mailcraft_mobile.standInHeldSends
+import uniffi.mailcraft_mobile.standInHoldSends
+import uniffi.mailcraft_mobile.standInSentAttachments
 import uniffi.mailcraft_mobile.standInSentTo
 
 /**
@@ -140,31 +147,43 @@ class EndToEndTest {
     }
 
     /**
-     * An answer, written and sent; the stand-in has it in Sent Items, once. The phone is folded and unfolded
-     * while the answer is half written, while a file is on its way into it, and while it is being sent.
+     * An answer, written and sent; the stand-in has it in Sent Items, once, with its file. The phone is folded
+     * and unfolded while the answer is half written, while a file is on its way into it, and while it is being
+     * sent: the stand-in holds the send until both folds are done.
      */
     private fun reply() {
         compose.onAllNodes(hasText("Reply")).onFirst().performClick()
         waitFor(hasContentDescription("Message"))
         compose.onAllNodes(hasContentDescription("Message")).onFirst().performTextInput(REPLY)
         folds.writes(hasText(REPLY, substring = true))
-        compose.onAllNodes(hasText("Send")).onFirst().performClick()
-        folds.to(Folds.UPRIGHT)
-        folds.to(Folds.COVER)
-        // (The Outbox goes with the next Send/Receive: one is asked for now and then while the
-        // answer isn't there.)
-        var asked = 0L
-        val sent = waitForValue(SYNC_WAIT) {
-            sentToStandIn().also {
-                if (it == null && System.currentTimeMillis() - asked > SYNC_EVERY) {
-                    asked = System.currentTimeMillis()
-                    runBlocking { runCatching { core().syncNow() } }
+        standInHoldSends(true)
+        val asking = CoroutineScope(Dispatchers.IO)
+        try {
+            compose.onAllNodes(hasText("Send")).onFirst().performClick()
+            // (The Outbox goes with the next Send/Receive: one is asked for now and then until it does.)
+            var asked = 0L
+            waitForValue(SYNC_WAIT) {
+                standInHeldSends().toInt().takeIf { it > 0 }.also {
+                    if (it == null && System.currentTimeMillis() - asked > SYNC_EVERY) {
+                        asked = System.currentTimeMillis()
+                        asking.launch { runCatching { core().syncNow() } }
+                    }
                 }
             }
+            folds.to(Folds.UPRIGHT)
+            folds.to(Folds.COVER)
+            assertEquals("still on its way when the folds are done", 1, standInHeldSends().toInt())
+            assertEquals("and not there", null, sentToStandIn())
+            standInHoldSends(false)
+            waitForValue(SYNC_WAIT) { sentToStandIn() }
+        } finally {
+            standInHoldSends(false)
+            asking.cancel()
         }
         // (Another Send/Receive: an answer that a fold had put in the Outbox twice would go with it.)
         runBlocking { core().syncNow() }
-        assertEquals("the answer is to the sender, once", listOf(SENDER), sentToStandIn() ?: sent)
+        assertEquals("the answer is to the sender, once", listOf(SENDER), sentToStandIn())
+        assertEquals("with its file, once", listOf(Folds.ATTACHED), standInSentAttachments(SUBJECT))
     }
 
     /** A meeting a minute or two away, with a reminder at its start: the system raises it. */

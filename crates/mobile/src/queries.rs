@@ -13,8 +13,8 @@ use mailcraft_model::{Address, Contact, Event, FolderKind, Id, Importance, Messa
 use mailcraft_time::Date;
 
 use crate::records::{
-    AccountRecord, AddressRecord, CalendarRange, EventRecord, FolderList, FolderRecord, MessageRow, MessageWindow, PeopleWindow, PersonRecord,
-    TaskListRecord, TaskLists, TaskRecord, TaskWindow, TodayRecord,
+    AccountRecord, AddressRecord, CalendarRange, EventRecord, FolderList, FolderRecord, HeldMessage, MessageRow, MessageWindow, PeopleWindow,
+    PersonRecord, TaskListRecord, TaskLists, TaskRecord, TaskWindow, TodayRecord,
 };
 use crate::text::{
     self, MAX_ADDRESS, MAX_CATEGORIES, MAX_FOLDERS, MAX_LISTED, MAX_LOCATION, MAX_NAME, MAX_PEOPLE_IN_ITEM, MAX_PREVIEW, MAX_SUBJECT, MAX_TITLE,
@@ -206,7 +206,25 @@ impl Core {
                 total: text::count_of(counts.total(f.id)),
                 unread: text::count_of(counts.unread(f.id)),
             });
-            Ok(FolderList { rev: s.rev(), accounts, folders })
+            // (The fork: derive held messages from the Outbox folders' own message lists, never
+            // scanning the whole mailbox.)
+            let held = text::first(
+                s.mailbox
+                    .folders
+                    .iter()
+                    .filter(|f| wanted(f.account) && f.kind == FolderKind::Outbox)
+                    .flat_map(|f| counts.ids(f.id).iter())
+                    .filter_map(|id| s.mailbox.message(*id))
+                    .filter(|m| !m.draft && !m.held.is_empty()),
+                MAX_LISTED,
+                |m| HeldMessage {
+                    id: m.id,
+                    account: m.account,
+                    subject: text::clip(&m.subject, MAX_SUBJECT),
+                    reason: text::clip(&m.held, MAX_SUBJECT),
+                },
+            );
+            Ok(FolderList { rev: s.rev(), accounts, folders, held })
         })
         .await
     }

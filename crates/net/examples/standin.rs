@@ -45,6 +45,7 @@ fn main() -> Result<(), String> {
     let now = if e2e { clock.unwrap_or(NOW) } else { NOW };
     seed(&standin, now);
     if e2e {
+        standin.enable_e2e_controls();
         let mut state = standin.state();
         let inbox = state.well_known("inbox");
         let id = state.mailbox.add(&inbox, E2E_SUBJECT, now);

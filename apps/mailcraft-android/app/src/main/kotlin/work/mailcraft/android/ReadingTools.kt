@@ -18,6 +18,9 @@ internal class ReadingTools(
     val phone: Boolean = false,
     /** The messages either side of this one in the list it was opened from; null: no list, no swiping. */
     val swipe: MessageSwipe? = null,
+    /** Messages held in the Outbox: one of them says so where it is read, with Send Again. */
+    val held: List<HeldMail> = emptyList(),
+    val onSendAgain: (HeldMail) -> Unit = {},
 ) {
     companion object {
         val None = ReadingTools(null, { _, _ -> }, {}, ReadingPrefs(), {})

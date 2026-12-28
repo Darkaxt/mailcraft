@@ -44,22 +44,57 @@ pub(crate) fn sent_to(subject: &str) -> Result<Vec<String>, CoreError> {
         .collect())
 }
 
+/// [`crate::stand_in_hold_sends`] in the end-to-end build: turns send holding on or off (off
+/// releases any parked sends).
+pub(crate) fn hold_sends(on: bool) -> Result<(), CoreError> {
+    let path = if on { "/_e2e/hold-sends" } else { "/_e2e/release-sends" };
+    request("POST", path).map(|_| ()).map_err(|e| CoreError::Failed { reason: format!("the stand-in couldn't be told: {e}") })
+}
+
+/// [`crate::stand_in_held_sends`] in the end-to-end build: how many sends are parked right now.
+pub(crate) fn held_sends() -> Result<u32, CoreError> {
+    let failed = |what: &str| CoreError::Failed { reason: format!("the stand-in couldn't be asked: {what}") };
+    let body = request("GET", "/_e2e/held-sends").map_err(|e| failed(&e))?;
+    let json: serde_json::Value = serde_json::from_str(&body).map_err(|_| failed("its answer isn't JSON"))?;
+    let count = json.get("held").and_then(serde_json::Value::as_u64).ok_or_else(|| failed("its answer has no count"))?;
+    Ok(u32::try_from(count).unwrap_or(u32::MAX))
+}
+
+/// [`crate::stand_in_sent_attachments`] in the end-to-end build: attachment names of the sent
+/// messages whose subject holds `subject` (one entry per attachment per message).
+pub(crate) fn sent_attachments(subject: &str) -> Result<Vec<String>, CoreError> {
+    let failed = |what: &str| CoreError::Failed { reason: format!("the stand-in couldn't be asked: {what}") };
+    let body = request("GET", "/_e2e/sent-attachments").map_err(|e| failed(&e))?;
+    let json: serde_json::Value = serde_json::from_str(&body).map_err(|_| failed("its answer isn't JSON"))?;
+    let list = json.get("value").and_then(serde_json::Value::as_array).ok_or_else(|| failed("its answer has no list"))?;
+    Ok(list
+        .iter()
+        .filter(|m| m.get("subject").and_then(serde_json::Value::as_str).is_some_and(|s| s.contains(subject)))
+        .flat_map(|m| m.get("attachments").and_then(serde_json::Value::as_array).into_iter().flatten().filter_map(|a| a.as_str().map(str::to_string)))
+        .collect())
+}
+
 /// A GET to the stand-in: the body of a 200, else why not.
 fn get(target: &str) -> Result<String, String> {
+    request("GET", target)
+}
+
+/// A request to the stand-in: the body of a 200 or 204, else why not.
+fn request(method: &str, target: &str) -> Result<String, String> {
     use std::io::{Read, Write};
     let host = STAND_IN.trim_start_matches("http://");
     let address: std::net::SocketAddr = host.parse().map_err(|_| "no address".to_string())?;
     let mut stream = std::net::TcpStream::connect_timeout(&address, PATIENCE).map_err(|e| e.to_string())?;
     stream.set_read_timeout(Some(PATIENCE)).map_err(|e| e.to_string())?;
     stream.set_write_timeout(Some(PATIENCE)).map_err(|e| e.to_string())?;
-    let request = format!("GET {target} HTTP/1.1\r\nHost: {host}\r\nAuthorization: Bearer {TOKEN}\r\nConnection: close\r\n\r\n");
+    let request = format!("{method} {target} HTTP/1.1\r\nHost: {host}\r\nAuthorization: Bearer {TOKEN}\r\nConnection: close\r\n\r\n");
     stream.write_all(request.as_bytes()).map_err(|e| e.to_string())?;
     let mut whole = Vec::new();
     stream.take(MOST_ANSWER).read_to_end(&mut whole).map_err(|e| e.to_string())?;
     let whole = String::from_utf8_lossy(&whole);
     let (head, body) = whole.split_once("\r\n\r\n").ok_or_else(|| "an answer cut short".to_string())?;
     match head.split(' ').nth(1) {
-        Some("200") => Ok(body.to_string()),
+        Some("200" | "204") => Ok(body.to_string()),
         other => Err(format!("status {}", other.unwrap_or("none"))),
     }
 }

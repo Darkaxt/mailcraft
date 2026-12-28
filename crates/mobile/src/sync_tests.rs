@@ -357,3 +357,49 @@ fn the_index_of_names_is_written_again_after_a_failed_write() {
     block_on(core.adopt_tokens(id, tokens())).unwrap();
     assert!(index(&platform).is_some_and(|i| i.contains(&key)));
 }
+
+#[test]
+fn held_message_after_lost_send_reaches_folders() {
+    use mailcraft_model::sync::{SendDone, SendOutcome};
+
+    let submissions = Arc::new(AtomicUsize::new(0));
+    let counted = submissions.clone();
+    let runner: Arc<Runner> = Arc::new(move |req: GraphRequest| {
+        let mut sent = Vec::new();
+        if let Some(mail) = &req.mail {
+            for up in &mail.sends {
+                counted.fetch_add(1, Ordering::Relaxed);
+                sent.push(SendDone {
+                    message: up.message,
+                    outcome: SendOutcome::Held { lost: true, why: mailcraft_engine::cmd::graph_send::MAY_HAVE_GONE.into() },
+                    ..Default::default()
+                });
+            }
+        }
+        if let Some(pieces) = &req.mail_pieces {
+            let _ = pieces.send(GraphMailResult { account: req.account.id, email: req.account.email.clone(), sent, ..Default::default() });
+        }
+        GraphResult { account: req.account.id, ..Default::default() }
+    });
+    let (core, _platform, account) = signed_in(runner);
+    let msg_id = block_on(core.call(move |s| {
+        let outbox = s.mailbox.folder_of_kind(account, FolderKind::Outbox).unwrap();
+        let to = vec![Address::new("Ada", "ada@example.org")];
+        let m = mailcraft_model::Message { account, folder: outbox, subject: "Lost send test".into(), to, ..Default::default() };
+        Ok(s.mailbox.add_message(m).unwrap())
+    }))
+    .unwrap();
+
+    // First sync: submits once, answer is lost -> held in Outbox.
+    assert!(block_on(core.background_sync(10_000)).unwrap().ran);
+    // Second sync: held message is not submitted again.
+    assert!(block_on(core.background_sync(10_000)).unwrap().ran);
+    assert_eq!(submissions.load(Ordering::Relaxed), 1);
+
+    let folders = block_on(core.folders(0)).unwrap();
+    assert_eq!(folders.held.len(), 1);
+    assert_eq!(folders.held[0].id, msg_id);
+    assert_eq!(folders.held[0].account, account);
+    assert_eq!(folders.held[0].subject, "Lost send test");
+    assert!(!folders.held[0].reason.is_empty());
+}

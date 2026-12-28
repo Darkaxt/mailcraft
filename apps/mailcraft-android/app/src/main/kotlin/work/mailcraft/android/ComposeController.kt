@@ -8,6 +8,7 @@ import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -120,6 +121,8 @@ internal data class ComposeUi(
     val pictures: Map<UInt, ByteArray> = emptyMap(),
     /** Counts every change the owner makes: the autosave waits for it to stand still. */
     val edits: Int = 0,
+    /** How many picker reads are on their way: Send waits for them. */
+    val reading: Int = 0,
     val sending: Boolean = false,
     val saved: Boolean = false,
     val notice: ComposeNotice? = null,
@@ -171,6 +174,7 @@ internal class ComposeController(
 
     private val ops = Channel<Op>(Channel.UNLIMITED)
     private val waiting = AtomicInteger()
+    private val reads = mutableListOf<Job>()
     private var compose: ULong = 0uL
     private var started = false
 
@@ -322,6 +326,22 @@ internal class ComposeController(
 
     fun from(account: ULong) = enqueue(Op.From(account))
 
+    /** Runs a picker read in this controller's scope so a fold cannot cancel it and Send waits for it. */
+    fun importing(work: suspend () -> Unit) {
+        // (Also before the message is there: a file picked as Android made the window again waits its turn.)
+        if (finished) return
+        state.update { it.copy(reading = it.reading + 1) }
+        val job = scope.launch {
+            try {
+                work()
+            } finally {
+                state.update { it.copy(reading = (it.reading - 1).coerceAtLeast(0)) }
+            }
+        }
+        synchronized(reads) { reads += job }
+        job.invokeOnCompletion { synchronized(reads) { reads -= job } }
+    }
+
     /** A file the owner chose, read from the phone. */
     fun attach(name: String, bytes: ByteArray?) {
         if (bytes == null) {
@@ -354,7 +374,7 @@ internal class ComposeController(
     fun save() = enqueue(Op.Save)
 
     fun send() {
-        if (state.value.view == null || state.value.sending) return
+        if (state.value.view == null || state.value.sending || state.value.reading > 0) return
         if (state.value.people.values.all { it.isEmpty() } && state.value.typed.values.all { it.isBlank() }) {
             state.update { it.copy(notice = ComposeNotice.NoRecipient) }
             return
@@ -376,7 +396,15 @@ internal class ComposeController(
             finished = true
             state.update { it.copy(done = ComposeDone.Closed) }
         } else {
-            enqueue(Op.Close(discard))
+            val active = synchronized(reads) { reads.toList() }
+            if (!discard && active.isNotEmpty()) {
+                scope.launch {
+                    active.forEach { it.join() }
+                    if (!finished) enqueue(Op.Close(false))
+                }
+            } else {
+                enqueue(Op.Close(discard))
+            }
         }
     }
 
@@ -387,6 +415,10 @@ internal class ComposeController(
     /** The screen was left: what is held goes. */
     fun reset() {
         finished = true
+        synchronized(reads) {
+            reads.forEach { it.cancel() }
+            reads.clear()
+        }
         ops.close()
         state.value = ComposeUi()
     }

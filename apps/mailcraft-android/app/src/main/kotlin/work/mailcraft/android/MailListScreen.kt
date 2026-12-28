@@ -29,6 +29,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -60,17 +61,21 @@ internal class MailListActions(
     val onOpen: (InboxRow) -> Unit = {},
     /** Reply to a message (continue it, in Drafts), from the row's actions. */
     val onReply: (InboxRow) -> Unit = {},
+    /** These rows, not on screen, will be wanted next (either side of the open message): their pages are read. */
+    val onAhead: (Int, Int) -> Unit = { _, _ -> },
+    /** The list is kept out of sight: no row is on screen. */
+    val onHidden: () -> Unit = {},
 ) {
     /** These actions with a tap on a row doing [open]. */
     fun withOpen(open: (InboxRow) -> Unit) = MailListActions(
         onSearch, onEverywhere, onFilter, onConversations, onSplit, onRefresh, onRange, onTriage, onUndo,
-        onNoticeShown, open, onReply,
+        onNoticeShown, open, onReply, onAhead, onHidden,
     )
 
     /** These actions with Reply on a row doing [reply]. */
     fun withReply(reply: (InboxRow) -> Unit) = MailListActions(
         onSearch, onEverywhere, onFilter, onConversations, onSplit, onRefresh, onRange, onTriage, onUndo,
-        onNoticeShown, onOpen, reply,
+        onNoticeShown, onOpen, reply, onAhead, onHidden,
     )
 
     companion object {
@@ -102,7 +107,7 @@ internal fun MailListScreen(
     ui: MailListUi,
     actions: MailListActions,
     modifier: Modifier = Modifier,
-    /** The list is on screen; kept but covered by a message, it says nothing yet. */
+    /** The list is on screen; kept but covered by a message, it says nothing yet and reports no rows. */
     onShow: Boolean = true,
 ) {
     val texts = context.texts
@@ -131,14 +136,14 @@ internal fun MailListScreen(
                     modifier = Modifier.padding(horizontal = Gutter, vertical = 4.dp),
                 )
             }
-            ListBody(context, ui, actions)
+            ListBody(context, ui, actions, onShow)
         }
         SnackbarHost(snackbar, modifier = Modifier.align(Alignment.BottomCenter))
     }
 }
 
 @Composable
-private fun ListBody(context: MailListContext, ui: MailListUi, actions: MailListActions) {
+private fun ListBody(context: MailListContext, ui: MailListUi, actions: MailListActions, onShow: Boolean) {
     val texts = context.texts
     if (ui.load == LoadState.Loading) {
         Centered(texts.t("Loading…"))
@@ -150,7 +155,7 @@ private fun ListBody(context: MailListContext, ui: MailListUi, actions: MailList
             ui.load == LoadState.Failed -> PullableLine(texts.t("The mailbox could not be read."))
             ui.snapshot.total == 0 ->
                 PullableLine(if (ui.query?.narrowed == true) texts.t("No messages match.") else texts.t("No messages."))
-            else -> Rows(context, ui, actions)
+            else -> Rows(context, ui, actions, onShow)
         }
     }
 }
@@ -164,7 +169,7 @@ private fun PullableLine(text: String) {
 }
 
 @Composable
-private fun Rows(context: MailListContext, ui: MailListUi, actions: MailListActions) {
+private fun Rows(context: MailListContext, ui: MailListUi, actions: MailListActions, onShow: Boolean) {
     // During a search the visible rows can still belong to the previous query.
     val visibleQuery = ui.rowsOf ?: ui.query
     val markers = remember(visibleQuery, context.accounts) { rowAccounts(visibleQuery, context.accounts) }
@@ -172,12 +177,22 @@ private fun Rows(context: MailListContext, ui: MailListUi, actions: MailListActi
     var menuFor by remember { mutableStateOf<InboxRow?>(null) }
     // The rows on screen are reported as they change, and again when the list is read afresh, so
     // that pages dropped for a newer revision are read when they are in view.
-    LaunchedEffect(ui.query, ui.snapshot.rev, ui.snapshot.total) {
+    LaunchedEffect(onShow, ui.query, ui.snapshot.rev, ui.snapshot.total) {
+        if (!onShow) {
+            actions.onHidden()
+            return@LaunchedEffect
+        }
         snapshotFlow { state.firstVisibleItemIndex to (state.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0) }
             .distinctUntilChanged()
             .collect { (first, last) -> actions.onRange(first, last) }
     }
-    LaunchedEffect(ui.query) { state.scrollToItem(0) }
+    // Another list begins at its top; the same one, in a window made again, stays where it was.
+    val asked = ui.query ?: MailQuery(0uL)
+    var placed by rememberSaveable(stateSaver = MailQuery.Saver) { mutableStateOf(asked) }
+    LaunchedEffect(asked) {
+        if (asked != placed) state.scrollToItem(0)
+        placed = asked
+    }
     LazyColumn(
         state = state,
         contentPadding = PaddingValues(bottom = FabClearance),

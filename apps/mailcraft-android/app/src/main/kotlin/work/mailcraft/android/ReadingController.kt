@@ -41,13 +41,18 @@ internal class ReadingController(
     /** Moves on when another message is opened, so that an answer to an earlier question is dropped. */
     private val generation = AtomicInteger()
 
+    /** Moves on for every open, including a new width or theme, so that only the newest look is shown. */
+    private val look = AtomicInteger()
+
     /** Given when the generation moves on: a download already on its way ends, and nothing more is begun. */
     private var stop = Stop()
+    private var openKey: Pair<Int, Boolean>? = null
     private var nearKey = 0 to false
     private var wanted = emptySet<ULong>()
     /** Messages whose read state the owner set by hand since they were opened: a timer does not undo that. */
     private val decided = LinkedHashSet<ULong>()
-    private var waitingFor: ULong? = null
+    private var stayMarkAfterMs: Long? = null
+    private var markStarted = false
     private val asked = LinkedHashSet<ULong>()
     private val tapped = LinkedHashSet<ULong>()
     private val marked = LinkedHashSet<ULong>()
@@ -63,46 +68,64 @@ internal class ReadingController(
      * [markAfterMs] holds the mark as read back that long (null: never marked).
      */
     fun open(id: ULong, widthDp: Int, dark: Boolean, markAfterMs: Long? = 0) {
-        val mine = advance()
-        // (Pictures that were on their way for an earlier look are asked for again by this one.)
         val key = widthDp to dark
-        // (A redraw of the message while its mark waits keeps what the owner set by hand meanwhile.)
-        if (waitingFor != id) undecide(id)
-        waitingFor = null
+        val current = state.value
+        val relayout = current.id == id && openKey != null && openKey != key && current.load != LoadState.Failed
+        val mine = if (relayout) generation.get() else advance()
+        val myLook = look.incrementAndGet()
+        openKey = key
+        if (!relayout) {
+            undecide(id)
+            stayMarkAfterMs = markAfterMs
+            markStarted = false
+        }
         state.update {
             // (What was read ahead for another width or theme is not the message as it would be drawn now.)
             val near = if (key == nearKey) it.near else emptyMap()
-            if (it.id != id) {
-                ReadingUi(id = id, near = near)
-            } else {
-                it.copy(pictures = it.pictures.filterValues { p -> p !is PictureState.Pending }, near = near)
+            when {
+                it.id != id -> ReadingUi(id = id, near = near)
+                relayout -> it.copy(near = near)
+                else -> it.copy(pictures = it.pictures.filterValues { p -> p !is PictureState.Pending }, near = near)
             }
         }
         nearKey = key
         scope.launch {
             val opened = state.value.near[id] ?: source.open(id, widthDp, dark)
-            if (mine != generation.get()) return@launch
-            if (opened == null) {
-                state.update { it.copy(load = LoadState.Failed) }
-                return@launch
-            }
-            val prefs = prefsStore.load()
-            val access = PicturePolicy.access(prefs, opened.facts, isAsked(id))
-            state.update {
-                it.copy(load = LoadState.Ready, opened = opened, access = access, prefs = prefs, near = it.near - id)
-            }
-            // (Pictures do not wait for the mark.)
-            scope.launch { loadPictures(mine, id, opened) }
-            if (markAfterMs != null && opened.view.unread) markWhenStayed(mine, id, markAfterMs)
+            // (Only the newest look of the message is shown, and only one that is shown counts as read.)
+            if (mine == generation.get() && myLook == look.get()) show(mine, id, opened, relayout)
         }
+    }
+
+    private suspend fun show(mine: Int, id: ULong, read: OpenedMessage?, relayout: Boolean) {
+        if (read == null) {
+            state.update { it.copy(load = LoadState.Failed) }
+            return
+        }
+        val opened = if (relayout) asShown(read) else read
+        val prefs = prefsStore.load()
+        val access = PicturePolicy.access(prefs, opened.facts, isAsked(id))
+        state.update {
+            it.copy(load = LoadState.Ready, opened = opened, access = access, prefs = prefs, near = it.near - id)
+        }
+        // (Pictures do not wait for the mark.)
+        scope.launch { loadPictures(mine, id, opened) }
+        val afterMs = stayMarkAfterMs
+        if (afterMs != null && opened.view.unread && !markStarted) {
+            markStarted = true
+            markWhenStayed(mine, id, afterMs)
+        }
+    }
+
+    /** [read] as another look of the message on show: marked read or flagged since it was asked for, it stays so. */
+    private fun asShown(read: OpenedMessage): OpenedMessage {
+        val shown = state.value.opened?.view ?: return read
+        val view = read.view.copy(unread = shown.unread, flagged = shown.flagged)
+        return OpenedMessage(view, read.facts, read.links, read.attachments)
     }
 
     /** Marks [id] read once it has stayed open [afterMs]: passing by quickly (a swipe) leaves it unread. */
     private suspend fun markWhenStayed(mine: Int, id: ULong, afterMs: Long) {
-        if (afterMs > 0) {
-            waitingFor = id
-            wait(afterMs)
-        }
+        if (afterMs > 0) wait(afterMs)
         if (mine != generation.get()) return
         val unread = state.value.let { it.id == id && it.opened?.view?.unread == true }
         if (unread && !isDecided(id) && remember(marked, id)) {
@@ -160,6 +183,9 @@ internal class ReadingController(
     fun close(id: ULong, onward: Boolean = false) {
         if (state.value.id != id) return
         advance()
+        openKey = null
+        stayMarkAfterMs = null
+        markStarted = false
         // (Going on to a neighbour by a swipe: what was read ahead is the next message.)
         state.value = ReadingUi(near = if (onward) state.value.near else emptyMap())
     }

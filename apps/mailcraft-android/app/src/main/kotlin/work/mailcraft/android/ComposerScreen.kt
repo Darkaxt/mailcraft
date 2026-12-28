@@ -93,6 +93,8 @@ internal class FileActions(
     val onRemove: (UInt) -> Unit,
     /** Files chosen past what a message can carry were left out. */
     val onTooMuch: () -> Unit = {},
+    /** Runs a picker read in the controller's scope so it outlives the screen and holds Send back. */
+    val onImporting: (suspend () -> Unit) -> Unit = {},
 ) {
     companion object {
         val None = FileActions({ _, _ -> }, {}, {})
@@ -190,8 +192,13 @@ private fun ComposerBar(texts: Texts, ui: ComposeUi, actions: ComposerActions, p
             val title = ui.view?.let { composeTitle(texts, it.kind) } ?: texts.t("New message")
             Column {
                 Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                if (ui.saved) {
-                    Text(texts.t("Saved to Drafts"), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                val subtitle = when {
+                    ui.reading > 0 -> texts.t("Loading…")
+                    ui.saved -> texts.t("Saved to Drafts")
+                    else -> null
+                }
+                if (subtitle != null) {
+                    Text(subtitle, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         },
@@ -200,7 +207,7 @@ private fun ComposerBar(texts: Texts, ui: ComposeUi, actions: ComposerActions, p
         },
         actions = {
             IconButton(onClick = pickers.file) { Icon(AppIcons.Attach, contentDescription = texts.t("Attach a file")) }
-            FilledTonalButton(onClick = actions.onSend, enabled = ui.view != null && !ui.sending, modifier = Modifier.padding(horizontal = 4.dp)) {
+            FilledTonalButton(onClick = actions.onSend, enabled = ui.view != null && !ui.sending && ui.reading == 0, modifier = Modifier.padding(horizontal = 4.dp)) {
                 Text(texts.t("Send"))
             }
             Box {

@@ -58,7 +58,8 @@ internal fun FolderPane(insets: Boolean, content: @Composable ColumnScope.() -> 
 
 /**
  * Each account with its folders (as the core's folder query lists them, with their unread counts), scrolling,
- * and Add account and Settings pinned under them whatever the length of the list.
+ * and Add account and Settings pinned under them whatever the length of the list (half folded with the hinge
+ * across they scroll with it: pinned, they would leave that low pane room for two folders).
  */
 @Composable
 @Suppress("LongParameterList")
@@ -74,6 +75,7 @@ internal fun ColumnScope.FolderTree(
     selectedUnified: UnifiedFolder?,
     onUnified: (UnifiedFolder) -> Unit,
 ) {
+    val low = LocalScreen.current.hinge?.upright == false
     Column(modifier = Modifier.weight(1f).verticalScroll(scroll)) {
         AllAccounts(texts, accounts, selectedUnified, onUnified)
         accounts.forEach { account ->
@@ -82,7 +84,14 @@ internal fun ColumnScope.FolderTree(
                 FolderRow(texts, folder, selected = folder.id == selectedFolder) { onFolder(account, folder) }
             }
         }
+        if (low) FolderFoot(texts, onAddAccount, onSettings)
     }
+    if (!low) FolderFoot(texts, onAddAccount, onSettings)
+}
+
+/** What comes after the folders. */
+@Composable
+private fun FolderFoot(texts: Texts, onAddAccount: () -> Unit, onSettings: () -> Unit) {
     HorizontalDivider()
     NavigationDrawerItem(
         label = { Text(texts.t("Add account")) },

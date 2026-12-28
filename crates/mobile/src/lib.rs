@@ -146,3 +146,40 @@ pub fn stand_in_sent_to(subject: String) -> Result<Vec<String>, CoreError> {
         Err(CoreError::Failed { reason: "not an end-to-end build".into() })
     }
 }
+
+/// For the end-to-end test: hold sends in the Graph stand-in before answering (`on = true`), or
+/// release any held sends (`on = false`). Outside the `e2e` build it asks nothing and says so.
+#[uniffi::export]
+pub fn stand_in_hold_sends(on: bool) -> Result<(), CoreError> {
+    #[cfg(feature = "e2e")]
+    return e2e::hold_sends(on);
+    #[cfg(not(feature = "e2e"))]
+    {
+        let _ = on;
+        Err(CoreError::Failed { reason: "not an end-to-end build".into() })
+    }
+}
+
+/// For the end-to-end test: how many sends are currently held in the Graph stand-in. Outside the
+/// `e2e` build it asks nothing and says so.
+#[uniffi::export]
+pub fn stand_in_held_sends() -> Result<u32, CoreError> {
+    #[cfg(feature = "e2e")]
+    return e2e::held_sends();
+    #[cfg(not(feature = "e2e"))]
+    Err(CoreError::Failed { reason: "not an end-to-end build".into() })
+}
+
+/// For the end-to-end test: attachment names of the messages in the Graph stand-in's Sent Items
+/// whose subject holds `subject` (one entry per attachment per message, so a double delivery
+/// shows). Outside the `e2e` build it asks nothing and says so.
+#[uniffi::export]
+pub fn stand_in_sent_attachments(subject: String) -> Result<Vec<String>, CoreError> {
+    #[cfg(feature = "e2e")]
+    return e2e::sent_attachments(&subject);
+    #[cfg(not(feature = "e2e"))]
+    {
+        let _ = subject;
+        Err(CoreError::Failed { reason: "not an end-to-end build".into() })
+    }
+}

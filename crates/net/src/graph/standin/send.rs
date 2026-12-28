@@ -39,6 +39,8 @@ pub struct Sent {
     /// For one sent as MIME: the bytes it was handed, as they came (#30: a Digitally signed
     /// message goes byte for byte).
     pub mime: Vec<u8>,
+    /// (The fork.) The names of the files it was sent with, either way.
+    pub files: Vec<String>,
 }
 
 impl State {
@@ -50,7 +52,8 @@ impl State {
             let [answers, _] = super::drafts::THREAD_PROPERTIES;
             m.extended.iter().find(|(id, _)| id.eq_ignore_ascii_case(answers)).map(|(_, v)| v.clone()).unwrap_or_default()
         });
-        self.sent.push(Sent { subject: m.subject.clone(), to: m.to.clone(), how: how.into(), in_reply_to, mailbox, mime: Vec::new() });
+        let files = m.attachments.iter().map(|a| a.name.clone()).collect();
+        self.sent.push(Sent { subject: m.subject.clone(), to: m.to.clone(), how: how.into(), in_reply_to, mailbox, mime: Vec::new(), files });
         if m.to.is_empty() && m.cc.is_empty() && m.bcc.is_empty() {
             return;
         }
@@ -90,6 +93,10 @@ impl State {
         }
         self.file_sent(m, "sendMail", save);
         if let Some(sent) = self.sent.last_mut() {
+            if !bytes.is_empty() {
+                // (The fork: the copy made of a MIME message has its words, not its files.)
+                sent.files = mailcraft_mime::parse(&bytes).attachments.into_iter().map(|a| a.name).collect();
+            }
             sent.mime = bytes;
         }
         Ok((202, None))

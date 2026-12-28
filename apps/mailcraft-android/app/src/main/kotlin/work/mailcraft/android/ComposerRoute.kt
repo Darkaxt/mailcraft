@@ -15,7 +15,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.Lifecycle
@@ -23,7 +22,6 @@ import androidx.lifecycle.LifecycleEventObserver
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /** How long the owner has to stop changing the message before it is kept in Drafts. */
@@ -51,12 +49,12 @@ internal fun ComposerRoute(
 ) {
     val context = LocalContext.current
     val reader = remember(context) { PickedFiles(context.applicationContext) }
-    val scope = rememberCoroutineScope()
     val files = rememberLauncherForActivityResult(ActivityResultContracts.GetMultipleContents()) { chosen ->
         // One after another, in the order chosen, and no more read once the message's files are full
         // (the core refuses the file that goes over, with words): never twenty large files in memory at once.
         val addresses = chosen.take(MAX_PICKED)
-        scope.launch {
+        if (addresses.isEmpty()) return@rememberLauncherForActivityResult
+        actions.files.onImporting {
             var total = 0L
             for (address in addresses) {
                 if (total >= MAX_PICKED_TOTAL) {
@@ -71,7 +69,9 @@ internal fun ComposerRoute(
     }
     val picture = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { chosen ->
         if (chosen != null) {
-            scope.launch { actions.files.onPicture(withContext(io) { reader.read(chosen.toString()) }?.bytes) }
+            actions.files.onImporting {
+                actions.files.onPicture(withContext(io) { reader.read(chosen.toString()) }?.bytes)
+            }
         }
     }
     LaunchedEffect(ui.edits) {

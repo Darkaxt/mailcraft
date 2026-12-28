@@ -45,6 +45,7 @@ import androidx.lifecycle.ViewModelProvider
 import java.time.ZoneId
 import java.util.Locale
 import java.util.TimeZone
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -223,8 +224,8 @@ internal fun Root(
             CoreShell(
                 started.value, version, chosenLanguage, handedOver, onHandled, window, asked, readingChoice, onLanguage,
             )
-        Phase.Loading -> Opening()
-        Phase.Failed -> Centered(stringResource(R.string.start_failed))
+        Phase.Loading -> OffHinge { Opening() }
+        Phase.Failed -> OffHinge { Centered(stringResource(R.string.start_failed)) }
     }
 }
 
@@ -236,6 +237,9 @@ internal fun Opening() {
 
 /** What reading the mailbox's outline came to; [outline] is null when it could not be read. */
 private class Outlined(val outline: MailboxOutline?)
+
+/** The engine's command that lets a held message go once more. */
+private const val SEND_AGAIN = "mail.sendAgain"
 
 /** How often the clock and the network are looked at again: the "Updated N min ago" line follows it. */
 private const val TICK_MILLIS = 30_000L
@@ -331,10 +335,15 @@ private fun CoreShell(
             today = hosted.today,
             people = hosted.people,
             tasks = hosted.tasks,
+            held = outline?.held.orEmpty(),
         ),
         actions = ShellActions(
             onFolder = { _, selected -> query = MailQuery(selected.id) },
             onUnified = { query = MailQuery(0uL, unified = it) },
+            onSendAgain = { mail ->
+                // (Back in the Outbox: it goes with a Send/Receive of its account.)
+                scope.launch { if (list.source.run(SEND_AGAIN, "{\"id\":${mail.id}}")) hub.syncNow(mail.account) }
+            },
             onLanguage = onLanguage,
             accounts = hub.controller.actions(),
             settings = settingsActions,
@@ -438,29 +447,39 @@ private fun mailListActions(
     /** Send/Receive on the owner's word ([AccountsHub.syncNow], for the account on screen): what a pull asks for. */
     syncNow: () -> Unit,
     change: ((MailQuery) -> MailQuery) -> Unit,
-) = MailListActions(
-    onSearch = { text -> change { it.copy(search = text.trim()) } },
-    onEverywhere = { on -> change { it.copy(everywhere = on) } },
-    onFilter = { filter -> change { it.copy(filter = filter) } },
-    onConversations = { on -> change { it.copy(conversations = on) } },
-    onSplit = { code -> change { it.copy(split = code) } },
-    onRefresh = {
-        retryOutline()
-        syncNow()
-        // (The pages on screen are read again now too; the round's own changes come as revisions.)
-        scope.launch { controller.reload() }
-    },
-    onRange = { first, last ->
-        scope.launch {
-            controller.showRange(first, last)
-            val rows = controller.ui.value.snapshot
-            senderImages.onScreen((first..last).mapNotNull { rows.row(it) })
-        }
-    },
-    onTriage = { triage, row -> scope.launch { controller.triage(triage, listOf(row)) } },
-    onUndo = { command -> scope.launch { controller.undo(command) } },
-    onNoticeShown = { seq -> controller.noticeShown(seq) },
-)
+): MailListActions {
+    // Moves on with each report, so that rows read for an earlier one never count as on screen.
+    val looks = AtomicInteger()
+    return MailListActions(
+        onSearch = { text -> change { it.copy(search = text.trim()) } },
+        onEverywhere = { on -> change { it.copy(everywhere = on) } },
+        onFilter = { filter -> change { it.copy(filter = filter) } },
+        onConversations = { on -> change { it.copy(conversations = on) } },
+        onSplit = { code -> change { it.copy(split = code) } },
+        onRefresh = {
+            retryOutline()
+            syncNow()
+            // (The pages on screen are read again now too; the round's own changes come as revisions.)
+            scope.launch { controller.reload() }
+        },
+        onRange = { first, last ->
+            val look = looks.incrementAndGet()
+            scope.launch {
+                controller.showRange(first, last)
+                val rows = controller.ui.value.snapshot
+                if (look == looks.get()) senderImages.onScreen((first..last).mapNotNull { rows.row(it) })
+            }
+        },
+        onAhead = { first, last -> scope.launch { controller.showRange(first, last) } },
+        onHidden = {
+            looks.incrementAndGet()
+            senderImages.onScreen(emptyList())
+        },
+        onTriage = { triage, row -> scope.launch { controller.triage(triage, listOf(row)) } },
+        onUndo = { command -> scope.launch { controller.undo(command) } },
+        onNoticeShown = { seq -> controller.noticeShown(seq) },
+    )
+}
 
 /** Puts a plain text on the clipboard; what can't be is left. */
 internal fun copyToClipboard(context: Context, text: String) {

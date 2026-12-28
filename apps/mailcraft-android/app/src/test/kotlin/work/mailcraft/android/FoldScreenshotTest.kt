@@ -91,6 +91,42 @@ class FoldScreenshotTest {
     fun laptopPeople() = shoot("laptop_people", INNER.turned(), NavState().select(Tab.People), fold = LAPTOP)
 
     @Test
+    fun laptopNothingSelected() = shoot("laptop_list", INNER.turned(), NavState(), fold = LAPTOP)
+
+    /** The fold is near an edge of the window: the app stands on the larger side. */
+    @Test
+    fun asideUpright() = shoot("aside_upright", INNER, fold = Fold(upright = true, from = 1700, to = 1700))
+
+    @Test
+    fun asideAcross() = shoot("aside_across", INNER, NavState(), fold = Fold(upright = false, from = 300, to = 300))
+
+    @Test
+    fun bookOpening() = opening("book_opening", INNER, BOOK, Phase.Loading)
+
+    @Test
+    fun laptopFailed() = opening("laptop_failed", INNER.turned(), LAPTOP, Phase.Failed)
+
+    private fun opening(name: String, device: DeviceConfig, fold: Fold, phase: Started) {
+        paparazzi.unsafeUpdateConfig(device)
+        paparazzi.snapshot("fold_$name") {
+            ShellShots.Fixed { WithScreen(fold) { Root(phase, version = "", chosenLanguage = "") {} } }
+        }
+    }
+
+    /** A message that may have gone: said over the list, and in the message itself. */
+    @Test
+    fun heldNotice() = shoot("held_notice", COVER, NavState(), data = read.copy(held = listOf(held)))
+
+    @Test
+    fun heldMessage() = shoot("held_message", COVER, data = read.copy(held = listOf(held)))
+
+    private val held = HeldMail(
+        entry.view.id, 1uL, "Quarterly numbers",
+        "It may have been sent: it was handed to the server, and the answer never came back (another mailbox was " +
+            "opened, or MailCraft stopped). Look in Sent Items before you send it again.",
+    )
+
+    @Test
     fun zoomedIn() = shoot("zoomed_in", INNER.turned().copy(density = Density.create(560)))
 
     @Test

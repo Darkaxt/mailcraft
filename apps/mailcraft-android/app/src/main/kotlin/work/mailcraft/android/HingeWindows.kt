@@ -30,6 +30,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.DpOffset
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
@@ -54,36 +56,70 @@ private val MenuMin = 112.dp
 private val MenuMax = 280.dp
 private val MenuGutter = 8.dp
 
-/** Moves the dialog this is drawn in to the half it belongs in: after an upright hinge, above one across. */
+/** The side of a fold that a window of its own stands on: [after] its [band] or before it, with [size] of room. */
+internal data class Stand(val band: Hinge, val after: Boolean, val window: DpSize) {
+    val size: Dp get() = when {
+        !after -> band.from
+        band.upright -> window.width - band.to
+        else -> window.height - band.to
+    }
+}
+
+/**
+ * Where a question stands: after an upright hinge, above one across ([low]: below it, a sheet from the foot);
+ * where the app has one side of a fold, on that side. Null: anywhere.
+ */
+internal fun standOf(screen: Screen, low: Boolean = false): Stand? {
+    val window = DpSize(screen.width, screen.height)
+    return screen.beside?.let { Stand(it.band, it.after, it.window) }
+        ?: screen.hinge?.let { Stand(it, after = it.upright || low, window) }
+}
+
+/** The most room a menu has whichever half its button is in. */
+internal fun menuRoom(screen: Screen): DpSize {
+    val hinge = screen.hinge
+    val wide = if (hinge?.upright == true) minOf(hinge.from, screen.width - hinge.to) else screen.width
+    val high = if (hinge?.upright == false) minOf(hinge.from, screen.height - hinge.to) else screen.height
+    return DpSize(minOf(MenuMax, wide), (high - TopEdge).coerceAtLeast(0.dp))
+}
+
+/** [content] alone in the window, in the half that a screen without panes has (the app is opening, or can't). */
 @Composable
-internal fun KeepOffHinge() {
-    val hinge = LocalScreen.current.hinge
+internal fun OffHinge(content: @Composable () -> Unit) {
+    val screen = LocalScreen.current
+    val place = sidePlaces(screen.hinge, DpSize(screen.width, screen.height), DpOffset.Zero, composing = false).last()
+    Box(modifier = Modifier.at(place)) { content() }
+}
+
+/** Moves the dialog this is drawn in to where it belongs ([standOf]), [edge] from the window's own. */
+@Composable
+internal fun KeepOffHinge(edge: Dp = Edge) {
+    val stand = standOf(LocalScreen.current)
     val window = (LocalView.current.parent as? DialogWindowProvider)?.window
-    val edge = with(LocalDensity.current) { Edge.roundToPx() }
+    val gap = with(LocalDensity.current) { edge.roundToPx() }
     SideEffect {
         window ?: return@SideEffect
         val gravity = when {
-            hinge == null -> Gravity.CENTER
-            hinge.upright -> Gravity.END or Gravity.CENTER_VERTICAL
-            else -> Gravity.TOP or Gravity.CENTER_HORIZONTAL
+            stand == null -> Gravity.CENTER
+            stand.band.upright -> (if (stand.after) Gravity.END else Gravity.START) or Gravity.CENTER_VERTICAL
+            else -> (if (stand.after) Gravity.BOTTOM else Gravity.TOP) or Gravity.CENTER_HORIZONTAL
         }
         window.attributes = window.attributes.apply {
             this.gravity = gravity
-            x = if (hinge?.upright == true) edge else 0
-            y = if (hinge?.upright == false) edge else 0
+            x = if (stand?.band?.upright == true) gap else 0
+            y = if (stand?.band?.upright == false) gap else 0
         }
     }
 }
 
 /** No larger than the half a dialog belongs in. */
 @Composable
-internal fun Modifier.halfAtMost(): Modifier {
-    val screen = LocalScreen.current
-    val hinge = screen.hinge ?: return this
-    return if (hinge.upright) {
-        widthIn(max = (screen.width - hinge.to - Edge * 2).coerceAtLeast(0.dp))
+internal fun Modifier.halfAtMost(edge: Dp = Edge): Modifier {
+    val stand = standOf(LocalScreen.current) ?: return this
+    return if (stand.band.upright) {
+        widthIn(max = (stand.size - edge * 2).coerceAtLeast(0.dp))
     } else {
-        heightIn(max = (hinge.from - TopEdge).coerceAtLeast(0.dp))
+        heightIn(max = (stand.size - TopEdge).coerceAtLeast(0.dp))
     }
 }
 
@@ -123,18 +159,24 @@ internal fun AppDialog(
     }
 }
 
+/**
+ * How far a sheet moves from the foot and the middle of the window: by half of what it leaves free it is in the
+ * middle of its side; before a fold that lies across, up to the fold.
+ */
+private val Stand.shift: DpOffset get() = when {
+    band.upright -> DpOffset(if (after) band.to / 2 else (band.from - window.width) / 2, 0.dp)
+    after -> DpOffset.Zero
+    else -> DpOffset(0.dp, band.from - window.height)
+}
+
+private val Stand.high: Dp get() = if (band.upright) window.height else size
+
 /** A sheet from the foot: below a hinge that lies across, after one that is upright. */
 @Composable
 internal fun AppSheet(onDismissRequest: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
-    val screen = LocalScreen.current
-    val hinge = screen.hinge
-    // (The sheet is in the middle of the window: moved by half the hinge's distance it is in the middle of its half.)
-    val modifier = when {
-        hinge == null -> Modifier
-        hinge.upright -> Modifier.offset(x = hinge.to / 2)
-        else -> Modifier.heightIn(max = screen.height - hinge.to)
-    }
-    val width = if (hinge?.upright == true) screen.width - hinge.to else BottomSheetDefaults.SheetMaxWidth
+    val stand = standOf(LocalScreen.current, low = true)
+    val width = stand?.takeIf { it.band.upright }?.size ?: BottomSheetDefaults.SheetMaxWidth
+    val modifier = stand?.let { Modifier.offset(it.shift.x, it.shift.y).heightIn(max = it.high) } ?: Modifier
     ModalBottomSheet(onDismissRequest = onDismissRequest, modifier = modifier, sheetMaxWidth = width, content = content)
 }
 
@@ -142,15 +184,15 @@ internal fun AppSheet(onDismissRequest: () -> Unit, content: @Composable ColumnS
 @Composable
 internal fun AppMenu(expanded: Boolean, onDismissRequest: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
     val screen = LocalScreen.current
-    val hinge = screen.hinge
-    if (hinge == null) {
+    val band = standOf(screen)?.band
+    if (band == null) {
         DropdownMenu(expanded = expanded, onDismissRequest = onDismissRequest, content = content)
         return
     }
     if (!expanded) return
     val density = LocalDensity.current
-    val place = with(density) { HingeMenuPlace(hinge.upright, hinge.from.roundToPx(), hinge.to.roundToPx()) }
-    val high: Dp = if (hinge.upright) screen.height else minOf(hinge.from, screen.height - hinge.to)
+    val place = with(density) { HingeMenuPlace(band.upright, band.from.roundToPx(), band.to.roundToPx()) }
+    val room = menuRoom(screen)
     Popup(place, onDismissRequest = onDismissRequest, properties = PopupProperties(focusable = true)) {
         Surface(
             shape = MenuDefaults.shape,
@@ -160,8 +202,8 @@ internal fun AppMenu(expanded: Boolean, onDismissRequest: () -> Unit, content: @
         ) {
             Column(
                 modifier = Modifier
-                    .widthIn(min = MenuMin, max = MenuMax)
-                    .heightIn(max = (high - TopEdge).coerceAtLeast(0.dp))
+                    .widthIn(min = minOf(MenuMin, room.width), max = room.width)
+                    .heightIn(max = room.height)
                     .width(IntrinsicSize.Max)
                     .verticalScroll(rememberScrollState())
                     .padding(vertical = MenuGutter),

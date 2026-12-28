@@ -35,14 +35,63 @@ class PanesTest {
     }
 
     @Test
-    fun `a fold is a hinge only where both sides can hold something, and is mirrored right to left`() {
+    fun `a fold is a band across the window, mirrored right to left`() {
         val density = Density(2f)
         val fold = Fold(upright = true, from = 800, to = 800)
         assertEquals(Hinge(true, 392.dp, 408.dp), hingeOf(fold, 800.dp, 700.dp, density, rtl = false))
-        assertNull("a window at one side of it", hingeOf(fold, 420.dp, 700.dp, density, rtl = false))
+        assertNull("a window at one side of it", hingeOf(fold, 390.dp, 700.dp, density, rtl = false))
+        assertEquals("near its edge", Hinge(true, 392.dp, 408.dp), hingeOf(fold, 420.dp, 700.dp, density, rtl = false))
         val aside = Fold(upright = true, from = 600, to = 640)
         assertEquals(Hinge(true, 480.dp, 500.dp), hingeOf(aside, 800.dp, 700.dp, density, rtl = true))
         assertNull(hingeOf(null, 800.dp, 700.dp, density, rtl = false))
+    }
+
+    /** A split window reaches a little over the fold: all of it stands on the larger side. */
+    @Test
+    fun `where one side of the fold holds nothing the app stands on the other`() {
+        val upright = Hinge(true, 392.dp, 408.dp)
+        val left = screenOf(DpSize(420.dp, 700.dp), upright, 1f)
+        assertEquals(DpSize(392.dp, 700.dp), DpSize(left.width, left.height))
+        assertEquals(Panes.One to null, left.panes to left.hinge)
+        assertEquals("questions too", Stand(upright, after = false, DpSize(420.dp, 700.dp)), standOf(left))
+        val near = Hinge(false, 92.dp, 108.dp)
+        val low = screenOf(DpSize(800.dp, 700.dp), near, 1f)
+        assertEquals(DpSize(800.dp, 592.dp), DpSize(low.width, low.height))
+        assertEquals("below it", 592.dp, standOf(low)?.size)
+        assertEquals("two halves", Panes.Book, screenOf(DpSize(800.dp, 700.dp), upright, 1f).panes)
+    }
+
+    @Test
+    fun `a menu is no wider than the narrower half`() {
+        val narrow = Screen(500.dp, 800.dp, Panes.Book, Hinge(true, 242.dp, 258.dp))
+        assertEquals(242.dp, menuRoom(narrow).width)
+        val place = HingeMenuPlace(upright = true, from = 242, to = 258)
+        val window = IntSize(500, 800)
+        val menu = IntSize(menuRoom(narrow).width.value.toInt(), 400)
+        for (direction in LayoutDirection.entries) {
+            for (button in listOf(IntRect(190, 0, 238, 48), IntRect(262, 0, 310, 48))) {
+                val x = place.calculatePosition(button, window, direction, menu).x
+                assertTrue("$direction $button: $x", x + menu.width <= 242 || x >= 258)
+            }
+        }
+    }
+
+    @Test
+    fun `a month is picked where it fits, in the calendar's years and the date's own`() {
+        assertTrue(monthFits(book))
+        assertTrue("typed above the hinge", !monthFits(laptop))
+        assertTrue("typed in a low window", !monthFits(Screen(960.dp, 411.dp, Panes.One)))
+        assertEquals(1900..2299, pickYears(null))
+        assertEquals(1900..2299, pickYears(2101))
+        assertEquals(1900..2400, pickYears(2400))
+    }
+
+    @Test
+    fun `a held message is said until it is put away or open`() {
+        val held = listOf(1uL, 2uL).map { HeldMail(it, 1uL, "s", "r") }
+        assertEquals(1uL, heldToSay(held, emptyList(), open = null)?.id)
+        assertEquals(2uL, heldToSay(held, listOf("1"), open = null)?.id)
+        assertNull(heldToSay(held, listOf("1"), open = 2uL))
     }
 
     private val book = Screen(750.dp, 832.dp, Panes.Book, Hinge(true, 367.dp, 383.dp))
@@ -103,6 +152,19 @@ class PanesTest {
         val kept = checkNotNull(places(sideways, open = false, hide = false).message)
         assertEquals(places(sideways, open = true).message, kept)
         assertTrue("the message has the most room: $kept", kept.width > 330.dp)
+    }
+
+    /** Half folded the list keeps its half either way: hidden, the message's half has the folders. */
+    @Test
+    fun `half folded the empty message pane goes too`() {
+        for (screen in listOf(book, laptop)) {
+            val kept = places(screen, open = false, hide = false)
+            val hidden = places(screen, open = false)
+            assertNull(hidden.message)
+            assertEquals(kept.list, hidden.list)
+            assertEquals(kept.message, hidden.folders)
+            assertNull(kept.folders)
+        }
     }
 
     /** A menu whose button is at the edge of one half stays in that half. */

@@ -115,6 +115,8 @@ internal class ShellData(
     /** A line to say once (a message queued, a draft kept). */
     val snack: String? = null,
     val unified: UnifiedFolder? = null,
+    /** Messages held in the Outbox: they may have gone, or were refused. */
+    val held: List<HeldMail> = emptyList(),
 )
 
 /** Whether the mailbox's outline (its accounts and folders) has been read, and how that went. */
@@ -161,6 +163,7 @@ internal class ShellActions(
     val organiser: OrganiserActions = OrganiserActions(),
     val onNoticeButtons: (NoticeButtons) -> Unit = {},
     val onUnified: (UnifiedFolder) -> Unit = {},
+    val onSendAgain: (HeldMail) -> Unit = {},
 )
 
 /** What the People and Tasks tabs (and Today's cards that open them) ask of the app. */
@@ -211,6 +214,12 @@ internal fun AppShell(
     }
 }
 
+/** Leaving Add Account: a sign-in that is waiting is called off, and the form is as new. */
+private fun AccountActions.tidyAdd(state: AddAccountState) {
+    if (state is AddAccountState.Waiting) onCancelSignIn()
+    onLeaveAdd()
+}
+
 @Composable
 @Suppress("LongMethod", "LongParameterList")
 private fun AppFrame(
@@ -240,13 +249,13 @@ private fun AppFrame(
     val scope = rememberCoroutineScope()
     val back = nav.back()
     val adding = data.accountsUi.add
-    // Leaving Add Account: a sign-in that is waiting is called off, and the form is as new.
-    val leaveAdd = {
-        if (adding is AddAccountState.Waiting) actions.accounts.onCancelSignIn()
-        actions.accounts.onLeaveAdd()
-        nav = nav.leaveAddAccount()
+    // (Whatever leads out of Add Account: Back, or a folder or Settings chosen beside it.)
+    val go = { next: NavState ->
+        if (nav.adding && !next.adding) actions.accounts.tidyAdd(adding)
+        nav = next
     }
-    BackHandler(enabled = back != null) { if (nav.adding) leaveAdd() else back?.let { nav = it } }
+    val leaveAdd = { go(nav.leaveAddAccount()) }
+    BackHandler(enabled = back != null) { if (nav.adding) leaveAdd() else back?.let(go) }
     // An account is in: the screen closes.
     LaunchedEffect(adding) {
         if (adding is AddAccountState.Done) leaveAdd()
@@ -256,7 +265,7 @@ private fun AppFrame(
     // The folders, in the drawer or in a pane of their own: the same tree, and what choosing in it does.
     val tree: @Composable ColumnScope.(ScrollState) -> Unit = { scroll ->
         val leave = { next: NavState ->
-            nav = next
+            go(next)
             scope.launch { drawer.close() }
         }
         FolderTree(
@@ -278,12 +287,15 @@ private fun AppFrame(
         )
     }
     val paneScroll = rememberScrollState()
+    val held = rememberHeldNotice(texts, data, nav.messageId.takeIf { showingMail }) {
+        go(nav.openMessage(it.id))
+    }
     ModalNavigationDrawer(
         drawerState = drawer,
         gesturesEnabled = drawer.isOpen || !(nav.settings || nav.adding),
         drawerContent = { AppDrawer { tree(rememberScrollState()) } },
     ) {
-        WithAppNotices(texts, data.accountsUi, actions.accounts, onRestart = { nav = nav.openAddAccount() }) {
+        WithAppNotices(texts, data.accountsUi, actions.accounts, { nav = nav.openAddAccount() }, held) {
             ShellScreen(
                 texts = texts,
                 data = data,
@@ -300,6 +312,24 @@ private fun AppFrame(
     }
     AccountDialogs(texts, data, actions.accounts)
     SpaceQuestion(texts, data, actions.settings)
+}
+
+/** What is said of the first held message that was not put away; the one that is [open] says it itself. */
+@Composable
+private fun rememberHeldNotice(
+    texts: Texts,
+    data: ShellData,
+    open: ULong?,
+    onOpen: (HeldMail) -> Unit,
+): (@Composable () -> Unit)? {
+    var dismissed by rememberSaveable { mutableStateOf(emptyList<String>()) }
+    // (Sent again and held once more, it is said again.)
+    LaunchedEffect(data.outline, data.held) {
+        val now = data.held.map { it.id.toString() }
+        if (data.outline == OutlineStatus.Ready) dismissed = dismissed.filter { it in now }
+    }
+    val mail = heldToSay(data.held, dismissed, open) ?: return null
+    return { HeldNotice(texts, mail, HeldActions(onOpen) { dismissed = dismissed + it.id.toString() }) }
 }
 
 /** The screen the navigation state says: Add Account, Settings, or a tab. */
@@ -507,6 +537,8 @@ private fun MainFrame(
     content: @Composable (DpOffset) -> Unit,
 ) {
     var searchOpen by rememberSaveable { mutableStateOf(false) }
+    // (Here and not in the bar, which goes while a folded phone shows a message: what is typed is kept and sent.)
+    val draft = rememberSearchDraft(mailBar?.query) { mailBar?.actions?.onSearch?.invoke(it) }
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val screen = LocalScreen.current
         val expanded = screen.several
@@ -523,19 +555,23 @@ private fun MainFrame(
                   if (!reading) {
                     // The list's search and funnel sit in the bar (not beside a message that is open on a phone).
                     val bar = mailBar?.takeIf { onBack == null || expanded }
-                    val searching = bar != null && (searchOpen || bar.query.search.isNotBlank())
+                    val looking = searchOpen || draft.text.isNotEmpty() || !bar?.query?.search.isNullOrBlank()
+                    val searching = bar != null && looking
                     TopAppBar(
                         modifier = Modifier.beforeHinge(),
                         title = {
                             if (bar != null && searching) {
-                                MailSearchField(texts, bar.query, bar.actions)
+                                MailSearchField(texts, draft, bar.actions.onSearch)
                             } else {
                                 Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                         },
                         actions = {
                             if (bar != null) {
-                                MailBarActions(texts, bar.query, bar.actions, searching, { searchOpen = it })
+                                MailBarActions(texts, bar.query, bar.actions, searching, {
+                                    searchOpen = it
+                                    if (!it) draft.clear()
+                                })
                             }
                         },
                         navigationIcon = { BarNavigation(texts, tab, onMenu, onBack) },
@@ -546,8 +582,7 @@ private fun MainFrame(
                 floatingActionButton = { if (buttons != null) NewMessageButtons(texts, buttons) },
                 bottomBar = {
                     // (The message being written has the lower half, half folded with the hinge across.)
-                    val under = composing && screen.panes == Panes.Laptop
-                    if (showBottomBar(screen.rail, reading || under)) {
+                    if (showBottomBar(screen.rail, reading) && !composesBelow(composing, screen)) {
                         Box(modifier = Modifier.beforeHinge()) { TabBar(texts, tab, onTab) }
                     }
                 },
@@ -613,6 +648,9 @@ internal fun readsFullScreen(open: Boolean, expanded: Boolean, tab: Tab) = open 
 
 /** The tabs show unless the window is wide (a rail instead) or a message is open full screen. */
 internal fun showBottomBar(expanded: Boolean, reading: Boolean) = !expanded && !reading
+
+/** Whether a message is being written in the lower half, where the tabs would be. */
+private fun composesBelow(composing: Boolean, screen: Screen) = composing && screen.panes == Panes.Laptop
 
 private val BarHeight = 64.dp
 private val PillSize = DpSize(56.dp, 28.dp)
@@ -680,17 +718,20 @@ private fun MailTab(
     val near = messageId?.let { order.around(data.mail.snapshot, it) }
     // The rows either side are read when they are not yet (a list on a phone isn't drawn to ask for them).
     LaunchedEffect(near?.at) {
-        near?.takeIf { it.at >= 0 }?.let { actions.mail.onRange((it.at - 1).coerceAtLeast(0), it.at + 1) }
+        near?.takeIf { it.at >= 0 }?.let { actions.mail.onAhead((it.at - 1).coerceAtLeast(0), it.at + 1) }
     }
     val swipe = near?.takeIf { it.at >= 0 }?.let { n ->
         MessageSwipe(n.previous, n.next, actions.mail.onOpen)
     }
-    val tools = ReadingTools(context, actions.mail.onTriage, onLeave, prefs, actions.onReadingPrefs, alone, swipe)
+    val tools = ReadingTools(
+        context, actions.mail.onTriage, onLeave, prefs, actions.onReadingPrefs, alone, swipe,
+        held = data.held, onSendAgain = actions.onSendAgain,
+    )
     val shown = MailShown(open, prefs.hideEmptyPane, around.composing)
     PaneLayout(
         places = { room -> mailPlaces(screen, room, around.origin, shown).all },
         contents = listOf(
-            { if (screen.panes == Panes.Three) around.folders() },
+            { if (screen.panes == Panes.Three || (screen.hinge != null && shown.empty)) around.folders() },
             {
                 Box(modifier = Modifier.fillMaxSize()) {
                     MailListScreen(context, data.mail, actions.mail, onShow = !alone)
@@ -723,7 +764,7 @@ private fun isDraft(data: ShellData): Boolean {
 private fun ShellActions.copy(mail: MailListActions) =
     ShellActions(
         onFolder, onLanguage, accounts, settings, mail, onSwipe, onReadingPrefs, reading, onPictures,
-        onClearPictures, writing, organiser, onNoticeButtons,
+        onClearPictures, writing, organiser, onNoticeButtons, onUnified, onSendAgain,
     )
 
 @Composable

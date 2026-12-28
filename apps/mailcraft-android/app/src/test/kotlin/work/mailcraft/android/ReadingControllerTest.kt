@@ -232,4 +232,45 @@ class ReadingControllerTest {
         assertEquals(7uL, r.c.ui.value.id)
         assertEquals(LoadState.Ready, r.c.ui.value.load)
     }
+
+    @Test
+    fun aDelayedPictureIsAskedForOnceAcrossAWidthChange() {
+        val r = rig(prefs = PicturePrefs(all = true))
+        val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+        r.source.onDownload = { gate.await() }
+        r.c.open(7uL, 360, dark = false)
+        r.c.open(7uL, 500, dark = false)
+        gate.complete(Unit)
+        assertEquals(listOf(banner, "https://img.shop.example/second.png"), r.source.downloads)
+        assertTrue(r.c.ui.value.pictures[banner] is PictureState.Ready)
+    }
+
+    @Test
+    fun aSwipedMessageIsNotMarkedReadBeforeItsWaitAfterAWidthChange() {
+        val source = FakeReadSource(message())
+        val cache = PictureCache(dir, SniffingCheck)
+        val store = MemoryPicturePrefs(PicturePrefs())
+        val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val waited = mutableListOf<Long>()
+        val c = ReadingController(
+            source,
+            cache,
+            store,
+            CoroutineScope(Dispatchers.Unconfined),
+            Dispatchers.Unconfined,
+        ) { ms ->
+            waited += ms
+            gate.await()
+        }
+        c.open(7uL, 360, dark = false, markAfterMs = 700L)
+        assertEquals(listOf(700L), waited)
+        assertTrue(source.marked.isEmpty())
+        c.open(7uL, 500, dark = false, markAfterMs = 0L)
+        assertTrue(source.marked.isEmpty())
+        assertEquals(listOf(700L), waited)
+        gate.complete(Unit)
+        assertEquals(listOf(7uL), source.marked)
+        c.open(7uL, 360, dark = false, markAfterMs = 0L)
+        assertEquals("another look keeps what was marked", false, c.ui.value.opened?.view?.unread)
+    }
 }

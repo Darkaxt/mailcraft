@@ -212,6 +212,9 @@ internal fun MessageBody(
                 MessageHeader(texts, view, tools.prefs.headerOpen) { tools.onPrefs { p -> p.copy(headerOpen = it) } }
             }
         }
+        tools.held.firstOrNull { it.id == view.id }?.let { mail ->
+            item(key = "held") { Box(side) { HeldBanner(texts, mail, tools.onSendAgain) } }
+        }
         item(key = "banner") { Box(side) { PicturesBanner(texts, ui, actions) } }
         if (opened.attachments.isNotEmpty()) {
             item(key = "attachments") {

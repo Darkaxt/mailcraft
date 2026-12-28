@@ -25,9 +25,12 @@ import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -53,33 +56,68 @@ internal fun MailListBar(texts: Texts, query: MailQuery, actions: MailListAction
     ActiveChips(texts, query, actions)
 }
 
+/** The search being typed. */
+@Stable
+internal class SearchDraft(text: String, sent: String) {
+    var text by mutableStateOf(text)
+
+    /**
+     * The search the box last sent (trimmed, as the query keeps it): a search of the query's that is
+     * not that one came from elsewhere (the same folder chosen again clears it) and replaces the draft.
+     */
+    var sent by mutableStateOf(sent)
+
+    fun send(onSearch: (String) -> Unit) {
+        sent = text.trim()
+        onSearch(text)
+    }
+
+    fun clear() {
+        text = ""
+        sent = ""
+    }
+
+    companion object {
+        val Saver = listSaver<SearchDraft, String>({ listOf(it.text, it.sent) }, { SearchDraft(it[0], it[1]) })
+    }
+}
+
 /**
- * What the top bar shows in place of the folder's name while the owner searches: a field that sends
- * the search once typing pauses. The cross in [MailBarActions] ends the search and clears it.
+ * The search being typed for the folder of [query], sent once typing pauses. (The fork: it is kept by the
+ * frame and not by the field, which goes while a folded phone shows a message.)
  */
 @Composable
-internal fun MailSearchField(texts: Texts, query: MailQuery, actions: MailListActions) {
-    var text by rememberSaveable(query.folder, query.unified) { mutableStateOf(query.search) }
-    // The search the box last sent (trimmed, as the query keeps it): a search of the query's that is
-    // not that one came from elsewhere (the same folder chosen again clears it) and replaces the draft.
-    var sent by rememberSaveable(query.folder, query.unified) { mutableStateOf(query.search) }
-    val focus = remember { FocusRequester() }
-    // Opened by the search button (nothing searched yet): the keyboard comes up, ready to type.
-    LaunchedEffect(Unit) { if (query.search.isEmpty()) runCatching { focus.requestFocus() } }
-    LaunchedEffect(query.search) {
-        text = searchDraft(query.search, sent, text)
-        sent = query.search
+internal fun rememberSearchDraft(query: MailQuery?, onSearch: (String) -> Unit): SearchDraft {
+    val search = query?.search.orEmpty()
+    val send by rememberUpdatedState(onSearch)
+    val draft = rememberSaveable(query?.folder, query?.unified, saver = SearchDraft.Saver) {
+        SearchDraft(search, search)
     }
-    LaunchedEffect(text) {
-        if (text != query.search) {
+    LaunchedEffect(draft, search) {
+        draft.text = searchDraft(search, draft.sent, draft.text)
+        draft.sent = search
+    }
+    LaunchedEffect(draft, draft.text) {
+        if (draft.text != search) {
             delay(SEARCH_DELAY_MILLIS)
-            sent = text.trim()
-            actions.onSearch(text)
+            draft.send(send)
         }
     }
+    return draft
+}
+
+/**
+ * What the top bar shows in place of the folder's name while the owner searches: the field of [draft].
+ * The cross in [MailBarActions] ends the search and clears it.
+ */
+@Composable
+internal fun MailSearchField(texts: Texts, draft: SearchDraft, onSearch: (String) -> Unit) {
+    val focus = remember { FocusRequester() }
+    // Opened by the search button (nothing searched yet): the keyboard comes up, ready to type.
+    LaunchedEffect(Unit) { if (draft.text.isEmpty()) runCatching { focus.requestFocus() } }
     TextField(
-        value = text,
-        onValueChange = { text = it.take(MAX_SEARCH) },
+        value = draft.text,
+        onValueChange = { draft.text = it.take(MAX_SEARCH) },
         modifier = Modifier.fillMaxWidth().focusRequester(focus),
         singleLine = true,
         placeholder = { Text(texts.t("Search mail")) },
@@ -91,10 +129,7 @@ internal fun MailSearchField(texts: Texts, query: MailQuery, actions: MailListAc
         ),
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
         keyboardActions = KeyboardActions(
-            onSearch = {
-                sent = text.trim()
-                actions.onSearch(text)
-            },
+            onSearch = { draft.send(onSearch) },
         ),
     )
 }

@@ -400,4 +400,24 @@ class ComposeControllerTest {
     fun aLongTypedListStopsAtItsCap() {
         assertEquals(200, parseTyped("a@example.org,".repeat(100_000)).size)
     }
+
+    @Test
+    fun aSendWaitsUntilAPickedFileHasBeenRead() {
+        val (source, c) = rig(composeView(to = listOf(Cast.ada)))
+        val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+        c.importing {
+            gate.await()
+            c.attach("report.pdf", ByteArray(10))
+        }
+        assertEquals(1, c.ui.value.reading)
+        c.send()
+        assertTrue(source.calls.none { it == "send" })
+        assertNull(c.ui.value.done)
+        gate.complete(Unit)
+        assertEquals(0, c.ui.value.reading)
+        c.send()
+        assertTrue("attach report.pdf 10" in source.calls)
+        assertTrue(source.calls.indexOf("attach report.pdf 10") < source.calls.indexOf("send"))
+        assertTrue(c.ui.value.done is ComposeDone.Sent)
+    }
 }

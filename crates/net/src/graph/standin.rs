@@ -2732,11 +2732,188 @@ fn read_request(stream: &TcpStream, stop: &std::sync::atomic::AtomicBool) -> Opt
     Some(asked)
 }
 
+/// (The fork: e2e-only send gate, so the Android folding test can park a send like a slow server
+/// while other requests are still served.)
+struct GateState {
+    holding: bool,
+    held: u32,
+    stopping: bool,
+}
+
+struct SendGate {
+    enabled: std::sync::atomic::AtomicBool,
+    state: Mutex<GateState>,
+    wake: std::sync::Condvar,
+}
+
+impl SendGate {
+    fn new() -> Self {
+        Self {
+            enabled: std::sync::atomic::AtomicBool::new(false),
+            state: Mutex::new(GateState { holding: false, held: 0, stopping: false }),
+            wake: std::sync::Condvar::new(),
+        }
+    }
+
+    fn enable(&self) {
+        self.enabled.store(true, std::sync::atomic::Ordering::SeqCst);
+    }
+
+    fn is_enabled(&self) -> bool {
+        self.enabled.load(std::sync::atomic::Ordering::SeqCst)
+    }
+
+    fn set_holding(&self, on: bool) {
+        let mut s = self.state.lock().unwrap_or_else(|p| p.into_inner());
+        s.holding = on;
+        if !on {
+            self.wake.notify_all();
+        }
+    }
+
+    fn held(&self) -> u32 {
+        self.state.lock().unwrap_or_else(|p| p.into_inner()).held
+    }
+
+    fn park_if_holding(&self) {
+        let mut s = self.state.lock().unwrap_or_else(|p| p.into_inner());
+        if !s.holding || s.stopping {
+            return;
+        }
+        s.held = s.held.saturating_add(1);
+        while s.holding && !s.stopping {
+            s = self.wake.wait(s).unwrap_or_else(|p| p.into_inner());
+        }
+        s.held = s.held.saturating_sub(1);
+    }
+
+    fn shutdown(&self) {
+        let mut s = self.state.lock().unwrap_or_else(|p| p.into_inner());
+        s.stopping = true;
+        s.holding = false;
+        self.wake.notify_all();
+    }
+}
+
+fn is_send_request(asked: &Asked) -> bool {
+    if asked.method != "POST" {
+        return false;
+    }
+    let path: Vec<&str> = asked.path.iter().map(String::as_str).collect();
+    matches!(
+        path.as_slice(),
+        ["v1.0", "me", "sendMail"]
+            | ["v1.0", "users", _, "sendMail"]
+            | ["v1.0", "me", "messages", _, "send"]
+            | ["v1.0", "users", _, "messages", _, "send"]
+    )
+}
+
+/// Answer one connection, optionally parking send requests on `gate` when `--e2e` controls are on.
+fn serve_connection(mut stream: TcpStream, shared: Arc<Mutex<State>>, stopped: Arc<std::sync::atomic::AtomicBool>, gate: Arc<SendGate>) {
+    // A client that says nothing, or trickles, or never reads must not keep the thread, and so the port, for good.
+    let _ = stream.set_write_timeout(Some(WRITE_DEADLINE));
+    let Some(mut asked) = read_request(&stream, &stopped) else { return };
+    if gate.is_enabled() && asked.path.first().map(String::as_str) == Some("_e2e") {
+        let token = shared.lock().unwrap_or_else(|p| p.into_inner()).token.clone();
+        if asked.header("authorization") != format!("Bearer {token}") {
+            let _ = stream.write_all(b"HTTP/1.1 401 Unauthorized\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+            return;
+        }
+        let path: Vec<&str> = asked.path.iter().map(String::as_str).collect();
+        let response = match (asked.method.as_str(), path.as_slice()) {
+            ("POST", ["_e2e", "hold-sends"]) => {
+                gate.set_holding(true);
+                "HTTP/1.1 204 No Content\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".to_string()
+            }
+            ("POST", ["_e2e", "release-sends"]) => {
+                gate.set_holding(false);
+                "HTTP/1.1 204 No Content\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".to_string()
+            }
+            ("GET", ["_e2e", "held-sends"]) => {
+                let body = json!({ "held": gate.held() }).to_string();
+                format!("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len())
+            }
+            ("GET", ["_e2e", "sent-attachments"]) => {
+                let state = shared.lock().unwrap_or_else(|p| p.into_inner());
+                let list: Vec<Value> = state.sent.iter().map(|s| json!({ "subject": s.subject, "attachments": s.files })).collect();
+                drop(state);
+                let body = json!({ "value": list }).to_string();
+                format!("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len())
+            }
+            _ => "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".to_string(),
+        };
+        let _ = stream.write_all(response.as_bytes());
+        return;
+    }
+    if gate.is_enabled() && is_send_request(&asked) {
+        gate.park_if_holding();
+        if stopped.load(std::sync::atomic::Ordering::SeqCst) {
+            return;
+        }
+    }
+    let mut state = shared.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let (status, body) = match state.answer(&asked) {
+        Ok(answer) => answer,
+        Err(refusal) => (refusal.0, Some(error_body(&refusal))),
+    };
+    asked.status = status;
+    asked.bytes = Vec::new();
+    // Only the latest requests are kept: a mailbox of 200,000 messages takes thousands.
+    if state.requests.len() >= MAX_KEPT {
+        state.requests.drain(..MAX_KEPT / 2);
+    }
+    state.requests.push(asked);
+    // Carried out, and the answer lost: the connection closes before a word of it.
+    if std::mem::take(&mut state.lose_answer) {
+        state.location = None;
+        state.raw = None;
+        return;
+    }
+    let wait = state.retry_after.unwrap_or(1);
+    let says_when = status == 429 || status == 503 || (status == 504 && state.retry_after_on_504);
+    let location = state.location.take().map(|to| format!("Location: {to}\r\n")).unwrap_or_default();
+    let raw = state.raw.take();
+    let date = state.date.as_ref().map(|d| format!("Date: {d}\r\n")).unwrap_or_default();
+    drop(state);
+    let reason = match status {
+        200 => "OK",
+        201 => "Created",
+        202 => "Accepted",
+        204 => "No Content",
+        400 => "Bad Request",
+        401 => "Unauthorized",
+        403 => "Forbidden",
+        404 => "Not Found",
+        405 => "Method Not Allowed",
+        409 => "Conflict",
+        410 => "Gone",
+        429 => "Too Many Requests",
+        _ => "Other",
+    };
+    let retry = if says_when { format!("Retry-After: {wait}\r\n") } else { String::new() };
+    let answer = match (raw, body) {
+        (Some((kind, raw)), _) => {
+            format!("HTTP/1.1 {status} {reason}\r\n{date}Content-Type: {kind}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{raw}", raw.len())
+        }
+        (None, Some(body)) => {
+            let body = body.to_string();
+            format!(
+                "HTTP/1.1 {status} {reason}\r\n{date}Content-Type: application/json; odata.metadata=minimal\r\n{retry}{location}Content-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            )
+        }
+        (None, None) => format!("HTTP/1.1 {status} {reason}\r\n{date}{retry}{location}Content-Length: 0\r\nConnection: close\r\n\r\n"),
+    };
+    let _ = stream.write_all(answer.as_bytes());
+}
+
 /// A stand-in for Graph's calendar on a loopback port, with the calendar it keeps.
 pub struct StandIn {
     pub port: u16,
     state: Arc<Mutex<State>>,
     stop: Arc<std::sync::atomic::AtomicBool>,
+    gate: Arc<SendGate>,
     thread: Option<std::thread::JoinHandle<()>>,
 }
 
@@ -2746,6 +2923,7 @@ impl Drop for StandIn {
     /// couldn't be woken is left, never waited on: it ends at the next connection it takes.
     fn drop(&mut self) {
         self.stop.store(true, std::sync::atomic::Ordering::SeqCst);
+        self.gate.shutdown();
         if wake(self.port)
             && let Some(thread) = self.thread.take()
         {
@@ -2821,71 +2999,32 @@ impl StandIn {
         let shared = state.clone();
         let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
         let stopped = stop.clone();
+        let gate = Arc::new(SendGate::new());
+        let gated = gate.clone();
         let thread = std::thread::Builder::new().name("graph stand-in".into()).spawn(move || {
-            for mut stream in listener.incoming().flatten() {
+            for stream in listener.incoming().flatten() {
                 if stopped.load(std::sync::atomic::Ordering::SeqCst) {
                     break;
                 }
-                // A client that says nothing, or trickles, or never reads must not keep the thread, and so the port, for good.
-                let _ = stream.set_write_timeout(Some(WRITE_DEADLINE));
-                let Some(mut asked) = read_request(&stream, &stopped) else { continue };
-                let mut state = shared.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-                let (status, body) = match state.answer(&asked) {
-                    Ok(answer) => answer,
-                    Err(refusal) => (refusal.0, Some(error_body(&refusal))),
-                };
-                asked.status = status;
-                asked.bytes = Vec::new();
-                // Only the latest requests are kept: a mailbox of 200,000 messages takes thousands.
-                if state.requests.len() >= MAX_KEPT {
-                    state.requests.drain(..MAX_KEPT / 2);
+                if gated.is_enabled() {
+                    let shared = shared.clone();
+                    let stopped = stopped.clone();
+                    let gated = gated.clone();
+                    let _ = std::thread::Builder::new()
+                        .name("graph stand-in conn".into())
+                        .spawn(move || serve_connection(stream, shared, stopped, gated));
+                } else {
+                    serve_connection(stream, shared.clone(), stopped.clone(), gated.clone());
                 }
-                state.requests.push(asked);
-                // Carried out, and the answer lost: the connection closes before a word of it.
-                if std::mem::take(&mut state.lose_answer) {
-                    state.location = None;
-                    state.raw = None;
-                    continue;
-                }
-                let wait = state.retry_after.unwrap_or(1);
-                let says_when = status == 429 || status == 503 || (status == 504 && state.retry_after_on_504);
-                let location = state.location.take().map(|to| format!("Location: {to}\r\n")).unwrap_or_default();
-                let raw = state.raw.take();
-                let date = state.date.as_ref().map(|d| format!("Date: {d}\r\n")).unwrap_or_default();
-                drop(state);
-                let reason = match status {
-                    200 => "OK",
-                    201 => "Created",
-                    202 => "Accepted",
-                    204 => "No Content",
-                    400 => "Bad Request",
-                    401 => "Unauthorized",
-                    403 => "Forbidden",
-                    404 => "Not Found",
-                    405 => "Method Not Allowed",
-                    409 => "Conflict",
-                    410 => "Gone",
-                    429 => "Too Many Requests",
-                    _ => "Other",
-                };
-                let retry = if says_when { format!("Retry-After: {wait}\r\n") } else { String::new() };
-                let answer = match (raw, body) {
-                    (Some((kind, raw)), _) => {
-                        format!("HTTP/1.1 {status} {reason}\r\n{date}Content-Type: {kind}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{raw}", raw.len())
-                    }
-                    (None, Some(body)) => {
-                        let body = body.to_string();
-                        format!(
-                            "HTTP/1.1 {status} {reason}\r\n{date}Content-Type: application/json; odata.metadata=minimal\r\n{retry}{location}Content-Length: {}\r\nConnection: close\r\n\r\n{body}",
-                            body.len()
-                        )
-                    }
-                    (None, None) => format!("HTTP/1.1 {status} {reason}\r\n{date}{retry}{location}Content-Length: 0\r\nConnection: close\r\n\r\n"),
-                };
-                let _ = stream.write_all(answer.as_bytes());
             }
         })?;
-        Ok(StandIn { port, state, stop, thread: Some(thread) })
+        Ok(StandIn { port, state, stop, gate, thread: Some(thread) })
+    }
+
+    /// Turn on the `--e2e` control endpoints and per-connection serving so sends can be parked
+    /// without blocking other requests.
+    pub fn enable_e2e_controls(&self) {
+        self.gate.enable();
     }
 
     /// `http://127.0.0.1:{port}`.
@@ -2903,3 +3042,6 @@ impl StandIn {
         route(&self.url())
     }
 }
+
+#[cfg(test)]
+mod e2e_gate_tests;

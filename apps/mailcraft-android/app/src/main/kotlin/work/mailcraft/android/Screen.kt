@@ -5,21 +5,27 @@ package work.mailcraft.android
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.recalculateWindowInsets
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.coerceAtLeast
+import androidx.compose.ui.unit.coerceAtMost
 import androidx.compose.ui.unit.dp
 import androidx.window.layout.FoldingFeature
 import androidx.window.layout.WindowInfoTracker
@@ -51,8 +57,23 @@ internal data class Fold(val upright: Boolean, val from: Int, val to: Int)
 /** The band of the window that nothing may lie across, from its start edge ([upright]) or its top. */
 internal data class Hinge(val upright: Boolean, val from: Dp, val to: Dp)
 
-/** The window: its size, how it is divided, and its hinge while it is half folded. */
-internal data class Screen(val width: Dp, val height: Dp, val panes: Panes, val hinge: Hinge? = null) {
+/**
+ * A fold so near an edge of the [window] that the strip beside it holds nothing: the whole app stands on the
+ * other side of its [band], [after] it or before it.
+ */
+internal data class Beside(val band: Hinge, val after: Boolean, val window: DpSize)
+
+/**
+ * What the app has to draw in: its size, how it is divided, and its hinge while it is half folded. That is the
+ * window, or with [beside] the one side of a fold that has room.
+ */
+internal data class Screen(
+    val width: Dp,
+    val height: Dp,
+    val panes: Panes,
+    val hinge: Hinge? = null,
+    val beside: Beside? = null,
+) {
     /** The list and the message each have a place of their own. */
     val several: Boolean get() = panes != Panes.One
 
@@ -88,7 +109,7 @@ internal fun panesFor(width: Dp, height: Dp, fontScale: Float, hinge: Hinge?): P
     }
 }
 
-/** The hinge of [fold] in a window [width] by [height]; null when a side of it is too small to hold anything. */
+/** The band of [fold] in a window [width] by [height]; null when the window doesn't reach across it. */
 internal fun hingeOf(fold: Fold?, width: Dp, height: Dp, density: Density, rtl: Boolean): Hinge? {
     fold ?: return null
     val whole = if (fold.upright) width else height
@@ -96,18 +117,49 @@ internal fun hingeOf(fold: Fold?, width: Dp, height: Dp, density: Density, rtl: 
     val spare = ((LeastBand - (far - near)) / 2).coerceAtLeast(0.dp)
     val from = (if (fold.upright && rtl) whole - far else near) - spare
     val to = (if (fold.upright && rtl) whole - near else far) + spare
-    return Hinge(fold.upright, from, to).takeIf { from >= LeastHalf && whole - to >= LeastHalf }
+    return Hinge(fold.upright, from.coerceAtLeast(0.dp), to.coerceAtMost(whole)).takeIf { far > 0.dp && near < whole }
 }
 
-/** Gives [content] the window's size, its division and its hinge ([LocalScreen]). */
+/** What there is to draw in: the window in two halves when both can hold a pane, else the larger side of its fold. */
+internal fun screenOf(window: DpSize, band: Hinge?, fontScale: Float): Screen {
+    val whole = if (band?.upright == false) window.height else window.width
+    val before = band?.from ?: whole
+    val after = whole - (band?.to ?: 0.dp)
+    if (band == null || minOf(before, after) >= LeastHalf) {
+        return Screen(window.width, window.height, panesFor(window.width, window.height, fontScale, band), band)
+    }
+    val side = maxOf(before, after)
+    val room = if (band.upright) window.copy(width = side) else window.copy(height = side)
+    val panes = panesFor(room.width, room.height, fontScale, hinge = null)
+    return Screen(room.width, room.height, panes, beside = Beside(band, after > before, window))
+}
+
+/** Only the side of the window that the app stands on. */
+@Composable
+private fun Modifier.onSide(side: Beside?): Modifier {
+    side ?: return this
+    val (band, window) = side.band to side.window
+    val room = when {
+        band.upright && side.after -> padding(start = band.to)
+        band.upright -> padding(end = window.width - band.from)
+        side.after -> padding(top = band.to)
+        else -> padding(bottom = window.height - band.from)
+    }
+    return room.clipToBounds().recalculateWindowInsets()
+}
+
+/** Gives [content] the room there is, its division and its hinge ([LocalScreen]). */
 @Composable
 internal fun WithScreen(fold: Fold?, content: @Composable () -> Unit) {
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val density = LocalDensity.current
         val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
-        val hinge = hingeOf(fold, maxWidth, maxHeight, density, rtl)
-        val screen = Screen(maxWidth, maxHeight, panesFor(maxWidth, maxHeight, density.fontScale, hinge), hinge)
-        CompositionLocalProvider(LocalScreen provides screen, content = content)
+        val band = hingeOf(fold, maxWidth, maxHeight, density, rtl)
+        val screen = screenOf(DpSize(maxWidth, maxHeight), band, density.fontScale)
+        // (Always in this box, so that a fold keeps what is composed.)
+        Box(modifier = Modifier.fillMaxSize().onSide(screen.beside)) {
+            CompositionLocalProvider(LocalScreen provides screen, content = content)
+        }
     }
 }
 

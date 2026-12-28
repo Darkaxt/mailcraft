@@ -28,7 +28,11 @@ internal data class AccountItem(
 )
 
 /** The accounts of the mailbox, and the folder the Mail tab opens on. */
-internal data class MailboxOutline(val accounts: List<AccountItem>, val inboxId: ULong?)
+internal data class MailboxOutline(
+    val accounts: List<AccountItem>,
+    val inboxId: ULong?,
+    val held: List<HeldMail> = emptyList(),
+)
 
 /**
  * The account a pull to refresh brings: the one whose [folder] the list shows, or null (every
@@ -90,7 +94,9 @@ internal suspend fun loadOutline(
             AccountItem(account.id, name, account.email, folderTree(own), color = account.color)
         }
         val inbox = accounts.firstNotNullOfOrNull { account -> account.folders.firstOrNull { it.kind == "inbox" } }
-        MailboxOutline(accounts, inbox?.id)
+        val held = list.held.filter { mail -> accounts.any { it.id == mail.account } }
+            .map { HeldMail(it.id, it.account, it.subject, it.reason) }
+        MailboxOutline(accounts, inbox?.id, held)
     } catch (_: CoreException) {
         null
     }

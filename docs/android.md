@@ -105,7 +105,9 @@ makes one, and not taken from the stand-in.
 What stands side by side depends on the window's size and on the fold Android reports, never on the
 device's name (`Screen.kt`): folders, list and message; list and message with the folders in a
 drawer; or one at a time. Larger text asks for wider panes. Half folded, each half holds one of them,
-and nothing lies across the hinge (`PaneLayout.kt`). Dialogs, menus, sheets and pickers are opened
+and nothing lies across the hinge (`PaneLayout.kt`); with nothing selected the folders take the
+message's half. Where a fold leaves one side too small to use, the whole app stands on the other
+(`Screen.beside`). Dialogs, menus, sheets and pickers are opened
 through `HingeWindows.kt` and `DatePickers.kt`, which keep them on one side: use those for new ones.
 The window is not rebuilt when it folds, turns or changes size (`configChanges` in the manifest).
 `PanesTest.kt` checks the rules and `FoldScreenshotTest.kt` draws each case.

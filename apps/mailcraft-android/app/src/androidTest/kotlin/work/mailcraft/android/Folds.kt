@@ -4,17 +4,20 @@ package work.mailcraft.android
 
 import android.app.Activity
 import android.app.Instrumentation
-import android.content.ContentValues
 import android.content.Intent
 import android.net.Uri
 import android.os.ParcelFileDescriptor
-import android.provider.MediaStore
+import android.system.ErrnoException
+import android.system.Os
+import android.system.OsConstants
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isEnabled
+import androidx.compose.ui.test.isNotEnabled
 import androidx.compose.ui.test.junit4.ComposeTestRule
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onLast
@@ -22,6 +25,8 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performTextInput
 import androidx.test.core.app.ActivityScenario
+import java.io.File
+import java.io.FileDescriptor
 import java.net.Socket
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertSame
@@ -41,7 +46,7 @@ internal class Folds(
     private val subject: String,
     private val body: String,
 ) {
-    private var file: Uri? = null
+    private val file = SlowFile(File(instrumentation.targetContext.cacheDir, "folded-figures.txt"))
 
     /** Gives the screen [size] (pixels at 420 to the inch), and waits until the app has drawn itself in it. */
     fun to(size: String) {
@@ -57,7 +62,7 @@ internal class Folds(
         shell("wm size reset")
         shell("wm density reset")
         compose.waitForIdle()
-        file?.let { instrumentation.targetContext.contentResolver.delete(it, null, null) }
+        file.close()
     }
 
     /** With the message open: folded open both ways and shut, in the same window, with the panes there is room for. */
@@ -82,41 +87,63 @@ internal class Folds(
         window.onActivity { assertSame("the window is not made again", first, it) }
     }
 
-    /** With an answer half written ([written] finds it): kept through folds, and through one while a file is read. */
+    /**
+     * With an answer half written ([written] finds it): kept through folds, and through one while a file is
+     * read. The file gives nothing until the phone is folded, and the answer can't be sent before it is in.
+     */
     fun writes(written: SemanticsMatcher) {
         to(SIDEWAYS)
         shows(written)
-        val picker = Picker(putFile())
+        val picker = Picker(file.make())
         instrumentation.addMonitor(picker)
         try {
             compose.onAllNodes(hasContentDescription("Attach a file")).onFirst().performClick()
+            compose.waitUntil("the file is being read", WAIT) { file.isRead() }
             to(COVER)
-            shows(hasText(FILE, substring = true))
+            shows(hasText("Send") and isNotEnabled())
+            assertEquals("the file isn't in yet", 0, seen(hasText(ATTACHED, substring = true)))
+            file.give("The figures.")
+            shows(hasText(ATTACHED, substring = true))
+            shows(hasText("Send") and isEnabled())
             shows(written)
         } finally {
             instrumentation.removeMonitor(picker)
         }
     }
 
-    /** In the list: the place in it, and a search that is running. */
+    /** In the list: a search typed beside the message that a fold then puts alone, the place, a search running. */
     fun keepsTheList() {
+        to(SIDEWAYS)
+        search()
+        to(COVER)
+        shows(hasText(body, substring = true))
         compose.onAllNodes(hasContentDescription("Back")).onFirst().performClick()
+        shows(hasSetTextAction() and hasText(SEARCHED))
         shows(hasText(subject))
-        compose.onAllNodes(hasScrollToIndexAction()).onLast().performScrollToIndex(FAR)
+        compose.onAllNodes(hasContentDescription("Clear search")).onFirst().performClick()
+        compose.waitUntil(WAIT) { isGone(hasSetTextAction()) }
+        // (A list has no such row until the whole of it is back.)
+        compose.waitUntil("the whole list is back", WAIT) {
+            runCatching { compose.onAllNodes(hasScrollToIndexAction()).onLast().performScrollToIndex(FAR) }.isSuccess
+        }
         compose.waitUntil(WAIT) { isGone(hasText(subject)) }
         to(SIDEWAYS)
         assertTrue("the list has not jumped to its top", isGone(hasText(subject)))
         to(COVER)
         assertTrue("nor when folded shut", isGone(hasText(subject)))
-        compose.onAllNodes(hasContentDescription("Search mail")).onFirst().performClick()
-        shows(hasSetTextAction())
-        compose.onAllNodes(hasSetTextAction()).onFirst().performTextInput(SEARCHED)
+        search()
         to(SIDEWAYS)
         shows(hasText(subject))
         shows(hasSetTextAction() and hasText(SEARCHED))
         to(COVER)
         shows(hasSetTextAction() and hasText(SEARCHED))
         compose.onAllNodes(hasContentDescription("Clear search")).onFirst().performClick()
+    }
+
+    private fun search() {
+        compose.onAllNodes(hasContentDescription("Search mail")).onFirst().performClick()
+        shows(hasSetTextAction())
+        compose.onAllNodes(hasSetTextAction()).onFirst().performTextInput(SEARCHED)
     }
 
     private fun shows(matcher: SemanticsMatcher) =
@@ -130,19 +157,6 @@ internal class Folds(
     /** How many of what [matcher] finds are on the screen: not the shut drawer's, nor a pane's that is out of sight. */
     private fun seen(matcher: SemanticsMatcher) = compose.onAllNodes(matcher).fetchSemanticsNodes()
         .count { it.layoutInfo.isPlaced && !it.boundsInWindow.isEmpty }
-
-    /** A small text file of the app's own in Downloads, as the phone's picker would hand one over. */
-    private fun putFile(): Uri {
-        val resolver = instrumentation.targetContext.contentResolver
-        val values = ContentValues().apply {
-            put(MediaStore.Downloads.DISPLAY_NAME, FILE)
-            put(MediaStore.Downloads.MIME_TYPE, "text/plain")
-        }
-        val made = checkNotNull(resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values))
-        file = made
-        checkNotNull(resolver.openOutputStream(made)).use { it.write("The figures.".toByteArray()) }
-        return made
-    }
 
     /** A line in the stand-in's log: it writes the path of each request, also of one it has nothing for. */
     private fun mark(what: String) = Socket("127.0.0.1", STAND_IN_PORT).use { socket ->
@@ -174,11 +188,52 @@ internal class Folds(
         private const val WAIT = 30_000L
         private const val STAND_IN_PORT = 8780
         private const val MARK = "fold-mark"
-        private const val FILE = "folded-figures.txt"
+
+        /** What a file without a name of its own is called in the message. */
+        const val ATTACHED = "attachment"
 
         /** Always in sight at the foot of the folders' own pane, and nowhere else in Mail. */
         private const val FOLDERS_FOOT = "Add account"
         private const val SEARCHED = "Quarterly"
         private const val FAR = 20
+    }
+}
+
+/**
+ * A file that a picker hands over and that gives nothing until it is told to: a pipe in the app's own cache.
+ * Its reader waits in the open, which is also how the test knows that the reading has begun.
+ */
+private class SlowFile(private val path: File) {
+    private var end: FileDescriptor? = null
+
+    fun make(): Uri {
+        path.delete()
+        Os.mkfifo(path.path, OsConstants.S_IRUSR or OsConstants.S_IWUSR)
+        return Uri.fromFile(path)
+    }
+
+    /** Whether the app has the file open: a pipe can be opened for writing, without waiting, only then. */
+    fun isRead(): Boolean {
+        if (end == null) {
+            end = try {
+                Os.open(path.path, OsConstants.O_WRONLY or OsConstants.O_NONBLOCK, 0)
+            } catch (nobody: ErrnoException) {
+                if (nobody.errno != OsConstants.ENXIO) throw nobody
+                null
+            }
+        }
+        return end != null
+    }
+
+    fun give(text: String) {
+        val bytes = text.toByteArray()
+        Os.write(checkNotNull(end) { "nobody reads it" }, bytes, 0, bytes.size)
+        close()
+    }
+
+    fun close() {
+        end?.let(Os::close)
+        end = null
+        path.delete()
     }
 }

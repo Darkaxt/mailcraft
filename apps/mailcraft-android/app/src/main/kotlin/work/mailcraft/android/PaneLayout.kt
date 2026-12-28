@@ -43,10 +43,15 @@ internal class MailShown(
     /** A message is being written: half folded, it has the message's half. */
     val composing: Boolean,
 ) {
+    /** Nothing has the message's place. */
+    val empty: Boolean get() = hideEmpty && !open && !composing
+
     /** Half folded: what each half has, the one at the start or the top first. */
     fun halved(upright: Boolean, first: Place, second: Place): MailPlaces = when {
         // (Beside the message being written: the one it answers, or else the list.)
         composing -> if (open) MailPlaces(message = first) else MailPlaces(list = first)
+        // (The list stays in its half, off the hinge: the folders have the other.)
+        empty -> if (upright) MailPlaces(second, list = first) else MailPlaces(first, list = second)
         upright -> MailPlaces(list = first, message = second)
         else -> MailPlaces(list = second, message = first)
     }
