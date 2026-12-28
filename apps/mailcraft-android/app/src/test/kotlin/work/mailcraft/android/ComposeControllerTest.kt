@@ -420,4 +420,39 @@ class ComposeControllerTest {
         assertTrue(source.calls.indexOf("attach report.pdf 10") < source.calls.indexOf("send"))
         assertTrue(c.ui.value.done is ComposeDone.Sent)
     }
+
+    /** The core may still refuse a file that was read: a Send meanwhile would go without it. */
+    @Test
+    fun aSendWaitsUntilTheCoreHasAnsweredForAFile() {
+        val (source, c) = rig(composeView(to = listOf(Cast.ada)))
+        val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+        source.attachGate = gate
+        source.refuseFiles = "too large"
+        c.importing { c.attach("report.pdf", ByteArray(10)) }
+        assertEquals(1, c.ui.value.reading)
+        c.send()
+        gate.complete(Unit)
+        assertTrue(source.calls.none { it == "send" })
+        assertEquals("too large", (c.ui.value.notice as ComposeNotice.Said).why)
+        assertNull(c.ui.value.done)
+        assertEquals(0, c.ui.value.reading)
+        c.send()
+        assertTrue(c.ui.value.done is ComposeDone.Sent)
+    }
+
+    /** Files shared from another app are on their way before the message can be sent. */
+    @Test
+    fun aSendWaitsForSharedFiles() {
+        val source = FakeCompose(composeView(to = listOf(Cast.ada)))
+        val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+        source.attachGate = gate
+        val c = ComposeController(source, CoroutineScope(Dispatchers.Unconfined))
+        c.start(ComposeStart.New(0uL, null), listOf(SharedFile("a.pdf", ByteArray(3), ShareKind.Other)))
+        assertEquals(1, c.ui.value.reading)
+        c.send()
+        gate.complete(Unit)
+        assertTrue(source.calls.none { it == "send" })
+        assertEquals(0, c.ui.value.reading)
+        assertEquals(1, c.ui.value.view?.files?.size)
+    }
 }

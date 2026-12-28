@@ -2,5 +2,6 @@
 # SPDX-License-Identifier: MIT OR Apache-2.0
 # (The fork.) What the size report of a pre-deployment audit leaves out: the catalogues, which
 # `cargo xtask i18n` writes, and code that is copied in whole. Files upstream owns grow with each
-# merge and are split there; the fork splits its own.
-exclude = ["crates/i18n/po/**", "vendor/**"]
+# merge and are split there; the fork splits its own. ATTRIBUTION.md is a list, not code: `cargo xtask
+# ci` asks for a row for each asset, in that one file.
+exclude = ["crates/i18n/po/**", "vendor/**", "ATTRIBUTION.md"]

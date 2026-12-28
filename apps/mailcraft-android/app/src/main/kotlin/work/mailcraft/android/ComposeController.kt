@@ -121,7 +121,7 @@ internal data class ComposeUi(
     val pictures: Map<UInt, ByteArray> = emptyMap(),
     /** Counts every change the owner makes: the autosave waits for it to stand still. */
     val edits: Int = 0,
-    /** How many picker reads are on their way: Send waits for them. */
+    /** How many files are on their way, being read or not yet answered for by the core: Send waits for them. */
     val reading: Int = 0,
     val sending: Boolean = false,
     val saved: Boolean = false,
@@ -149,6 +149,9 @@ internal class ComposeController(
     val ui: StateFlow<ComposeUi> get() = state
 
     private sealed interface Op {
+        /** It brings a file, which the core may refuse: until it has answered, Send would leave without it. */
+        val brings: Boolean get() = this is Attach || this is Picture
+
         class Edit(val edit: BodyEdit) : Op
 
         class Format(val format: ComposeFormat, val from: Int, val to: Int) : Op
@@ -199,10 +202,11 @@ internal class ComposeController(
                     }
                     compose = first.view.compose
                     val accounts = source.accounts()
-                    state.value = shown(first.view, ComposeUi(accounts = accounts))
+                    // (Before the message shows: a Send can't come ahead of them.)
+                    files.forEach { enqueue(Op.Attach(it.name, it.bytes)) }
+                    state.value = shown(first.view, ComposeUi(accounts = accounts, reading = state.value.reading))
                     loadPictures(first.view)
                     run()
-                    files.forEach { enqueue(Op.Attach(it.name, it.bytes)) }
                     if (files.isNotEmpty() || told != null) {
                         state.update { it.copy(edits = it.edits + files.size, saved = false, skipped = told) }
                     }
@@ -232,15 +236,20 @@ internal class ComposeController(
             for (op in ops) {
                 handle(op)
                 waiting.decrementAndGet()
+                if (op.brings) arrived()
             }
         }
     }
 
     private fun enqueue(op: Op) {
-        if (state.value.view == null) return
+        // (A file read before the message was there waits for it.)
+        if (state.value.view == null && !op.brings) return
         waiting.incrementAndGet()
+        if (op.brings) state.update { it.copy(reading = it.reading + 1) }
         ops.trySend(op)
     }
+
+    private fun arrived() = state.update { it.copy(reading = (it.reading - 1).coerceAtLeast(0)) }
 
     /** The keyboard changed the body. */
     fun onBody(value: TextFieldValue) {
@@ -335,7 +344,7 @@ internal class ComposeController(
             try {
                 work()
             } finally {
-                state.update { it.copy(reading = (it.reading - 1).coerceAtLeast(0)) }
+                arrived()
             }
         }
         synchronized(reads) { reads += job }

@@ -25,10 +25,12 @@ import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -186,6 +188,9 @@ private fun Rows(context: MailListContext, ui: MailListUi, actions: MailListActi
             .distinctUntilChanged()
             .collect { (first, last) -> actions.onRange(first, last) }
     }
+    // (Gone from the screen with another tab, Settings or an empty list.)
+    val told by rememberUpdatedState(actions)
+    DisposableEffect(Unit) { onDispose { told.onHidden() } }
     // Another list begins at its top; the same one, in a window made again, stays where it was.
     val asked = ui.query ?: MailQuery(0uL)
     var placed by rememberSaveable(stateSaver = MailQuery.Saver) { mutableStateOf(asked) }

@@ -59,6 +59,8 @@ class PanesTest {
         assertEquals(DpSize(800.dp, 592.dp), DpSize(low.width, low.height))
         assertEquals("below it", 592.dp, standOf(low)?.size)
         assertEquals("two halves", Panes.Book, screenOf(DpSize(800.dp, 700.dp), upright, 1f).panes)
+        val shallow = screenOf(DpSize(800.dp, 536.dp), Hinge(false, 220.dp, 236.dp), 1f)
+        assertEquals("no room above for a bar, a notice and a pane", 300.dp to null, shallow.height to shallow.hinge)
     }
 
     @Test
@@ -92,6 +94,14 @@ class PanesTest {
         assertEquals(1uL, heldToSay(held, emptyList(), open = null)?.id)
         assertEquals(2uL, heldToSay(held, listOf("1"), open = null)?.id)
         assertNull(heldToSay(held, listOf("1"), open = 2uL))
+    }
+
+    /** Above a hinge across: the notices, the bar and still a pane. */
+    @Test
+    fun `notices leave the app its room`() {
+        assertTrue(noticeRoom(laptop) <= 92.dp)
+        assertTrue(noticeRoom(Screen(960.dp, 411.dp, Panes.One)) <= 103.dp)
+        assertEquals(480.dp, noticeRoom(Screen(411.dp, 960.dp, Panes.One)))
     }
 
     private val book = Screen(750.dp, 832.dp, Panes.Book, Hinge(true, 367.dp, 383.dp))

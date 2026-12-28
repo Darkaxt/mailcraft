@@ -238,9 +238,6 @@ internal fun Opening() {
 /** What reading the mailbox's outline came to; [outline] is null when it could not be read. */
 private class Outlined(val outline: MailboxOutline?)
 
-/** The engine's command that lets a held message go once more. */
-private const val SEND_AGAIN = "mail.sendAgain"
-
 /** How often the clock and the network are looked at again: the "Updated N min ago" line follows it. */
 private const val TICK_MILLIS = 30_000L
 
@@ -342,7 +339,7 @@ private fun CoreShell(
             onUnified = { query = MailQuery(0uL, unified = it) },
             onSendAgain = { mail ->
                 // (Back in the Outbox: it goes with a Send/Receive of its account.)
-                scope.launch { if (list.source.run(SEND_AGAIN, "{\"id\":${mail.id}}")) hub.syncNow(mail.account) }
+                writing.sendAgain(mail) { hub.syncNow(mail.account) }
             },
             onLanguage = onLanguage,
             accounts = hub.controller.actions(),

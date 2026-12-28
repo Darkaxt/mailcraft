@@ -85,7 +85,7 @@ internal data class Screen(
 internal val LocalScreen = compositionLocalOf { Screen(0.dp, 0.dp, Panes.One) }
 
 /** Lower than this (a phone on its side, a cover screen on its side) there is one pane however wide. */
-private val LowHeight = 480.dp
+internal val LowHeight = 480.dp
 private val TwoWidth = 600.dp
 private val ThreeWidth = 780.dp
 
@@ -95,8 +95,12 @@ private val WideWidth = 1000.dp
 /** Large text needs wider panes: half of what the text grows by is taken off the width. */
 private const val TEXT_SHARE = 0.5f
 
-/** The least half that is worth a pane; and the least room kept free along the fold. */
+/**
+ * The least half that is worth a pane (one above or below the fold holds the bar and any notice too); and the
+ * least room kept free along the fold.
+ */
 private val LeastHalf = 200.dp
+private val LeastLowHalf = 280.dp
 private val LeastBand = 16.dp
 
 internal fun panesFor(width: Dp, height: Dp, fontScale: Float, hinge: Hinge?): Panes {
@@ -125,7 +129,8 @@ internal fun screenOf(window: DpSize, band: Hinge?, fontScale: Float): Screen {
     val whole = if (band?.upright == false) window.height else window.width
     val before = band?.from ?: whole
     val after = whole - (band?.to ?: 0.dp)
-    if (band == null || minOf(before, after) >= LeastHalf) {
+    val least = if (band?.upright == false) LeastLowHalf else LeastHalf
+    if (band == null || minOf(before, after) >= least) {
         return Screen(window.width, window.height, panesFor(window.width, window.height, fontScale, band), band)
     }
     val side = maxOf(before, after)

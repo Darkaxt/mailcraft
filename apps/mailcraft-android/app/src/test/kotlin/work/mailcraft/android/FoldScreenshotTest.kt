@@ -117,6 +117,16 @@ class FoldScreenshotTest {
     @Test
     fun heldNotice() = shoot("held_notice", COVER, NavState(), data = read.copy(held = listOf(held)))
 
+    /** Above the hinge it is a line that leaves the bar and the message their room, also with another. */
+    @Test
+    fun laptopHeldNotice() = shoot("laptop_held", INNER.turned(), data = read.copy(held = listOf(other)), fold = LAPTOP)
+
+    @Test
+    fun laptopNoticesLargeText() = shoot(
+        "laptop_notices_large", INNER.turned().copy(fontScale = LARGE), fold = LAPTOP,
+        data = read.copy(held = listOf(other), accountsUi = read.accountsUi.copy(saveFailed = true)),
+    )
+
     @Test
     fun heldMessage() = shoot("held_message", COVER, data = read.copy(held = listOf(held)))
 
@@ -125,6 +135,8 @@ class FoldScreenshotTest {
         "It may have been sent: it was handed to the server, and the answer never came back (another mailbox was " +
             "opened, or MailCraft stopped). Look in Sent Items before you send it again.",
     )
+
+    private val other = held.copy(id = held.id + 1u)
 
     @Test
     fun zoomedIn() = shoot("zoomed_in", INNER.turned().copy(density = Density.create(560)))

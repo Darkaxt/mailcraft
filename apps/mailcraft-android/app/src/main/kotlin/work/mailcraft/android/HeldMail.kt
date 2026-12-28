@@ -3,7 +3,6 @@
 package work.mailcraft.android
 
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Card
@@ -39,8 +38,7 @@ private const val NOTICE_LINES = 4
 internal fun HeldNotice(texts: Texts, mail: HeldMail, actions: HeldActions) {
     // (The whole reason is in the message.)
     val subject = mail.subject.ifBlank { texts.t("(no subject)") }
-    NoticeCard("$subject\n${texts.t("Held:")} ${mail.reason}", NOTICE_LINES)
-    Row {
+    AppNotice("$subject\n${texts.t("Held:")} ${mail.reason}", NOTICE_LINES) {
         TextButton(onClick = { actions.onOpen(mail) }) { Text(texts.t("Open")) }
         TextButton(onClick = { actions.onDismiss(mail) }) { Text(texts.t("Dismiss")) }
     }

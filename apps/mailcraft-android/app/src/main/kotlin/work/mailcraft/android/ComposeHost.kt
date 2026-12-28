@@ -20,6 +20,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import androidx.compose.runtime.collectAsState
 import uniffi.mailcraft_mobile.ComposeStart
 import uniffi.mailcraft_mobile.Core
+import uniffi.mailcraft_mobile.CoreException
 
 /** What is said when a message is done with: it is queued (not yet sent from the phone), filed as sent, or kept as a draft. */
 internal fun doneText(texts: Texts, done: ComposeDone): String? = when (done) {
@@ -54,6 +55,9 @@ internal fun composerActions(c: ComposeController?): ComposerActions = if (c == 
         ),
     )
 }
+
+/** The engine's command that lets a held message go once more. */
+private const val SEND_AGAIN = "mail.sendAgain"
 
 private val Idle = MutableStateFlow(ComposeUi())
 
@@ -132,6 +136,21 @@ internal class ComposeHost(
             }
         }
         return true
+    }
+
+    /** Lets the held message [mail] go once more ([sent]: it is back in the Outbox); why it can't is said. */
+    fun sendAgain(mail: HeldMail, sent: () -> Unit) {
+        scope.launch {
+            val refused = withContext(io) {
+                try {
+                    core.execute(SEND_AGAIN, "{\"id\":${mail.id}}")
+                    null
+                } catch (e: CoreException) {
+                    wordsOf(e).ifBlank { texts.t("That didn't go through.") }
+                }
+            }
+            if (refused == null) sent() else blocked = refused
+        }
     }
 
     private fun busy() {

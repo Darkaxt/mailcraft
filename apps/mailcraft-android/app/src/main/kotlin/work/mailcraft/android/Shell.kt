@@ -50,7 +50,9 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -206,13 +208,18 @@ internal fun AppShell(
     Box(modifier = Modifier.fillMaxSize()) {
         val covered = composing && (screen.hinge == null || over)
         Box(modifier = if (covered) Modifier.clearAndSetSemantics {} else Modifier) {
-            AppFrame(texts, data, actions, calendar, initialNav, initialDrawer, requestTab, onTabRequested)
+            CompositionLocalProvider(LocalCovered provides covered) {
+                AppFrame(texts, data, actions, calendar, initialNav, initialDrawer, requestTab, onTabRequested)
+            }
         }
         if (composing) {
             ComposerRoute(texts, data.compose, actions.writing.composer, Modifier.at(composerPlace(screen, typing)))
         }
     }
 }
+
+/** The message being written lies over the whole app: nothing under it is on screen. */
+private val LocalCovered = compositionLocalOf { false }
 
 /** Leaving Add Account: a sign-in that is waiting is called off, and the form is as new. */
 private fun AccountActions.tidyAdd(state: AddAccountState) {
@@ -734,7 +741,7 @@ private fun MailTab(
             { if (screen.panes == Panes.Three || (screen.hinge != null && shown.empty)) around.folders() },
             {
                 Box(modifier = Modifier.fillMaxSize()) {
-                    MailListScreen(context, data.mail, actions.mail, onShow = !alone)
+                    MailListScreen(context, data.mail, actions.mail, onShow = !alone && !LocalCovered.current)
                     if (screen.several) {
                         NewMessageButtons(texts, around.buttons, Modifier.align(Alignment.BottomEnd).padding(FabEdge))
                     }

@@ -61,6 +61,10 @@ internal class FakeCompose(var view: ComposeView = composeView()) : ComposeSourc
     var startGate: kotlinx.coroutines.CompletableDeferred<Unit>? = null
     var closeAnswer = true
     var refuseEdits: String? = null
+
+    /** When set, a file waits for it before it is answered for. */
+    var attachGate: kotlinx.coroutines.CompletableDeferred<Unit>? = null
+    var refuseFiles: String? = null
     var sendAnswer: SendResult = SendResult.Sent(queued = true)
     var saveWorks = true
     val suggestions = mutableListOf<SuggestionRecord>()
@@ -116,6 +120,8 @@ internal class FakeCompose(var view: ComposeView = composeView()) : ComposeSourc
 
     override suspend fun attach(compose: ULong, name: String, bytes: ByteArray): ComposeResult {
         calls += "attach $name ${bytes.size}"
+        attachGate?.await()
+        refuseFiles?.let { return ComposeResult.Failed(it) }
         view = view.copy(files = view.files + ComposeFile(view.files.size.toUInt(), name, "application/octet-stream", bytes.size.toULong()), dirty = true)
         return ComposeResult.Ok(view)
     }

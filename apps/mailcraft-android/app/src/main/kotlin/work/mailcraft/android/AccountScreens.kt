@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
@@ -270,17 +271,19 @@ internal fun WithAppNotices(
     val notices = ui.savingOff || ui.saveFailed || ui.interrupted != null || held != null
     Column(modifier = Modifier.fillMaxSize()) {
         if (notices) {
-            Column(modifier = Modifier.beforeHinge().statusBarsPadding().padding(horizontal = Gutter, vertical = Gap)) {
+            // (They never take the room the app needs: more than fits scrolls.)
+            val room = Modifier.heightIn(max = noticeRoom(LocalScreen.current)).verticalScroll(rememberScrollState())
+            Column(modifier = Modifier.beforeHinge().statusBarsPadding().then(room).padding(horizontal = Gutter, vertical = Gap)) {
                 if (ui.savingOff) {
-                    NoticeCard(texts.t("MailCraft couldn't set aside the saved mailbox it couldn't read, so changes aren't saved this time. Free up space and restart the app."))
+                    AppNotice(texts.t("MailCraft couldn't set aside the saved mailbox it couldn't read, so changes aren't saved this time. Free up space and restart the app."))
                 }
                 if (ui.saveFailed) {
-                    NoticeCard(texts.t("MailCraft couldn't save your latest changes yet. It will try again; if the app closes first they may be lost."))
-                    TextButton(onClick = actions.onRetrySave) { Text(texts.t("Retry")) }
+                    AppNotice(texts.t("MailCraft couldn't save your latest changes yet. It will try again; if the app closes first they may be lost.")) {
+                        TextButton(onClick = actions.onRetrySave) { Text(texts.t("Retry")) }
+                    }
                 }
                 if (ui.interrupted != null) {
-                    NoticeCard(texts.t("Android closed MailCraft while Microsoft's page was open, so that sign-in could not be finished. Nothing was added."))
-                    Row {
+                    AppNotice(texts.t("Android closed MailCraft while Microsoft's page was open, so that sign-in could not be finished. Nothing was added.")) {
                         TextButton(onClick = { actions.onRestartInterrupted(); onRestart() }) { Text(texts.t("Sign in again")) }
                         TextButton(onClick = actions.onDismissInterrupted) { Text(texts.t("Not now")) }
                     }
