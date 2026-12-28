@@ -455,4 +455,17 @@ class ComposeControllerTest {
         assertEquals(0, c.ui.value.reading)
         assertEquals(1, c.ui.value.view?.files?.size)
     }
+
+    /** The autosave, or leaving the app, while a file is on its way: the file is still seen once it is in. */
+    @Test
+    fun aFileIsSeenThoughASaveWaitsBehindIt() {
+        val (source, c) = rig(composeView(to = listOf(Cast.ada)))
+        val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+        source.attachGate = gate
+        c.attach("report.pdf", ByteArray(10))
+        c.save()
+        gate.complete(Unit)
+        assertEquals(listOf("report.pdf"), c.ui.value.view?.files?.map { it.name })
+        assertTrue(c.ui.value.saved)
+    }
 }

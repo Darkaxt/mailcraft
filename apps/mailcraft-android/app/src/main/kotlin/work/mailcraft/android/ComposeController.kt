@@ -152,6 +152,9 @@ internal class ComposeController(
         /** It brings a file, which the core may refuse: until it has answered, Send would leave without it. */
         val brings: Boolean get() = this is Attach || this is Picture
 
+        /** It changes the message: the core's view of an earlier step is behind while one of these waits. */
+        val changes: Boolean get() = this !is Save && this !is Send && this !is Close
+
         class Edit(val edit: BodyEdit) : Op
 
         class Format(val format: ComposeFormat, val from: Int, val to: Int) : Op
@@ -235,7 +238,7 @@ internal class ComposeController(
         scope.launch {
             for (op in ops) {
                 handle(op)
-                waiting.decrementAndGet()
+                if (op.changes) waiting.decrementAndGet()
                 if (op.brings) arrived()
             }
         }
@@ -244,7 +247,7 @@ internal class ComposeController(
     private fun enqueue(op: Op) {
         // (A file read before the message was there waits for it.)
         if (state.value.view == null && !op.brings) return
-        waiting.incrementAndGet()
+        if (op.changes) waiting.incrementAndGet()
         if (op.brings) state.update { it.copy(reading = it.reading + 1) }
         ops.trySend(op)
     }

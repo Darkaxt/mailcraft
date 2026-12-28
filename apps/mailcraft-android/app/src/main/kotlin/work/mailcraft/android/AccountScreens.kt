@@ -43,6 +43,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -128,15 +129,13 @@ private fun KeepOnPhone(texts: Texts, keep: KeepChoice, actions: AccountActions)
 }
 
 @Composable
-internal fun NoticeCard(text: String, maxLines: Int = Int.MAX_VALUE) {
+internal fun NoticeCard(text: String) {
     Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)) {
         Text(
             text,
             modifier = Modifier.padding(Gutter),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onErrorContainer,
-            maxLines = maxLines,
-            overflow = TextOverflow.Ellipsis,
         )
     }
 }
@@ -272,7 +271,7 @@ internal fun WithAppNotices(
     Column(modifier = Modifier.fillMaxSize()) {
         if (notices) {
             // (They never take the room the app needs: more than fits scrolls.)
-            val room = Modifier.heightIn(max = noticeRoom(LocalScreen.current)).verticalScroll(rememberScrollState())
+            val room = Modifier.heightIn(max = noticeRoom(LocalScreen.current, LocalDensity.current.fontScale)).verticalScroll(rememberScrollState())
             Column(modifier = Modifier.beforeHinge().statusBarsPadding().then(room).padding(horizontal = Gutter, vertical = Gap)) {
                 if (ui.savingOff) {
                     AppNotice(texts.t("MailCraft couldn't set aside the saved mailbox it couldn't read, so changes aren't saved this time. Free up space and restart the app."))

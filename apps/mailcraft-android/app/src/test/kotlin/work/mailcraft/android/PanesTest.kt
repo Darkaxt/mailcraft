@@ -99,9 +99,12 @@ class PanesTest {
     /** Above a hinge across: the notices, the bar and still a pane. */
     @Test
     fun `notices leave the app its room`() {
-        assertTrue(noticeRoom(laptop) <= 92.dp)
-        assertTrue(noticeRoom(Screen(960.dp, 411.dp, Panes.One)) <= 103.dp)
-        assertEquals(480.dp, noticeRoom(Screen(411.dp, 960.dp, Panes.One)))
+        assertTrue(noticeRoom(laptop, 1f) <= 92.dp)
+        assertTrue("the largest text", noticeRoom(laptop, 2f) <= 138.dp)
+        assertTrue(noticeRoom(Screen(960.dp, 411.dp, Panes.One), 1f) <= 103.dp)
+        assertEquals(480.dp, noticeRoom(Screen(411.dp, 960.dp, Panes.One), 1f))
+        assertTrue(actionsBeside(laptop, 1.3f))
+        assertTrue("under the words", !actionsBeside(Screen(480.dp, 320.dp, Panes.One), 2f))
     }
 
     private val book = Screen(750.dp, 832.dp, Panes.Book, Hinge(true, 367.dp, 383.dp))

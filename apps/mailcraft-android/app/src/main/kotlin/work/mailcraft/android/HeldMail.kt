@@ -31,14 +31,13 @@ internal fun heldToSay(held: List<HeldMail>, dismissed: List<String>, open: ULon
     held.firstOrNull { it.id != open && it.id.toString() !in dismissed }
 
 private val Gutter = 16.dp
-private const val NOTICE_LINES = 4
 
 /** Over whatever screen is showing: [mail] is held, and the way to it. */
 @Composable
 internal fun HeldNotice(texts: Texts, mail: HeldMail, actions: HeldActions) {
-    // (The whole reason is in the message.)
+    // (Why first: that it may have gone matters more than which it is.)
     val subject = mail.subject.ifBlank { texts.t("(no subject)") }
-    AppNotice("$subject\n${texts.t("Held:")} ${mail.reason}", NOTICE_LINES) {
+    AppNotice("${texts.t("Held:")} ${mail.reason}\n$subject") {
         TextButton(onClick = { actions.onOpen(mail) }) { Text(texts.t("Open")) }
         TextButton(onClick = { actions.onDismiss(mail) }) { Text(texts.t("Dismiss")) }
     }

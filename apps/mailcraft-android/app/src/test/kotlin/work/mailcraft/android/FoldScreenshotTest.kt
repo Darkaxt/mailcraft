@@ -121,6 +121,13 @@ class FoldScreenshotTest {
     @Test
     fun laptopHeldNotice() = shoot("laptop_held", INNER.turned(), data = read.copy(held = listOf(other)), fold = LAPTOP)
 
+    /** Low, narrow and in the largest text: why it is held comes first, and the rest scrolls. */
+    @Test
+    fun lowHeldNotice() = shoot(
+        "low_held_largest", COVER.turned().copy(screenWidth = COVER.screenHeight / 2, fontScale = LARGEST), NavState(),
+        data = read.copy(held = listOf(held)),
+    )
+
     @Test
     fun laptopNoticesLargeText() = shoot(
         "laptop_notices_large", INNER.turned().copy(fontScale = LARGE), fold = LAPTOP,
