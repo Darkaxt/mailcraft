@@ -37,51 +37,16 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-
-// (The fork: what is said above the app must leave it room: above a hinge that lies across, and in a low window.)
-
-private const val LOW_SHARE = 0.25f
-private const val SHARE = 0.5f
-
-/** Large text has more of a low space, up to this many times. */
-private const val MOST_LOW = 1.5f
-
-/** Narrower than this (and more for larger text) the actions are under the words, not beside them. */
-private val RowWidth = 480.dp
 
 private val Gutter = 16.dp
 private val Gap = 12.dp
-
-/** What the bar above a list and the tabs below it take, and the least a list needs between them. */
-private val Bars = 128.dp
-private val LeastList = 80.dp
 
 /** A line that can be tapped is no lower than this. */
 internal val TapHeight = 48.dp
 
 /** Something said above the app ([text]), and what can be done about it: each by its words. */
 internal class NoticeSaid(val text: String, val actions: List<Pair<String, () -> Unit>> = emptyList())
-
-/** What there is from the top of the screen to its foot, or to the hinge across it. */
-private val Screen.top: Dp get() = hinge?.takeIf { !it.upright }?.from ?: height
-
-internal val Screen.low: Boolean get() = top < LowHeight
-
-/** The most that all notices together take from the top of this screen; past it they scroll. */
-internal fun noticeRoom(screen: Screen, fontScale: Float): Dp =
-    screen.top * (if (screen.low) LOW_SHARE * fontScale.coerceIn(1f, MOST_LOW) else SHARE)
-
-/** So low for its text that notices in full would leave a list no room: they are one line, and the tabs have no names. */
-internal fun crowded(screen: Screen, fontScale: Float): Boolean =
-    screen.low && screen.top - noticeRoom(screen, fontScale) - Bars < LeastList * fontScale.coerceAtLeast(1f)
-
-/** Whether a notice on this screen has its actions beside its words: where there is little height, and the width. */
-internal fun actionsBeside(screen: Screen, fontScale: Float): Boolean {
-    val width = screen.hinge?.takeIf { it.upright }?.from ?: screen.width
-    return screen.low && width >= RowWidth * fontScale.coerceAtLeast(1f)
-}
 
 /** [content] under what is wrong with keeping the mailbox, a sign-in the system cut short, and a [held] message. */
 @Composable
@@ -126,12 +91,11 @@ private fun accountNotices(texts: Texts, ui: AccountsUi, actions: AccountActions
 @Composable
 private fun Notices(texts: Texts, said: List<NoticeSaid>) {
     val screen = LocalScreen.current
-    val fontScale = LocalDensity.current.fontScale
-    if (crowded(screen, fontScale)) {
+    if (isCrowded()) {
         NoticeLine(texts, said)
         return
     }
-    val room = Modifier.heightIn(max = noticeRoom(screen, fontScale)).verticalScroll(rememberScrollState())
+    val room = Modifier.heightIn(max = noticeRoom(screen, LocalDensity.current.fontScale)).verticalScroll(rememberScrollState())
     Column(modifier = room.padding(horizontal = Gutter, vertical = Gap)) {
         said.forEach { AppNotice(it) }
     }

@@ -136,7 +136,7 @@ private fun PeopleColumn(texts: Texts, data: PeopleData, actions: PeopleActions)
             modifier = Modifier.fillMaxWidth().padding(horizontal = Gutter, vertical = 8.dp),
         )
     }
-    UnderHead(search) {
+    UnderHead(head = search) {
         when (val state = data.state) {
             PeopleState.Loading -> Centered(texts.t("Loading…"))
             is PeopleState.Failed -> Centered(state.message)

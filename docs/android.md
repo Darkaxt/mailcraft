@@ -109,9 +109,9 @@ and nothing lies across the hinge (`PaneLayout.kt`); with nothing selected the f
 message's half. Where a fold leaves one side too small to use, the whole app stands on the other
 (`Screen.beside`). Dialogs, menus, sheets and pickers are opened
 through `HingeWindows.kt` and `DatePickers.kt`, which keep them on one side: use those for new ones.
-What is said above the app has a bounded room (`Notices.kt`); where that would leave a list no room (a low
-window, large text) it is one line that opens all of it, and in every low window what stands above the
-rows scrolls with them.
+What is said above the app has a bounded room (`NoticeRoom.kt`); where that would leave a list no room it
+is one line that opens all of it. Where a pane is low for its text's size, what stands above a list
+scrolls with it (`headStays`, `UnderHead`): both go by the room there is, not by a kind of window.
 The window is not rebuilt when it folds, turns or changes size (`configChanges` in the manifest).
 `PanesTest.kt` checks the rules and `FoldScreenshotTest.kt` draws each case.
 

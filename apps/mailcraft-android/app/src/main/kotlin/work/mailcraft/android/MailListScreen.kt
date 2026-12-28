@@ -4,7 +4,7 @@
 
 package work.mailcraft.android
 
-import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
@@ -34,7 +34,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.flow.distinctUntilChanged
 
@@ -112,15 +112,14 @@ internal fun MailListScreen(
     onShow: Boolean = true,
 ) {
     val texts = context.texts
-    val query = ui.query
     val snackbar = remember { SnackbarHostState() }
     if (onShow) NoticeEffect(texts, ui.notice, snackbar, actions)
-    Box(modifier = modifier.fillMaxSize()) {
-        // (The fork: where there is little height, what stands above the rows scrolls with them.)
-        val low = LocalScreen.current.low
+    BoxWithConstraints(modifier = modifier.fillMaxSize()) {
+        // (The fork: where this pane is low for its text, what stands above the rows scrolls with them.)
+        val low = maxHeight < headStays(LocalDensity.current.fontScale)
         Column(modifier = Modifier.fillMaxSize()) {
             if (!low) ListHead(context, ui, actions)
-            ListBody(context, ui, actions, onShow) { if (low) ListHead(context, ui, actions) }
+            ListBody(context, ui, actions, onShow, low) { if (low) ListHead(context, ui, actions) }
         }
         SnackbarHost(snackbar, modifier = Modifier.align(Alignment.BottomCenter))
     }
@@ -154,20 +153,22 @@ private fun ListBody(
     ui: MailListUi,
     actions: MailListActions,
     onShow: Boolean,
+    low: Boolean,
     content: @Composable () -> Unit,
 ) {
     val texts = context.texts
     if (ui.load == LoadState.Loading) {
-        PullableLine(texts.t("Loading…"), content)
+        PullableLine(texts.t("Loading…"), low, content)
         return
     }
     // A list that could not be read is pulled to try again, as an empty one is to check for mail.
     PullToRefreshBox(isRefreshing = ui.refreshing, onRefresh = actions.onRefresh) {
         when {
-            ui.load == LoadState.Failed -> PullableLine(texts.t("The mailbox could not be read."), content)
+            ui.load == LoadState.Failed -> PullableLine(texts.t("The mailbox could not be read."), low, content)
             ui.snapshot.total == 0 ->
                 PullableLine(
                     if (ui.query?.narrowed == true) texts.t("No messages match.") else texts.t("No messages."),
+                    low,
                     content,
                 )
             else -> Rows(context, ui, actions, onShow, content)
@@ -177,14 +178,13 @@ private fun ListBody(
 
 /** A line in the middle of the list's space, scrollable so that a pull reaches the refresh. */
 @Composable
-private fun PullableLine(text: String, content: @Composable () -> Unit) {
-    val low = LocalScreen.current.low
+private fun PullableLine(text: String, low: Boolean, content: @Composable () -> Unit) {
     LazyColumn(modifier = Modifier.fillMaxSize()) {
         item { content() }
         // (Under a head that scrolls it stands right below it, where it is seen.)
         item {
             if (low) {
-                Text(text, Modifier.fillMaxWidth().padding(Gutter), textAlign = TextAlign.Center)
+                LowLine(text)
             } else {
                 Centered(text, Modifier.fillParentMaxSize())
             }
@@ -212,9 +212,9 @@ private fun Rows(
             actions.onHidden()
             return@LaunchedEffect
         }
-        snapshotFlow { state.firstVisibleItemIndex to (state.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0) }
+        snapshotFlow { rowsShown(state.layoutInfo.visibleItemsInfo.map { it.index }) }
             .distinctUntilChanged()
-            .collect { (first, last) -> actions.onRange(rowAt(first), rowAt(last)) }
+            .collect { shown -> if (shown == null) actions.onHidden() else actions.onRange(shown.first, shown.last) }
     }
     // (Gone from the screen with another tab, Settings or an empty list.)
     val told by rememberUpdatedState(actions)
@@ -250,8 +250,11 @@ private fun Rows(
     }
 }
 
-/** The row that is item [index] of the list, which begins with its head. */
-private fun rowAt(index: Int) = (index - 1).coerceAtLeast(0)
+/** The rows among the list's [items] on screen, which begin with its head; null when there is none. */
+internal fun rowsShown(items: List<Int>): IntRange? {
+    val rows = items.filter { it > 0 }
+    return if (rows.isEmpty()) null else rows.first() - 1..rows.last() - 1
+}
 
 @Composable
 private fun LazyItemScope.ListedRow(

@@ -107,14 +107,39 @@ class PanesTest {
         assertTrue("under the words", !actionsBeside(tiny, 2f))
     }
 
-    /** What a list keeps between the bars holds a row, or else the notices are one line. */
+    /** Whatever the window's height, the text's size and the system's bars, a row has room under what is said. */
     @Test
-    fun `notices are one line only where they would leave a list no room`() {
-        assertTrue("the largest text in a tiny window", crowded(tiny, 2f))
-        assertTrue("and above the hinge", crowded(laptop, 2f))
-        for (scale in listOf(1f, 1.3f)) assertTrue("a phone on its side at $scale", !crowded(laptop, scale))
-        assertTrue(!crowded(tiny, 1f))
-        assertTrue("high enough", !crowded(Screen(480.dp, 480.dp, Panes.One), 2f))
+    fun `what is said leaves a list its room at every height`() {
+        val scales = listOf(1f, 1.3f, 2f)
+        val around = scales.flatMap { scale -> listOf(0.dp, 72.dp).map { scale to it } }
+        for ((scale, bars) in around) {
+            (320..1000).forEach { assertRoomUnderNotices(Screen(480.dp, it.dp, Panes.One), scale, bars) }
+        }
+    }
+
+    private fun assertRoomUnderNotices(screen: Screen, scale: Float, bars: Dp) {
+        val one = crowded(screen, scale, bars)
+        val said = if (one) TapHeight else noticeRoom(screen, scale)
+        // (The bar above, and the tabs, which lose their names only in a low window.)
+        val short = one && screen.low
+        val left = screen.height - bars - said - 64.dp - if (short) TapHeight else 64.dp
+        assertTrue("$left in ${screen.height}, $scale, $bars", left >= if (short) 80.dp else 80.dp * scale)
+    }
+
+    @Test
+    fun `notices are in full where there is room for them`() {
+        for (scale in listOf(1f, 1.3f)) assertTrue("above the hinge at $scale", !crowded(laptop, scale))
+        assertTrue("a phone on its side", !crowded(Screen(960.dp, 411.dp, Panes.One), 1f, 48.dp))
+        assertTrue("the cover screen, largest text", !crowded(Screen(411.dp, 960.dp, Panes.One), 2f, 72.dp))
+        assertTrue("above the hinge, largest text", crowded(laptop, 2f))
+    }
+
+    @Test
+    fun `only rows are reported as on screen, not the head above them`() {
+        assertNull(rowsShown(emptyList()))
+        assertNull("the head alone", rowsShown(listOf(0)))
+        assertEquals(0..2, rowsShown(listOf(0, 1, 2, 3)))
+        assertEquals(4..5, rowsShown(listOf(5, 6)))
     }
 
     private val tiny = Screen(480.dp, 320.dp, Panes.One)

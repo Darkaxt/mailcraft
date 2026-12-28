@@ -25,7 +25,6 @@ import androidx.compose.material3.NavigationBarDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.DpSize
@@ -665,12 +664,12 @@ private val PillSize = DpSize(56.dp, 28.dp)
 
 /**
  * Icons for every tab and the name under the one on show; large text keeps that name and the bar grows
- * to fit it, or goes where the height is needed ([crowded]). (Drawn here rather than by `NavigationBar`,
+ * to fit it, or goes where a low window needs the height ([crowded]). (Drawn here rather than by `NavigationBar`,
  * whose items are never less than 80 dp high.)
  */
 @Composable
 private fun TabBar(texts: Texts, tab: Tab, onTab: (Tab) -> Unit) {
-    val short = crowded(LocalScreen.current, LocalDensity.current.fontScale)
+    val short = LocalScreen.current.low && isCrowded()
     Surface(color = NavigationBarDefaults.containerColor, tonalElevation = NavigationBarDefaults.Elevation) {
         val insets = NavigationBarDefaults.windowInsets
         Row(modifier = Modifier.fillMaxWidth().windowInsetsPadding(insets).selectableGroup()) {

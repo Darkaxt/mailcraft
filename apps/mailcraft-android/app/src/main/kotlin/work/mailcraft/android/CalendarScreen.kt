@@ -144,8 +144,11 @@ private fun Browse(
             Controls(texts, state, pageDescription(texts, state, ready, weekStart, locale), actions)
             HorizontalDivider()
         }
-        UnderHead(controls) {
-            val loaded = state.events
+        val loaded = state.events
+        // (A day or a week has a head of its own: its hours come up past that too.)
+        val hourly = state.mode == CalendarMode.Day || state.mode == CalendarMode.Week
+        val hours = hourly && events != null && loaded !is Loaded.Failed
+        UnderHead(tall = hours, head = controls) {
             when {
                 loaded is Loaded.Failed -> Centered(loaded.message)
                 state.mode == CalendarMode.Agenda -> if (loaded is Loaded.Ready) {

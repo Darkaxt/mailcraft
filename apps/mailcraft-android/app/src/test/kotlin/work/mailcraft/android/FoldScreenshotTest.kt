@@ -136,11 +136,22 @@ class FoldScreenshotTest {
     @Test
     fun tinyTasks() = shoot("tiny_tasks", TINY, NavState().select(Tab.Tasks), data = warnedWithPeople)
 
+    /** Just high enough not to be a low window: the same rules hold. */
     @Test
-    fun tinyCalendar() {
+    fun squareFiltered() =
+        shoot("square_filtered", SQUARE, NavState(), data = warned.copy(mail = unread, held = listOf(held)))
+
+    @Test
+    fun tinyCalendar() = calendar("tiny_calendar", CalendarShots.state(CalendarMode.Agenda))
+
+    /** A week has a head of its own: scrolled up, its hours have the room. */
+    @Test
+    fun tinyWeek() = calendar("tiny_week", CalendarShots.week())
+
+    private fun calendar(name: String, state: CalendarUiState) {
         paparazzi.unsafeUpdateConfig(TINY)
-        paparazzi.snapshot("fold_tiny_calendar") {
-            val pane = CalendarPane(CalendarShots.state(CalendarMode.Agenda), CalendarActions())
+        paparazzi.snapshot("fold_$name") {
+            val pane = CalendarPane(state, CalendarActions())
             ShellShots.Shell(NavState().select(Tab.Calendar), with = warned, calendar = pane)
         }
     }
@@ -212,6 +223,7 @@ class FoldScreenshotTest {
 
         /** 480 by 320 dp, in the largest text. */
         val TINY = COVER.turned().copy(screenWidth = 1260, screenHeight = 840, fontScale = LARGEST)
+        val SQUARE = TINY.copy(screenHeight = 1260)
         val UNREAD = MailQuery(1uL, filter = ListFilter.Unread)
 
         fun DeviceConfig.turned() =
