@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 package work.mailcraft.android
 
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -79,7 +78,7 @@ internal class EditorActions(
  */
 @Composable
 internal fun TasksScreen(texts: Texts, data: TasksData, actions: TasksActions, modifier: Modifier = Modifier) {
-    BackHandler(enabled = data.editor != null) { actions.editor.onClose() }
+    BackWhile(data.editor != null) { actions.editor.onClose() }
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
         val wide = maxWidth >= TwoPaneWidth
         when {

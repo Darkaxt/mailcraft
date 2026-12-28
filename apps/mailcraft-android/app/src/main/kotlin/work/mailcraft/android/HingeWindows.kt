@@ -24,6 +24,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MenuDefaults
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.Modifier
@@ -161,12 +162,13 @@ internal fun AppDialog(
 
 /**
  * How far a sheet moves from the foot and the middle of the window: by half of what it leaves free it is in the
- * middle of its side; before a fold that lies across, up to the fold.
+ * middle of its side. Where a fold lies across, a sheet no higher than its side is laid out from the window's top:
+ * its foot is that far down, so below the fold it moves by what is above.
  */
-private val Stand.shift: DpOffset get() = when {
+internal val Stand.shift: DpOffset get() = when {
     band.upright -> DpOffset(if (after) band.to / 2 else (band.from - window.width) / 2, 0.dp)
-    after -> DpOffset.Zero
-    else -> DpOffset(0.dp, band.from - window.height)
+    after -> DpOffset(0.dp, band.to)
+    else -> DpOffset.Zero
 }
 
 private val Stand.high: Dp get() = if (band.upright) window.height else size
@@ -177,7 +179,15 @@ internal fun AppSheet(onDismissRequest: () -> Unit, content: @Composable ColumnS
     val stand = standOf(LocalScreen.current, low = true)
     val width = stand?.takeIf { it.band.upright }?.size ?: BottomSheetDefaults.SheetMaxWidth
     val modifier = stand?.let { Modifier.offset(it.shift.x, it.shift.y).heightIn(max = it.high) } ?: Modifier
-    ModalBottomSheet(onDismissRequest = onDismissRequest, modifier = modifier, sheetMaxWidth = width, content = content)
+    // (Half a screen is too low to open a sheet by half first.)
+    val state = rememberModalBottomSheetState(skipPartiallyExpanded = stand?.band?.upright == false)
+    ModalBottomSheet(
+        onDismissRequest = onDismissRequest,
+        modifier = modifier,
+        sheetState = state,
+        sheetMaxWidth = width,
+        content = content,
+    )
 }
 
 /** A [DropdownMenu]; half folded, a menu that stays in the half its button is in. */

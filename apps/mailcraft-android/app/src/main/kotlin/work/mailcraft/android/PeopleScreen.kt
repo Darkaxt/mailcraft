@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 package work.mailcraft.android
 
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -88,7 +87,7 @@ internal class FormActions(
  */
 @Composable
 internal fun PeopleScreen(texts: Texts, data: PeopleData, actions: PeopleActions, modifier: Modifier = Modifier) {
-    BackHandler(enabled = data.editor != null || data.open != null) {
+    BackWhile(data.editor != null || data.open != null) {
         when {
             data.editor != null -> actions.form.onCancel()
             data.move != null -> actions.move.onCancel()

@@ -10,6 +10,7 @@ import android.os.ParcelFileDescriptor
 import android.system.ErrnoException
 import android.system.Os
 import android.system.OsConstants
+import android.view.KeyEvent
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
@@ -81,10 +82,20 @@ internal class Folds(
         shows(hasText(body, substring = true))
         assertEquals("two panes upright", 0, seen(hasText(FOLDERS_FOOT)))
         assertEquals("the list is beside the message", 1, listed())
+        closesTheFoldersFirst()
         to(COVER)
         shows(hasText(body, substring = true))
         mark("end")
         window.onActivity { assertSame("the window is not made again", first, it) }
+    }
+
+    /** The folders opened over the message: Back closes them, and the message stays. */
+    private fun closesTheFoldersFirst() {
+        compose.onAllNodes(hasContentDescription("Menu")).onFirst().performClick()
+        shows(hasText(FOLDERS_FOOT))
+        instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
+        compose.waitUntil("Back closes the folders", WAIT) { isGone(hasText(FOLDERS_FOOT)) }
+        shows(hasText(body, substring = true))
     }
 
     /**

@@ -26,6 +26,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
@@ -59,7 +60,7 @@ internal fun FolderPane(insets: Boolean, content: @Composable ColumnScope.() -> 
 /**
  * Each account with its folders (as the core's folder query lists them, with their unread counts), scrolling,
  * and Add account and Settings pinned under them whatever the length of the list (half folded with the hinge
- * across they scroll with it: pinned, they would leave that low pane room for two folders).
+ * across, or in a window that is low for its text, they scroll with it: pinned, they would leave two folders room).
  */
 @Composable
 @Suppress("LongParameterList")
@@ -75,7 +76,8 @@ internal fun ColumnScope.FolderTree(
     selectedUnified: UnifiedFolder?,
     onUnified: (UnifiedFolder) -> Unit,
 ) {
-    val low = LocalScreen.current.hinge?.upright == false
+    val screen = LocalScreen.current
+    val low = screen.hinge?.upright == false || screen.height < headStays(LocalDensity.current.fontScale)
     Column(modifier = Modifier.weight(1f).verticalScroll(scroll)) {
         AllAccounts(texts, accounts, selectedUnified, onUnified)
         accounts.forEach { account ->

@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 package work.mailcraft.android
 
-import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -170,7 +169,7 @@ internal fun MessageMenu(
     val context = tools.context ?: return
     var picker by remember(view.id) { mutableStateOf<SheetPage?>(null) }
     val entries = menuEntries(texts, tools, view, darkWindow, light, onTriaged, onLight) { picker = it }
-    BackHandler(enabled = open, onBack = onClose)
+    BackWhile(open, onClose)
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val width: Dp = minOf(maxWidth * PANEL_SHARE, PanelMax)
         AnimatedVisibility(visible = open, enter = fadeIn(), exit = fadeOut()) {

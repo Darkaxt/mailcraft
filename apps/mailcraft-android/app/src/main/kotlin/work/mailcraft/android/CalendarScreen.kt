@@ -5,7 +5,6 @@
 
 package work.mailcraft.android
 
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -109,7 +108,7 @@ internal fun CalendarScreen(
     actions: CalendarActions,
     modifier: Modifier = Modifier,
 ) {
-    BackHandler(enabled = state.page != CalendarPage.Browse) { actions.onClose() }
+    BackWhile(state.page != CalendarPage.Browse) { actions.onClose() }
     LaunchedEffect(Unit) { actions.onShown() }
     Column(modifier = modifier.fillMaxSize()) {
         Box(modifier = Modifier.weight(1f)) {

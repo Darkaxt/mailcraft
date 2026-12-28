@@ -22,6 +22,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.coerceIn
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.DialogProperties
 import java.time.LocalTime
 
 // (The fork: the panes of a folding phone. One date and one time picker for the calendar and the tasks, drawn
@@ -81,6 +82,8 @@ internal fun DatePickChoice(texts: Texts, due: String?, onDone: (String?) -> Uni
         return
     }
     val edge = monthEdge(screen)
+    // (A window as wide as the screen, which this dialog has by itself, can't stand on one side of a fold.)
+    val beside = standOf(screen)?.band?.upright == true
     DatePickerDialog(
         onDismissRequest = { onDone(null) },
         modifier = Modifier.halfAtMost(edge),
@@ -89,6 +92,7 @@ internal fun DatePickChoice(texts: Texts, due: String?, onDone: (String?) -> Uni
             confirm()
         },
         dismissButton = cancel,
+        properties = DialogProperties(usePlatformDefaultWidth = beside),
     ) { DatePicker(state = state) }
 }
 

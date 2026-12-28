@@ -68,7 +68,7 @@ private val HeadStays = 240.dp
 private val MiddleIsClear = 160.dp
 
 /** Room to scroll a last line clear of the buttons that float over it. */
-private val ButtonRoom = 88.dp
+internal val ButtonRoom = 88.dp
 
 /** The least height a pane needs for its head to stay above what it holds; with less they scroll as one. */
 internal fun headStays(fontScale: Float): Dp = HeadStays * fontScale.coerceAtLeast(1f)

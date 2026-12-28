@@ -121,7 +121,8 @@ internal fun MailListScreen(
             if (!low) ListHead(context, ui, actions)
             ListBody(context, ui, actions, onShow, low) { if (low) ListHead(context, ui, actions) }
         }
-        SnackbarHost(snackbar, modifier = Modifier.align(Alignment.BottomCenter))
+        // (The fork: over the round buttons, which would hide its Undo.)
+        SnackbarHost(snackbar, modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = FabClearance))
     }
 }
 

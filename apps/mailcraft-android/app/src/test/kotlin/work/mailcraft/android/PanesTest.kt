@@ -64,6 +64,16 @@ class PanesTest {
     }
 
     @Test
+    fun `a sheet no higher than its half has its foot at that half's`() {
+        val across = Hinge(false, 420.dp, 436.dp)
+        val window = DpSize(880.dp, 852.dp)
+        val below = Stand(across, after = true, window)
+        assertEquals("the window's foot", 852.dp, below.shift.y + below.size)
+        val above = Stand(across, after = false, window)
+        assertEquals("the hinge", 420.dp, above.shift.y + above.size)
+    }
+
+    @Test
     fun `a menu is no wider than the narrower half`() {
         val narrow = Screen(500.dp, 800.dp, Panes.Book, Hinge(true, 242.dp, 258.dp))
         assertEquals(242.dp, menuRoom(narrow).width)

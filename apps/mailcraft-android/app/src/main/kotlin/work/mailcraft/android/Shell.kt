@@ -5,7 +5,6 @@
 
 package work.mailcraft.android
 
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -52,7 +51,6 @@ import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -218,9 +216,6 @@ internal fun AppShell(
     }
 }
 
-/** The message being written lies over the whole app: nothing under it is on screen. */
-private val LocalCovered = compositionLocalOf { false }
-
 /** Leaving Add Account: a sign-in that is waiting is called off, and the form is as new. */
 private fun AccountActions.tidyAdd(state: AddAccountState) {
     if (state is AddAccountState.Waiting) onCancelSignIn()
@@ -262,7 +257,8 @@ private fun AppFrame(
         nav = next
     }
     val leaveAdd = { go(nav.leaveAddAccount()) }
-    BackHandler(enabled = back != null) { if (nav.adding) leaveAdd() else back?.let(go) }
+    BackSteps(nav, data.compose.open) { if (nav.adding) leaveAdd() else back?.let(go) }
+    BackWhile(drawer.isOpen) { scope.launch { drawer.close() } }
     // An account is in: the screen closes.
     LaunchedEffect(adding) {
         if (adding is AddAccountState.Done) leaveAdd()
@@ -585,7 +581,7 @@ private fun MainFrame(
                     )
                   }
                 },
-                snackbarHost = { SnackbarHost(snackbar, modifier = Modifier.beforeHinge()) },
+                snackbarHost = { FrameSnackbar(snackbar, tab) },
                 floatingActionButton = { if (buttons != null) NewMessageButtons(texts, buttons) },
                 bottomBar = {
                     // (The message being written has the lower half, half folded with the hinge across.)
@@ -601,6 +597,13 @@ private fun MainFrame(
             }
         }
     }
+}
+
+/** What the frame says for a moment: over the list's own buttons, where they are not the frame's. */
+@Composable
+private fun FrameSnackbar(snackbar: SnackbarHostState, tab: Tab) {
+    val foot = if (LocalScreen.current.several && tab == Tab.Mail) ButtonRoom else 0.dp
+    SnackbarHost(snackbar, modifier = Modifier.beforeHinge().padding(bottom = foot))
 }
 
 /** The tabs of a wide window, at its side. */

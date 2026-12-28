@@ -4,7 +4,6 @@
 
 package work.mailcraft.android
 
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -42,7 +41,7 @@ internal fun AboutScreenPage(
     licences: Boolean = false,
     onLicences: (Boolean) -> Unit = {},
 ) {
-    BackHandler(enabled = licences) { onLicences(false) }
+    BackWhile(licences) { onLicences(false) }
     if (licences) {
         LicencesPage(texts)
         return

@@ -75,12 +75,14 @@
             android:exported="false" />
 
         <!-- (The fork: folding, turning, splitting the screen and changing its zoom or theme lay the window
-             out anew; Android does not build it again, which would end a message being written.) -->
+             out anew; Android does not build it again, which would end a message being written. The screens make
+             room for the keyboard themselves: Android must not push the window up as well.) -->
         <activity
             android:name=".MainActivity"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|density|keyboard|keyboardHidden|navigation|uiMode"
             android:exported="true"
-            android:launchMode="singleTop">
+            android:launchMode="singleTop"
+            android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
