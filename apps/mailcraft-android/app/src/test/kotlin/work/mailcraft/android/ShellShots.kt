@@ -178,6 +178,9 @@ internal fun ShellData.copy(
     compose = compose,
     readingPrefs = prefs,
     held = held,
+    today = today,
+    people = people,
+    tasks = tasks,
 )
 
 internal fun ShellData.withMail(ui: MailListUi) = copy(mail = ui)
