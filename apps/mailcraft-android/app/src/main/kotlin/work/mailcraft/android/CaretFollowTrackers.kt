@@ -3,14 +3,13 @@
 package work.mailcraft.android
 
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextRange
 
-// (The fork: issues #116, #118, #119. Pure state trackers separated from Compose wiring: keyboard
-// room tracking, the page's selection-end policy, and clipped-viewport caret visibility tracking
-// for width reflow and pane-height shrink.)
-
-private const val CLIP_CHANGE_EPS_PX = 1f
+// (The fork: issues #116, #118, #119, #120. Pure state trackers separated from Compose wiring:
+// keyboard room tracking, the page's selection-end policy, and clipped-viewport caret visibility
+// tracking using ancestor heights so scrolling never looks like a viewport shrink.)
 
 /** Tracks visible height above the keyboard; returns true only when room shrinks. */
 internal class RoomTracker(initial: Int) {
@@ -54,33 +53,55 @@ internal class SelectionTracker(initial: TextRange) {
     fun currentOffset(current: TextRange): Int = if (followedStart) current.start else current.end
 }
 
+/** One layout/position observation passed to [VisibilityTracker.onPositioned]. */
+internal class VisibilitySample(
+    val clippedInRoot: Rect,
+    val topLeftInRootY: Float,
+    val layoutWidth: Int,
+    val caret: Rect,
+    val ancestorHeights: List<Int>,
+)
+
 /**
- * Tracks clipped-viewport caret visibility so width reflow or pane-height shrink reveals a
- * previously visible caret, while manual scrolling never triggers a jump.
+ * Tracks clipped-viewport caret visibility so width reflow or an ancestor viewport shrink reveals
+ * a previously visible caret, while manual scrolling/flinging never triggers a jump.
  */
 internal class VisibilityTracker {
     private var wasVisible: Boolean = false
     private var lastLayoutWidth: Int = 0
-    private var lastClipBottom: Float = -1f
+    private var lastAncestorHeights: List<Int> = emptyList()
 
-    fun onPositioned(
-        clippedInRoot: Rect,
-        topLeftInRootY: Float,
-        layoutWidth: Int,
-        caret: Rect,
-        focused: Boolean,
-    ): Boolean {
-        val nowVisible = isCaretInClippedBox(clippedInRoot, topLeftInRootY, caret.top, caret.bottom)
-        val clipShrank = lastClipBottom >= 0f && clippedInRoot.bottom < lastClipBottom - CLIP_CHANGE_EPS_PX
-        val widthChanged = lastLayoutWidth > 0 && layoutWidth != lastLayoutWidth
+    fun onPositioned(sample: VisibilitySample, focused: Boolean): Boolean {
+        val nowVisible = isCaretInClippedBox(
+            sample.clippedInRoot,
+            sample.topLeftInRootY,
+            sample.caret.top,
+            sample.caret.bottom,
+        )
+        val ancestorShrank = sameLengthAndShrank(lastAncestorHeights, sample.ancestorHeights)
+        val widthChanged = lastLayoutWidth > 0 && sample.layoutWidth != lastLayoutWidth
         val hiddenNow = wasVisible && !nowVisible
-        val geometryChanged = clipShrank || widthChanged
+        val geometryChanged = ancestorShrank || widthChanged
         val reveal = focused && hiddenNow && geometryChanged
         wasVisible = nowVisible
-        lastLayoutWidth = layoutWidth
-        lastClipBottom = clippedInRoot.bottom
+        lastLayoutWidth = sample.layoutWidth
+        lastAncestorHeights = sample.ancestorHeights
         return reveal
     }
+
+    private fun sameLengthAndShrank(previous: List<Int>, current: List<Int>): Boolean =
+        previous.size == current.size && previous.indices.any { current[it] < previous[it] }
+}
+
+/** Collects heights of every enclosing layout modifier and layout up to the root. */
+internal fun ancestorHeightsOf(coords: LayoutCoordinates): List<Int> {
+    val heights = ArrayList<Int>()
+    var current = coords.parentCoordinates
+    while (current != null) {
+        heights.add(current.size.height)
+        current = current.parentCoordinates
+    }
+    return heights
 }
 
 /** True when [caretTop]..[caretBottom] in inner text coordinates intersects [clippedInRoot]. */

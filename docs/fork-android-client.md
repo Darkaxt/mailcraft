@@ -18,6 +18,34 @@ The owner's words:
 "All our customizations" is the measure: what the fork does on Windows, the phone does too, unless
 the inventory names a better feature already in place on the phone.
 
+### What the owner asks of the whole product
+
+These hold for every feature, on the phone as on Windows. Every new design is checked against all of
+them, not only against the request that started it, and every audit gets them.
+
+| Date | His words | What follows for the phone |
+|---|---|---|
+| 2026-11-11 | "something better integrated like a `Unified mailbox` tree root entry on top of the others" | all accounts in one mailbox, each account to be told apart |
+| 2026-11-14 | "I would like it to be automatic. As a way to clean the Inbox" | mail is filed without being asked for |
+| 2026-11-16 | "Still with the same unified folder design." | a new kind of mail or storage joins the same folders |
+| 2026-11-17 | "the program cannot just change the path on its own. If the backup cannot happen, it should raise a warning (like the logged out accounts), not just decide where to dump everything" | what fails is said; nothing is redirected in silence |
+| 2026-11-17 | "could we reorganize the toolbar based on the context of the element being inspected?" | the buttons fit what is open |
+| 2026-11-17 | "That seems a very custom integration, not something escalable" | settings and features work for every account alike |
+| 2026-11-19 | "just don't be aggresive" | an update shows a dot; installing is his tap |
+| 2026-11-26 | "what I seek is to priorize what I should look at" | what matters comes first, over date and noise |
+| 2026-11-26 | "the preview panel should just auto-hide when nothing is selected" | no empty panes |
+| 2026-11-27 | "I don't want the new emails buried. I want the 2 lists at once" | For you never hides the mail list |
+| 2026-11-27 | "the design is not consistent with the rest of the application at all" | new pages look like the ones in place |
+| 2026-11-29 | "Can me make the language support dynamic? Instead of installing a set, just detect the language" | detect and fetch when needed, no set-up first |
+| 2026-11-30 | "Why does the searches returns all the results at once instead of returning as soon as something is available?" | results show as they come; asked again on 2026-12-27: "can we not make it ajax like?" |
+| 2026-12-25 | "What is the point in syncing upstream if you can just drop upstream features at your consideration?" | an upstream feature arrives working |
+| 2026-12-29 | "each new source must be integrated in parity with what is already in place" | a new account type, storage or format gets all that the others have, in the same workflow |
+
+Searched: this project's conversation since 2026-11-11, the pilot specification, the designs and the
+old status file. The requests of 2026-11-06 and 2026-11-07 (the unified filing view, automatic filing
+by sender, dark mail, the HTML source button, sender aliases) are kept there in summary only, not in
+his words; the inventory lists those features.
+
 ## Base
 
 MailCraft's own app (`apps/mailcraft-android`) over the shared Rust core (`crates/mobile`). Most

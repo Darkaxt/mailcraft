@@ -216,13 +216,14 @@ private fun updateVisibility(
         val raw = state.selection.currentOffset(value.selection)
         val idx = transformed.offsetMapping.originalToTransformed(raw).coerceIn(0, maxIdx)
         val rect = caretRect(textLayout, idx, 0f)
-        val reveal = state.visibility.onPositioned(
-            coords.boundsInRoot(),
-            coords.positionInRoot().y,
-            textLayout.size.width,
-            rect,
-            state.focused,
+        val sample = VisibilitySample(
+            clippedInRoot = coords.boundsInRoot(),
+            topLeftInRootY = coords.positionInRoot().y,
+            layoutWidth = textLayout.size.width,
+            caret = rect,
+            ancestorHeights = ancestorHeightsOf(coords),
         )
+        val reveal = state.visibility.onPositioned(sample, state.focused)
         if (reveal) state.revealSeq++
     }
 }
