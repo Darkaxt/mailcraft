@@ -1078,7 +1078,7 @@ pub fn target(install: Install) -> Option<PathBuf> {
 /// says ([`OnExit`]). `verified`: what was downloaded and checked in this run; `mailbox`: the
 /// mailbox file, whose copy from before a newer format is put back when going back.
 pub fn on_exit(folders: &Folders, install: Install, what: OnExit, verified: Option<Verified>, mailbox: Option<&Path>) -> Result<(), String> {
-    let running = env!("CARGO_PKG_VERSION");
+    let running = mailcraft_model::update::VERSION;
     let target = target(install).ok_or("this copy doesn't update itself")?;
     // Held from here until this program has gone: another start leaves what is beside the app
     // alone meanwhile ([`clear_leftovers`]), and a new version waits for it.

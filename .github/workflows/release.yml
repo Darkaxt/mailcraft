@@ -1,6 +1,6 @@
 name: Release
 
-# A pushed version tag vX.Y.Z builds and signs Windows (package.yml) and makes ONE draft
+# A pushed version tag vX.Y.Z (the fork: vX.Y.Z.N) builds and signs Windows (package.yml) and makes ONE draft
 # GitHub release, "MailCraft vX.Y.Z" on that tag, holding all the files plus SHA256SUMS.txt
 # (`sha256sum` format) and SHA256SUMS.txt.sig (MailCraft's own ed25519 signature over it, which
 # a copy of MailCraft checks before it takes an update): the layout of the Craft apps' releases,
@@ -32,6 +32,8 @@ on:
   push:
     tags:
       - "v[0-9]+.[0-9]+.[0-9]+"
+      # (The fork: upstream's version and a number of our own; a normal release.)
+      - "v[0-9]+.[0-9]+.[0-9]+.[0-9]+"
       - "v[0-9]+.[0-9]+.[0-9]+-*"
   workflow_dispatch:
 

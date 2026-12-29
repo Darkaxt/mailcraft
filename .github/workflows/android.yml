@@ -65,6 +65,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          # Every commit: the version code counts them.
+          fetch-depth: 0
       - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master (no releases; pinned by hash) # zizmor: ignore[ref-version-mismatch]
         with:
           toolchain: 1.98.1
@@ -74,10 +76,10 @@ jobs:
         run: |
           set -euo pipefail
           . packaging/env.sh
-          # Each version its own code, rising in release order (1.2.3-rc.1 < 1.2.3-rc.2 < 1.2.3):
-          # worked out and tested in one place, xtask/src/version_code.rs. A version without one
-          # (another kind of prerelease, a number too big) stops the build here.
-          code="$(cargo run --locked --quiet --package xtask -- version-code "$VERSION")"
+          # (The fork: 1000000 plus the number of commits, rising with every commit on main:
+          # worked out and tested in one place, xtask/src/version_code.rs. A shallow checkout stops
+          # the build here.)
+          code="$(cargo run --locked --quiet --package xtask -- version-code)"
           { echo "version=$VERSION"; echo "code=$code"; } >>"$GITHUB_OUTPUT"
       - name: Android SDK pieces the app is built with
         run: |

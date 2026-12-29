@@ -307,8 +307,15 @@ jobs:
           Expand-Archive -Path $zip -DestinationPath $dir -Force
           $cli = (Get-ChildItem -Path $dir -Recurse -Filter mailcraft-cli.exe | Select-Object -First 1).FullName
           if (-not $cli) { throw 'no mailcraft-cli.exe in the portable zip' }
-          & $cli --version
+          $said = & $cli --version
           if ($LASTEXITCODE -ne 0) { throw "mailcraft-cli --version failed ($LASTEXITCODE)" }
+          # (The fork: the program, its file version and the package's name give one version.)
+          $said
+          $version = (Split-Path -Leaf $zip) -replace '^mailcraft-(.+)-windows-.+$', '$1'
+          if ($said -ne "mailcraft-cli $version") { throw "the program says '$said' in the package of $version" }
+          foreach ($exe in Get-ChildItem -Path $dir -Recurse -Include mailcraft.exe, mailcraft-cli.exe) {
+            if ($exe.VersionInfo.FileVersion -ne $version) { throw "$($exe.Name) has file version $($exe.VersionInfo.FileVersion), not $version" }
+          }
       - name: Install, check and uninstall the MSI
         if: matrix.arch == 'x64'
         shell: pwsh
@@ -322,6 +329,8 @@ jobs:
           $entry = Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*' | Where-Object { $_.DisplayName -eq 'MailCraft' }
           if (-not $entry) { throw 'no installed-programs entry named MailCraft' }
           $entry | Format-List DisplayName, DisplayVersion, Publisher, PSChildName
+          $version = ((Split-Path -Leaf $msi) -replace '^mailcraft-(.+)-windows-.+$', '$1' -split '-')[0]
+          if ($entry.DisplayVersion -ne $version) { throw "installed as $($entry.DisplayVersion), not $version" }
           if (-not (Get-ItemProperty 'HKLM:\SOFTWARE\RegisteredApplications').MailCraft) { throw 'MailCraft is not offered as a mail program' }
           $p = Start-Process msiexec.exe -ArgumentList @('/x', $entry.PSChildName, '/qn', '/norestart') -Wait -PassThru
           if ($p.ExitCode -ne 0) { throw "uninstall failed ($($p.ExitCode))" }

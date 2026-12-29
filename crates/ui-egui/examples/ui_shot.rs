@@ -677,7 +677,7 @@ fn stand_in(host: &Arc<Mutex<Host>>) -> Services {
             let found = updating.lock().map(|host| host.update.clone()).unwrap_or_default();
             let (version, security) = match found.split_once(' ') {
                 Some((version, marked)) => (version.to_string(), marked == "security"),
-                None if found == "same" => (env!("CARGO_PKG_VERSION").to_string(), false),
+                None if found == "same" => (mailcraft_model::update::VERSION.to_string(), false),
                 None => (found, false),
             };
             answered(match mailcraft_model::update::Version::parse(&version) {
@@ -768,7 +768,7 @@ fn main() {
     if let Some(kept) =
         lines.iter().find_map(|l| l.pointer("/host/updates").and_then(|v| v.as_str())?.strip_prefix("didntStart ").map(str::to_string))
     {
-        services.update_start.didnt_start = Some((env!("CARGO_PKG_VERSION").to_string(), kept));
+        services.update_start.didnt_start = Some((mailcraft_model::update::VERSION.to_string(), kept));
     }
     // Printers (#32), when a line says (`{"host": {"printers": true}}`): made up, and what is
     // printed on them goes nowhere.

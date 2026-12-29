@@ -6,8 +6,31 @@
 //!
 //! A version is read strictly: `MAJOR.MINOR.PATCH` in digits, a `v` before it allowed, and a
 //! pre-release's suffix after a `-` (`0.5.0-beta.1`). Anything else is not a version at all.
+//! (The fork: a fourth number, `0.20.0.1`, is ours on top of upstream's `0.20.0`.)
 
 use std::cmp::Ordering;
+
+/// The version running, as it is shown, compared and named in files (the fork: `0.20.0.1`, where
+/// Cargo, which takes three numbers, has `0.20.0+1`). The one place that reads Cargo's own form;
+/// `cargo xtask version-uses` refuses another.
+pub const VERSION: &str = match std::str::from_utf8(&SHOWN) {
+    Ok(shown) => shown,
+    Err(_) => CARGO_VERSION,
+};
+const CARGO_VERSION: &str = env!("CARGO_PKG_VERSION");
+const SHOWN: [u8; CARGO_VERSION.len()] = shown(CARGO_VERSION);
+
+/// Cargo's form of a version as ours: the `+` before our number is a `.` (as many bytes).
+const fn shown<const N: usize>(cargo: &str) -> [u8; N] {
+    let cargo = cargo.as_bytes();
+    let mut out = [0; N];
+    let mut i = 0;
+    while i < N && i < cargo.len() {
+        out[i] = if cargo[i] == b'+' { b'.' } else { cargo[i] };
+        i += 1;
+    }
+    out
+}
 
 /// Most digits in one number of a version.
 const MAX_DIGITS: usize = 6;
@@ -20,6 +43,8 @@ pub struct Version {
     pub major: u32,
     pub minor: u32,
     pub patch: u32,
+    /// (The fork) Our own number on top of upstream's version; 0 when there is none.
+    pub fork: u32,
     /// What follows the `-` of a pre-release (`beta.1`); empty for a release.
     pub suffix: String,
 }
@@ -27,6 +52,7 @@ pub struct Version {
 impl Version {
     /// `v?MAJOR.MINOR.PATCH`, with `-suffix` for a pre-release (letters, digits, dots and dashes).
     /// `None` for anything else: no spaces, no `+build`, no leading zeros, nothing left over.
+    /// (The fork: a fourth number, from 1, may follow the third.)
     pub fn parse(text: &str) -> Option<Version> {
         let text = text.strip_prefix('v').unwrap_or(text);
         let (numbers, suffix) = match text.split_once('-') {
@@ -43,6 +69,7 @@ impl Version {
             if fine { digits.parse().ok() } else { None }
         };
         let (major, minor, patch) = (number()?, number()?, number()?);
+        let fork = if numbers.split('.').nth(3).is_some() { number().filter(|n| *n != 0)? } else { 0 };
         if parts.next().is_some() {
             return None;
         }
@@ -53,7 +80,7 @@ impl Version {
             }
             Some(_) => return None,
         };
-        Some(Version { major, minor, patch, suffix })
+        Some(Version { major, minor, patch, fork, suffix })
     }
 
     /// Whether this is a pre-release (it has a suffix).
@@ -68,7 +95,7 @@ impl Version {
     }
 
     fn cmp_to(&self, other: &Version) -> Ordering {
-        (self.major, self.minor, self.patch).cmp(&(other.major, other.minor, other.patch)).then_with(|| {
+        (self.major, self.minor, self.patch, self.fork).cmp(&(other.major, other.minor, other.patch, other.fork)).then_with(|| {
             match (self.suffix.is_empty(), other.suffix.is_empty()) {
                 (true, true) => Ordering::Equal,
                 (true, false) => Ordering::Greater,
@@ -82,6 +109,9 @@ impl Version {
 impl std::fmt::Display for Version {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(f, "{}.{}.{}", self.major, self.minor, self.patch)?;
+        if self.fork != 0 {
+            write!(f, ".{}", self.fork)?;
+        }
         if !self.suffix.is_empty() {
             write!(f, "-{}", self.suffix)?;
         }
@@ -168,8 +198,11 @@ mod tests {
 
     #[test]
     fn versions_are_read_strictly() {
-        assert_eq!(v("0.4.2"), Version { major: 0, minor: 4, patch: 2, suffix: String::new() });
-        assert_eq!(v("v10.0.300"), Version { major: 10, minor: 0, patch: 300, suffix: String::new() });
+        assert_eq!(v("0.4.2"), Version { major: 0, minor: 4, patch: 2, fork: 0, suffix: String::new() });
+        assert_eq!(v("v10.0.300"), Version { major: 10, minor: 0, patch: 300, fork: 0, suffix: String::new() });
+        assert_eq!(v("v0.20.0.65535"), Version { major: 0, minor: 20, patch: 0, fork: 65_535, suffix: String::new() });
+        assert_eq!(v("v0.20.0.1").to_string(), "0.20.0.1");
+        assert!(!v("0.20.0.1").is_pre_release());
         assert_eq!(v("1.2.3-beta.1").suffix, "beta.1");
         assert!(v("1.2.3-rc-2").is_pre_release() && !v("1.2.3").is_pre_release());
         assert_eq!(v("v1.2.3-rc.1").to_string(), "1.2.3-rc.1");
@@ -178,7 +211,11 @@ mod tests {
             "v",
             "1",
             "1.2",
-            "1.2.3.4",
+            "1.2.3.0",
+            "1.2.3.04",
+            "1.2.3.",
+            "1.2.3.4.5",
+            "1.2.3+4",
             "V1.2.3",
             "vv1.2.3",
             " 1.2.3",
@@ -205,6 +242,15 @@ mod tests {
         assert_eq!(v("999999.999999.999999").major, 999_999);
     }
 
+    /// The fork: what a build with `0.20.0+1` in its Cargo.toml says it is, and this one.
+    #[test]
+    fn cargos_form_is_shown_as_ours() {
+        assert_eq!(&shown::<8>("0.20.0+1"), b"0.20.0.1");
+        assert_eq!(&shown::<6>("0.19.3"), b"0.19.3");
+        assert_eq!(VERSION, CARGO_VERSION.replace('+', "."));
+        assert_eq!(v(VERSION).to_string(), VERSION);
+    }
+
     #[test]
     fn file_names() {
         for good in ["SHA256SUMS.txt", "mailcraft-0.5.0-linux-x86_64.AppImage", "mailcraft-0.5.0-windows-x64.msi", "a+b_c"] {
@@ -229,5 +275,12 @@ mod tests {
             assert!(!v(older).is_newer_than(&v(newer)), "{older} < {newer}");
         }
         assert!(!v("0.4.2").is_newer_than(&v("v0.4.2")));
+        // The fork's own number: after upstream's version, and compared as a number.
+        let ours = ["0.19.2", "0.20.0", "0.20.0.1", "0.20.0.9", "0.20.0.10", "0.20.0.100", "0.20.0.1000", "0.21.0.1"];
+        for (i, older) in ours.iter().enumerate() {
+            for newer in &ours[i + 1..] {
+                assert!(v(newer).is_newer_than(&v(older)) && !v(older).is_newer_than(&v(newer)), "{newer} > {older}");
+            }
+        }
     }
 }

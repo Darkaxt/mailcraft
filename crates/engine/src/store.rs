@@ -5142,7 +5142,7 @@ fn compact_with(
     // Before a newer format than the file's is first written over it: the file as it was, for
     // the MailCraft before this one (`store_before`).
     if !legacy {
-        crate::store_before::keep_before_newer_format(path, INDEX_VERSION, env!("CARGO_PKG_VERSION"))
+        crate::store_before::keep_before_newer_format(path, INDEX_VERSION, mailcraft_model::update::VERSION)
             .map_err(|e| format!("the mailbox file couldn't be kept before its format changes ({e})"))?;
     }
     if let Some((what, needed)) = keep {

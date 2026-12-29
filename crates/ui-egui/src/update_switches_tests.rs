@@ -53,8 +53,8 @@ fn about_holds_the_switch_below_check_for_updates() {
 
 #[test]
 fn the_update_window_shows_how_much_of_the_download_is_there() {
-    let running = mailcraft_model::update::Version::parse(env!("CARGO_PKG_VERSION")).unwrap();
-    let newer = mailcraft_model::update::Version { major: running.major + 1, minor: 0, patch: 0, suffix: String::new() };
+    let running = mailcraft_model::update::Version::parse(mailcraft_model::update::VERSION).unwrap();
+    let newer = mailcraft_model::update::Version { major: running.major + 1, minor: 0, patch: 0, fork: 0, suffix: String::new() };
     let found = mailcraft_model::update::Release { version: newer, page: String::new(), security: false, notes: String::new(), assets: Vec::new() };
     let services = Services {
         update_check: Some(Box::new(move |_| {

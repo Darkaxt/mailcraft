@@ -56,8 +56,16 @@ if (-not $Version) {
   }
 }
 if (-not $Version) { throw 'could not read [workspace.package] version from Cargo.toml' }
+# (The fork: Cargo takes three numbers, so our 0.20.0.1 is 0.20.0+1 in Cargo.toml.)
+$Version = $Version -replace '\+', '.'
 # MSI ProductVersion is numeric (major.minor.build); pre-release tags are dropped there.
+# (The fork: our own number is its fourth. Windows Installer shows it but doesn't compare it: see
+# MajorUpgrade in mailcraft.wxs.)
 $MsiVersion = ($Version -split '-')[0]
+if ($MsiVersion -notmatch '^\d+\.\d+\.\d+(\.\d+)?$') { throw "version $Version is not X.Y.Z or X.Y.Z.N" }
+if (($MsiVersion -split '\.' | ForEach-Object { [long] $_ } | Measure-Object -Maximum).Maximum -gt 65535) {
+  throw "version ${Version}: Windows Installer takes no number over 65535"
+}
 
 $Target = switch ($Arch) { 'x64' { 'x86_64-pc-windows-msvc' } 'x86' { 'i686-pc-windows-msvc' } 'arm64' { 'aarch64-pc-windows-msvc' } }
 $Dist = if ($env:DIST) { $env:DIST } else { Join-Path $Root 'dist\release' }

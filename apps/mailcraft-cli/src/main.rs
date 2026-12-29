@@ -1039,7 +1039,7 @@ fn run(args: &[String]) -> Result<(), Failure> {
             mailcraft_mcp::Server::with_policy(backend, policy).serve(std::io::stdin().lock(), std::io::stdout().lock())?;
             Ok(())
         }
-        "--version" | "-V" => write_stdout(|o| writeln!(o, "mailcraft-cli {}", env!("CARGO_PKG_VERSION"))),
+        "--version" | "-V" => write_stdout(|o| writeln!(o, "mailcraft-cli {}", mailcraft_model::update::VERSION)),
         "" | "-h" | "--help" | "help" => write_stdout(|o| write!(o, "{USAGE}")),
         other => Err(Failure::Error(format!("unknown command `{other}`\n\n{USAGE}"))),
     }

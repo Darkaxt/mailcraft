@@ -26,6 +26,7 @@ fn the_file_for_each_copy() {
         assert_eq!(install.file_name(&version, arch).as_deref(), name, "{install:?} {arch}");
     }
     assert_eq!(Install::Msi.file_name(&v("1.2.3-rc.1"), "x86_64").as_deref(), Some("mailcraft-1.2.3-rc.1-windows-x64.msi"));
+    assert_eq!(Install::Msi.file_name(&v("v0.20.0.10"), "x86_64").as_deref(), Some("mailcraft-0.20.0.10-windows-x64.msi"));
     // Every name is one a release's file may have.
     for install in [Install::Msi, Install::MacApp, Install::AppImage] {
         for arch in ["x86_64", "x86", "aarch64"] {

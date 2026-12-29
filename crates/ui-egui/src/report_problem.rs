@@ -58,7 +58,7 @@ pub(crate) fn diagnostics(app: &MailApp) -> String {
         Some(report) => report(),
         None => format!(
             "### MailCraft diagnostics\n\n- Version: {}\n- Platform: {} {}\n\nNo log is kept here.\n",
-            env!("CARGO_PKG_VERSION"),
+            mailcraft_model::update::VERSION,
             std::env::consts::OS,
             std::env::consts::ARCH
         ),
@@ -84,7 +84,7 @@ fn line_of(diagnostics: &str, name: &str) -> Option<String> {
 
 /// The version and the platform, as the diagnostics give them (else this build's).
 pub(crate) fn version_platform(diagnostics: &str) -> (String, String) {
-    let version = line_of(diagnostics, "Version").unwrap_or_else(|| env!("CARGO_PKG_VERSION").to_string());
+    let version = line_of(diagnostics, "Version").unwrap_or_else(|| mailcraft_model::update::VERSION.to_string());
     let platform = line_of(diagnostics, "Platform").unwrap_or_else(|| format!("{} {}", std::env::consts::OS, std::env::consts::ARCH));
     (version, platform)
 }

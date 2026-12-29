@@ -3,7 +3,8 @@
 #
 # Exports:
 #   ROOT                    workspace root
-#   VERSION                 [workspace.package] version from Cargo.toml (override: MAILCRAFT_VERSION)
+#   VERSION                 [workspace.package] version from Cargo.toml (override: MAILCRAFT_VERSION);
+#                           the fork: 0.20.0.1 where Cargo.toml has 0.20.0+1
 #   DIST                    output directory for release artifacts (default: $ROOT/dist/release)
 #   MAILCRAFT_BUILD_SHA    git commit baked into the binaries (see crates/engine/src/build_info.rs)
 #   MAILCRAFT_BUILD_DATE   UTC build date, YYYY-MM-DD
@@ -17,7 +18,7 @@ export ROOT
 workspace_version() {
   awk '
     /^\[/ { in_pkg = ($0 == "[workspace.package]") ; next }
-    in_pkg && $1 == "version" { gsub(/[" ]/, "", $3); print $3; exit }
+    in_pkg && $1 == "version" { gsub(/[" ]/, "", $3); sub(/[+]/, ".", $3); print $3; exit }
   ' "$ROOT/Cargo.toml"
 }
 

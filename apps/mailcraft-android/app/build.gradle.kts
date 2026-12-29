@@ -39,7 +39,8 @@ android {
         applicationId = "work.mailcraft.android"
         minSdk = 29
         targetSdk = 36
-        // The release workflow passes both (-PversionCode, -PversionName) from the tag's version;
+        // The release workflow passes both: -PversionName is the tag's version, -PversionCode comes
+        // from `cargo xtask version-code`;
         // a local build keeps these.
         versionCode = (findProperty("versionCode") as String?)?.toIntOrNull() ?: 1
         versionName = appVersion

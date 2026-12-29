@@ -274,6 +274,24 @@ mod tests {
         }
     }
 
+    /// The fork: a four-number release is a normal one, newer by its last number, and its files
+    /// are taken.
+    #[test]
+    fn a_four_number_release_is_offered_with_its_files() {
+        let mut release = release_of("v0.20.0.10");
+        let names = ["mailcraft-0.20.0.10-windows-x64.msi", "SHA256SUMS.txt", "SHA256SUMS.txt.sig"];
+        release["assets"] = names
+            .iter()
+            .map(|name| {
+                let url = format!("https://github.com/UCS-Care-Group/mailcraft/releases/download/v0.20.0.10/{name}");
+                serde_json::json!({"name": name, "size": 7, "browser_download_url": url})
+            })
+            .collect();
+        let got = ask(&FakeHttp::answering(answer(&release)), false).unwrap();
+        assert!(got.version.is_newer_than(&Version::parse("0.20.0.9").unwrap()));
+        assert_eq!(got.assets.iter().map(|a| a.name.as_str()).collect::<Vec<_>>(), names);
+    }
+
     #[test]
     fn the_request_carries_nothing_of_the_owner() {
         let server = FakeHttp::answering(answer(&release_of("v0.9.0")));
@@ -288,7 +306,7 @@ mod tests {
         assert_eq!(headers, [host.as_str(), "User-Agent: MailCraft", "Accept: application/vnd.github+json", "Connection: close"]);
         assert!(sent.ends_with("\r\n\r\n"), "{sent:?}");
         // No version of this program, no query, nothing of an account.
-        let version = env!("CARGO_PKG_VERSION");
+        let version = mailcraft_model::update::VERSION;
         for nothing in [version, "?", "Cookie", "Authorization", "Referer", "@", "example.org"] {
             assert!(!sent.contains(nothing), "{nothing:?} in {sent:?}");
         }

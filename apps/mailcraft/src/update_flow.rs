@@ -61,8 +61,8 @@ fn key() -> Ed25519KeyPair {
 
 /// A version newer than the one running.
 fn newer() -> Version {
-    let running = Version::parse(env!("CARGO_PKG_VERSION")).unwrap();
-    Version { major: running.major + 1, minor: 0, patch: 0, suffix: String::new() }
+    let running = Version::parse(mailcraft_model::update::VERSION).unwrap();
+    Version { major: running.major + 1, minor: 0, patch: 0, fork: 0, suffix: String::new() }
 }
 
 /// A newer release with this copy's file `file`, its list of checksums signed by `signer`.

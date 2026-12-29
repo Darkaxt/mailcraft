@@ -363,7 +363,7 @@ impl eframe::App for App {
         // (Not once MailCraft's data was removed: that would write into the folder again, and
         // could install and start another version after the owner asked for everything to go.)
         if let Some(updates) = self.5.as_ref().filter(|_| wipe::may_install_at_exit(self.0.data_removed)) {
-            let running = env!("CARGO_PKG_VERSION");
+            let running = mailcraft_model::update::VERSION;
             self_update::settle(&updates.folders, running);
             if let Some(what) = self.0.update_on_exit() {
                 let verified = updates.verified.lock().map(|v| v.clone()).unwrap_or_else(|e| e.into_inner().clone());
@@ -1878,7 +1878,9 @@ fn services(
         // or another program (owner: "you should make them top-most").
         ask_owner: Some(owner_question::hook(ask_ctx)),
         // Help › Copy Diagnostics: the version, the platform and the redacted end of the logs.
-        diagnostics: Some(Box::new(|| diagnostics::report(env!("CARGO_PKG_VERSION"), build_sha(), log_dir().filter(|_| prefs_enabled()).as_deref()))),
+        diagnostics: Some(Box::new(|| {
+            diagnostics::report(mailcraft_model::update::VERSION, build_sha(), log_dir().filter(|_| prefs_enabled()).as_deref())
+        })),
         // Help › Report a Problem › Send report (#956), on the owner's click alone: the report the
         // window showed goes to the project's relay, once. A build that names no relay has none.
         report_send: mailcraft_net::report::relay().map(|_| {
@@ -2098,7 +2100,7 @@ fn main() -> eframe::Result {
             // Started by the version this one replaced: it is let go first.
             self_update::AFTER_UPDATE => after_update = true,
             "--version" => {
-                println!("mailcraft {} ({})", env!("CARGO_PKG_VERSION"), build_sha());
+                println!("mailcraft {} ({})", mailcraft_model::update::VERSION, build_sha());
                 return Ok(());
             }
             _ => files.push(a),
@@ -2169,7 +2171,7 @@ fn main() -> eframe::Result {
             if after_update {
                 self_update::wait_for_the_old_one(&updates.folders);
             }
-            self_update::at_start(&updates.folders, env!("CARGO_PKG_VERSION"))
+            self_update::at_start(&updates.folders, mailcraft_model::update::VERSION)
         }
         None => Default::default(),
     };
@@ -2227,14 +2229,14 @@ fn main() -> eframe::Result {
     // not a start that failed.
     let (window_there, window) = std::sync::mpsc::channel();
     if let Some(updates) = &updates {
-        update_start.didnt_start = self_update::count_start(&updates.folders, env!("CARGO_PKG_VERSION"));
+        update_start.didnt_start = self_update::count_start(&updates.folders, mailcraft_model::update::VERSION);
         let folders = updates.folders.clone();
         let _ = std::thread::Builder::new().name("update settle".into()).spawn(move || {
             let there = || self_update::window_is_there(&folders);
             self_update::settle_after_window(&window, there, self_update::SETTLED_AFTER, || {
                 // Not into a folder MailCraft's data was removed from (#177).
                 if !wipe::begun() {
-                    self_update::settle(&folders, env!("CARGO_PKG_VERSION"));
+                    self_update::settle(&folders, mailcraft_model::update::VERSION);
                 }
             });
         });
@@ -2245,7 +2247,7 @@ fn main() -> eframe::Result {
     if let Some(logger) = logger {
         match log_dir().filter(|_| prefs_enabled()) {
             Some(dir) => match logger.attach_dir(&dir) {
-                Ok(path) => log::info!("MailCraft {} ({}), log file {}", env!("CARGO_PKG_VERSION"), build_sha(), path.display()),
+                Ok(path) => log::info!("MailCraft {} ({}), log file {}", mailcraft_model::update::VERSION, build_sha(), path.display()),
                 Err(e) => log::warn!("no log file: {e}"),
             },
             None => logger.no_file(),

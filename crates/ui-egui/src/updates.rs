@@ -167,7 +167,7 @@ pub struct Updates {
 
 /// The version that is running.
 fn running() -> Option<Version> {
-    Version::parse(env!("CARGO_PKG_VERSION"))
+    Version::parse(mailcraft_model::update::VERSION)
 }
 
 /// Whether this build checks by itself and asks about it: it has a host that can ask, it is not
@@ -463,7 +463,7 @@ impl MailApp {
                     self.updates.newer = None;
                     if pressed {
                         self.updates.said =
-                            Some(crate::i18n::fmt(tl!("MailCraft {version} is up to date."), &[("version", env!("CARGO_PKG_VERSION"))]));
+                            Some(crate::i18n::fmt(tl!("MailCraft {version} is up to date."), &[("version", mailcraft_model::update::VERSION)]));
                     }
                 }
             }
@@ -489,7 +489,7 @@ impl MailApp {
                 return Err(tl!("This build doesn't check for new versions.").to_string());
             }
             self.updates.dialog = true;
-            return Ok(json!({"pending": "updateCheck", "version": env!("CARGO_PKG_VERSION")}));
+            return Ok(json!({"pending": "updateCheck", "version": mailcraft_model::update::VERSION}));
         }
         if self.ui.update_check != UpdateCheck::On {
             return Err(tl!(NOT_ALLOWED).to_string());
@@ -497,7 +497,7 @@ impl MailApp {
         if self.updates.pending.is_none() && !self.begin_update_check(Asker::Script) {
             return Err(tl!("This build doesn't check for new versions.").to_string());
         }
-        Ok(json!({"pending": "updateCheck", "version": env!("CARGO_PKG_VERSION")}))
+        Ok(json!({"pending": "updateCheck", "version": mailcraft_model::update::VERSION}))
     }
 
     /// `ui.updateCheck`: the daily check on or off (the question's answer, File › About).
@@ -542,7 +542,7 @@ fn update_state(app: &MailApp) -> Value {
         "value": app.ui.update_check == UpdateCheck::On,
         "setting": app.ui.update_check.code(),
         "asked": app.ui.update_asked,
-        "version": env!("CARGO_PKG_VERSION"),
+        "version": mailcraft_model::update::VERSION,
         "newer": newer.as_ref().map(|r| json!({"version": r.version.to_string(), "security": r.security, "page": r.page})),
         "checking": app.updates.pending.is_some(),
         "dialog": app.updates.dialog,
@@ -726,7 +726,7 @@ pub(crate) fn dialog(app: &mut MailApp, ctx: &egui::Context) {
         return;
     }
     let t = Tokens::get(ctx);
-    let here = env!("CARGO_PKG_VERSION");
+    let here = mailcraft_model::update::VERSION;
     let mut pressed: Option<&'static str> = None;
     let checking = app.updates.pending.is_some();
     let newer = app.updates.answered.then(|| app.updates.newer.clone()).flatten();
@@ -1079,7 +1079,7 @@ mod tests {
 
     #[test]
     fn the_update_window_checks_and_says_what_it_found() {
-        let here = env!("CARGO_PKG_VERSION");
+        let here = mailcraft_model::update::VERSION;
         let (host, services) = stand_in(Ok(release(here, false)));
         let mut app = start(services, &UiState::default(), NOW);
         assert_eq!(app.run("ui.dialog", json!({"name": DIALOG})).unwrap()["dialog"], DIALOG);
@@ -1284,7 +1284,7 @@ mod tests {
 
     #[test]
     fn a_version_that_didnt_start_offers_the_one_before() {
-        let here = env!("CARGO_PKG_VERSION");
+        let here = mailcraft_model::update::VERSION;
         let offer = UpdateStart { didnt_start: Some((here.to_string(), "0.1.0".to_string())), ..Default::default() };
         let (mut app, _) = found_app(false, offer.clone(), Ok(PathBuf::new()));
         assert_eq!(update_state(&app)["install"]["didntStart"]["previous"], "0.1.0");
@@ -1356,7 +1356,7 @@ mod tests {
 
     #[test]
     fn the_update_button_opens_the_window_with_update_now() {
-        let here = env!("CARGO_PKG_VERSION");
+        let here = mailcraft_model::update::VERSION;
         for update_start in [UpdateStart::default(), UpdateStart { didnt_start: Some((here.into(), "0.1.0".into())), ..Default::default() }] {
             let offer = update_start.didnt_start.is_some();
             let (app, _) = found_app(false, update_start, Ok(PathBuf::from("/updates/x")));

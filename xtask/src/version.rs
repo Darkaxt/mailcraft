@@ -1,26 +1,38 @@
 // SPDX-FileCopyrightText: MailCraft contributors
 // SPDX-License-Identifier: MIT OR Apache-2.0
-//! `cargo xtask version [set X.Y.Z[-pre]]`: the workspace version, the single source of truth.
+//! `cargo xtask version [set X.Y.Z[.N | -pre]]`: the workspace version, the single source of truth.
 //!
 //! The version lives in `[workspace.package] version` in the root `Cargo.toml`; every crate
 //! inherits it with `version.workspace = true`, and the packaging scripts read it from here.
+//!
+//! (The fork: our versions are upstream's with a number of our own, `0.20.0.1`. Cargo takes three
+//! numbers, so `Cargo.toml` holds `0.20.0+1`; everything else, this command included, says
+//! `0.20.0.1`.)
 
 use std::path::Path;
+use std::process::Command;
 
-/// The `version = "…"` value inside `[workspace.package]`.
+/// Our own number is at most this: Windows Installer and VERSIONINFO hold 16 bits.
+const MAX_OWN: u32 = 65_535;
+
+/// The `version = "…"` value inside `[workspace.package]`, in our form (`0.20.0.1`).
 pub fn read(manifest: &str) -> Result<String, String> {
     let (_, line) = find_line(manifest)?;
     let v = line.split_once('=').map(|(_, v)| v.trim().trim_matches('"').to_string()).unwrap_or_default();
     if v.is_empty() {
         return Err("empty [workspace.package] version".into());
     }
-    Ok(v)
+    Ok(v.replace('+', "."))
 }
 
-/// `manifest` with the workspace version replaced; everything else is byte-for-byte unchanged.
+/// `manifest` with the workspace version replaced by `new` (our form); everything else is byte-for-byte unchanged.
 pub fn replace(manifest: &str, new: &str) -> Result<String, String> {
     validate(new)?;
     let (idx, _) = find_line(manifest)?;
+    let new = match new.match_indices('.').nth(2) {
+        Some((at, _)) if !new.contains('-') => format!("{}+{}", &new[..at], &new[at + 1..]),
+        _ => new.to_string(),
+    };
     let mut out = String::with_capacity(manifest.len() + 8);
     for (i, line) in manifest.split_inclusive('\n').enumerate() {
         if i == idx {
@@ -39,14 +51,24 @@ pub fn replace(manifest: &str, new: &str) -> Result<String, String> {
     Ok(out)
 }
 
-/// Semver without build metadata: `MAJOR.MINOR.PATCH` plus an optional `-pre.release` tag.
+/// Semver without build metadata: `MAJOR.MINOR.PATCH` plus an optional `-pre.release` tag, or
+/// (the fork) a fourth number of our own, 1 to 65535.
 pub fn validate(v: &str) -> Result<(), String> {
-    let bad = || Err(format!("`{v}` is not a version like 1.2.3 or 1.2.3-rc.1"));
+    let bad = || Err(format!("`{v}` is not a version like 1.2.3, 1.2.3.1 or 1.2.3-rc.1"));
     let (core, pre) = match v.split_once('-') {
         Some((c, p)) => (c, Some(p)),
         None => (v, None),
     };
-    let nums: Vec<&str> = core.split('.').collect();
+    let mut nums: Vec<&str> = core.split('.').collect();
+    if nums.len() == 4 && pre.is_none() {
+        let own = nums.pop().unwrap_or_default();
+        if own.is_empty() || !own.bytes().all(|b| b.is_ascii_digit()) || own.starts_with('0') {
+            return bad();
+        }
+        if !own.parse::<u32>().is_ok_and(|n| n <= MAX_OWN) {
+            return Err(format!("`{v}`: our own number is at most {MAX_OWN} (Windows Installer holds no more)"));
+        }
+    }
     if nums.len() != 3 || nums.iter().any(|n| n.is_empty() || !n.bytes().all(|b| b.is_ascii_digit()) || (n.len() > 1 && n.starts_with('0'))) {
         return bad();
     }
@@ -77,6 +99,37 @@ fn find_line(manifest: &str) -> Result<(usize, &str), String> {
     Err("no `version = \"…\"` in [workspace.package] of the root Cargo.toml".into())
 }
 
+/// The one file that may read the version Cargo gives a crate (`mailcraft_model::update::VERSION`).
+const SHOWN_IN: &str = "crates/model/src/update.rs";
+
+/// `cargo xtask version-uses` (the fork): no other Rust file takes Cargo's version, which would
+/// show `0.20.0+1` for `0.20.0.1`. An upstream merge can bring such a use back unnoticed.
+pub fn check_uses(root: &Path) -> Result<(), String> {
+    let out = Command::new("git")
+        .current_dir(root)
+        .args(["ls-files", "--cached", "--others", "--exclude-standard", "*.rs", ":!vendor"])
+        .output()
+        .map_err(|e| format!("git ls-files: {e}"))?;
+    if !out.status.success() {
+        return Err(format!("git ls-files: {}", String::from_utf8_lossy(&out.stderr)));
+    }
+    let list = String::from_utf8_lossy(&out.stdout);
+    // (A file deleted and not yet committed is still listed.)
+    let files = list.lines().filter_map(|f| std::fs::read_to_string(root.join(f)).ok().map(|text| (f, text)));
+    let found: Vec<String> = files.filter(|(f, text)| *f != SHOWN_IN && uses_cargos(text)).map(|(f, _)| f.to_string()).collect();
+    if found.is_empty() {
+        println!("version-uses: the version is read in {SHOWN_IN} alone");
+        return Ok(());
+    }
+    Err(format!("take `mailcraft_model::update::VERSION`, not Cargo's version, in:\n  {}", found.join("\n  ")))
+}
+
+/// Whether `text` takes the version from Cargo at compile time, however it is spaced.
+fn uses_cargos(text: &str) -> bool {
+    let text: String = text.split_whitespace().collect();
+    text.contains("env!(\"CARGO_PKG_VERSION")
+}
+
 pub fn run(root: &Path, args: &[&str]) -> Result<(), String> {
     let path = root.join("Cargo.toml");
     let text = std::fs::read_to_string(&path).map_err(|e| format!("read {}: {e}", path.display()))?;
@@ -104,7 +157,7 @@ pub fn run(root: &Path, args: &[&str]) -> Result<(), String> {
             println!("version: {old} -> {new}");
             Ok(())
         }
-        _ => Err("usage: cargo xtask version [set X.Y.Z[-pre]]".into()),
+        _ => Err("usage: cargo xtask version [set X.Y.Z[.N | -pre]]".into()),
     }
 }
 
@@ -126,6 +179,25 @@ mod tests {
         assert_eq!(read(&out).unwrap(), "1.2.3-rc.1");
         assert_eq!(out, MANIFEST.replace("version = \"0.1.0\"", "version = \"1.2.3-rc.1\""));
         assert!(out.contains("foo = { version = \"1\" }"));
+    }
+
+    /// The fork: our form outside, Cargo's inside.
+    #[test]
+    fn our_own_number_is_cargos_build_metadata() {
+        let out = replace(MANIFEST, "0.20.0.1000").unwrap();
+        assert!(out.contains("version = \"0.20.0+1000\""), "{out}");
+        assert_eq!(read(&out).unwrap(), "0.20.0.1000");
+        assert!(validate("0.20.0.65535").is_ok());
+        assert!(validate("0.20.0.65536").unwrap_err().contains("at most 65535"));
+        for bad in ["0.20.0+1", "0.20.0.0", "0.20.0.01", "0.20.0.", "0.20.0.1.1", "0.20.0.1-rc.1", "0.20"] {
+            assert!(validate(bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn a_use_of_cargos_version_is_found() {
+        assert!(uses_cargos("let v = env!(\n    \"CARGO_PKG_VERSION\"\n);"));
+        assert!(!uses_cargos("const R: &str = env!(\"CARGO_PKG_REPOSITORY\"); let v = VERSION;"));
     }
 
     #[test]

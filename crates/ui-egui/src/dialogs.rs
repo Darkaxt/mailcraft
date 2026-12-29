@@ -3426,7 +3426,8 @@ pub fn show(app: &mut MailApp, ctx: &egui::Context) {
                 }
                 ui.label(egui::RichText::new("MailCraft").font(semibold(20.0)).color(t.accent_text));
                 ui.label(
-                    egui::RichText::new(crate::i18n::fmt(tl!("Version {version}"), &[("version", env!("CARGO_PKG_VERSION"))])).color(t.text_dim),
+                    egui::RichText::new(crate::i18n::fmt(tl!("Version {version}"), &[("version", mailcraft_model::update::VERSION)]))
+                        .color(t.text_dim),
                 );
                 ui.label(tl!("Mail, calendar, people and tasks, written from scratch in Rust."));
                 // fork: TRADEMARKS.md: a changed version drops the UCS Labs monogram and its "Made by" row.

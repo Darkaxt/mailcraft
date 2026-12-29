@@ -63,7 +63,7 @@ commands:
                   browser build and print its SHA-256; --check fails on an unlisted, missing or changed file
   deny            cargo deny check (advisories, licences, bans, sources; see deny.toml), and the advisories
                   of the crates taken from our forks, at the version each starts from (xtask/forks)
-  ci              the cheap checks first (fmt --check, assets, baseline, spdx, test-files, text-part, workflows, layers, wasm-clock,
+  ci              the cheap checks first (fmt --check, assets, baseline, spdx, test-files, text-part, version-uses, workflows, layers, wasm-clock,
                   i18n --check, release-notes, docs-log), then clippy -D warnings, test, wasm, deny
                   (stops at first failure; XTASK_CI_ONLY=a,b runs only those steps, XTASK_CI_SKIP=a,b skips them)
   stats [--exact] count tests and lines per crate (--exact: ask the test harness via `-- --list`)
@@ -76,8 +76,8 @@ commands:
                   pack square PNGs (<= 256 px) into a Windows .ico (see packaging/icons.sh)
   icon            render the app icon (assets/app-icon/source/mailcraft.svg) in every size into assets/app-icon
   version [...]   show or set the workspace version
-  version-code [X.Y.Z[-rc.N]]
-                  the Android version code of that version (default: the workspace's)
+  version-code    the Android version code of this commit (1000000 plus the commits up to it)
+  version-uses    the version Cargo gives (0.20.0+1 for our 0.20.0.1) is read in one file alone
   release-notes [--write]
                   print the release notes with the fragments in packaging/release-notes.d/ joined in;
                   --write joins them into packaging/release-notes.md and removes them
@@ -119,6 +119,7 @@ fn main() -> ExitCode {
         Some("icon") => icon::run(&root()),
         Some("version") => version::run(&root(), &rest),
         Some("version-code") => version_code::run(&root(), &rest),
+        Some("version-uses") => version::check_uses(&root()),
         Some("release-notes") => release_notes::run(&root(), rest.contains(&"--write")),
         Some("docs-log") => docs_log::run(&root(), &rest),
         Some("release-key") => release_key::run(&rest),
@@ -347,6 +348,7 @@ fn cmd_ci() -> Result<(), String> {
         ("spdx", Box::new(|| spdx::run(&root(), false))),
         ("test-files", Box::new(|| test_files::run(&root()))),
         ("text-part", Box::new(|| text_part::run(&root()))),
+        ("version-uses", Box::new(|| version::check_uses(&root()))),
         ("workflows", Box::new(|| workflows::run(&root()))),
         ("layers", Box::new(cmd_layers)),
         ("wasm-clock", Box::new(|| metadata().and_then(|m| wasm_clock::run(&root(), &m)))),
