@@ -3,7 +3,9 @@
 package work.mailcraft.android
 
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
@@ -141,17 +143,22 @@ internal fun composerPlace(screen: Screen, typing: Boolean): Place? {
     return if (!hinge.upright && typing) first else second
 }
 
-/** At [place] of the window, with only the system bars and the keyboard that reach into it. */
+/**
+ * At [place] of the window, with only the system bars and the keyboard that reach into it. (Not by
+ * recalculateWindowInsets: what is composed already isn't told of one that a fold adds, and keeps off the
+ * whole keyboard. Issue #121.)
+ */
 @Composable
 internal fun Modifier.at(place: Place?): Modifier {
     place ?: return this
     val screen = LocalScreen.current
-    return padding(
+    val around = PaddingValues(
         start = place.x,
         top = place.y,
         end = (screen.width - place.x - place.width).coerceAtLeast(0.dp),
         bottom = (screen.height - place.y - place.height).coerceAtLeast(0.dp),
-    ).fillMaxSize().recalculateWindowInsets()
+    )
+    return padding(around).consumeWindowInsets(around).fillMaxSize()
 }
 
 /** In a window whose hinge is upright, only the half at the start: a bar along the top or the foot. */

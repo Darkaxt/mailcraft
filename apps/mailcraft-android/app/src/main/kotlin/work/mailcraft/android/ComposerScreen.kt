@@ -47,6 +47,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -427,7 +428,8 @@ private fun SubjectRow(texts: Texts, subject: String, onSubject: (String) -> Uni
 
 @Composable
 private fun FormatBar(texts: Texts, ui: ComposeUi, view: ComposeView, actions: ComposerActions, pickers: ComposerPickers) {
-    var linking by remember { mutableStateOf(false) }
+    // (The fork: issue #123, the open dialog and its address are kept when Android makes the window again.)
+    var linking by rememberSaveable { mutableStateOf(false) }
     val look = lookAt(view, ui.body.selection.min)
     Row(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
@@ -469,7 +471,7 @@ private fun LookButton(description: String, on: Boolean, onClick: () -> Unit, co
 
 @Composable
 private fun LinkDialog(texts: Texts, onDismiss: () -> Unit, onApply: (String?) -> Unit) {
-    var url by remember { mutableStateOf("https://") }
+    var url by rememberSaveable { mutableStateOf("https://") }
     AppAlert(
         onDismissRequest = onDismiss,
         title = { Text(texts.t("Link")) },

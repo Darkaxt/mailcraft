@@ -4,6 +4,9 @@
 
 package work.mailcraft.android
 
+import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.scrollable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Box
@@ -273,12 +276,21 @@ internal fun CaretOutlinedField(
     }
     val capped = !config.singleLine && config.maxLines < Int.MAX_VALUE
     val capHeight = if (capped) maxLinesHeight(mergedStyle, config.maxLines) else Dp.Unspecified
+    val scroll = rememberScrollState()
+    // (The drag that scrolls capped notes is taken outside the field's own gestures, as the library's field
+    // does: inside them it takes the drag before a held word's selection can grow. Issue #122.)
+    val scrollMod = if (capped) {
+        Modifier.scrollable(scroll, Orientation.Vertical, reverseDirection = true)
+    } else {
+        Modifier
+    }
     val fieldMod = modifier
         .semantics(mergeDescendants = true) {}
         .padding(top = minimizedLabelHalfHeight())
         .then(errorMod)
         .defaultMinSize(OutlinedTextFieldDefaults.MinWidth, OutlinedTextFieldDefaults.MinHeight)
         .then(follow.modifier)
+        .then(scrollMod)
 
     CompositionLocalProvider(LocalTextSelectionColors provides colors.textSelectionColors) {
         BasicTextField(
@@ -296,7 +308,7 @@ internal fun CaretOutlinedField(
             modifier = fieldMod,
             decorationBox = { inner ->
                 OutlinedFieldDecoration(tfv.text, label, config, interaction, colors) {
-                    CappedInnerBox(capped, capHeight, follow.innerModifier, inner)
+                    CappedInnerBox(scroll.takeIf { capped }, capHeight, follow.innerModifier, inner)
                 }
             },
         )
@@ -305,13 +317,13 @@ internal fun CaretOutlinedField(
 
 @Composable
 private fun CappedInnerBox(
-    capped: Boolean,
+    scroll: ScrollState?,
     capHeight: Dp,
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit,
 ) {
-    if (capped) {
-        Box(modifier = Modifier.heightIn(max = capHeight).verticalScroll(rememberScrollState())) {
+    if (scroll != null) {
+        Box(modifier = Modifier.heightIn(max = capHeight).verticalScroll(scroll, enabled = false)) {
             Box(modifier = modifier) { content() }
         }
     } else {

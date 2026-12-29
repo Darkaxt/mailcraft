@@ -7,9 +7,10 @@ import android.content.Context
 import android.content.ContextWrapper
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.recalculateWindowInsets
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.compositionLocalOf
@@ -139,18 +140,18 @@ internal fun screenOf(window: DpSize, band: Hinge?, fontScale: Float): Screen {
     return Screen(room.width, room.height, panes, beside = Beside(band, after > before, window))
 }
 
-/** Only the side of the window that the app stands on. */
+/** Only the side of the window that the app stands on (its insets as in [at]). */
 @Composable
 private fun Modifier.onSide(side: Beside?): Modifier {
     side ?: return this
     val (band, window) = side.band to side.window
-    val room = when {
-        band.upright && side.after -> padding(start = band.to)
-        band.upright -> padding(end = window.width - band.from)
-        side.after -> padding(top = band.to)
-        else -> padding(bottom = window.height - band.from)
+    val around = when {
+        band.upright && side.after -> PaddingValues(start = band.to)
+        band.upright -> PaddingValues(end = window.width - band.from)
+        side.after -> PaddingValues(top = band.to)
+        else -> PaddingValues(bottom = window.height - band.from)
     }
-    return room.clipToBounds().recalculateWindowInsets()
+    return padding(around).clipToBounds().consumeWindowInsets(around)
 }
 
 /** Gives [content] the room there is, its division and its hinge ([LocalScreen]). */
