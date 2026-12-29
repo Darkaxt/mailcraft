@@ -39,6 +39,19 @@ internal class WindowModel @JvmOverloads constructor(
     private var calendarCore: Core? = null
     private var keeping: Job? = null
 
+    // (The fork: issue #123 — keep the open message and its host across window recreation.)
+    private var compose: ComposeHost? = null
+    private var composeCore: Core? = null
+
+    /** The composer's host, made once for [core] and kept while the window is made again. */
+    fun compose(core: Core, texts: Texts): ComposeHost {
+        compose?.takeIf { composeCore === core }?.let { return it }
+        val made = ComposeHost(core, texts, viewModelScope)
+        compose = made
+        composeCore = core
+        return made
+    }
+
     /** The Calendar tab's controller, made once for [core] and kept while the window is made again. */
     fun calendar(core: Core, texts: Texts): CalendarController {
         calendar?.takeIf { calendarCore === core }?.let { return it }

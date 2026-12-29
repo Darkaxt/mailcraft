@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 package work.mailcraft.android
 
+import androidx.compose.runtime.saveable.Saver
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -84,7 +85,68 @@ internal sealed interface DraftState {
     class Ready(val draft: TaskDraft) : DraftState
 
     class Failed(val message: String) : DraftState
+
+    companion object {
+        // (The fork: issue #123 — keep a half-filled task across window recreation, as PersonDraft does.)
+        val Saver: Saver<DraftState?, Any> = Saver(
+            save = { state ->
+                val draft = (state as? Ready)?.draft
+                if (draft == null) arrayListOf<String>() else packTask(draft)
+            },
+            restore = { saved ->
+                val list = (saved as? List<*>)?.filterIsInstance<String>()
+                unpackTask(list)?.let(::Ready)
+            },
+        )
+    }
 }
+
+private const val TASK_FIELDS = 8
+
+private fun packTask(draft: TaskDraft): ArrayList<String> {
+    val out = ArrayList<String>(TASK_FIELDS * 2)
+    addTaskFields(out, draft)
+    draft.base?.let { addTaskFields(out, it) }
+    return out
+}
+
+private fun addTaskFields(out: MutableList<String>, d: TaskDraft) {
+    out.add(d.id?.toString().orEmpty())
+    out.add(d.title)
+    out.add(d.notes)
+    out.add(d.due.orEmpty())
+    out.add(d.important.toString())
+    out.add(d.account.toString())
+    out.add(d.completed.toString())
+    out.add(d.notesCut.toString())
+}
+
+private fun unpackTask(list: List<String>?): TaskDraft? {
+    if (list == null || (list.size != TASK_FIELDS && list.size != TASK_FIELDS * 2)) return null
+    val base = if (list.size == TASK_FIELDS * 2) readTaskFields(list, TASK_FIELDS, null) else null
+    return readTaskFields(list, 0, base)
+}
+
+private fun readTaskFields(s: List<String>, offset: Int, base: TaskDraft?): TaskDraft? {
+    val account = s[offset + ACCOUNT_INDEX].toULongOrNull() ?: return null
+    return TaskDraft(
+        id = s[offset].toULongOrNull(),
+        title = s[offset + 1],
+        notes = s[offset + 2],
+        due = s[offset + DUE_INDEX].ifEmpty { null },
+        important = s[offset + IMPORTANT_INDEX].toBooleanStrictOrNull() ?: false,
+        account = account,
+        completed = s[offset + COMPLETED_INDEX].toBooleanStrictOrNull() ?: false,
+        notesCut = s[offset + NOTES_CUT_INDEX].toBooleanStrictOrNull() ?: false,
+        base = base,
+    )
+}
+
+private const val DUE_INDEX = 3
+private const val IMPORTANT_INDEX = 4
+private const val ACCOUNT_INDEX = 5
+private const val COMPLETED_INDEX = 6
+private const val NOTES_CUT_INDEX = 7
 
 internal suspend fun loadDraft(
     core: Core,

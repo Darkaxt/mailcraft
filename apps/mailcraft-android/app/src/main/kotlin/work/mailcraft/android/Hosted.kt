@@ -175,7 +175,8 @@ private fun rememberTasks(
 ): Pair<TasksData, TasksActions> {
     val scope = rememberCoroutineScope()
     var showCompleted by rememberSaveable { mutableStateOf(false) }
-    val editorState = remember { mutableStateOf<DraftState?>(null) }
+    // (The fork: issue #123 — keep a half-filled task across window recreation, as rememberPeople does.)
+    val editorState = rememberSaveable(stateSaver = DraftState.Saver) { mutableStateOf<DraftState?>(null) }
     var editor by editorState
     var notice by remember { mutableStateOf<String?>(null) }
     var depth by remember { mutableStateOf<Map<String, UInt>>(emptyMap()) }

@@ -178,6 +178,15 @@ internal class ComposeHost(
     }
 }
 
+// (The fork: issue #123 — host lives in WindowModel when present so an open message survives recreate.)
 @Composable
-internal fun rememberComposeHost(core: Core, texts: Texts, scope: CoroutineScope): ComposeHost =
+internal fun rememberComposeHost(
+    core: Core,
+    texts: Texts,
+    scope: CoroutineScope,
+    window: WindowModel? = null,
+): ComposeHost = if (window != null) {
+    remember(window, core) { window.compose(core, texts) }
+} else {
     remember(core) { ComposeHost(core, texts, scope) }
+}

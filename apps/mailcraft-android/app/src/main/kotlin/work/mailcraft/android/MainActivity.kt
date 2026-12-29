@@ -296,7 +296,8 @@ private fun CoreShell(
     val scope = rememberCoroutineScope()
     val pictured = rememberPictures(core, list, scope, appContext)
     val pictures = pictured.stack
-    val writing = rememberComposeHost(core, texts, scope)
+    // (The fork: issue #123 — keep the composer host in WindowModel across window recreation.)
+    val writing = rememberComposeHost(core, texts, scope, window)
     TakeIncoming(texts, asked, writing, appContext)
     val pullFor by rememberUpdatedState(pullAccount(accounts, folder?.id, current ?: query))
     val mailActions = remember(list, scope, hub) {
