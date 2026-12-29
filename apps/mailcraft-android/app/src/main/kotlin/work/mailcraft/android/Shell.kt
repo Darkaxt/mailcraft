@@ -703,8 +703,16 @@ private fun TabBar(texts: Texts, tab: Tab, onTab: (Tab) -> Unit) {
                         // (The label names the tab on show; the others are named by their icon.)
                         Icon(entry.icon(), contentDescription = if (named) null else label)
                     }
-                    // (A long name wraps and the bar grows, at large text on a narrow phone.)
-                    if (named) Text(label, style = MaterialTheme.typography.labelMedium, textAlign = TextAlign.Center)
+                    // (The fork: issue #117, one line with an ellipsis instead of breaking mid-word.)
+                    if (named) {
+                        Text(
+                            label,
+                            style = MaterialTheme.typography.labelMedium,
+                            textAlign = TextAlign.Center,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 }
             }
         }

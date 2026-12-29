@@ -16,7 +16,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -113,15 +112,18 @@ private fun Field(
     error: String? = null,
     onChange: (String) -> Unit,
 ) {
-    OutlinedTextField(
+    // (The fork: issue #116, keep the caret visible above the keyboard in growing fields.)
+    CaretOutlinedField(
         value = value,
         onValueChange = { onChange(it.takeScalars(max)) },
-        label = { Text(label) },
-        isError = error != null,
-        supportingText = error?.let { { Text(it) } },
-        minLines = minLines,
-        singleLine = minLines == 1,
-        keyboardOptions = KeyboardOptions(keyboardType = keyboard),
+        label = label,
         modifier = Modifier.fillMaxWidth(),
+        config = OutlinedFieldConfig(
+            minLines = minLines,
+            singleLine = minLines == 1,
+            isError = error != null,
+            supportingText = error,
+            keyboardOptions = KeyboardOptions(keyboardType = keyboard),
+        ),
     )
 }

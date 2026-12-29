@@ -18,7 +18,6 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -228,12 +227,13 @@ internal fun SignaturesPage(texts: Texts, ui: SettingsUi, accounts: List<Account
         Column(modifier = Modifier.padding(horizontal = Gutter, vertical = Gap), verticalArrangement = Arrangement.spacedBy(Gap)) {
             Text(account.email, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
             if (state.editable) {
-                OutlinedTextField(
+                // (The fork: issue #116, keep the caret visible above the keyboard while editing a signature.)
+                CaretOutlinedField(
                     value = state.draft,
                     onValueChange = { actions.onSignatureDraft(account, it) },
-                    label = { Text(texts.t("Signature")) },
+                    label = texts.t("Signature"),
                     modifier = Modifier.fillMaxWidth(),
-                    minLines = SIGNATURE_LINES,
+                    config = OutlinedFieldConfig(minLines = SIGNATURE_LINES),
                 )
                 if (state.failed) {
                     Text(texts.t("That didn't go through."), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)

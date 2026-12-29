@@ -230,30 +230,27 @@ private fun EditorTextFields(texts: Texts, d: EventDraft, on: Boolean, actions: 
         } else {
             texts.t("Addresses, separated by semicolons")
         }
-        OutlinedTextField(
+        // (The fork: issue #116, keep the caret visible above the keyboard in growing fields.)
+        CaretOutlinedField(
             value = d.attendees,
             onValueChange = { actions.onChange(d.copy(attendees = it)) },
-            label = { Text(texts.t("People to invite")) },
-            supportingText = { Text(peopleHint) },
-            enabled = on && !cut,
+            label = texts.t("People to invite"),
             modifier = Modifier.fillMaxWidth().padding(top = Small),
+            config = OutlinedFieldConfig(enabled = on && !cut, supportingText = peopleHint),
         )
-        OutlinedTextField(
+        CaretOutlinedField(
             value = d.optional,
             onValueChange = { actions.onChange(d.copy(optional = it)) },
-            label = { Text(texts.t("Optional")) },
-            supportingText = { Text(peopleHint) },
-            enabled = on && !cut,
+            label = texts.t("Optional"),
             modifier = Modifier.fillMaxWidth().padding(top = Small),
+            config = OutlinedFieldConfig(enabled = on && !cut, supportingText = peopleHint),
         )
-        OutlinedTextField(
+        CaretOutlinedField(
             value = d.description,
             onValueChange = { actions.onChange(d.copy(description = it)) },
-            label = { Text(texts.t("Notes")) },
-            minLines = 2,
-            maxLines = DESCRIPTION_LINES,
-            enabled = on,
+            label = texts.t("Notes"),
             modifier = Modifier.fillMaxWidth().padding(top = Small, bottom = Gutter),
+            config = OutlinedFieldConfig(enabled = on, minLines = 2, maxLines = DESCRIPTION_LINES),
         )
 }
 

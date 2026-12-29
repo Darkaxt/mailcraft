@@ -22,7 +22,6 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -69,10 +68,11 @@ private fun TaskEditor(texts: Texts, draft: TaskDraft, model: TasksModel?, actio
         modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(Gutter),
         verticalArrangement = Arrangement.spacedBy(Medium),
     ) {
-        OutlinedTextField(
+        // (The fork: issue #116, keep the caret visible above the keyboard in growing fields.)
+        CaretOutlinedField(
             value = draft.title,
             onValueChange = { actions.onDraft(draft.copy(title = it.takeScalars(MAX_TITLE))) },
-            label = { Text(texts.t("Title")) },
+            label = texts.t("Title"),
             modifier = Modifier.fillMaxWidth(),
         )
         NotesField(texts, draft, actions.onDraft)
@@ -89,12 +89,13 @@ private fun NotesField(texts: Texts, draft: TaskDraft, onDraft: (TaskDraft) -> U
         Text(texts.t("The notes are too long to edit here."), color = MaterialTheme.colorScheme.onSurfaceVariant)
         return
     }
-    OutlinedTextField(
+    // (The fork: issue #116, keep the caret visible above the keyboard while typing notes.)
+    CaretOutlinedField(
         value = draft.notes,
         onValueChange = { onDraft(draft.copy(notes = it.takeScalars(MAX_NOTES))) },
-        label = { Text(texts.t("Notes")) },
-        minLines = 3,
+        label = texts.t("Notes"),
         modifier = Modifier.fillMaxWidth(),
+        config = OutlinedFieldConfig(minLines = 3),
     )
 }
 

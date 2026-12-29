@@ -405,14 +405,18 @@ private fun SuggestionRow(who: SuggestionRecord, onPick: () -> Unit) {
 
 @Composable
 private fun SubjectRow(texts: Texts, subject: String, onSubject: (String) -> Unit) {
+    // (The fork: issue #116, keep the caret visible when a long subject wraps in a low pane.)
+    val (value, onChange) = rememberStringFieldValue(subject, onSubject)
+    val follow = rememberCaretFollow(value)
     Row(modifier = Modifier.fillMaxWidth().heightIn(min = FieldHeight).padding(horizontal = Gutter), verticalAlignment = Alignment.CenterVertically) {
         BasicTextField(
-            value = subject,
-            onValueChange = onSubject,
+            value = value,
+            onValueChange = onChange,
+            onTextLayout = follow.onTextLayout,
             textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface),
             cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
-            modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp).semantics { contentDescription = texts.t("Subject") },
+            modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp).then(follow.modifier).semantics { contentDescription = texts.t("Subject") },
             decorationBox = { inner ->
                 if (subject.isEmpty()) Text(texts.t("Subject"), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 inner()
@@ -494,17 +498,21 @@ private fun BodyField(texts: Texts, ui: ComposeUi, view: ComposeView, actions: C
     val styled = styledBody(ui.body.text, view, colors.primary, colors.onSurfaceVariant)
     val value = TextFieldValue(styled, ui.body.selection, ui.body.composition)
     val marks = remember(view) { ListMarks(markersOf(view)) }
+    // (The fork: issue #116, keep the caret visible above the keyboard while typing.)
+    val follow = rememberCaretFollow(value, marks)
     BasicTextField(
         value = value,
         onValueChange = { actions.onBody(it.copy(annotatedString = androidx.compose.ui.text.AnnotatedString(it.text))) },
         textStyle = MaterialTheme.typography.bodyLarge.copy(color = colors.onSurface),
         cursorBrush = SolidColor(colors.primary),
         visualTransformation = marks,
+        onTextLayout = follow.onTextLayout,
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Default),
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = 200.dp)
             .padding(Gutter)
+            .then(follow.modifier)
             .semantics { contentDescription = texts.t("Message") },
     )
 }
