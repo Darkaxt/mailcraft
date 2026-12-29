@@ -9,13 +9,16 @@ import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.LocalTextSelectionColors
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
@@ -33,15 +36,15 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.takeOrElse
-import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
-import androidx.compose.ui.input.nestedscroll.NestedScrollSource
-import androidx.compose.ui.input.nestedscroll.nestedScroll
-import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onLayoutRectChanged
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.error
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextLayoutResult
@@ -49,82 +52,44 @@ import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.resolveDefaults
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-// (The fork: issue #116. Legacy CoreTextField only calls bringIntoView on focus gain, not when
-// typing, moving the caret or shrinking the visible room. This helper requests the caret's line
-// into the enclosing scroll container on those changes without jumping when already visible.)
+// (The fork: issues #116, #118, #119. Legacy CoreTextField only calls bringIntoView on focus gain,
+// not when typing, moving the caret, rewrapping on fold or shrinking the visible keyboard room.
+// For capped multiline fields we own the vertical scroll container inside the decoration so
+// bringIntoView bubbles through both the field's cap and the enclosing page in real coordinates.)
 
 private val CaretBottomPad = 8.dp
 private val BodySmallFallbackLineHeight = 16.sp
 private const val DEFAULT_ERROR_TEXT = "Invalid input"
+private const val SAMPLE_LINE = "HHHHHHHHHH"
 
-/** Tracks visible height above the keyboard; returns true only when room shrinks. */
-internal class RoomTracker(initial: Int) {
-    var last: Int = initial
-        private set
-
-    fun onGrow(room: Int) {
-        if (room > last) last = room
-    }
-
-    fun isShrink(room: Int): Boolean = room < last
-
-    fun commit(room: Int) {
-        last = room
-    }
-}
-
-/** Mutable holder for a capped field's internal scroll offset; not Compose state so drags never trigger effects. */
-private class ScrollTracker {
-    var offset: Float = 0f
-    var max: Float = 0f
-
-    fun updateMax(layoutHeight: Int, viewportHeight: Int) {
-        max = if (viewportHeight > 0) (layoutHeight - viewportHeight).coerceAtLeast(0).toFloat() else 0f
-        offset = offset.coerceIn(0f, max)
-    }
-
-    fun onConsumedY(consumedY: Float) {
-        // Vertical TextFieldScroll uses reverseDirection = true: finger down gives consumedY > 0 (offset decreases).
-        offset = (offset - consumedY).coerceIn(0f, max)
-    }
-}
-
-/** Tracks which selection end moved last so dragging the start handle follows the start. */
-private class SelectionTracker(initial: TextRange) {
-    var previous: TextRange = initial
-    var followedStart: Boolean = false
-
-    fun targetOffset(current: TextRange, textChanged: Boolean): Int? {
-        val bothMoved = current.start != previous.start && current.end != previous.end
-        val offset = when {
-            !textChanged && !current.collapsed && bothMoved -> null
-            current.start != previous.start -> {
-                followedStart = true
-                current.start
-            }
-            current.end != previous.end -> {
-                followedStart = false
-                current.end
-            }
-            else -> if (followedStart) current.start else current.end
-        }
-        previous = current
-        return offset
-    }
-}
-
-/** Hooks that keep a text field's caret visible inside an enclosing scrolling container. */
+/** Hooks that keep a text field's caret visible inside enclosing scrolling containers. */
 internal class CaretFollow(
     /** Attach to the focusable field. */
     val modifier: Modifier,
-    /** Attach to the inner text area (same as [modifier] for a bare BasicTextField). */
+    /** Attach to the unscrolled inner text area (same as [modifier] for a bare BasicTextField). */
     val innerModifier: Modifier,
     val onTextLayout: (TextLayoutResult) -> Unit,
 )
+
+private class CaretFollowState(initialSelection: TextRange, initialRoom: Int) {
+    val requester = BringIntoViewRequester()
+    val selection = SelectionTracker(initialSelection)
+    val visibility = VisibilityTracker()
+    val roomTracker = RoomTracker(initialRoom)
+    var focused by mutableStateOf(false)
+    var layout by mutableStateOf<TextLayoutResult?>(null)
+    var latestLayout: TextLayoutResult? = null
+    var coords: LayoutCoordinates? = null
+    var lastRequested: Pair<String, TextRange>? = null
+    var revealSeq by mutableIntStateOf(0)
+    var lastRevealSeq: Int = 0
+}
 
 /**
  * Bridges a [String] state to [TextFieldValue] the way Foundation's `BasicTextField(String)` does,
@@ -153,9 +118,9 @@ internal fun rememberStringFieldValue(
 }
 
 /**
- * Watches [value] and the visible height above the keyboard while the field is focused, asking any
- * enclosing scroll container to bring the active caret's line into view when the text or selection
- * changes or when the visible room shrinks.
+ * Watches [value], layout width and keyboard room while the field is focused, asking enclosing
+ * scroll containers to bring the active caret's line into view without jumping when already visible
+ * or when the reader manually scrolled away.
  */
 @Composable
 internal fun rememberCaretFollow(
@@ -163,63 +128,19 @@ internal fun rememberCaretFollow(
     visualTransformation: VisualTransformation = VisualTransformation.None,
     separateInner: Boolean = false,
 ): CaretFollow {
-    val requester = remember { BringIntoViewRequester() }
-    var focused by remember { mutableStateOf(false) }
-    var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
-    var innerHeight by remember { mutableIntStateOf(0) }
-    var lastRequested by remember { mutableStateOf<Pair<String, TextRange>?>(null) }
-    val scroll = remember { ScrollTracker() }
-    val selection = remember { SelectionTracker(value.selection) }
-
     val density = LocalDensity.current
     val room = (with(density) { LocalScreen.current.height.roundToPx() } - WindowInsets.ime.getBottom(density))
         .coerceAtLeast(0)
-    val tracker = remember { RoomTracker(room) }
+    val state = remember { CaretFollowState(value.selection, room) }
     val padPx = with(density) { CaretBottomPad.toPx() }
 
-    LaunchedEffect(focused, value.text, value.selection, layout, room) {
-        tracker.onGrow(room)
-        val shrunk = tracker.isShrink(room)
-        val currentLayout = layout
-        if (focused && currentLayout != null) {
-            val transformed = visualTransformation.filter(value.annotatedString)
-            val key = value.text to value.selection
-            val ready = currentLayout.layoutInput.text.text == transformed.text.text
-            if (ready && (key != lastRequested || shrunk)) {
-                val textChanged = lastRequested?.first != value.text
-                val rawOffset = selection.targetOffset(value.selection, textChanged)
-                if (rawOffset != null) {
-                    val caret = transformed.offsetMapping
-                        .originalToTransformed(rawOffset)
-                        .coerceIn(0, currentLayout.layoutInput.text.length)
-                    requester.bringIntoView(visibleCaretRect(currentLayout, caret, innerHeight, scroll, padPx))
-                }
-                lastRequested = key
-                tracker.commit(room)
-            }
-        } else {
-            tracker.commit(room)
-        }
-    }
+    CaretFollowEffect(state, value, visualTransformation, room, padPx)
 
-    val nested = remember(scroll) {
-        object : NestedScrollConnection {
-            override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
-                scroll.onConsumedY(consumed.y)
-                return Offset.Zero
-            }
-        }
-    }
-    val focusMod = Modifier.onFocusChanged { focused = it.hasFocus }.nestedScroll(nested)
-    val innerMod = Modifier
-        .onSizeChanged { size ->
-            innerHeight = size.height
-            layout?.let { scroll.updateMax(it.size.height, size.height) }
-        }
-        .bringIntoViewRequester(requester)
+    val focusMod = Modifier.onFocusChanged { state.focused = it.hasFocus }
+    val innerMod = Modifier.caretInnerModifier(state, value, visualTransformation)
     val onLayout: (TextLayoutResult) -> Unit = { result ->
-        layout = result
-        scroll.updateMax(result.size.height, innerHeight)
+        state.latestLayout = result
+        state.layout = result
     }
     return if (separateInner) {
         CaretFollow(modifier = focusMod, innerModifier = innerMod, onTextLayout = onLayout)
@@ -228,21 +149,82 @@ internal fun rememberCaretFollow(
     }
 }
 
-private fun visibleCaretRect(
-    layout: TextLayoutResult,
-    caret: Int,
-    innerHeight: Int,
-    scroll: ScrollTracker,
+@Composable
+private fun CaretFollowEffect(
+    state: CaretFollowState,
+    value: TextFieldValue,
+    visualTransformation: VisualTransformation,
+    room: Int,
     padPx: Float,
-): Rect {
-    val cursor = layout.getCursorRect(caret)
-    val viewport = if (innerHeight > 0) innerHeight.toFloat() else layout.size.height.toFloat()
-    scroll.updateMax(layout.size.height, innerHeight)
-    if (cursor.bottom > scroll.offset + viewport) scroll.offset = (cursor.bottom - viewport).coerceIn(0f, scroll.max)
-    if (cursor.top < scroll.offset) scroll.offset = cursor.top.coerceIn(0f, scroll.max)
-    val top = (cursor.top - scroll.offset).coerceIn(0f, viewport)
-    val bottom = (cursor.bottom - scroll.offset + padPx).coerceIn(top, viewport)
-    return Rect(cursor.left, top, cursor.right.coerceAtLeast(cursor.left + 1f), bottom)
+) {
+    LaunchedEffect(state.focused, value.text, value.selection, state.layout, room, state.revealSeq) {
+        state.roomTracker.onGrow(room)
+        val shrunk = state.roomTracker.isShrink(room)
+        val reveal = state.revealSeq != state.lastRevealSeq
+        val currentLayout = state.layout
+        if (state.focused && currentLayout != null) {
+            val transformed = visualTransformation.filter(value.annotatedString)
+            val key = value.text to value.selection
+            val ready = currentLayout.layoutInput.text.text == transformed.text.text
+            val needsFollow = key != state.lastRequested || shrunk || reveal
+            if (ready && needsFollow) {
+                val rawOffset = if (key != state.lastRequested) {
+                    state.selection.targetOffset(value.selection, state.lastRequested?.first != value.text)
+                } else {
+                    state.selection.currentOffset(value.selection)
+                }
+                if (rawOffset != null) {
+                    val maxIdx = currentLayout.layoutInput.text.length
+                    val caret = transformed.offsetMapping.originalToTransformed(rawOffset).coerceIn(0, maxIdx)
+                    state.requester.bringIntoView(caretRect(currentLayout, caret, padPx))
+                }
+                state.lastRequested = key
+                state.lastRevealSeq = state.revealSeq
+                state.roomTracker.commit(room)
+            }
+        } else {
+            state.lastRevealSeq = state.revealSeq
+            state.roomTracker.commit(room)
+        }
+    }
+}
+
+private fun Modifier.caretInnerModifier(
+    state: CaretFollowState,
+    value: TextFieldValue,
+    visualTransformation: VisualTransformation,
+): Modifier = this
+    .onGloballyPositioned { coords ->
+        state.coords = coords
+        updateVisibility(state, value, visualTransformation)
+    }
+    .onLayoutRectChanged(throttleMillis = 0L, debounceMillis = 0L) {
+        updateVisibility(state, value, visualTransformation)
+    }
+    .bringIntoViewRequester(state.requester)
+
+private fun updateVisibility(
+    state: CaretFollowState,
+    value: TextFieldValue,
+    visualTransformation: VisualTransformation,
+) {
+    val coords = state.coords?.takeIf { it.isAttached }
+    val textLayout = state.latestLayout
+    if (coords != null && textLayout != null) {
+        val transformed = visualTransformation.filter(value.annotatedString)
+        val maxIdx = textLayout.layoutInput.text.length
+        val raw = state.selection.currentOffset(value.selection)
+        val idx = transformed.offsetMapping.originalToTransformed(raw).coerceIn(0, maxIdx)
+        val rect = caretRect(textLayout, idx, 0f)
+        val reveal = state.visibility.onPositioned(
+            coords.boundsInRoot(),
+            coords.positionInRoot().y,
+            textLayout.size.width,
+            rect,
+            state.focused,
+        )
+        if (reveal) state.revealSeq++
+    }
 }
 
 /** Options for [CaretOutlinedField]. */
@@ -258,8 +240,8 @@ internal data class OutlinedFieldConfig(
 
 /**
  * An outlined text field matching Material 3 1.4.0's `OutlinedTextField(String)` layout, colours,
- * selection colours and semantics, while keeping caret/composition intact and following the caret
- * into view inside a scrolling page.
+ * selection colours and semantics, while keeping caret/composition intact and owning any `maxLines`
+ * vertical scroll so `bringIntoView` scrolls both the field and the enclosing page cleanly.
  */
 @Composable
 internal fun CaretOutlinedField(
@@ -282,39 +264,72 @@ internal fun CaretOutlinedField(
             else -> colors.unfocusedTextColor
         }
     }
+    val mergedStyle = LocalTextStyle.current.merge(TextStyle(color = textColor))
     val errorMod = if (config.isError) {
         Modifier.semantics { error(config.supportingText ?: DEFAULT_ERROR_TEXT) }
     } else {
         Modifier
     }
-    val labelPad = minimizedLabelHalfHeight()
+    val capped = !config.singleLine && config.maxLines < Int.MAX_VALUE
+    val capHeight = if (capped) maxLinesHeight(mergedStyle, config.maxLines) else Dp.Unspecified
+    val fieldMod = modifier
+        .semantics(mergeDescendants = true) {}
+        .padding(top = minimizedLabelHalfHeight())
+        .then(errorMod)
+        .defaultMinSize(OutlinedTextFieldDefaults.MinWidth, OutlinedTextFieldDefaults.MinHeight)
+        .then(follow.modifier)
 
     CompositionLocalProvider(LocalTextSelectionColors provides colors.textSelectionColors) {
         BasicTextField(
             value = tfv,
             onValueChange = onFieldChange,
             enabled = config.enabled,
-            textStyle = LocalTextStyle.current.merge(TextStyle(color = textColor)),
+            textStyle = mergedStyle,
             cursorBrush = SolidColor(if (config.isError) colors.errorCursorColor else colors.cursorColor),
             keyboardOptions = config.keyboardOptions,
             singleLine = config.singleLine,
             minLines = if (config.singleLine) 1 else config.minLines,
-            maxLines = if (config.singleLine) 1 else config.maxLines,
+            maxLines = if (config.singleLine) 1 else Int.MAX_VALUE,
             interactionSource = interaction,
             onTextLayout = follow.onTextLayout,
-            modifier = modifier
-                .semantics(mergeDescendants = true) {}
-                .padding(top = labelPad)
-                .then(errorMod)
-                .defaultMinSize(OutlinedTextFieldDefaults.MinWidth, OutlinedTextFieldDefaults.MinHeight)
-                .then(follow.modifier),
+            modifier = fieldMod,
             decorationBox = { inner ->
                 OutlinedFieldDecoration(tfv.text, label, config, interaction, colors) {
-                    Box(modifier = follow.innerModifier) { inner() }
+                    CappedInnerBox(capped, capHeight, follow.innerModifier, inner)
                 }
             },
         )
     }
+}
+
+@Composable
+private fun CappedInnerBox(
+    capped: Boolean,
+    capHeight: Dp,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit,
+) {
+    if (capped) {
+        Box(modifier = Modifier.heightIn(max = capHeight).verticalScroll(rememberScrollState())) {
+            Box(modifier = modifier) { content() }
+        }
+    } else {
+        Box(modifier = modifier) { content() }
+    }
+}
+
+@Composable
+private fun maxLinesHeight(textStyle: TextStyle, maxLines: Int): Dp {
+    val measurer = rememberTextMeasurer()
+    val density = LocalDensity.current
+    val layoutDirection = LocalLayoutDirection.current
+    val resolved = remember(textStyle, layoutDirection) { resolveDefaults(textStyle, layoutDirection) }
+    val heightPx = remember(measurer, resolved, density, maxLines) {
+        val one = measurer.measure(SAMPLE_LINE, style = resolved, maxLines = 1).size.height
+        val two = measurer.measure("$SAMPLE_LINE\n$SAMPLE_LINE", style = resolved, maxLines = 2).size.height
+        one + (two - one) * (maxLines - 1)
+    }
+    return with(density) { heightPx.toDp() }
 }
 
 @Composable
