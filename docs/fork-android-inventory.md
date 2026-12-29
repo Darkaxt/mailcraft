@@ -242,8 +242,8 @@ These settings live only in the local Windows mailbox file or desktop `UiState` 
 |---|---|
 | 3 The Fold7's screens | ROW-4 |
 | 4 Mail the moment it arrives | FLD-8 |
-| 5 One set-up for both | every setting under (a), without the caches named there, and the rules themselves (`crates/model/src/mailbox.rs:1861`); the shared decisions of CD-1, TR-1, ALR-1, ROW-6, OTH-3 |
-| 6 Our mailbox on the phone | UNI-1 to UNI-6, FIL-1 to FIL-3, SL-1, SL-2, TAG-1, TAG-2, ICO-1, ICO-2, ARC-1, ARC-2, ROW-1 to ROW-3, ROW-5, ROW-7, FLD-1 to FLD-5 |
+| 5 One set-up for both | every setting under (a), without the caches named there, and the rules themselves (`crates/model/src/mailbox.rs:1861`); the shared decisions of CD-1, TR-1, ALR-1, ROW-6, OTH-3; ARC-1, ARC-2 |
+| 6 Our mailbox on the phone | UNI-1 to UNI-6, FIL-1 to FIL-3, SL-1, SL-2, TAG-1, TAG-2, ICO-1, ICO-2, ROW-1 to ROW-3, ROW-5, ROW-7, FLD-1 to FLD-5 |
 | 7 For you and alerts | FY-1 to FY-4, ALR-1, FLD-9 |
 | 8 Search and attachments | TAG-3, SRCH-1 to SRCH-6, FLD-6, FLD-7 |
 | 9 Reading and writing | CD-1 to CD-3, TR-1 to TR-3, ROW-6, STY-1 to STY-3, OTH-3 to OTH-5 |

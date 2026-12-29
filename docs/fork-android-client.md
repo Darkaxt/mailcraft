@@ -40,6 +40,7 @@ them, not only against the request that started it, and every audit gets them.
 | 2026-11-30 | "Why does the searches returns all the results at once instead of returning as soon as something is available?" | results show as they come; asked again on 2026-12-27: "can we not make it ajax like?" |
 | 2026-12-25 | "What is the point in syncing upstream if you can just drop upstream features at your consideration?" | an upstream feature arrives working |
 | 2026-12-29 | "each new source must be integrated in parity with what is already in place" | a new account type, storage or format gets all that the others have, in the same workflow |
+| 2026-12-30 | "I think the app is a bit too green for rc.8, there is no unified views at all no for you or anything resembling the desktop app" | our own mailbox comes before further groundwork, and is recognisably the Windows program's |
 
 Searched: this project's conversation since 2026-11-11, the pilot specification, the designs and the
 old status file. The requests of 2026-11-06 and 2026-11-07 (the unified filing view, automatic filing
@@ -149,6 +150,14 @@ What follows from it:
 
 ## Stages
 
+**Order of work since 2026-12-30: 1, 3, 2, 6, 7, 4, 5, 8, 9, 10, 11.** The stages keep their numbers. The
+unified mailbox and For you come first after the accounts, because they are what makes this app ours.
+Until stage 5 they keep their settings on the phone, in the shared Rust record stage 5 then carries
+between both programs, so nothing is set up twice in code. What truly needs Windows' data waits for stage 5.
+
+A test build is not a release candidate before stage 11: from the next merge of main on, test builds
+carry the plain number of our version scheme, without "rc".
+
 One active stage at a time. Fork changes live in files of their own where possible, so that merging
 upstream, which changes this app nearly every day, stays cheap.
 
@@ -192,19 +201,27 @@ comparable days, timed against instant, with the battery used; a notice that say
 app when the system held it back. If a kind of account can't do it, that account is called timed, with
 its delay, and B4 stays open for it.
 
-**From here the app is ready for daily use as a plain mail program**; our own features follow.
+**From here the app is ready for daily use**: our mailbox is there (stages 6 and 7) and mail arrives at once.
 
 ### 5. One set-up for both
-C2, C3, C5. *Evidence:* two mailboxes with their accounts added in opposite order; the same setting changed on
+C2, C3, C4, C5, ARC-1, ARC-2. *Evidence:* two mailboxes with their accounts added in opposite order; the same setting changed on
 both; a folder renamed and one deleted; a week offline, then no late notices and nothing brought
-back; a stop between copy and delete; Windows' whole test suite.
+back; a stop between copy and delete; a new phone lists mail archived long ago; an old list from Windows
+removes nothing; Windows' whole test suite.
 
 ### 6. Our mailbox on the phone
-The inventory rows of this stage, and C4. *Evidence:* the rows with pictures of both programs; filed mail
-keeps its origin's colour after a sync; a new phone lists mail archived long ago; an old list from
-Windows removes nothing.
+The inventory rows of this stage. It starts with the design: the Windows program's mail window and its folder
+tree beside the phone's, at the cover size, unfolded and half folded, saying for each part where it is on the
+phone; that and the rows go to an approach audit before any page is built. In this order: the
+Unified mailbox root with the filing account's folders under it (UNI-1 to UNI-3), the colours of
+origin (UNI-4 to UNI-6), the row styles, folder tags and site icons, then filing by hand and the rest.
+With one account the root stands there too, if Windows shows it so.
+*Evidence:* the rows with pictures of both programs side by side; two accounts of different kinds in one
+list; filed mail keeps its origin's colour after a sync.
 
 ### 7. For you and alerts
+For you above the list on the cover screen and beside it unfolded; it never hides the list.
+
 ### 8. Search and attachments
 ### 9. Reading and writing
 ### 10. Rules and the rest
@@ -220,7 +237,8 @@ accounts, mail and settings kept; the side-by-side comparison of every inventory
 - 1 → all: the application id, the signing key and the CI run that yields the APK.
 - 2 → 4: an IMAP account's credentials as the shared host gives them to `mailcraft_net::idle::watch`.
 - 2 → 4, 5, 8, 9: what each probe proved, written into the stage issue it decides.
-- 5 → 6 to 10: the shared Rust rules, the settings record both programs read, and the match between
+- 6 → 5: the settings record in shared Rust, first kept on the phone alone.
+- 5 → 8 to 10: the shared Rust rules, that record read by both programs, and the match between
   Windows' accounts and folders and the phone's (C4's list uses it too).
 - 3 → 6 to 10: the pane frame new screens are placed in.
 
