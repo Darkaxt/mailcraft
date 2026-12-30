@@ -227,6 +227,43 @@ fn hits_of_a_search_open_once_the_wait_is_over() {
     }
 }
 
+/// #153: while a listing of Drafts afresh is under way the copy waits for its end, however late that is, and
+/// a hit of a search makes no message of it before either. Then it is the draft's, which keeps its id, its
+/// marks and its task through the whole run, or a message of its own if Drafts has the draft still.
+#[test]
+fn what_is_held_back_waits_for_the_end_of_a_listing_of_drafts_afresh_under_way() {
+    for still_there in [false, true] {
+        for cut_off in [false, true] {
+            let why = format!("still there {still_there}, cut off {cut_off}");
+            let (mut s, account, id) = held(true);
+            let task = s.run("tasks.fromMessage", &json!({"id": id})).unwrap()["id"].as_u64().unwrap();
+            saved_and_read(&mut s);
+            search_finds(&mut s, account, &["AAkS9"]);
+            s.server_search.results[0].found.received = T - SENT_LISTED_WITHIN;
+            s.mailbox.sent_listings[0].since = T - SENT_LISTED_WITHIN;
+            refused(&mut s, 0, &why);
+            let after = 60 + SENT_LISTED_WITHIN;
+            if cut_off {
+                run(&mut s, account, after, &[nothing()], false);
+                assert_eq!(s.mailbox.sent_listings.len(), 1, "{why}");
+                refused(&mut s, 0, &why);
+            }
+            let end = if still_there { MessagePage { messages: listed("FD", "AAkD1", true).messages, ..drafts_end() } } else { drafts_end() };
+            run(&mut s, account, after, &[nothing(), end], true);
+            assert!(s.mailbox.sent_listings.is_empty(), "{why}");
+            assert_eq!(s.mailbox.tasks.values().find(|t| t.id == task).unwrap().message, Some(id), "{why}");
+            if still_there {
+                let m = s.mailbox.message(id).unwrap();
+                assert_eq!((m.flag, m.server.as_ref().unwrap().id.as_str()), (FlagStatus::Flagged, "AAkD1"), "{why}");
+                let there = in_sent(&s, account);
+                assert!(there.len() == 1 && there[0].0 != id && there[0].1 == "AAkS9" && s.mailbox.messages.len() == 2, "{why}: {there:?}");
+            } else {
+                one_with_its_marks(&s, account, id, "AAkS9", &why);
+            }
+        }
+    }
+}
+
 /// #165: a reply to the message settled names it as the server has it, and marks it once it is sent.
 #[test]
 fn a_reply_to_the_settled_message_names_the_one_the_server_has() {

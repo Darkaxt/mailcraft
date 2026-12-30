@@ -25,6 +25,14 @@ fn left_drafts(mb: &Mailbox, m: &Message) -> bool {
     awaited(m).is_some() && m.server.as_ref().is_some_and(|s| s.sent_draft == SentDraft::Left || not_found(s) || ended(s))
 }
 
+/// Whether a listing of Drafts afresh is under way that hasn't had `m`, a draft sent from here, yet: its
+/// end tells whether it left, and nothing else is to be made of its Sent Items copy before, however long
+/// that takes.
+fn being_looked_for(mb: &Mailbox, m: &Message) -> bool {
+    let known = |s: &ServerMessage| mb.folder_by_server(m.account, &s.folder).is_some();
+    awaited(m).is_some() && m.server.as_ref().is_some_and(known) && !left_drafts(mb, m)
+}
+
 /// The drafts sent from here that left Drafts, wherever in the account they were moved here meanwhile
 /// (#143), and that have a Message-ID to be known by in Sent Items. Not what `page` lists under the
 /// draft's own id: that is it, whatever else has its Message-ID.
@@ -50,12 +58,16 @@ fn sent_by(mb: &Mailbox, account: Id, message_id: &str) -> Option<Id> {
 /// copy of the draft sent from here with its Message-ID, for as long as that is awaited: which message it
 /// is can't be said yet, so that it is neither opened as that draft nor put beside it (#165, #166, #167).
 /// The wait is that of the listing held back, or else of the draft that left Drafts, or else, with neither
-/// known here yet, counted from when the server has it sent (whose clock may be ahead).
+/// known here yet, counted from when the server has it sent (whose clock may be ahead). It lasts as long
+/// as the draft is looked for ([`being_looked_for`]).
 pub(super) fn awaits_match(mb: &Mailbox, account: Id, found: &GraphMessage, now: Timestamp) -> bool {
     let sent = mb.folder_by_server(account, &found.server.folder).filter(|f| mb.folder(*f).is_some_and(|f| f.kind == FolderKind::Sent));
     let Some(folder) = sent else { return false };
     let message_id = new_message(folder, &found.server.folder, found).message_id;
     let Some(draft) = sent_by(mb, account, &message_id).and_then(|id| mb.message(id)) else { return false };
+    if being_looked_for(mb, draft) {
+        return true;
+    }
     let held = mb.sent_listings.iter().find(|held| held.account == account && held.listed.server.id == found.server.id).map(|held| held.since);
     let since = held.or_else(|| awaited(draft).map(|(_, left)| left)).unwrap_or_else(|| found.sent.max(found.received));
     (-SENT_LISTED_WITHIN..SENT_LISTED_WITHIN).contains(&now.saturating_sub(since))
@@ -121,7 +133,8 @@ pub(super) fn settle_before_leaving(s: &mut Session, account: Id) {
 
 /// What becomes of the listings held back, after each page and at the end of a run. The draft left
 /// Drafts: it is the message listed, and stays the one it is here, with all that names it. It may still
-/// be in Drafts: the listing waits, but no longer than [`SENT_LISTED_WITHIN`]. And a message of its own,
+/// be in Drafts: the listing waits, but no longer than [`SENT_LISTED_WITHIN`], or until a listing of
+/// Drafts afresh that is under way has ended ([`being_looked_for`]). And a message of its own,
 /// as one listed at any other time, when Drafts was read to its end since (`drafts_ended`) and still has
 /// the draft, when two listings or two drafts have the Message-ID, or when the draft isn't here any more
 /// (deleted, moved to another account, or listed elsewhere). One that a listing afresh hasn't had yet
@@ -150,14 +163,17 @@ pub(super) fn settle(mb: &mut Mailbox, index: &mut ServerIndex, account: Id, dow
         // (A message here has its id by now, a copy made here say: this is what the server says of it.)
         let known = index.find(mb, account, &held.listed.server.id).is_some();
         let draft = sent_by(mb, account, &held.listed.message_id).filter(|_| alone && !known);
-        let left = draft.and_then(|id| mb.message(id)).is_some_and(|m| left_drafts(mb, m) || (drafts_ended && awaited(m).is_some()));
+        let sent = draft.and_then(|id| mb.message(id));
+        let left = sent.is_some_and(|m| left_drafts(mb, m) || (drafts_ended && awaited(m).is_some()));
+        // (No run comes any more to end that listing: [`settle_before_leaving`].)
+        let looked_for = held.since != Timestamp::MIN && sent.is_some_and(|m| being_looked_for(mb, m));
         match draft {
             Some(draft) if left => {
                 index.note(mb, account, &held.listed.server.id, draft);
                 update(mb, account, draft, folder, &held.listed.server.folder, &held.listed, answers);
                 down.changed += 1;
             }
-            Some(_) if early && !drafts_ended => mb.sent_listings.push(held),
+            Some(_) if (early || looked_for) && !drafts_ended => mb.sent_listings.push(held),
             _ => {
                 let page = MessagePage { folder: held.listed.server.folder.clone(), messages: vec![held.listed], ..Default::default() };
                 down.as_rows = true;
