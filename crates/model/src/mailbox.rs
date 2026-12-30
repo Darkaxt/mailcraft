@@ -4314,13 +4314,7 @@ impl Mailbox {
             return;
         }
         let Some(server) = m.server.as_ref().filter(|s| !s.gone && !s.id.is_empty()) else { return };
-        let copy = crate::sync::MovingOut {
-            account: m.account,
-            id: server.id.clone(),
-            folder: server.folder.clone(),
-            read: server.read,
-            ..Default::default()
-        };
+        let copy = crate::sync::MovingOut::of(m.account, server);
         let original = m.moving_out.clone();
         if original.as_ref().is_some_and(|out| out.account == to && !out.left) {
             self.queued.push(Queued::DeleteMessage { account: copy.account, id: copy.id, kept: None });
@@ -4398,16 +4392,7 @@ impl Mailbox {
         {
             // Where the server has it isn't known here when it wasn't said: the next run moves it
             // where it is now.
-            let server = crate::sync::ServerMessage {
-                id: out.id,
-                folder: out.folder,
-                read: out.read,
-                flag: m.flag,
-                flag_due: m.flag_due,
-                categories: m.categories.clone(),
-                importance: m.importance,
-                ..Default::default()
-            };
+            let server = out.server_again(m);
             self.place_called_off(id, to_account, waits);
             // A copy an IMAP server was given of it already goes from there again.
             self.imap_side(id, folder, to_account, remote, waits)?;
@@ -4449,13 +4434,7 @@ impl Mailbox {
             let m = self.message_mut(id)?;
             // Being moved out of where it lay first, it goes on being moved out of there.
             if let (Some(server), false) = (source, first) {
-                m.moving_out = Some(crate::sync::MovingOut {
-                    account: from_account,
-                    id: server.id,
-                    folder: server.folder,
-                    read: server.read,
-                    ..Default::default()
-                });
+                m.moving_out = Some(crate::sync::MovingOut::of(from_account, &server));
             }
             m.server = None;
             crate::auth_results::forget_stamps(m);
@@ -4479,8 +4458,7 @@ impl Mailbox {
         let (uid, synced) = self.imap_side(id, folder, to_account, remote, waits)?;
         let m = self.message_mut(id)?;
         if !server.gone && !first {
-            m.moving_out =
-                Some(crate::sync::MovingOut { account: from_account, id: server.id, folder: server.folder, read: server.read, ..Default::default() });
+            m.moving_out = Some(crate::sync::MovingOut::of(from_account, &server));
         }
         m.server = None;
         m.lies_in(folder, to_account, uid, synced);

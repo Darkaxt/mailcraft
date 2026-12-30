@@ -820,7 +820,8 @@ pub struct Message {
     pub sent_clear: bool,
     /// Kept here as what was sent ([`Message::sent_clear`]): the answer that it went was taken in,
     /// and the same answer again changes nothing, wherever the message lies by then (#2964
-    /// review). False again once it is handed to a run to be sent, and for a copy of it.
+    /// review). False again once it is handed to a run to be sent, and for a copy of it. (The fork,
+    /// #157: put in the Outbox it is handed to none, but by its owner's Send Again.)
     #[serde(skip_serializing_if = "is_false")]
     pub sent_kept: bool,
     /// The account that sent it, of a message kept as sent ([`Message::sent_kept`]): another

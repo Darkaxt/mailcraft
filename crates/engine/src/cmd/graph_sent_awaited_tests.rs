@@ -489,7 +489,7 @@ fn neither_a_move_made_there_nor_a_copy_has_the_record_of_the_send() {
         let change = super::super::graph_up::message_changes(s, account, 100).0.into_iter().find(wanted).unwrap();
         let outcome = mailcraft_model::sync::MessageOutcome::Done { categories: None, flag: None, folder: "FI".into(), id: id.into() };
         let done = mailcraft_model::sync::MessageChangeDone { change, outcome, there: None };
-        assert!(super::super::graph_up::message_done(&mut s.mailbox, account, &done, &mut Default::default()));
+        assert!(super::super::graph_up::message_done(&mut s.mailbox, account, &done, &mut Default::default(), T));
     };
     let record = |s: &Session, id: Id| {
         let server = s.mailbox.message(id).unwrap().server.clone().unwrap();
@@ -659,7 +659,7 @@ fn one_sent_whose_delete_was_refused_keeps_the_record_while_it_is_in_drafts() {
                 let there = listed(folder, "AAkD1", draft).messages.pop().map(Box::new);
                 let outcome = mailcraft_model::sync::MessageOutcome::Refused { status: 403 };
                 let done = mailcraft_model::sync::MessageChangeDone { change, outcome, there };
-                assert!(super::super::graph_up::message_done(&mut s.mailbox, account, &done, &mut Default::default()), "{why}");
+                assert!(super::super::graph_up::message_done(&mut s.mailbox, account, &done, &mut Default::default(), T), "{why}");
 
                 let record = |s: &Session| {
                     let m = s.mailbox.messages.values().next().unwrap();
@@ -799,3 +799,6 @@ fn what_was_queued_here_still_goes_once_its_server_copy_is_gone() {
         }
     }
 }
+
+#[path = "graph_sent_wait_tests.rs"]
+mod wait_tests;

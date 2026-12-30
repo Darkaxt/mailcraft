@@ -522,8 +522,9 @@ fn apply_graph_news(s: &mut Session, result: GraphMailResult) -> CmdResult {
     // The changes of messages (R3.3): a refusal is said once per kind of change and reason, and
     // the status says it at the end of the run.
     let mut refusals = Refusals::default();
+    let now = s.now();
     for done in &result.messages {
-        if graph_up::message_done(&mut s.mailbox, account, done, &mut refusals) {
+        if graph_up::message_done(&mut s.mailbox, account, done, &mut refusals, now) {
             match done.outcome {
                 MessageOutcome::Done { .. } => taken.pushed += 1,
                 _ => taken.updated += 1,

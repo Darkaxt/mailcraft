@@ -214,3 +214,18 @@ fn a_lost_answer_says_to_look_in_sent_items() {
     assert_eq!(said, ["'Blind' may have been sent, a copy for a Bcc recipient perhaps not. It is held in the Outbox."]);
     assert!(s.mailbox.message(blind).unwrap().held.contains("Copies for Bcc recipients aren't kept in Sent Items"));
 }
+
+/// (The fork, #157.) What is kept here as sent, its server's copy not listed yet, isn't sent again
+/// for being put in the Outbox, nor counted as waiting: only once its owner says Send Again.
+#[test]
+fn one_kept_as_sent_goes_from_the_outbox_only_by_send_again() {
+    let (mut s, account, outbox) = setup();
+    let id = queued(&mut s, account, outbox, "Went", None);
+    let m = s.mailbox.message_mut(id).unwrap();
+    (m.sent_clear, m.sent_kept, m.sent_kept_by) = (true, true, Some(account));
+    queued(&mut s, account, outbox, "Mine", None);
+    assert_eq!((subjects(&s, account), waiting(&s, account)), (vec!["Mine".to_string()], 1));
+    assert!(!crate::cmd::send_later::waits_in_outbox(&s, s.mailbox.message(id).unwrap()));
+    s.run("mail.sendAgain", &json!({"id": id})).unwrap();
+    assert_eq!((subjects(&s, account), waiting(&s, account)), (vec!["Went".to_string(), "Mine".to_string()], 2));
+}

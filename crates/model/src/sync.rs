@@ -708,6 +708,48 @@ pub struct MovingOut {
     /// the message is in a backup too.
     #[serde(skip_serializing_if = "is_false")]
     pub archive: bool,
+    /// (The fork, #155.) What was known of the sending of the copy, a draft sent from here
+    /// ([`ServerMessage::sent_draft`], [`ServerMessage::filing`]): the copy's alone, known again
+    /// when the message comes back to it.
+    #[serde(skip_serializing_if = "SentDraft::is_no", deserialize_with = "lenient_or_default")]
+    pub sent_draft: SentDraft,
+    #[serde(skip_serializing_if = "Option::is_none", deserialize_with = "lenient")]
+    pub filing: Option<Box<Filing>>,
+}
+
+impl MovingOut {
+    /// Out of `account`, whose server has it as `server` says.
+    pub fn of(account: Id, server: &ServerMessage) -> MovingOut {
+        MovingOut {
+            account,
+            id: server.id.clone(),
+            folder: server.folder.clone(),
+            read: server.read,
+            sent_draft: server.sent_draft,
+            filing: server.filing.clone(),
+            ..Default::default()
+        }
+    }
+
+    /// The server's copy, come back to: what was kept of it, with the marks `m` has, which the server
+    /// is taken to have too. (Of a draft sent from here it is taken to have none: those given it here
+    /// since are still to go up, and stay when its copy in Sent Items is listed without them.)
+    pub fn server_again(&self, m: &crate::Message) -> ServerMessage {
+        if !self.sent_draft.is_no() {
+            let (id, folder, read) = (self.id.clone(), self.folder.clone(), self.read);
+            return ServerMessage { id, folder, read, sent_draft: self.sent_draft, filing: self.filing.clone(), ..Default::default() };
+        }
+        ServerMessage {
+            id: self.id.clone(),
+            folder: self.folder.clone(),
+            read: self.read,
+            flag: m.flag,
+            flag_due: m.flag_due,
+            categories: m.categories.clone(),
+            importance: m.importance,
+            ..Default::default()
+        }
+    }
 }
 
 /// Whether two names are the same category's. Outlook's categories are matched by name and a

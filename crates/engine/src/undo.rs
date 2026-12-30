@@ -39,7 +39,7 @@ use std::sync::Arc;
 use mailcraft_model::contact_sync::ContactField;
 use mailcraft_model::keywords::ServerKeywords;
 use mailcraft_model::sync::RemoteFlags;
-use mailcraft_model::sync::{DraftState, MovingOut, ServerMessage, same_category};
+use mailcraft_model::sync::{DraftState, MovingOut, same_category};
 use mailcraft_model::{
     Account, AccountKind, Calendar, DavServer, Event, Folder, FolderKind, Id, Mailbox, Message, Pending, Queued, RETURNED_LISTINGS, category_key,
 };
@@ -2109,13 +2109,7 @@ fn fields(t: &Message, a: &Message, c: &Arc<Message>, now: &Mailbox, g: &BTreeSe
             if first {
                 said.queued.push(Queued::DeleteMessage { account: c.account, id: placed.id.clone(), kept: None });
             } else {
-                m.moving_out = Some(MovingOut {
-                    account: c.account,
-                    id: placed.id.clone(),
-                    folder: placed.folder.clone(),
-                    read: placed.read,
-                    ..Default::default()
-                });
+                m.moving_out = Some(MovingOut::of(c.account, placed));
             }
             (m.server, m.uid, m.synced) = (None, 0, None);
         } else if from_server {
@@ -2132,15 +2126,7 @@ fn fields(t: &Message, a: &Message, c: &Arc<Message>, now: &Mailbox, g: &BTreeSe
                 // No server record to go back to: what the move-out remembered the server saying
                 // is all there is — silence for silence, a saying kept, as at every other
                 // restore (review, #2406).
-                Some(ServerMessage {
-                    id: out.id.clone(),
-                    read: out.read,
-                    flag: t.flag,
-                    flag_due: t.flag_due,
-                    categories: t.categories.clone(),
-                    importance: t.importance,
-                    ..Default::default()
-                })
+                Some(out.server_again(t))
             });
             (m.moving_out, m.uid, m.synced) = (None, 0, None);
             // Its run may be removing the server's copy: should that answer be lost, it is kept
@@ -2152,7 +2138,7 @@ fn fields(t: &Message, a: &Message, c: &Arc<Message>, now: &Mailbox, g: &BTreeSe
                 .server
                 .as_ref()
                 .filter(|s| !s.gone)
-                .map(|s| MovingOut { account: c.account, id: s.id.clone(), folder: s.folder.clone(), ..Default::default() })
+                .map(|s| MovingOut { read: None, ..MovingOut::of(c.account, s) })
                 // What is known now of the same original (where it is, whether it left) stands.
                 .or_else(|| match (&t.moving_out, &c.moving_out) {
                     (Some(then), Some(now)) if now.account == then.account && now.id == then.id => Some(now.clone()),

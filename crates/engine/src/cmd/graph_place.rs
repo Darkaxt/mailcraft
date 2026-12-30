@@ -316,16 +316,7 @@ fn goes_back(mb: &mut Mailbox, id: Id, copy: bool, from: Option<Id>) {
             let folder = mb.folder_by_server(out.account, &out.folder).or_else(|| mb.folder_of_kind(out.account, FolderKind::Inbox));
             let Some(folder) = folder else { return };
             let Ok(m) = mb.message_mut(id) else { return };
-            let server = ServerMessage {
-                id: out.id,
-                folder: out.folder,
-                read: out.read,
-                flag: m.flag,
-                flag_due: m.flag_due,
-                categories: m.categories.clone(),
-                importance: m.importance,
-                ..Default::default()
-            };
+            let server = out.server_again(m);
             (m.server, m.moving_out, m.returned) = (Some(server), None, RETURNED_LISTINGS);
             m.lies_in(folder, out.account, 0, None);
         }
