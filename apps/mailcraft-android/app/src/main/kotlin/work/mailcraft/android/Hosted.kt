@@ -100,7 +100,8 @@ private fun rememberPeople(
         generation += 1
         if (ready) state = loadPeople(core, query, 0)
     }
-    val form = formActions(scope, editorState, busyState, { addPerson(core, it.placed(places)) }) { made ->
+    val guard = rememberPersonGuard(editorState, busyState, places)
+    val form = formActions(scope, editorState, busyState, guard, { addPerson(core, it.placed(places)) }) { made ->
         if (made != null) {
             notice = null
             query = ""
@@ -160,12 +161,15 @@ private fun rememberPeople(
     val shown = open?.toULong()
     val card = if (shown != null) person ?: PersonState.Loading else null
     val move = moveState.value
-    return PeopleData(query, state, shown, card, notice, editorState.value, busyState.value, places, move) to actions
+    val editor = editorState.value
+    val data = PeopleData(query, state, shown, card, notice, editor, busyState.value, places, move, guard.asking)
+    return data to actions
 }
 
 private const val MAX_QUERY = 200
 
 @Composable
+@Suppress("LongMethod")
 private fun rememberTasks(
     core: Core,
     texts: Texts,
@@ -182,14 +186,17 @@ private fun rememberTasks(
     var depth by remember { mutableStateOf<Map<String, UInt>>(emptyMap()) }
     // A change on its way to the core (a second tap waits for it), and the task being read into the editor.
     var busy by remember { mutableStateOf(false) }
+    // The draft that change came from, while it is on its way.
+    var sending by remember { mutableStateOf<DraftState?>(null) }
     var load by remember { mutableStateOf<Job?>(null) }
     val state by produceState<TasksState>(TasksState.Loading, ready, reload, showCompleted, depth, tick.intValue) {
         if (ready) value = loadTasks(core, showCompleted, depth)
     }
     // Runs a command and reads the lists again; says so when the core refused it.
-    fun act(command: String, params: String, done: () -> Unit = {}) {
+    fun act(command: String, params: String, from: DraftState? = null, done: () -> Unit = {}) {
         if (busy) return
         busy = true
+        sending = from
         scope.launch {
             try {
                 if (runTaskCommand(core, command, params)) {
@@ -201,6 +208,7 @@ private fun rememberTasks(
                 }
             } finally {
                 busy = false
+                sending = null
             }
         }
     }
@@ -210,14 +218,20 @@ private fun rememberTasks(
         load = null
         editor = state
     }
-    val editorActions = editorActions(editorState, { busy }, ::act) { show(null) }
+    // (The fork: issue #175.) The draft on screen stays while it is saved or deleted.
+    val guard = remember {
+        LeaveGuard({ sending != null && sending === editorState.value }) { editorState.value.changed() }
+    }
+    val editorActions = editorActions(editorState, { busy }, guard, ::act) { show(null) }
     val actions = TasksActions(
         onToggle = { act("tasks.complete", "{\"id\":${it.id},\"value\":${!it.completed}}") },
         onOpen = { id ->
-            show(DraftState.Loading)
-            load = scope.launch { editor = loadDraft(core, id) }
+            guard.leave {
+                show(DraftState.Loading)
+                load = scope.launch { editor = loadDraft(core, id) }
+            }
         },
-        onNew = { show(DraftState.Ready(newDraft(it))) },
+        onNew = { account -> guard.leave { show(DraftState.Ready(newDraft(account))) } },
         onShowCompleted = { showCompleted = it },
         onMore = { group ->
             val now = depth[group.key] ?: TASK_WINDOW
@@ -226,18 +240,19 @@ private fun rememberTasks(
         onSendLocal = { account -> act("tasks.sendLocal", "{\"account\":${account ?: "null"}}") },
         editor = editorActions,
     )
-    return TasksData(state, editor, notice, busy) to actions
+    return TasksData(state, editor, notice, busy, guard.asking) to actions
 }
 
 /**
  * What the editor's buttons do. While a change is on its way the draft it came from stays as it is;
  * when it is done the editor closes only if it still shows that draft, not one the owner opened
- * meanwhile.
+ * meanwhile. Back asks [guard] first, Cancel does not.
  */
-private fun editorActions(
+internal fun editorActions(
     editor: MutableState<DraftState?>,
     busy: () -> Boolean,
-    act: (String, String, () -> Unit) -> Unit,
+    guard: LeaveGuard,
+    act: (String, String, DraftState?, () -> Unit) -> Unit,
     close: () -> Unit,
 ): EditorActions = EditorActions(
     onDraft = { if (!busy()) editor.value = DraftState.Ready(it) },
@@ -245,7 +260,7 @@ private fun editorActions(
         val shown = editor.value
         val draft = (shown as? DraftState.Ready)?.draft
         if (draft != null && draft.canSave) {
-            act(if (draft.id == null) "tasks.new" else "tasks.edit", draft.params()) {
+            act(if (draft.id == null) "tasks.new" else "tasks.edit", draft.params(), shown) {
                 if (editor.value === shown) editor.value = null
             }
         }
@@ -253,7 +268,11 @@ private fun editorActions(
     onDelete = {
         val shown = editor.value
         val id = (shown as? DraftState.Ready)?.draft?.id
-        if (id != null) act("tasks.delete", "{\"id\":$id}") { if (editor.value === shown) editor.value = null }
+        if (id != null) {
+            act("tasks.delete", "{\"id\":$id}", shown) { if (editor.value === shown) editor.value = null }
+        }
     },
     onClose = close,
+    onBack = { guard.leave(close) },
+    onLeave = guard::answer,
 )

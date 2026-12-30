@@ -445,7 +445,21 @@ internal data class AccountsUi(
     val saveFailed: Boolean = false,
     /** A sign-in was lost to the system closing the app: the address it was for ("" if unknown). */
     val interrupted: String? = null,
-)
+    /** The address "Sign in again" opened Microsoft's form with; null for a new account, whose draft is kept. */
+    val again: String? = null,
+) {
+    /** (The fork: issue #175.) "Sign in again" holds something the owner typed or chose, which leaving it drops. */
+    val unsaved: Boolean
+        get() {
+            val (email, keep) = when (add) {
+                is AddAccountState.Form -> add.email to add.keep
+                is AddAccountState.Waiting -> add.email to add.keep
+                is AddAccountState.Approval -> add.email to add.keep
+                else -> return false
+            }
+            return again != null && (email.trim() != again.trim() || keep != KeepChoice())
+        }
+}
 
 /** What the screens of an account with a password ask of the app. */
 @Suppress("LongParameterList")

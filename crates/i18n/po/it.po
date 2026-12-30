@@ -5444,8 +5444,8 @@ msgstr ""
 msgid "Continue Without It"
 msgstr "Continua senza la chiave"
 
-#. interface
-#: crates/ui-egui/src/reading.rs
+#. android, interface
+#: apps/mailcraft-android/app/src/main/kotlin/work/mailcraft/android/LeaveForm.kt crates/ui-egui/src/reading.rs
 #, fuzzy
 msgid "Continue editing"
 msgstr "Continua a modificare"
@@ -6714,7 +6714,7 @@ msgid "Disabled until repaired: {why}"
 msgstr ""
 
 #. android, command label, interface, ribbon
-#: apps/mailcraft-android/app/src/main/kotlin/work/mailcraft/android/ComposerScreen.kt crates/engine/src/cmd/compose.rs crates/ui-egui/src/agent_gate.rs crates/ui-egui/src/compose.rs crates/ui-egui/src/dialogs.rs crates/ui-egui/src/ribbon.rs
+#: apps/mailcraft-android/app/src/main/kotlin/work/mailcraft/android/ComposerScreen.kt apps/mailcraft-android/app/src/main/kotlin/work/mailcraft/android/LeaveForm.kt crates/engine/src/cmd/compose.rs crates/ui-egui/src/agent_gate.rs crates/ui-egui/src/compose.rs crates/ui-egui/src/dialogs.rs crates/ui-egui/src/ribbon.rs
 #, fuzzy
 msgid "Discard"
 msgstr "Scarta"
@@ -29247,8 +29247,8 @@ msgstr "Da leggere: {n}"
 msgid "Unresolved alias metadata: {count}"
 msgstr ""
 
-#. interface
-#: crates/ui-egui/src/dialogs.rs
+#. android, interface
+#: apps/mailcraft-android/app/src/main/kotlin/work/mailcraft/android/LeaveForm.kt crates/ui-egui/src/dialogs.rs
 #, fuzzy
 msgid "Unsaved Changes"
 msgstr "Modifiche non salvate"

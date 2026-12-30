@@ -17,6 +17,8 @@ internal class CalendarActions(
     val onNew: () -> Unit = {},
     val onAnswer: (CalendarEvent, Answer) -> Unit = { _, _ -> },
     val onClose: () -> Unit = {},
+    /** The answer to whether a changed event may go. */
+    val onLeave: (Boolean) -> Unit = {},
     val onEdit: (EventDetailModel, LocalDate, Moments?) -> Unit = { _, _, _ -> },
     val onDelete: (EventDetailModel, LocalDate) -> Unit = { _, _ -> },
     val onChange: (EventDraft) -> Unit = {},
@@ -37,6 +39,7 @@ internal class CalendarActions(
             onNew = { c.newEvent() },
             onAnswer = c::answer,
             onClose = c::close,
+            onLeave = c.guard::answer,
             onEdit = { detail, day, times -> c.edit(detail, day, times) },
             onDelete = { detail, day -> c.delete(detail, day) },
             onChange = c::change,

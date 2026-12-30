@@ -29,6 +29,9 @@ internal data class PersonPlaces(val places: List<PersonPlace>, val default: ULo
 internal fun PersonDraft.placed(places: PersonPlaces?): PersonDraft =
     if (folder != null) this else copy(folder = places?.default)
 
+/** Whether the form shows anything else than when it opened; picking the place it opened with is no change. */
+internal fun PersonDraft.changed(places: PersonPlaces?): Boolean = placed(places) != PersonDraft().placed(places)
+
 /** What `people.new`'s `folder` calls this phone. */
 internal const val PHONE: ULong = 0u
 
