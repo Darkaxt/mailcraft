@@ -1,5 +1,5 @@
 **MailCraft 0.19.5** — What you sent stays sent
-- Fixed: in a Microsoft account, a message you had sent or received could be sent again when you moved it to the Outbox and it then went from the server. The Outbox now sends only what you put there to be sent.
+- Fixed: in a Microsoft account, a message you had sent or received could be sent again when you moved it to the Outbox and it then went from the server.
 - Fixed: a flag or category you put on a message right after sending it could be lost when you had also moved it. MailCraft now waits up to 15 minutes for the server to list it in Sent Items, puts it there and keeps your marks. A message the server gave no Message-ID can still lose them.
 - Fixed: a message that was sent although the server's answer got lost no longer says Held and offers Send Again, once the server lists it as sent.
 - Fixed: when the server refused to delete a message you had just sent, MailCraft forgot that it was sent.
