@@ -3,9 +3,9 @@
 - The Rules window is laid out anew: a search by name, a switch and arrows on every rule, and each rule opens to show what it does.
 - A message forwarded as an attachment opens in a MailCraft window, and the files inside it can be opened and saved.
 - Calendar and People can open in windows of their own (right-click them in the bar on the left).
-- Tracking codes such as `utm_source` and `fbclid` come off the links you open or copy from a message. The original stays in the right-click menu.
+- Tracking codes such as `utm_source` and `fbclid` come off the links you open or copy from a message. The original stays in the right-click menu, and Options › Mail turns this off.
 - People show contact pictures, a click on a phone number calls it, and numbers and addresses can be put in another order.
-- New settings, all off until you turn them on: View › Compact Rows, the pin on the Favorites heading, whole dates in the message list, and editing the original as part of your reply.
+- New settings, all off until you turn them on: View › Compact Rows (for the Extended rows), the pin on the Favorites heading, whole dates in the message list, and editing the original as part of your reply.
 - Tasks on this computer can repeat. A flagged message in the To-Do List shows its details beside the list.
 - Changes to CalDAV and CardDAV calendars and contacts, and to a Microsoft 365 group's calendar, can be sent to the server. For CalDAV and CardDAV this is a preview, so keep a backup.
 - Reminders you dismiss or snooze in your Microsoft 365 calendars no longer come up again in Outlook on other devices.
@@ -13,6 +13,7 @@
 - Mail is safer when something goes wrong: a message whose text can't be read is never sent without it, a refused sign-in no longer forgets the password, and closing during a big move doesn't download the moved mail again.
 - Emptying or deleting a folder says how many messages and folders go for good, and those buttons are red.
 - Start in the tray gives Windows up to half a minute to get the taskbar ready. A window that came back to the taskbar without its icon returns to the tray with it, unless you used it meanwhile.
+- Audited by Astra 6.3 at 63caebdd5: AUTHORIZE (4 findings fixed; deferred #131, #132, #133, #135, #136, #137, #139 to #148).
 - Everything from 0.19.3 stays.
 
 **MailCraft 0.19.3** — The tray icon stays, and new version numbers
