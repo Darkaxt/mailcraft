@@ -4,7 +4,7 @@
 //! that carries the request's own `id` (#1436), its rest is read past, and the next line is
 //! served; what an error gives back of the client's own words is short.
 
-use std::io::{BufRead, BufReader, Cursor};
+use std::io::{BufRead, Cursor};
 
 use proptest::prelude::*;
 use serde_json::{Value, json};
@@ -20,25 +20,6 @@ fn replies_from(input: impl BufRead) -> Vec<Value> {
 
 fn replies(input: Vec<u8>) -> Vec<Value> {
     replies_from(Cursor::new(input))
-}
-
-/// A request whose params take it past the bound: `{"jsonrpc":"2.0","method":"ping",<before>"params":{"pad":"x…"}<after>}`.
-fn padded(before: &str, after: &str) -> String {
-    format!(r#"{{"jsonrpc":"2.0","method":"ping",{before}"params":{{"pad":"{}"}}{after}}}"#, "x".repeat(MAX_LINE + 1000))
-}
-
-/// The `id` the refusal of `line` (over the bound) carries; the line after it is served as ever.
-/// Read whole and three bytes at a time, so that what is looked for falls across reads.
-fn id_of_refusal(line: &str) -> Value {
-    let mut input = line.as_bytes().to_vec();
-    input.extend_from_slice(b"\n{\"jsonrpc\":\"2.0\",\"id\":\"next\",\"method\":\"ping\"}\n");
-    let whole = replies(input.clone());
-    assert_eq!(whole.len(), 2, "{whole:?}");
-    assert_eq!(whole[0]["error"]["code"], -32600);
-    assert!(whole[0].to_string().len() < 400, "{}", whole[0]);
-    assert_eq!(whole[1], json!({"jsonrpc": "2.0", "id": "next", "result": {}}));
-    assert_eq!(replies_from(BufReader::with_capacity(3, Cursor::new(input))), whole);
-    whole[0]["id"].clone()
 }
 
 #[test]

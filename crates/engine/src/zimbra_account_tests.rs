@@ -3,7 +3,7 @@
 //! Zimbra accounts, the skeleton (Z1): what the commands refuse with the switch off and on, and a
 //! mailbox that holds one opening.
 
-use mailcraft_model::AccountKind;
+use mailcraft_model::{AccountKind, FolderKind, Message};
 use serde_json::{Value, json};
 
 use crate::Session;

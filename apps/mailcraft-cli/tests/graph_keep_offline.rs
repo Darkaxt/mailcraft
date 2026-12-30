@@ -11,9 +11,8 @@ mod graph_rig;
 use std::sync::atomic::AtomicBool;
 
 use graph_rig::{NOW, Rig};
-use mailcraft_engine::Session;
 use mailcraft_engine::cmd::graph_mail::{apply_graph_fetch, graph_fetch_request};
-use mailcraft_model::{Id, Message};
+use mailcraft_model::Id;
 use mailcraft_net::graph::standin::{Attached, TOKEN};
 use serde_json::{Value, json};
 

@@ -371,7 +371,7 @@ impl MailApp {
         if let Some(first) = self.session.send_hold_unanswered(account) {
             self.status(first);
         }
-        let Ok(MailStart::Run(plan)) = plan_graph_mail(&self.session, account, true, refresh) else { return ExtraStart::Failed };
+        let Ok(MailStart::Run(plan)) = plan_graph_mail(&mut self.session, account, true, refresh) else { return ExtraStart::Failed };
         // One mark of what is being sent at a time: a send waits while another run's marks are written.
         if !plan.mail.sends.is_empty() && self.gate_shut() {
             return ExtraStart::GateShut;

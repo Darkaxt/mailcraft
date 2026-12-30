@@ -191,12 +191,6 @@ impl ContactsRoom {
         ContactsRoom { contacts: MAX_CONTACTS_RUN, bytes: MAX_CONTACT_BYTES_RUN }
     }
 
-    /// A room of exact parts, for tests that need the run to run out at a known contact.
-    #[cfg(test)]
-    fn sized(contacts: usize, bytes: usize) -> ContactsRoom {
-        ContactsRoom { contacts, bytes }
-    }
-
     /// Take one contact's room: false when the run has read enough — then the room is spent
     /// whole, so that nothing more is read in this run — or when this one copy outgrows the
     /// bytes left, which only stops this read from keeping more of them.
@@ -1033,44 +1027,6 @@ impl<E: HttpExchange> Run<'_, E> {
             // an error that still comes out says nothing about the candidates: unsettled.)
             Err(_) => (Confirmed::unsettled(walked), None),
         }
-    }
-
-    /// One contacts folder read and confirmed whole in one go, with `confirm_share` lookups for
-    /// the confirmation: its contacts, whether the folder's whole list of them is here, the ids
-    /// a confirmation read vouched for one by one as gone, and how far this book's confirmation
-    /// window walked.
-    #[cfg(test)]
-    async fn read_book(
-        &mut self,
-        folder: &FolderInfo,
-        mailbox: Option<&str>,
-        room: &mut ContactsRoom,
-        held: Option<&[String]>,
-        cursor: u64,
-        confirm_share: usize,
-        on_stop: &mut Option<(Vec<RemoteContact>, Vec<String>, u32)>,
-    ) -> Result<(Vec<RemoteContact>, bool, Vec<String>, u32), Asked> {
-        let mut read = self.read_book_part(folder, mailbox, room, held, cursor, on_stop).await?;
-        let mut walked = 0;
-        if let Some(work) = read.pending.take() {
-            let (confirmed, stopped) = self.confirm_part(&work, room, confirm_share).await;
-            walked = confirmed.walked;
-            let mut download = ContactsDownload { contacts: read.contacts, gone: read.gone, ..Default::default() };
-            confirmed.apply_to(&mut download, work.whole, String::new());
-            (read.contacts, read.gone, read.whole) = (download.contacts, download.gone, download.complete);
-            if let Some(stop) = stopped {
-                *on_stop = Some((read.contacts, read.gone, walked));
-                return Err(stop);
-            }
-        }
-        Ok((read.contacts, read.whole, read.gone, walked))
-    }
-
-    /// Which contacts one folder has, in its listing order, and whether the list is whole.
-    #[cfg(test)]
-    pub(crate) async fn list_book(&mut self, folder: &FolderInfo, mailbox: Option<&str>) -> Result<(Vec<(String, String)>, bool), Asked> {
-        let (ids, listed, ..) = self.list_book_paged(folder, mailbox).await?;
-        Ok((ids, listed))
     }
 
     /// Which contacts one folder has, in its listing order, whether the list is whole, and in how

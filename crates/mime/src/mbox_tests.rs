@@ -4,7 +4,7 @@
 //! memory finds, whatever pieces the file comes in; a message over the cap passed over without its
 //! neighbours; an error of the file said.
 
-use std::io::{BufReader, Cursor, Read};
+use std::io::{BufReader, Cursor};
 
 use proptest::prelude::*;
 

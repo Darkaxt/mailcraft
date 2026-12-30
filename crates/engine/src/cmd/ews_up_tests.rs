@@ -286,14 +286,6 @@ fn a_draft_saved_goes_up_is_taken_in_and_a_send_is_held_when_its_answer_was_lost
     assert!(ews_mail_request(&s, account, false).unwrap().sends.iter().any(|send| send.message == lost));
 }
 
-/// The server's Outbox is listed (as a folder of its own) while mail is in it, and 0.10.0 listed it
-/// always: put into `s` as the folder `FO`, with its local copy returned.
-pub(super) fn with_listed_outbox(s: &mut Session, account: Id) -> Id {
-    let listed = EwsFolderDeltas { changed: vec![folder("FO", "Outbox", FolderKind::Custom)], ..Default::default() };
-    took(s, account, mailcraft_model::sync::EwsMailResult { folders: Some(listed), partial: true, ..piece(account) });
-    s.mailbox.folder_by_server(account, "FO").unwrap()
-}
-
 pub(super) fn outbox_left_out() -> mailcraft_model::sync::EwsMailResult {
     let left_out = EwsFolderDeltas { deleted: vec!["FO".into()], left_out: vec!["FO".into()], ..Default::default() };
     mailcraft_model::sync::EwsMailResult { folders: Some(left_out), partial: true, ..Default::default() }

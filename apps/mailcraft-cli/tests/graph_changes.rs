@@ -14,16 +14,11 @@ use std::sync::atomic::AtomicBool;
 
 use graph_rig::{NOW, Rig};
 use mailcraft_engine::cmd::graph_mail::{apply_graph_mail, graph_mail_request, unpushed};
-use mailcraft_model::{FlagStatus, FolderKind, Id, Importance};
+use mailcraft_model::{FlagStatus, FolderKind, Importance};
 use mailcraft_net::graph::standin::{Fault, TOKEN};
 use serde_json::{Value, json};
 
 impl Rig {
-    /// A run, and the problems it told of, as text (`[]`: none).
-    fn errors_of_a_run(&mut self) -> String {
-        json!(Rig::errors(&self.run())).to_string()
-    }
-
     /// The changes of messages among the requests since `from`: `PATCH`, `DELETE`, moves, copies.
     fn changes_since(&self, from: usize) -> Vec<(String, String)> {
         let state = self.server.state();

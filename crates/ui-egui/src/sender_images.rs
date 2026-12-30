@@ -34,7 +34,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, TryRecvError};
 
-use egui::Ui;
+use egui::{Rect, Ui};
 use mailcraft_model::{Address, Id, Message};
 use serde_json::{Value, json};
 

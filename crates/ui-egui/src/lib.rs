@@ -8046,7 +8046,7 @@ impl MailApp {
             let last = pieces.last().is_some_and(|piece| !piece.partial);
             let downloading = pieces.iter().any(|piece| !piece.folders.is_empty());
             let mut totals = std::mem::take(&mut self.sync_totals);
-            let signed = self.sync_signed_in(account);
+            let signed = self.first_run_sign_in(account);
             let (refused, signed_in) = self.take_in_imap(account, pieces, &mut totals, &signed);
             self.sync_totals = totals;
             self.sync_refused |= refused;
@@ -8079,7 +8079,7 @@ impl MailApp {
             // the same Send/Receive, and a second refusal there waits for the next one.)
             let retried = if called_off { self.token_retried.contains(&account) } else { self.token_retried.remove(&account) };
             let totals = std::mem::take(&mut self.sync_totals);
-            let signed = self.sync_signed_in(account);
+            let signed = self.first_run_sign_in(account);
             let (refused, stopped) = (signed.refused, totals.stopped);
             self.sync_sign_in_over();
             (self.sync_refused, self.sync_outgoing_password, self.sync_outbox_left) = (false, None, false);
@@ -8096,7 +8096,7 @@ impl MailApp {
 
     /// What the first run in flight, an IMAP one of `account`, signed in with, and what was said of
     /// it so far.
-    fn sync_signed_in(&self, account: Id) -> ImapSignIn {
+    fn first_run_sign_in(&self, account: Id) -> ImapSignIn {
         ImapSignIn {
             ours: self.runs_sign_in(account),
             refused: self.sync_refused,

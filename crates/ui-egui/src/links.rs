@@ -49,12 +49,13 @@ impl Rules {
         let on = app.ui.remove_tracking_codes;
         let own = Rules { on, untouched: true, ..Rules::default() };
         match place {
-            // A signature of the owner's.
-            Place::Preview => own,
+            // A signature of the owner's. (The fork: and the message he is writing.)
+            Place::Preview | Place::DraftPreview(_) => own,
             // The original under a reply is a copy without its calendar: what holds is what holds
             // for the original itself, and with the original gone there is no telling.
             Place::Quote => app.session.mailbox.message(message.id).map_or(own, |original| Rules::of(on, original)),
-            Place::Pane | Place::Window(_) => Rules::of(on, message),
+            // (The fork: an attached message or page came from its sender like the message.)
+            Place::Pane | Place::Window(_) | Place::Attachment => Rules::of(on, message),
         }
     }
 
