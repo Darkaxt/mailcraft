@@ -2338,10 +2338,12 @@ fn rules_onto_another_server(s: &Session, id: &str, params: &Value, shared: bool
         }),
         // The rules that run over the folder: those for its account's mail, or the one named.
         "rules.run" => {
-            let (Ok(folder), Ok(only)) = (p::id_strict(params, "folder"), p::id_strict(params, "id")) else { return false };
+            let (Ok(folder), Ok(running)) = (p::id_strict(params, "folder"), crate::cmd::rules::Running::of(params)) else { return false };
             let from = mb.folder(folder.unwrap_or(s.view.folder)).map(|f| f.account).filter(|a| mb.rules_reach(*a));
+            // (Over an online archive's mail, its owner's rules, moving the archive's mail: #2276.)
             from.is_some_and(|a| {
-                mb.rules.iter().any(|r| r.enabled && r.is_for(a) && only.is_none_or(|o| o == r.id) && rule_onto(s, r, Some(a), shared))
+                let ruled = mb.rules_owner(a);
+                mb.rules.iter().any(|r| running.runs(r, ruled) && rule_onto(s, r, Some(a), shared))
             })
         }
         _ => false,

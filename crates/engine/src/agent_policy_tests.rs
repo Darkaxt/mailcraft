@@ -212,3 +212,39 @@ fn rules_filing_into_a_shared_mailbox_are_classified_like_moving_mail_there() {
     assert_eq!(classify(&s, "rules.enable", &json!({"id": made, "value": true})), Access::Owner(Class::Send));
     assert_eq!(classify(&s, "rules.enable", &json!({"id": made, "value": false})), Access::Safe);
 }
+
+/// Run Rules Now asks for the rules it runs, and no others (#138): with `everyAccount` not for one
+/// account's rule that copies into a shared mailbox, without it for that one; and over an online
+/// archive's folder for its owner's.
+#[test]
+fn run_rules_now_asks_only_for_the_rules_it_runs() {
+    let mut s = Session::empty();
+    let ews = json!({"url": "https://mail.corp.example/EWS/Exchange.asmx"});
+    let owner = s.run("account.add", &json!({"email": "ada@corp.example", "kind": "exchange", "ews": ews})).unwrap()["id"].as_u64().unwrap();
+    let archive = s.mailbox.add_archive(owner).unwrap();
+    let old = s.mailbox.add_folder(archive, None, "2019").unwrap();
+    let shared = s.mailbox.add_account(mailcraft_model::Account {
+        email: "team@example.org".into(),
+        kind: mailcraft_model::AccountKind::Imap,
+        shared_of: Some(owner),
+        ..Default::default()
+    });
+    let team = s.mailbox.add_folder(shared, None, "Team").unwrap();
+    let inbox = s.mailbox.folder_of_kind(owner, mailcraft_model::FolderKind::Inbox).unwrap();
+    let mut rule = |account: u64, word: &str, action: Value| {
+        let rule = json!({"name": word, "account": account, "server": false, "conditions": [{"type": "subjectContains", "value": word}],
+            "actions": [action]});
+        s.run("rules.add", &rule).unwrap()["id"].as_u64().unwrap()
+    };
+    let copies = rule(owner, "team fixture", json!({"type": "copyTo", "value": team}));
+    let reads = rule(0, "read fixture", json!({"type": "markRead"}));
+    for folder in [inbox, old] {
+        let asks = |params: Value| classify(&s, "rules.run", &params);
+        assert_eq!(asks(json!({"folder": folder, "everyAccount": true})), Access::Safe);
+        assert_eq!(asks(json!({"folder": folder, "id": reads})), Access::Safe);
+        assert_eq!(asks(json!({"folder": folder})), Access::Owner(Class::Send));
+        assert_eq!(asks(json!({"folder": folder, "id": copies})), Access::Owner(Class::Send));
+        assert_eq!(check(&s, "rules.run", &json!({"folder": folder, "everyAccount": true}), &[]), Verdict::Run);
+        assert!(matches!(check(&s, "rules.run", &json!({"folder": folder}), &[]), Verdict::Ask(Class::Send, _)));
+    }
+}
