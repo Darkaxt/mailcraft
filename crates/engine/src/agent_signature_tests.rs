@@ -302,6 +302,7 @@ const CANT_CHANGE_THE_EDITOR: &[(&str, &str)] = &[
     // The message being written itself: its recipients, attachments, flags, format and the
     // signature inserted in it (`compose_mut`, never `doc_mut`); disabled without one.
     ("compose.set", MESSAGE),
+    ("compose.prependText", MESSAGE),
     ("compose.attach", MESSAGE),
     ("compose.attachItem", MESSAGE),
     ("insert.businessCard", MESSAGE),
@@ -382,8 +383,9 @@ fn every_command_that_can_target_the_editor_in_front_is_classified() {
     }
     // Enough was seen for this to mean something: every listed writer showed itself.
     // (A table is never pasted into a signature, so the table commands find none in one here; they
-    // write in the editor in front all the same, and stay refused.)
-    let not_seen = ["insert.picture", "compose.setTableCell", "compose.addTableRow", "compose.addTableColumn"];
+    // write in the editor in front all the same, and stay refused. Nor is anything pasted with a
+    // look of its own here, for `edit.pastedLook` to take off.)
+    let not_seen = ["edit.pastedLook", "insert.picture", "compose.setTableCell", "compose.addTableRow", "compose.addTableColumn"];
     for id in agent::EDITS_THE_EDITOR.iter().filter(|id| !not_seen.contains(id)) {
         assert!(changes.contains(id), "{id} was seen changing the open signature");
     }

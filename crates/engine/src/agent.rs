@@ -1025,6 +1025,9 @@ pub fn access(id: &str) -> Option<Access> {
             // Public keys decide which Digital signatures check out: a trust anchor, not an
             // options-page setting, so the owner says yes to it (as with `ui.confirmServers`).
             "keys.import" | "keys.remove" | "ui.shortcut" => Access::Owner(Class::Settings),
+            // Whose mail counts as the organisation's: it takes the External tag and the send
+            // warnings off a whole domain for good, so it is the owner's to say.
+            "mail.setOrganisationDomains" => Access::Owner(Class::Settings),
             _ => Access::Safe,
         }
     } else if is(NEVER) {
@@ -4717,6 +4720,7 @@ pub(crate) const EDITS_THE_EDITOR: &[&str] = &[
     "edit.paste",
     "edit.replace",
     "edit.formatPainter",
+    "edit.pastedLook",
     "format.bold",
     "format.italic",
     "format.underline",

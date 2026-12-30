@@ -636,7 +636,12 @@ fn update(mb: &mut Mailbox, account: Id, id: Id, folder: Id, server_folder: &str
         && (!m.held.is_empty() || m.sending || m.server_draft.as_ref().is_some_and(|sd| !sd.marker.is_empty()));
     // A fresh listing temporarily marks even present mail gone. That must not cancel a
     // local move still waiting to go up; only the last known folder decides ownership.
-    let follows = !unfiled && !queued && was_here.is_none_or(|was| m.folder == was);
+    // (But a draft sent from here that left Drafts there is where the server now says, wherever it
+    // lies here, #1175: no move of it is left to go up. Still listed as a draft, one in the Outbox
+    // stays there, for the owner to send.)
+    let from_drafts = was_here.and_then(|was| mb.folder(was)).is_some_and(|was| was.kind == FolderKind::Drafts);
+    let sent_on = last.gone && !m.draft && from_drafts && (Some(m.folder) != outbox || there.draft != Some(true));
+    let follows = !unfiled && !queued && (sent_on || was_here.is_none_or(|was| m.folder == was));
     let in_drafts = mb.folder(folder).is_some_and(|f| f.kind == FolderKind::Drafts);
     // Only of a JMAP account: a Microsoft server keeps a follow-up's dates and "complete" itself.
     let flag_bit_alone = mb.account(account).is_some_and(|a| a.kind == AccountKind::Jmap);
