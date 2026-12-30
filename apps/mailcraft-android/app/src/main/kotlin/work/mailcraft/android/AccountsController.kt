@@ -270,11 +270,12 @@ internal class AccountsController(
 
     /**
      * (The fork: issues #126 and #171.) Whether [add] is still about the sign-in of [email], which is in though
-     * it was called off: its form as Change address left it, untouched, or the wait for another try at the same
-     * address. A form with something else in it, or the wait for another address, is the owner's newer work.
+     * it was called off: its form as Change address or Cancel left it, untouched, or the wait for another try at
+     * the same address. A form with something else in it, or the wait for another address, is the owner's newer work.
      */
     private fun stillAbout(add: AddAccountState, email: String, keep: KeepChoice): Boolean = when (add) {
-        is AddAccountState.Form -> add == AddAccountState.Form(email, keep = keep, focusEmail = true)
+        is AddAccountState.Form -> add == AddAccountState.Form(email, keep = keep, focusEmail = true) ||
+            add == AddAccountState.Form(email, Notice.Cancelled, keep)
         is AddAccountState.Waiting -> sameAddress(add.email, email)
         else -> false
     }

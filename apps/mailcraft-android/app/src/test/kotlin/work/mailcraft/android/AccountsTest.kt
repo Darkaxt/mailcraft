@@ -760,6 +760,25 @@ class AccountsTest {
     }
 
     @Test
+    fun startAgainThenCancelClosesOnceTheFirstSignInIsInUnlessSomethingWasTyped() {
+        val rig = savingAda()
+        rig.actions.onRestartSignIn()
+        rig.actions.onCancelSignIn()
+        assertEquals(AddAccountState.Form("ada@example.org", Notice.Cancelled), rig.ui.add)
+        rig.saved()
+        assertEquals(AddAccountState.Done(7u), rig.ui.add)
+        assertEquals(listOf("ada@example.org"), rig.api.signIns)
+
+        val typed = savingAda()
+        typed.actions.onRestartSignIn()
+        typed.actions.onCancelSignIn()
+        typed.actions.onEmail("bo@example.org")
+        typed.saved()
+        assertEquals(AddAccountState.Form("bo@example.org"), typed.ui.add)
+        assertEquals(listOf("ada@example.org"), typed.api.signIns)
+    }
+
+    @Test
     fun leavingFormKeepsDraftUntilAccountAddedAndSignInAgainDoesNotOverwriteIt() {
         val rig = Rig()
         val chosen = KeepChoice(KeepSpan.Months6, 1024L)
