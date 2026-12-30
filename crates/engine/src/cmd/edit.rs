@@ -104,8 +104,8 @@ fn refuse_held_category(s: &Session, redo: bool) -> Result<(), CmdError> {
 }
 
 /// (The fork, #184.) Nor is a file taken off a message again while all of it is still to come from its
-/// server, which would bring the file back: as Remove Attachment is refused then. Nor when which file it
-/// was can't be told in the version its server gave since (#191).
+/// server, which would bring the file back: as Remove Attachment is refused then. Nor once the
+/// message has other files than it had then (#191).
 fn refuse_file(s: &Session) -> Result<(), CmdError> {
     s.redo_file_refused().map_or(Ok(()), Err)
 }

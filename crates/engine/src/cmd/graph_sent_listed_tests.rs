@@ -595,16 +595,28 @@ fn put_on_disk(s: &mut Session, id: Id) {
     }
 }
 
-/// #191: the server gave another version of the message before Redo, with one file of that name. It is taken
-/// off when it is the one removed, stays when it is the other, and when that can't be told nothing is done.
+/// #191: the server gave another version of the message before Redo: without the removed file, with the other
+/// one alone, or with the same files in another order, of which one shown in the text holds what the removed
+/// one does. Redo is refused, and nothing changes.
 #[test]
-fn a_file_is_removed_again_from_another_version_only_when_it_is_that_file() {
-    for on_disk in [false, true] {
-        for (first, index, then) in [(b"abc", 0, "removed"), (b"abc", 1, "stays"), (b"xyz", 0, "refused"), (b"xyz", 1, "refused")] {
-            let why = format!("file {index}, on disk {on_disk}: {then}");
+fn a_file_is_not_removed_again_from_another_version_of_the_message() {
+    let file = |name: &str, mime: &str, cid: &str, data: &[u8]| mailcraft_model::Attachment {
+        content_id: cid.into(),
+        inline: !cid.is_empty(),
+        ..mailcraft_model::Attachment::new(name, mime, data.to_vec())
+    };
+    let pdf = |data: &[u8]| file("a.pdf", "application/pdf", "", data);
+    let (shown, logo) = (file("logo.png", "image/png", "logo", b"png"), file("logo.png", "image/png", "", b"png"));
+    let cases = [
+        ("gone", vec![pdf(b"abc")], 0, vec![]),
+        ("the other one", vec![pdf(b"abc"), pdf(b"xyz")], 1, vec![pdf(b"abc")]),
+        ("another order", vec![shown.clone(), logo.clone(), pdf(b"abc")], 1, vec![shown, pdf(b"abc"), logo]),
+    ];
+    for (case, had, index, has) in cases {
+        for on_disk in [false, true] {
+            let why = format!("{case}, on disk {on_disk}");
             let (mut s, account, id) = with_file();
-            s.mailbox.message_mut(id).unwrap().attachments[0].data = std::sync::Arc::new(first.to_vec());
-            second_file(&mut s, id);
+            s.mailbox.message_mut(id).unwrap().attachments = had.clone();
             if on_disk {
                 put_on_disk(&mut s, id);
             }
@@ -613,27 +625,42 @@ fn a_file_is_removed_again_from_another_version_only_when_it_is_that_file() {
             step(&mut s, "edit.undo");
             let m = s.mailbox.message_mut(id).unwrap();
             (m.unfetched, m.stale) = (true, true);
-            assert_eq!(comes(&mut s, account), Some(id), "{why}");
-            assert_eq!(s.mailbox.message(id).unwrap().attachments[0].data.as_slice(), b"abc", "{why}");
+            let mime = with_parts(&has);
+            assert_eq!(take_fetched_as(&mut s.mailbox, &mut ServerIndex::default(), account, "AAkS9", mime.as_bytes()), Some(id), "{why}");
+            let came = |s: &Session| -> Vec<(String, String, Vec<u8>)> {
+                let files = &s.mailbox.message(id).unwrap().attachments;
+                files.iter().map(|a| (a.name.clone(), a.content_id.clone(), a.data.to_vec())).collect()
+            };
+            let expected: Vec<_> = has.iter().map(|a| (a.name.clone(), a.content_id.clone(), a.data.to_vec())).collect();
+            assert_eq!(came(&s), expected, "{why}");
             let before = s.mailbox.clone();
-            let redone = s.run("edit.redo", &json!({}));
-            if then == "removed" {
-                without_file(&s, id, &why);
-            } else {
-                assert_eq!(s.mailbox.message(id), before.message(id), "{why}");
-            }
-            assert_eq!(redone.err().map(|e| e.to_string()), (then == "refused").then(|| "no such attachment".to_string()), "{why}");
+            assert_eq!(s.run("edit.redo", &json!({})).unwrap_err().to_string(), "no such attachment", "{why}");
+            assert!(s.mailbox == before, "{why}");
         }
     }
 }
 
+/// The message as its server has it, with `files`.
+fn with_parts(files: &[mailcraft_model::Attachment]) -> String {
+    let mut mime = format!(
+        "Message-ID: <{MID}>\r\nSubject: Figures\r\nMIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary=\"b\"\r\n\r\n\
+         --b\r\nContent-Type: text/html\r\n\r\n<p>As it was sent. <img src=\"cid:logo\"></p>\r\n"
+    );
+    for a in files {
+        let id = if a.inline { format!("Content-ID: <{}>\r\n", a.content_id) } else { String::new() };
+        let shown = if a.inline { "inline" } else { "attachment" };
+        let data = String::from_utf8_lossy(&a.data);
+        mime += &format!("--b\r\nContent-Type: {}\r\n{id}Content-Disposition: {shown}; filename=\"{}\"\r\n\r\n{data}\r\n", a.mime, a.name);
+    }
+    mime + "--b--\r\n"
+}
+
 /// #184: listed under a new id between the two, the message is whole again and its new copy is asked for, as
-/// if no file had been removed. That copy come, Redo removes the file from it, and Undo gives that copy's back;
-/// but not while all of the message is still to come, which would bring the file back.
+/// if no file had been removed. Redo is refused while it is still to come, which would bring the file back, and
+/// once it has come with another file of that name (#191).
 #[test]
 fn a_removed_file_undone_after_the_message_was_listed_asks_for_its_new_copy() {
     let (mut s, account, id) = with_file();
-    s.mailbox.message_mut(id).unwrap().attachments[0].data = std::sync::Arc::new(b"abc".to_vec());
     let was = files(&s, id);
     remove_file(&mut s, id);
     run(&mut s, account, 60, &[left("AAkD1"), listed("FS", "AAkS9", false)], true);
@@ -650,14 +677,11 @@ fn a_removed_file_undone_after_the_message_was_listed_asks_for_its_new_copy() {
 
     assert_eq!(comes(&mut s, account), Some(id));
     let new = files(&s, id);
-    assert!(new.0.len() == 1 && !new.2);
-    step(&mut s, "edit.redo");
-    without_file(&s, id, "redone");
-    assert!(s.mailbox.message(id).unwrap().body.text.contains("As it was sent."));
-    assert_eq!(comes(&mut s, account), None);
-    step(&mut s, "edit.undo");
+    assert!(new.0.len() == 1 && new.0 != was.0 && !new.2);
+    assert_eq!(s.run("edit.redo", &json!({})).unwrap_err().to_string(), "no such attachment");
     assert_eq!(files(&s, id), new);
-    asked_no_more(&s, id, "undone again");
+    assert!(s.mailbox.message(id).unwrap().body.text.contains("As it was sent."));
+    asked_no_more(&s, id, "come");
 }
 
 /// #184: another version of the message came from its server since the file was removed, with its file: Undo
