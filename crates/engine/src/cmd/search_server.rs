@@ -367,6 +367,13 @@ pub fn as_message(account: Id, folder: Id, found: &GraphMessage) -> Message {
     Message { account, ..graph_down::new_message(folder, &found.server.folder, found) }
 }
 
+/// (The fork, #167, #177.) Why `found`, a result under an id not known here, can't be brought here yet: it
+/// may be the copy of a message sent from here that is still awaited, and would stand beside it as another.
+pub fn still_matched(s: &Session, account: Id, found: &GraphMessage) -> Option<CmdError> {
+    super::graph_sent_listed::awaits_match(&s.mailbox, account, found, s.now())
+        .then(|| fail("this message was sent moments ago and is still being matched with its copy here: try again in a few minutes"))
+}
+
 /// Open the server result at `index`: into its folder, as a message not fetched yet, and
 /// selected (the window fetches it whole). The message it became, which a result opened already
 /// is. (The fork, #167: by its own server id, before what it was opened as; never another message.)
@@ -380,8 +387,8 @@ pub fn open(s: &mut Session, index: usize) -> Result<Id, CmdError> {
     let id = match there.or(result.opened.filter(|id| s.mailbox.message(*id).is_some())) {
         Some(id) => id,
         None => {
-            if super::graph_sent_listed::awaits_match(&s.mailbox, account, &result.found, s.now()) {
-                return Err(fail("this message was sent moments ago and is still being matched with its copy here: try again in a few minutes"));
+            if let Some(why) = still_matched(s, account, &result.found) {
+                return Err(why);
             }
             let folder = s
                 .mailbox
