@@ -800,5 +800,43 @@ fn what_was_queued_here_still_goes_once_its_server_copy_is_gone() {
     }
 }
 
+/// (The fork, #158.) A draft begun elsewhere, written in here and held in the Outbox by a version that
+/// gave it no marker, is the owner's: with its draft gone from the server it stays, as it was written,
+/// held and not sent. Not one never written in here, one held no more, nor one that went.
+#[test]
+fn one_written_here_and_held_without_a_marker_stays_once_its_draft_is_gone() {
+    for case in ["written", "never written", "not held", "went"] {
+        for gone in out_of(if case == "went" { "FS" } else { "FD" }, "AAkP1") {
+            let why = format!("{case} afresh {}", gone.afresh);
+            let (mut s, account) = start();
+            let outbox = s.mailbox.folder_of_kind(account, FolderKind::Outbox).unwrap();
+            let id = plain(&mut s, account);
+            let m = s.mailbox.message_mut(id).unwrap();
+            (m.folder, m.to) = (outbox, vec![Address::new("Kit", "kit@example.org")]);
+            m.body = Body { text: "Written here alone.".into(), html: None };
+            let marker = if case == "went" { "mc-1".to_string() } else { String::new() };
+            m.server_draft = Some(ServerDraft { marker, saves: u32::from(case != "never written"), ..Default::default() });
+            if case != "not held" {
+                m.set_held("It wasn't sent".into(), false);
+            }
+            if case == "went" {
+                run(&mut s, account, 0, &[left("AAkP1"), listed("FS", "AAkP1", false)], true);
+                act(&mut s, account, id, "outbox");
+                let m = s.mailbox.message_mut(id).unwrap();
+                assert!(m.server_draft.is_none(), "{why}");
+                m.set_held("Held by its owner's mailbox".into(), false);
+            }
+            for after in [30, 60, 2_000] {
+                saved_and_read(&mut s);
+                run(&mut s, account, after, std::slice::from_ref(&gone), true);
+                assert!(state(&s, account).0.is_empty(), "{why} {after}");
+                assert_eq!(super::super::graph_send::waiting(&s, account), 0, "{why} {after}");
+                let kept = s.mailbox.message(id).map(|m| (m.folder, m.body.text.as_str(), m.held.is_empty(), m.draft));
+                assert_eq!(kept, (case == "written").then_some((outbox, "Written here alone.", false, false)), "{why} {after}");
+            }
+        }
+    }
+}
+
 #[path = "graph_sent_wait_tests.rs"]
 mod wait_tests;
