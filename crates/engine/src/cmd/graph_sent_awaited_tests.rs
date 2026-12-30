@@ -238,3 +238,29 @@ fn one_back_in_drafts_is_a_draft_as_before() {
     };
     assert_eq!(end(Way::Now), end(Way::Before));
 }
+
+/// (The fork, #134.) Moved here while Drafts is listed afresh, a message still listed there stays
+/// where it was put and the move goes up: one that never was a draft, and one just sent from here,
+/// whether the listing still says it is a draft or not.
+#[test]
+fn a_move_out_of_drafts_outlives_a_listing_afresh_that_still_has_it_there() {
+    let afresh = |id: &str, draft| MessagePage { afresh: true, ..listed("FD", id, draft) };
+    let stays = |mut s: Session, account: Id, id: Id, server: &str, draft: bool| {
+        act(&mut s, account, id, "move");
+        run(&mut s, account, 60, &[afresh(server, draft)], true);
+        let inbox = s.mailbox.folder_of_kind(account, FolderKind::Inbox).unwrap();
+        let m = s.mailbox.message(id).unwrap();
+        assert_eq!((m.folder, m.draft), (inbox, false), "{server} listed as a draft: {draft}");
+        assert_eq!(state(&s, account).1, [format!("move {server} FI")], "{server} listed as a draft: {draft}");
+    };
+    let (mut s, account) = start();
+    let folder = s.mailbox.folder_of_kind(account, FolderKind::Drafts).unwrap();
+    let server = ServerMessage { id: "AAkP1".into(), folder: "FD".into(), read: Some(true), ..Default::default() };
+    let plain = Message { folder, subject: "Figures".into(), received: T, read: true, server: Some(server), ..Default::default() };
+    let id = s.mailbox.add_message(plain).unwrap();
+    stays(s, account, id, "AAkP1", false);
+    for draft in [false, true] {
+        let (s, account, id) = just_sent(Way::Now);
+        stays(s, account, id, "AAkD1", draft);
+    }
+}
