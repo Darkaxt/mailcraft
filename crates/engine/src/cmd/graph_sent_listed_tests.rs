@@ -415,6 +415,17 @@ fn asked_no_more(s: &Session, id: Id, why: &str) {
     assert_eq!((m.refresh_wanted, m.unfetched), (false, false), "{why}");
 }
 
+/// `account` is made local, as Account Settings does it: which takes only an account with an address, and
+/// that of [`start`] has a name in its place.
+fn made_local(s: &mut Session, account: Id) {
+    let a = s.mailbox.account_mut(account).unwrap();
+    if !a.address().is_valid() {
+        a.email = "avery@mail.example".into();
+    }
+    s.run("account.edit", &json!({"id": account, "kind": "local"})).unwrap();
+    assert_eq!(s.mailbox.account(account).unwrap().kind, AccountKind::Local);
+}
+
 /// #179, #182: a file removed from a message just sent stays removed when its server files the message under
 /// another id, whatever became of it meanwhile; and it can be, though no server is to list the message any more.
 #[test]
@@ -435,7 +446,7 @@ fn a_file_removed_from_a_message_just_sent_stays_removed() {
                     leaves = s.mailbox.add_account(owner);
                     s.mailbox.account_mut(account).unwrap().shared_of = Some(leaves);
                 }
-                s.run("account.edit", &json!({"id": leaves, "kind": "local"})).unwrap();
+                made_local(&mut s, leaves);
                 remove_file(&mut s, id);
                 without_file(&s, id, case);
                 // Read from its server again.
@@ -484,7 +495,7 @@ fn a_message_whole_here_is_so_once_its_account_is_made_local() {
                 leaves = s.mailbox.add_account(owner);
                 s.mailbox.account_mut(account).unwrap().shared_of = Some(leaves);
             }
-            s.run("account.edit", &json!({"id": leaves, "kind": "local"})).unwrap();
+            made_local(&mut s, leaves);
             saved_and_read(&mut s);
             assert!(s.mailbox.sent_listings.is_empty(), "{why}");
             let m = s.mailbox.message(id).unwrap();
@@ -934,7 +945,7 @@ fn a_category_of_what_is_held_back_is_not_renamed_or_removed_meanwhile() {
     own.remove_category(0, BLUE).unwrap();
 
     // Its account leaves the server: what is held back is a message at once, as no run comes to tell it.
-    s.run("account.edit", &json!({"id": account, "kind": "local"})).unwrap();
+    made_local(&mut s, account);
     assert_eq!((s.mailbox.sent_listings.len(), in_sent(&s, account).len()), (0, 1));
     s.run("category.remove", &remove_blue()).unwrap();
     assert!(s.mailbox.message(in_sent(&s, account)[0].0).unwrap().categories.is_empty());
