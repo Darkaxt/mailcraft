@@ -1,5 +1,6 @@
 **MailCraft 0.19.7** — Marks survive a move away and back
 - Fixed: a flag, category or importance you changed on a Microsoft message right before moving it to another account and back reaches the server. Before, the change could be undone by the next sync.
+- Audited by Astra 6.3 at 808bf1107: AUTHORIZE (1 finding fixed; deferred #153, #169, #177, #178, #179).
 - Everything from 0.19.6 stays.
 
 **MailCraft 0.19.6** — Marks on a message you just sent hold
