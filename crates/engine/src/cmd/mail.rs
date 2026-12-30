@@ -1429,6 +1429,8 @@ fn remove_attachment(s: &mut Session, v: &Value) -> CmdResult {
         return Err(fail("the message waits to be downloaded again from its server; an attachment can be removed once it has come"));
     }
     let m = s.mailbox.message_mut(id)?;
+    // (The fork, #182: nor is it asked for anew, which would bring the file back.)
+    m.refresh_wanted = false;
     let removed = m.attachments.remove(index);
     // The bytes it came as hold the file still: they go with it (#30), so that a copy of the
     // message elsewhere never brings it back. Its Digital signature can't check without it.

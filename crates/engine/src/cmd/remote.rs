@@ -4240,8 +4240,7 @@ pub fn apply_categories(s: &mut Session, download: &CategoriesDownload) -> CmdRe
             // Under the server's spelling of the name; a colour of one already there is always
             // taken, and a new name while the list has room.
             if have.is_some_and(|(same, _)| !same) {
-                let old = s.mailbox.category(&category.name).map(|have| have.name.clone()).unwrap_or_default();
-                let _ = s.mailbox.rename_category(0, &old, &category.name);
+                let _ = s.mailbox.respell_category(0, &category.name);
             }
             if (have.is_some() || s.mailbox.categories.len() < mailcraft_model::MAX_CATEGORIES)
                 && s.mailbox.set_category(0, &category.name, category.color).is_ok()

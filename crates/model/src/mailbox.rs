@@ -2140,6 +2140,10 @@ pub struct Mailbox {
     /// [`MAX_REFUSED_COPIES`] ([`Mailbox::note_sent_draft_left`]).
     #[serde(skip_serializing_if = "Vec::is_empty", deserialize_with = "crate::sync::lenient_list")]
     pub sent_drafts_left: Vec<(Id, String, String)>,
+    /// (The fork, #153.) What Sent Items listed that is a draft sent from here or another message, held
+    /// back until that is known ([`crate::sync::SentListing`]).
+    #[serde(skip_serializing_if = "Vec::is_empty", deserialize_with = "crate::sync::lenient_list")]
+    pub sent_listings: Vec<crate::sync::SentListing>,
     /// The renames of each Microsoft account's list of categories that its server hasn't the new
     /// name of yet (#661): the old name, as the server has it, by [`category_key`] of the new one.
     /// When the server won't make the new name, its old one is kept there; any other deletion
@@ -2283,6 +2287,7 @@ impl Default for Mailbox {
             gone_with_folders: BTreeMap::new(),
             refused_copies: Vec::new(),
             sent_drafts_left: Vec::new(),
+            sent_listings: Vec::new(),
             own_lists_began: 0,
             zone: String::new(),
             redecoded: false,
@@ -2576,6 +2581,7 @@ impl Mailbox {
         self.sent_copies_unwanted.retain(|(account, _, _)| !going.contains(account));
         self.refused_copies.retain(|(account, ..)| !going.contains(account));
         self.sent_drafts_left.retain(|(account, ..)| !going.contains(account));
+        self.sent_listings.retain(|held| !going.contains(&held.account));
         // Its to-dos stay, and use the shared list from now on: what they carry comes across.
         let carried: Vec<Category> = self
             .tasks
@@ -3703,7 +3709,7 @@ impl Mailbox {
     /// The original `answers` names marked replied or forwarded, for message `id` that went.
     fn mark_original(&mut self, id: Id, answers: &Answers) {
         let marked = |m: &Message| if answers.forward { m.forwarded } else { m.answered };
-        let same = |m: &Message| answers.message_id.is_empty() || m.message_id == answers.message_id;
+        let same = |m: &Message| answers.message_id.is_empty() || m.goes_by(&answers.message_id);
         if answers.message != id
             && self.message(answers.message).is_some_and(|orig| same(orig) && !marked(orig))
             && let Ok(orig) = self.message_mut(answers.message)
@@ -4314,13 +4320,7 @@ impl Mailbox {
             return;
         }
         let Some(server) = m.server.as_ref().filter(|s| !s.gone && !s.id.is_empty()) else { return };
-        let copy = crate::sync::MovingOut {
-            account: m.account,
-            id: server.id.clone(),
-            folder: server.folder.clone(),
-            read: server.read,
-            ..Default::default()
-        };
+        let copy = crate::sync::MovingOut::of(m.account, server);
         let original = m.moving_out.clone();
         if original.as_ref().is_some_and(|out| out.account == to && !out.left) {
             self.queued.push(Queued::DeleteMessage { account: copy.account, id: copy.id, kept: None });
@@ -4398,16 +4398,7 @@ impl Mailbox {
         {
             // Where the server has it isn't known here when it wasn't said: the next run moves it
             // where it is now.
-            let server = crate::sync::ServerMessage {
-                id: out.id,
-                folder: out.folder,
-                read: out.read,
-                flag: m.flag,
-                flag_due: m.flag_due,
-                categories: m.categories.clone(),
-                importance: m.importance,
-                ..Default::default()
-            };
+            let server = out.server_again(m);
             self.place_called_off(id, to_account, waits);
             // A copy an IMAP server was given of it already goes from there again.
             self.imap_side(id, folder, to_account, remote, waits)?;
@@ -4449,13 +4440,7 @@ impl Mailbox {
             let m = self.message_mut(id)?;
             // Being moved out of where it lay first, it goes on being moved out of there.
             if let (Some(server), false) = (source, first) {
-                m.moving_out = Some(crate::sync::MovingOut {
-                    account: from_account,
-                    id: server.id,
-                    folder: server.folder,
-                    read: server.read,
-                    ..Default::default()
-                });
+                m.moving_out = Some(crate::sync::MovingOut::of(from_account, &server));
             }
             m.server = None;
             crate::auth_results::forget_stamps(m);
@@ -4479,8 +4464,7 @@ impl Mailbox {
         let (uid, synced) = self.imap_side(id, folder, to_account, remote, waits)?;
         let m = self.message_mut(id)?;
         if !server.gone && !first {
-            m.moving_out =
-                Some(crate::sync::MovingOut { account: from_account, id: server.id, folder: server.folder, read: server.read, ..Default::default() });
+            m.moving_out = Some(crate::sync::MovingOut::of(from_account, &server));
         }
         m.server = None;
         m.lies_in(folder, to_account, uid, synced);
@@ -4571,7 +4555,7 @@ impl Mailbox {
             (copy.server, copy.moving_out, copy.returned, copy.rule_alert) = (None, None, 0, false);
             copy.rules_waiting = None;
             // (Made on the other server from what is here: nothing of it waits to be fetched again.)
-            copy.stale = false;
+            (copy.stale, copy.refresh_wanted) = (false, false);
             (copy.snooze, copy.follow_up) = (None, None);
             // (What the server it was copied from said isn't said by this one.)
             copy.keywords.elsewhere();
@@ -4627,7 +4611,7 @@ impl Mailbox {
         copy.rules_waiting = None;
         // A copy has no server's version of its own to wait for: the rules read it as it is here
         // (#566).
-        copy.stale = false;
+        (copy.stale, copy.refresh_wanted) = (false, false);
         copy.placed.clear();
         copy.vanished = false;
         copy.left_gmail_inbox();
@@ -6183,8 +6167,19 @@ impl Mailbox {
     /// on this computer alone stays so. Refused, changing nothing, when an exception would then
     /// name more categories than a rule looks for, when a rule for every account's mail names it
     /// while another list has a category of its own by the new name, and while a rule naming it
-    /// waits for its server's answer.
+    /// waits for its server's answer. (The fork, #168: nor while a listing held back has it.)
     pub fn rename_category(&mut self, account: Id, from: &str, to: &str) -> Result<(), ModelError> {
+        self.rename_listed(account, from, to, false)
+    }
+
+    /// The category `name` of the list `account`'s items use, written as its server writes it now: no
+    /// change of the owner's, and so not refused for a listing held back, which takes it too (#168).
+    pub fn respell_category(&mut self, account: Id, name: &str) -> Result<(), ModelError> {
+        let from = self.category_of(account, name).map(|c| c.name.clone()).unwrap_or_default();
+        self.rename_listed(account, &from, name, true)
+    }
+
+    fn rename_listed(&mut self, account: Id, from: &str, to: &str, by_server: bool) -> Result<(), ModelError> {
         let to = crate::remote::category_name(to).ok_or_else(|| invalid("a category needs a name"))?;
         let from = from.trim();
         // Taken by another category in any script's case, as the rules tell names apart: else a rule
@@ -6199,6 +6194,9 @@ impl Mailbox {
             return Ok(());
         }
         self.refuse_read_only(account)?;
+        if !by_server {
+            self.refuse_held(account, from)?;
+        }
         // The rules for the mail that uses this list follow it (#566): else an exception for the
         // category stops leaving that mail alone.
         let mut renamed: Vec<(usize, Rule)> = Vec::new();
@@ -6303,11 +6301,15 @@ impl Mailbox {
                 *name = to.clone();
             }
         }
-        self.each_category_list(account, |list| {
+        let rename = |list: &mut Vec<String>| {
             for c in list.iter_mut().filter(|c| same_category(c, from)) {
-                *c = to.clone();
+                c.clone_from(&to);
             }
-        });
+        };
+        self.each_category_list(account, rename);
+        if by_server {
+            self.respell_held(account, rename);
+        }
         // One the sender wrote into a message is still the sender's, under its new name.
         if !same_category(from, &to) {
             let senders = |m: &Message| !m.keywords.came_with.is_empty() && m.has_category(&to) && !m.has_category(from);
@@ -6370,13 +6372,14 @@ impl Mailbox {
     }
 
     /// Remove a category from the list `account`'s items use, and from the items that use it
-    /// (as [`Mailbox::rename_category`] says which).
+    /// (as [`Mailbox::rename_category`] says which, and when not).
     pub fn remove_category(&mut self, account: Id, name: &str) -> Result<(), ModelError> {
         let name = name.trim();
         if self.category_of(account, name).is_none() {
             return Err(invalid(format!("no category named \"{name}\"")));
         }
         self.refuse_read_only(account)?;
+        self.refuse_held(account, name)?;
         self.categories_of_mut(account).retain(|c| !same_category(&c.name, name));
         if let Some(names) = self.synced_list_owner(account).and_then(|owner| self.local_categories.get_mut(&owner)) {
             names.retain(|n| !same_category(n, name));
@@ -6938,7 +6941,7 @@ impl Mailbox {
         // spellings of one name, the later, as the list takes it.)
         if !respelled.is_empty() {
             let by_key: HashMap<String, &String> = respelled.iter().map(|n| (category_key(n), n)).collect();
-            self.each_category_list(owner, |list| {
+            let respell = |list: &mut Vec<String>| {
                 for c in list.iter_mut() {
                     // (One an item has with a control character in it is the server's spelling of
                     // it, which the server knows it by; it stays, #454.)
@@ -6949,7 +6952,9 @@ impl Mailbox {
                         c.clone_from(name);
                     }
                 }
-            });
+            };
+            self.each_category_list(owner, respell);
+            self.respell_held(owner, respell);
         }
         self.tidy_renames(owner);
         changed + usize::from(lists_changed)
@@ -7401,6 +7406,7 @@ impl Mailbox {
             self.sent_drafts_left.drain(..over);
             fixed.push("drafts of messages sent, kept hidden, cut".to_string());
         }
+        self.take_filed_ids();
         if self.migrate_junk_lists() {
             fixed.push("Safe and Blocked Senders moved to each account".to_string());
         }
@@ -7790,7 +7796,8 @@ impl Mailbox {
         }
         for (id, account) in rehoused {
             if let Some(m) = self.messages.get_mut(&id) {
-                Arc::make_mut(m).account = account;
+                let m = Arc::make_mut(m);
+                (m.account, m.refresh_wanted) = (account, false);
             }
         }
         if !homeless.is_empty() {

@@ -149,3 +149,25 @@ fn a_reply_the_server_has_not_taken_waits_in_the_outbox_and_is_offered_again() {
     assert_eq!(s.mailbox.message(id).unwrap().folder, outbox);
     assert!(ews_mail_request(&s, account, false).unwrap().sends.iter().any(|send| send.message == id));
 }
+
+/// (The fork, #157.) Put in the Outbox before the server's copy is listed, a message that went isn't
+/// offered to be sent again, nor when that copy is listed or gone; after Send Again it is.
+#[test]
+fn a_reply_that_went_and_is_put_in_the_outbox_is_not_sent_by_that() {
+    for again in [false, true] {
+        let (mut s, account, original, _) = setup();
+        let id = reply(&mut s, account, original);
+        went(&mut s, account, id);
+        let outbox = s.mailbox.folder_of_kind(account, FolderKind::Outbox).unwrap();
+        s.run("mail.move", &json!({"ids": [id], "folder": outbox})).unwrap();
+        assert!(asked(&mut s, account).is_empty(), "not by the move");
+        assert_eq!(crate::cmd::graph_send::waiting(&s, account), 0);
+        if again {
+            s.run("mail.sendAgain", &json!({"id": id})).unwrap();
+            assert_eq!(asked(&mut s, account), [id]);
+            continue;
+        }
+        copy_listed(&mut s, account, id);
+        assert!(asked(&mut s, account).is_empty(), "its copy listed");
+    }
+}

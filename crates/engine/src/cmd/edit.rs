@@ -97,9 +97,16 @@ fn refuse_under_composer(s: &Session, redo: bool) -> Result<(), CmdError> {
     if held { Err(fail("that step changes a message that is open for writing: close it first")) } else { Ok(()) }
 }
 
+/// (The fork, #168, #176.) Nor while it would take away or rename a category of a message sent from here
+/// whose copy, listed by its server, is still held back: as that change itself is refused.
+fn refuse_held_category(s: &Session, redo: bool) -> Result<(), CmdError> {
+    if s.undo_takes_held_category(redo) { Err(mailcraft_model::sync::held_category_refusal().into()) } else { Ok(()) }
+}
+
 fn undo(s: &mut Session, _: &Value) -> CmdResult {
     refuse_under_composer(s, false)?;
     refuse_taking(s, "edit.undo", false)?;
+    refuse_held_category(s, false)?;
     let label = s.undo_label();
     s.undo();
     let said = said(s);
@@ -109,6 +116,7 @@ fn undo(s: &mut Session, _: &Value) -> CmdResult {
 fn redo(s: &mut Session, _: &Value) -> CmdResult {
     refuse_under_composer(s, true)?;
     refuse_taking(s, "edit.redo", true)?;
+    refuse_held_category(s, true)?;
     let label = s.redo_label();
     s.redo();
     let said = said(s);

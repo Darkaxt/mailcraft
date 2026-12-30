@@ -635,8 +635,9 @@ fn take_in(s: &mut Session, result: EwsMailResult) -> CmdResult {
         server.hierarchy.clear();
     }
     let mut refusals = Refusals::default();
+    let now = s.now();
     for done in &result.messages {
-        if graph_up::message_done(&mut s.mailbox, account, done, &mut refusals) {
+        if graph_up::message_done(&mut s.mailbox, account, done, &mut refusals, now) {
             match done.outcome {
                 MessageOutcome::Done { .. } => taken.pushed += 1,
                 _ => taken.updated += 1,
@@ -677,7 +678,7 @@ fn take_in(s: &mut Session, result: EwsMailResult) -> CmdResult {
             && matches!(&done.change, mailcraft_model::sync::MessageChange::Delete { id } if result.sent.iter().any(|sent| sent.draft_left == *id))
     };
     for done in result.messages.iter().filter(taken_away) {
-        graph_up::message_done(&mut s.mailbox, account, done, &mut Refusals::default());
+        graph_up::message_done(&mut s.mailbox, account, done, &mut Refusals::default(), now);
     }
     errors.extend(refused.iter().cloned());
     s.graph_said.entry(account).or_default().extend(refused);

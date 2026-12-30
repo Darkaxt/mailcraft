@@ -1399,6 +1399,9 @@ fn edit(s: &mut Session, v: &Value) -> CmdResult {
     if let Some(dav) = a.dav.as_mut().filter(|_| elsewhere) {
         (dav.send_calendars, dav.send_contacts) = (None, None);
     }
+    if left_microsoft {
+        super::graph_sent_listed::settle_before_leaving(s, id);
+    }
     *s.mailbox.account_mut(id)? = a;
     if elsewhere {
         super::dav_contacts::rights_follow(s, id);

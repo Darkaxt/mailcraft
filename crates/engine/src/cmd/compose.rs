@@ -1834,7 +1834,7 @@ fn plain_signature(s: &Session, m: &Message, text: &str) -> Option<(RichText, In
 /// known (it doesn't say, or that is gone) counts as one, so its pictures are asked about before
 /// they are opened (#288).
 fn quoted_encrypted(s: &Session, m: &Message) -> bool {
-    let original = m.answers.as_ref().and_then(|a| s.mailbox.message(a.message).filter(|o| a.message_id.is_empty() || o.message_id == a.message_id));
+    let original = m.answers.as_ref().and_then(|a| s.mailbox.message(a.message).filter(|o| a.message_id.is_empty() || o.goes_by(&a.message_id)));
     s.stored_encrypted(m) || original.is_none_or(|o| s.stored_encrypted(o))
 }
 

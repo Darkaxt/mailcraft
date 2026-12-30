@@ -139,6 +139,8 @@ pub const FULL_SWEEP_EVERY: i64 = 60 * 60;
 fn full_sweep_due(s: &Session, account: Id) -> bool {
     let due = s.graph_swept.get(&account).is_none_or(|at| s.now().saturating_sub(*at) >= FULL_SWEEP_EVERY);
     due || s.mailbox.messages.values().any(|m| m.account == account && m.server.as_ref().is_some_and(|server| server.gone))
+        // (The fork, #153: what Sent Items listed waits for Drafts to be read.)
+        || s.mailbox.sent_listings.iter().any(|held| held.account == account)
         // Mail set aside with a folder the server deleted may be in a folder passed over (#2401).
         // (Not for ever: a folder that never finishes would force a full run every time, #2401.)
         || (s.graph_aside_full.get(&account).copied().unwrap_or(0) < MAX_ASIDE_FULL_RUNS
@@ -390,6 +392,8 @@ fn take_fetch(s: &mut Session, result: GraphFetchResult) -> CmdResult {
     let mut index = std::mem::take(&mut s.graph_index);
     let taken: Vec<Id> =
         result.fetched.iter().filter_map(|f| graph_down::take_fetched_as(&mut s.mailbox, &mut index, account, &f.id, &f.mime)).collect();
+    let never = result.missing.iter().chain(&result.too_large).chain(&result.past_limit);
+    let settled = graph_up::no_refresh(&mut s.mailbox, &mut index, account, never);
     s.graph_index = index;
     // New mail its rules couldn't tell of from what its server listed: they have their say now
     // that it is here whole (#566), a Microsoft account's and an Exchange server account's alike
@@ -427,7 +431,7 @@ fn take_fetch(s: &mut Session, result: GraphFetchResult) -> CmdResult {
     let incomplete = graph_up::missing(&mut s.mailbox, account, &result.missing);
     // Refused although there: not asked for again in the background this session.
     s.graph_unfetchable.extend(result.failed.iter().take(1_000).map(|id| (account, id.clone())));
-    if taken + incomplete > 0 {
+    if taken + incomplete + settled > 0 {
         s.mailbox_changed();
     }
     let now = s.now();
@@ -522,8 +526,9 @@ fn apply_graph_news(s: &mut Session, result: GraphMailResult) -> CmdResult {
     // The changes of messages (R3.3): a refusal is said once per kind of change and reason, and
     // the status says it at the end of the run.
     let mut refusals = Refusals::default();
+    let now = s.now();
     for done in &result.messages {
-        if graph_up::message_done(&mut s.mailbox, account, done, &mut refusals) {
+        if graph_up::message_done(&mut s.mailbox, account, done, &mut refusals, now) {
             match done.outcome {
                 MessageOutcome::Done { .. } => taken.pushed += 1,
                 _ => taken.updated += 1,
@@ -590,6 +595,8 @@ fn apply_graph_news(s: &mut Session, result: GraphMailResult) -> CmdResult {
     for page in &result.pages {
         graph_down::take_page(&mut s.mailbox, &mut index, account, page, &mut down);
     }
+    // (The fork, #153: also when the run read nothing, for what the answers to its changes say.)
+    super::graph_sent_listed::settle(&mut s.mailbox, &mut index, account, &mut down, false);
     s.graph_index = index;
     // (The Inbox pass is a download of its own for what the account had.)
     down.end_piece(s, account, result.partial && !result.inbox_pass_end);

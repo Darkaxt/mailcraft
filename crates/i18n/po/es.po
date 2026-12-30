@@ -21303,6 +21303,11 @@ msgstr "Se envió '{subject}' sin confirmación de entrega: una cuenta JMAP toda
 msgid "Sent Items"
 msgstr "Elementos enviados"
 
+#. what a command says
+#: crates/model/src/sync/sent.rs
+msgid "Sent Items still has to be brought up to date for a message with this category: use Send/Receive, then try again"
+msgstr ""
+
 #. interface
 #: crates/ui-egui/src/signatures.rs
 #, fuzzy
@@ -36211,6 +36216,11 @@ msgstr ""
 #, fuzzy
 msgid "this message was Encrypted when it was sent, and can't be sent again from here until MailCraft can decrypt"
 msgstr "este mensaje estaba cifrado cuando se envió y no se puede volver a enviar desde aquí hasta que MailCraft pueda descifrar"
+
+#. what a command says
+#: crates/engine/src/cmd/search_server.rs
+msgid "this message was sent moments ago and is still being matched with its copy here: try again in a few minutes"
+msgstr ""
 
 #. what a command says
 #: crates/engine/src/cmd/dav_sync.rs

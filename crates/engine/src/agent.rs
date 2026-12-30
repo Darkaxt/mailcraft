@@ -1685,6 +1685,8 @@ fn beside_makes_in_outlook(s: &Session, id: &str, params: &Value) -> Vec<(String
             after.tasks.clear();
             after.notes.clear();
             after.journal.clear();
+            // (The fork, #168: nor for a message sent that is matched yet, which refuses it until the next Send/Receive only.)
+            after.sent_listings.clear();
             if after.rename_category(account, from, to).is_err() {
                 return out;
             }

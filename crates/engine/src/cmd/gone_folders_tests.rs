@@ -562,14 +562,18 @@ fn a_to_do_made_of_a_message_goes_to_its_copy() {
 
 #[test]
 fn a_preview_kept_here_is_marked_incomplete_and_forgets_gmail() {
-    let mut r = rig();
-    let m = r.server_mail(r.old, 1, "a");
-    let p = r.s.mailbox.message_mut(m).unwrap();
-    (p.unfetched, p.gmail_id, p.gmail_labels) = (true, 42, vec!["Old".into()]);
-    r.gone_twice();
-    assert!(r.kept_here());
-    let p = r.s.mailbox.message(m).unwrap();
-    assert!(p.incomplete && p.gmail_id == 0 && p.gmail_labels.is_empty());
+    // (The fork, #182: one that is whole here, and only asked for anew, is not incomplete.)
+    for whole in [false, true] {
+        let mut r = rig();
+        let m = r.server_mail(r.old, 1, "a");
+        let p = r.s.mailbox.message_mut(m).unwrap();
+        (p.unfetched, p.refresh_wanted, p.gmail_id, p.gmail_labels) = (!whole, whole, 42, vec!["Old".into()]);
+        r.gone_twice();
+        assert!(r.kept_here(), "whole {whole}");
+        let p = r.s.mailbox.message(m).unwrap();
+        assert_eq!((p.incomplete, p.only_a_part_here()), (!whole, !whole));
+        assert!(p.gmail_id == 0 && p.gmail_labels.is_empty(), "whole {whole}");
+    }
 }
 
 #[test]

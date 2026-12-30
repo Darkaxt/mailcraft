@@ -329,7 +329,8 @@ pub fn switch(s: &mut Session, account: Id) -> Result<Switched, CmdError> {
         }
         for m in mb.messages.values_mut().filter(|m| m.folder == kept.folder || leaving.contains(&m.folder)) {
             let m = std::sync::Arc::make_mut(m);
-            m.account = kept.account;
+            // (The fork, #190: asked for anew no more, out of its account.)
+            (m.account, m.refresh_wanted) = (kept.account, false);
         }
         done.kept_in = Some(kept.folder);
     }
@@ -347,6 +348,7 @@ pub fn switch(s: &mut Session, account: Id) -> Result<Switched, CmdError> {
     }
     // Nothing the IMAP server was still to be told is told anybody now.
     mb.pending.retain(|p| p.account() != account);
+    mb.sent_listings.retain(|held| held.account != account);
     // Nor the changes of its folders that were for it (v0.12.14).
     mb.queued.retain(|q| !(q.account() == account && matches!(q, Queued::MoveFolder { .. } | Queued::DeleteMailbox { .. })));
     let calendars = super::dav_sync::calendars_here(mb, account);
