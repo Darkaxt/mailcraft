@@ -895,12 +895,16 @@ pub fn sweep(mb: &mut Mailbox, account: Id, since: Option<Timestamp>, down: &mut
     // for what waits in the Outbox, or is held there (R3.4.2): it stays, for the owner to see.
     // (The fork, #146, #149, #150: only what the owner queued there, by the test `sends` and `waiting`
     // go by. One that went and was put there, #1175, or any other mail of the server's, would be sent
-    // with its server record gone: it is removed as from any folder, wherever the server last had it.)
+    // with its server record gone: it is removed as from any folder, wherever the server last had it.
+    // #158: and one held there that was written in here, whatever `from_server` takes it for: an
+    // earlier version gave a draft begun elsewhere no marker. What was written may be nowhere else. It
+    // stays held, so nothing sends it but its owner.)
     let outbox = mb.folder_of_kind(account, mailcraft_model::FolderKind::Outbox);
     let awaiting = awaiting_sent_items(mb, account, down.rule_clock().now);
+    let written_and_held = |m: &Message| !m.draft && !m.held.is_empty() && m.server_draft.as_ref().is_some_and(|d| d.saves > 0);
     for m in mb.messages.values_mut() {
-        let keeps =
-            (m.draft && m.server_draft.as_ref().is_some_and(|d| d.pending)) || (Some(m.folder) == outbox && !super::graph_send::from_server(m));
+        let keeps = (m.draft && m.server_draft.as_ref().is_some_and(|d| d.pending))
+            || (Some(m.folder) == outbox && (!super::graph_send::from_server(m) || written_and_held(m)));
         let waits = m.account == account && keeps && m.server.as_ref().is_some_and(|s| s.gone);
         if waits {
             let m = std::sync::Arc::make_mut(m);
