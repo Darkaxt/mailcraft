@@ -530,7 +530,7 @@ fn one_sent_that_is_put_in_the_outbox_is_never_sent_again() {
                 let why = format!("{way:?} afresh {} {filed:?}", gone.afresh);
                 let (mut s, account, id) = just_sent(way);
                 act(&mut s, account, id, "outbox");
-                run(&mut s, account, 0, &[gone.clone()], true);
+                run(&mut s, account, 0, std::slice::from_ref(&gone), true);
                 assert!(state(&s, account).0.is_empty(), "{why}");
                 saved_and_read(&mut s);
                 run(&mut s, account, 60, &[], true);
@@ -565,7 +565,7 @@ fn one_never_sent_still_goes_from_the_outbox_once() {
         m.to = vec![Address::new("Kit", "kit@example.org")];
         m.server_draft = Some(ServerDraft { marker: "mc-1".into(), ..Default::default() });
         for after in [0, 60] {
-            run(&mut s, account, after, &[gone.clone()], true);
+            run(&mut s, account, after, std::slice::from_ref(&gone), true);
             saved_and_read(&mut s);
             assert_eq!(state(&s, account).0, [id], "afresh {} {after}", gone.afresh);
         }
