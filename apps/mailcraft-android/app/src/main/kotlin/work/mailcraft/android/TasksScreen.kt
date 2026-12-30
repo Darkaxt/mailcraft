@@ -56,6 +56,8 @@ internal class TasksData(
     val notice: String? = null,
     /** A change is on its way to the core: the editor's Save and Delete wait for it. */
     val busy: Boolean = false,
+    /** The owner is asked whether the changes in the editor may go. */
+    val leaving: Boolean = false,
 )
 
 /** What the Tasks tab asks of the app. */
@@ -77,7 +79,12 @@ internal class EditorActions(
     val onDraft: (TaskDraft) -> Unit = {},
     val onSave: () -> Unit = {},
     val onDelete: () -> Unit = {},
+    /** Cancel: closes without a question. */
     val onClose: () -> Unit = {},
+    /** Back, which asks first when something was changed. */
+    val onBack: () -> Unit = onClose,
+    /** The answer to that question: true lets the changes go. */
+    val onLeave: (Boolean) -> Unit = {},
 )
 
 /**
@@ -92,7 +99,7 @@ internal fun TasksScreen(
     modifier: Modifier = Modifier,
     hideEmptyPane: Boolean = true,
 ) {
-    BackWhile(data.editor != null) { actions.editor.onClose() }
+    BackWhile(data.editor != null) { actions.editor.onBack() }
     val hasOpen = data.editor != null
     TwoPaneBox(
         listWidth = ListPane,
@@ -110,6 +117,7 @@ internal fun TasksScreen(
             showNotice = !beside,
         )
     }
+    if (data.leaving) LeaveQuestion(texts, actions.editor.onLeave)
 }
 
 /**

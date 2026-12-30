@@ -2,7 +2,11 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 package work.mailcraft.android
 
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.State
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
@@ -10,18 +14,22 @@ import kotlinx.coroutines.launch
  * What the new-person form's buttons do. While a person is on its way to the core the form stays as
  * it is; when it is saved the form closes only if it still shows what was sent. [add] sends it
  * (`people.new`, see [addPerson]); [done] gets the new person's id, or null when the core refused it
- * (the form is then kept, so nothing typed is lost).
+ * (the form is then kept, so nothing typed is lost). What would drop a changed form asks [guard] first.
  */
+@Suppress("LongParameterList")
 internal fun formActions(
     scope: CoroutineScope,
     editor: MutableState<PersonDraft?>,
     busy: MutableState<Boolean>,
+    guard: LeaveGuard,
     add: suspend (PersonDraft) -> ULong?,
     done: (ULong?) -> Unit,
 ): FormActions = FormActions(
-    onNew = { if (!busy.value) editor.value = PersonDraft() },
+    onNew = { if (!busy.value) guard.leave { editor.value = PersonDraft() } },
     onDraft = { if (!busy.value) editor.value = it },
     onCancel = { if (!busy.value) editor.value = null },
+    onBack = { if (!busy.value) guard.leave { editor.value = null } },
+    onLeave = guard::answer,
     onSave = {
         val draft = editor.value
         if (draft != null && draft.canSave && !busy.value) {
@@ -38,3 +46,10 @@ internal fun formActions(
         }
     },
 )
+
+/** Asks before a new-person form that was filled in is dropped. */
+@Composable
+internal fun rememberPersonGuard(editor: State<PersonDraft?>, places: PersonPlaces?): LeaveGuard {
+    val shown = rememberUpdatedState(places)
+    return remember(editor) { LeaveGuard { editor.value?.changed(shown.value) == true } }
+}
