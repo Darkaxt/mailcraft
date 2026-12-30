@@ -250,6 +250,43 @@ fn a_reply_to_the_settled_message_names_the_one_the_server_has() {
     assert!(s.mailbox.message(id).unwrap().answered);
 }
 
+/// #178: a reply to a message just sent, saved and opened again, names it as everybody else has it, whether
+/// Sent Items listed it meanwhile or not, and marks it once it is sent.
+#[test]
+fn a_reply_saved_before_sent_items_lists_the_original_names_and_marks_it() {
+    for settled_first in [true, false] {
+        let (mut s, account, id) = just_sent(Way::Now);
+        assert_ne!(s.mailbox.message(id).unwrap().message_id, MID);
+        s.run("mail.reply", &json!({"id": id})).unwrap();
+        s.run("compose.set", &json!({"to": "kit@example.org"})).unwrap();
+        let draft = s.run("compose.saveDraft", &json!({})).unwrap()["draft"].as_u64().unwrap();
+        s.run("compose.close", &json!({})).unwrap();
+        let settle = |s: &mut Session| run(s, account, 60, &[left("AAkD1"), listed("FS", "AAkS9", false)], true);
+        if settled_first {
+            settle(&mut s);
+            assert_eq!(s.mailbox.message(id).unwrap().message_id, MID);
+        }
+        saved_and_read(&mut s);
+        s.run("mail.editDraft", &json!({"id": draft})).unwrap();
+        let reply = s.run("compose.send", &json!({"confirmed": true})).unwrap()["id"].as_u64().unwrap();
+        let m = s.mailbox.message(reply).unwrap();
+        assert_eq!((m.in_reply_to.as_str(), m.references.last().map(String::as_str)), (MID, Some(MID)), "settled first {settled_first}");
+        super::super::super::super::graph_send::send_done(
+            &mut s.mailbox,
+            account,
+            &answer(reply, "AAkR1", Way::Before),
+            mailcraft_i18n::Lang::English,
+            &mut Vec::new(),
+        );
+        assert!(s.mailbox.message(id).unwrap().answered, "settled first {settled_first}");
+        if !settled_first {
+            settle(&mut s);
+        }
+        let m = s.mailbox.message(id).unwrap();
+        assert_eq!((m.answered, m.message_id.as_str()), (true, MID), "settled first {settled_first}");
+    }
+}
+
 const BLUE: &str = "Blue category";
 
 /// The copy in Sent Items, with a category the draft hasn't.

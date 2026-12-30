@@ -3709,7 +3709,7 @@ impl Mailbox {
     /// The original `answers` names marked replied or forwarded, for message `id` that went.
     fn mark_original(&mut self, id: Id, answers: &Answers) {
         let marked = |m: &Message| if answers.forward { m.forwarded } else { m.answered };
-        let same = |m: &Message| answers.message_id.is_empty() || m.message_id == answers.message_id;
+        let same = |m: &Message| answers.message_id.is_empty() || m.goes_by(&answers.message_id);
         if answers.message != id
             && self.message(answers.message).is_some_and(|orig| same(orig) && !marked(orig))
             && let Ok(orig) = self.message_mut(answers.message)

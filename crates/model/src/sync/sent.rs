@@ -6,7 +6,7 @@ use mailcraft_time::Timestamp;
 use serde::{Deserialize, Serialize};
 
 use super::{GraphMessage, is_false, lenient, same_category};
-use crate::{Id, Mailbox, ModelError};
+use crate::{Id, Mailbox, Message, ModelError};
 
 /// (The fork, #134.) What is known here of the sending of a server's draft
 /// ([`super::ServerMessage::sent_draft`]).
@@ -76,6 +76,26 @@ impl SentListing {
     /// Whether it still waits at `now`: past its time it is told apart by the next run, whenever that is.
     pub fn waits(&self, now: Timestamp) -> bool {
         (0..SENT_LISTED_WITHIN).contains(&now.saturating_sub(self.since))
+    }
+}
+
+impl Message {
+    /// (The fork, #178.) The Message-ID its server gave a message sent from here, by which everybody else
+    /// has it, while the message has its own from before still ([`Filing::message_id`]).
+    pub fn filed_id(&self) -> Option<&str> {
+        let here = self.server.as_ref().and_then(|server| server.filing.as_deref());
+        let filing = here.or_else(|| self.moving_out.as_ref().and_then(|out| out.filing.as_deref()))?;
+        Some(filing.message_id.as_str()).filter(|id| !id.is_empty())
+    }
+
+    /// The Message-ID an answer names it by: that one, or else its own.
+    pub fn answered_by(&self) -> &str {
+        self.filed_id().unwrap_or(&self.message_id)
+    }
+
+    /// Whether `id` is its Message-ID, by either.
+    pub fn goes_by(&self, id: &str) -> bool {
+        self.message_id == id || self.filed_id() == Some(id)
     }
 }
 
