@@ -223,6 +223,16 @@ private fun AccountActions.tidyAdd(state: AddAccountState) {
     onLeaveAdd()
 }
 
+/**
+ * Back within Add Account goes a page back before it leaves. (The fork: issue #126, and from the
+ * page that waits for a sign-in to the form.)
+ */
+private fun AccountActions.backFrom(state: AddAccountState, leave: () -> Unit) = when {
+    state is AddAccountState.Waiting -> onEditAddress()
+    state.hasPageBefore -> onAddBack()
+    else -> leave()
+}
+
 @Composable
 @Suppress("LongMethod", "LongParameterList")
 private fun AppFrame(
@@ -258,15 +268,7 @@ private fun AppFrame(
         nav = next
     }
     val leaveAdd = { go(nav.leaveAddAccount()) }
-    // (The fork: issue #126 — Back while waiting returns to the form instead of leaving Add account.)
-    // Back within Add Account goes a page back before it leaves.
-    val addBack = {
-        when {
-            adding is AddAccountState.Waiting -> actions.accounts.onEditAddress()
-            adding.hasPageBefore -> actions.accounts.onAddBack()
-            else -> leaveAdd()
-        }
-    }
+    val addBack = { actions.accounts.backFrom(adding, leaveAdd) }
     CompositionLocalProvider(LocalUnderDrawer provides drawer.isOpen) {
         BackSteps(nav, data.compose.open) { if (nav.adding) addBack() else back?.let(go) }
     }

@@ -76,7 +76,8 @@ class FoldScreenshotTest {
             incoming = ServerForm("imap.example.org", "993", startTls = false),
             outgoing = ServerForm("smtp.example.org", "587", startTls = true),
         )
-        adding("upright_mail_servers", AddAccountState.Mail("ada@example.org", "Ada Example", setup, showServers = true))
+        val form = AddAccountState.Mail("ada@example.org", "Ada Example", setup, showServers = true)
+        adding("upright_mail_servers", form)
     }
 
     private fun adding(name: String, state: AddAccountState) =
