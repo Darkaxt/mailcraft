@@ -127,13 +127,7 @@ pub(super) fn settle_before_leaving(s: &mut Session, account: Id) {
         settle(&mut s.mailbox, &mut index, account, &mut Down::default(), false);
     }
     s.graph_index = index;
-    let theirs = |m: &Message| accounts.contains(&m.account) || m.moving_out.as_ref().is_some_and(|out| accounts.contains(&out.account));
-    let waiting: Vec<Id> = s.mailbox.messages.values().filter(|m| (m.stale || m.whole_here) && theirs(m)).map(|m| m.id).collect();
-    for id in waiting {
-        if let Ok(m) = s.mailbox.message_mut(id) {
-            m.stays_as_here();
-        }
-    }
+    s.mailbox.stay_as_here(|account| accounts.contains(&account));
 }
 
 /// What becomes of the listings held back, after each page and at the end of a run. The draft left

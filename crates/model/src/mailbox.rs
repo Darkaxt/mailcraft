@@ -2608,6 +2608,7 @@ impl Mailbox {
             }
         }
         self.messages.retain(|_, m| !going.contains(&m.account));
+        self.stay_as_here(|account| going.contains(&account));
         self.pending.retain(|p| !going.contains(&p.account()));
         self.event_changes.retain(|change| !going.contains(&change.account));
         self.event_checks.retain(|check| !going.contains(&check.account));

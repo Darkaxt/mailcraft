@@ -112,8 +112,8 @@ impl Message {
         self.stale = true;
     }
 
-    /// No server is asked for it any more, its account having left it: what is here is all there is. One
-    /// that is whole here ([`Message::whole_here`]) is no longer to be fetched; any other stays so.
+    /// No server is asked for it any more (its account left it, the copy there is gone, or a file was
+    /// removed here, which that would bring back): what is here is all there is. One that is whole here ([`Message::whole_here`]) is no longer to be fetched; any other stays so.
     pub fn stays_as_here(&mut self) {
         self.stale = false;
         if std::mem::take(&mut self.whole_here) {
@@ -133,6 +133,18 @@ impl Mailbox {
     pub fn read_through(&self, account: Id) -> Vec<Id> {
         let theirs = |a: &Id| *a == account || self.owner_of(*a).is_some_and(|owner| owner.id == account);
         self.accounts.iter().map(|a| a.id).filter(theirs).collect()
+    }
+
+    /// (The fork, #182.) No run of the accounts `leaving` comes any more: nor is a message, theirs or one
+    /// moved away from them, fetched anew ([`Message::stays_as_here`]).
+    pub fn stay_as_here(&mut self, leaving: impl Fn(Id) -> bool) {
+        let theirs = |m: &Message| leaving(m.account) || m.moving_out.as_ref().is_some_and(|out| leaving(out.account));
+        let waiting: Vec<Id> = self.messages.values().filter(|m| (m.stale || m.whole_here) && theirs(m)).map(|m| m.id).collect();
+        for id in waiting {
+            if let Ok(m) = self.message_mut(id) {
+                m.stays_as_here();
+            }
+        }
     }
 
     /// [`Message::take_filed_id`], of those an earlier version sent, which kept the id for the wait alone.

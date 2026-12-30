@@ -745,7 +745,8 @@ pub(super) fn put_back(mb: &mut Mailbox, account: Id, id: &str, kept: Option<Box
 }
 
 /// Messages the server said were gone before they could be fetched: one being moved out of the
-/// account is kept as it is (its headers and preview), marked incomplete (S19).
+/// account is kept as it is (its headers and preview), marked incomplete (S19). (The fork, #182: one
+/// that is whole here all the same isn't incomplete, and waits for nothing more.)
 pub fn missing(mb: &mut Mailbox, account: Id, ids: &[String]) -> usize {
     let mut marked = 0;
     for id in ids {
@@ -753,7 +754,12 @@ pub fn missing(mb: &mut Mailbox, account: Id, ids: &[String]) -> usize {
         if let Ok(m) = mb.message_mut(found)
             && m.unfetched
         {
-            (m.moving_out, m.incomplete) = (None, true);
+            m.moving_out = None;
+            if m.whole_here {
+                m.stays_as_here();
+            } else {
+                m.incomplete = true;
+            }
             marked += 1;
         }
     }
