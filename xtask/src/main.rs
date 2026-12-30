@@ -396,8 +396,9 @@ fn cmd_ci() -> Result<(), String> {
             "clippy",
             Box::new(|| {
                 let mut c = cargo();
-                c.args(["clippy", "--locked", "--workspace", "--all-targets", "--", "-D", "warnings"]);
-                run(c, "cargo clippy --locked --workspace --all-targets -- -D warnings")
+                // (The fork: one run says what is wrong in every crate, not in the first that fails.)
+                c.args(["clippy", "--locked", "--workspace", "--all-targets", "--keep-going", "--", "-D", "warnings"]);
+                run(c, "cargo clippy --locked --workspace --all-targets --keep-going -- -D warnings")
             }),
         ),
         ("test", Box::new(cmd_test)),
