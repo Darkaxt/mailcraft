@@ -24,7 +24,9 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::{Arc, Mutex, PoisonError, Weak};
 
 use mailcraft_model::messages::Chunk;
-use mailcraft_model::sync::{CategoriesUp, FlagUp, GraphMessage, MessageChange, MessageChangeDone, MessageOutcome, ServerMessage, same_category};
+use mailcraft_model::sync::{
+    CategoriesUp, FlagUp, GraphMessage, MessageChange, MessageChangeDone, MessageOutcome, SentDraft, ServerMessage, same_category,
+};
 use mailcraft_model::{AccountKind, FlagStatus, Folder, FolderKind, Id, Mailbox, Message, Queued};
 use mailcraft_time::{DateTime, Timestamp};
 
@@ -539,6 +541,8 @@ pub fn message_done(mb: &mut Mailbox, account: Id, done: &MessageChangeDone, ref
                 MessageOutcome::Done { folder, id: now, .. } => {
                     server.folder = if folder.is_empty() { to.clone() } else { folder.clone() };
                     server.refused_move = None;
+                    // (The fork, #134: out of Drafts by this move, not by its sending.)
+                    server.sent_draft = SentDraft::No;
                     // An Exchange server gives a moved message an id of its own in its new folder
                     // (a Microsoft account's ids stay: it says none).
                     if !now.is_empty() {
@@ -603,8 +607,11 @@ pub fn message_done(mb: &mut Mailbox, account: Id, done: &MessageChangeDone, ref
                                 importance: m.importance,
                                 ..Default::default()
                             });
-                            // (A refusal was the source's move's, not the copy's: #1928 review.)
-                            m.server = Some(ServerMessage { id: made.clone(), folder, gone: false, refused_move: None, filing: None, ..base });
+                            // (A refusal was the source's move's, not the copy's: #1928 review. Nor was
+                            // the copy sent, the fork, #134.)
+                            let sent_draft = SentDraft::No;
+                            m.server =
+                                Some(ServerMessage { id: made.clone(), folder, gone: false, refused_move: None, filing: None, sent_draft, ..base });
                         }
                         // Gone here meanwhile (or moved out of the account): the server's copy goes too.
                         _ => mb.queued.push(Queued::DeleteMessage { account, id: made.clone(), kept: None }),

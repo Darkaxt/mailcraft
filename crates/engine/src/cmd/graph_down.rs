@@ -27,7 +27,7 @@ use std::sync::{Arc, Weak};
 
 use super::mail::check_again;
 use mailcraft_model::messages::Chunk;
-use mailcraft_model::sync::{GraphMessage, GraphProgress, MessagePage, ServerMessage, merge_categories};
+use mailcraft_model::sync::{GraphMessage, GraphProgress, MessagePage, SentDraft, ServerMessage, merge_categories};
 use mailcraft_model::time::Timestamp;
 use mailcraft_model::{AccountKind, Address, Body, FlagStatus, FolderKind, Id, Listed, Mailbox, Message, OfflineWindow};
 
@@ -278,6 +278,10 @@ pub fn take_page(mb: &mut Mailbox, index: &mut ServerIndex, account: Id, page: &
                 // of one found gone already, as a change made here was sent to it.)
                 if let Some(filing) = s.filing.as_mut().filter(|_| sent_here) {
                     filing.left = Some(down.rule_clock().now);
+                }
+                // (The fork, #134: also of one moved here since it was sent.)
+                if s.sent_draft == SentDraft::Sent {
+                    s.sent_draft = SentDraft::Left;
                 }
                 down.gone += usize::from(!s.gone);
                 s.gone = true;
@@ -637,18 +641,26 @@ fn update(mb: &mut Mailbox, account: Id, id: Id, folder: Id, server_folder: &str
     // A fresh listing temporarily marks even present mail gone. That must not cancel a
     // local move still waiting to go up; only the last known folder decides ownership.
     // (But a draft sent from here that left Drafts there is where the server now says, wherever it
-    // lies here, #1175: no move of it is left to go up. Only another folder says that it left: listed
-    // where it was, a listing afresh had marked it gone, #134, unless it came back as a draft and is
-    // still in Sent Items here. Still listed as a draft, one in the Outbox stays there, for the owner
-    // to send.)
+    // lies here, #1175: no move of it is left to go up. The fork, #134: by the record of its sending
+    // alone, [`SentDraft`]. That it is marked gone, or listed in another folder, says nothing of a
+    // send: a listing afresh marks it gone, and another program moves mail too.)
     let from_drafts = was_here.and_then(|was| mb.folder(was)).is_some_and(|was| was.kind == FolderKind::Drafts);
-    let still_a_draft = there.draft == Some(true);
-    let left = if last.folder == server_folder {
-        still_a_draft && Some(m.folder) == mb.folder_of_kind(account, FolderKind::Sent)
-    } else {
-        !still_a_draft || Some(m.folder) != outbox
-    };
-    let sent_on = last.gone && !m.draft && from_drafts && left;
+    let elsewhere = last.folder != server_folder;
+    let sent_on = from_drafts
+        && !m.draft
+        && match last.sent_draft {
+            SentDraft::Sent => elsewhere,
+            // (Listed in Drafts again after it left, it is a draft again, if it is still in Sent Items here.)
+            SentDraft::Left => elsewhere || (there.draft == Some(true) && Some(m.folder) == mb.folder_of_kind(account, FolderKind::Sent)),
+            // No answer said that it was sent: a draft saved from here that was handed to the server
+            // and still waits in the Outbox, being sent or held since, went once the server says that
+            // it is no draft any more. Still a draft there, it stays, for the owner to send.
+            SentDraft::No => {
+                let handed_over = m.sending || (!m.held.is_empty() && !m.held_unsent);
+                let saved_here = m.server_draft.as_ref().is_some_and(|sd| !sd.marker.is_empty());
+                elsewhere && there.draft == Some(false) && Some(m.folder) == outbox && handed_over && saved_here
+            }
+        };
     let follows = !unfiled && !queued && (sent_on || was_here.is_none_or(|was| m.folder == was));
     let in_drafts = mb.folder(folder).is_some_and(|f| f.kind == FolderKind::Drafts);
     // Only of a JMAP account: a Microsoft server keeps a follow-up's dates and "complete" itself.
@@ -804,7 +816,11 @@ fn update(mb: &mut Mailbox, account: Id, id: Id, folder: Id, server_folder: &str
     let change_key = if m.draft && now.change_key.is_empty() { last.change_key } else { now.change_key.clone() };
     let folder = server_folder.to_string();
     let filing = last.filing.filter(|_| m.sent_here && in_drafts);
-    m.server = Some(ServerMessage { folder, gone: false, size, thread, thread_asked, thread_tries, read, change_key, filing, ..now.clone() });
+    // (The fork, #134: that it was sent from here is known until it is listed outside Drafts, or is a
+    // draft again.)
+    let sent_draft = if in_drafts && !m.draft { last.sent_draft } else { SentDraft::No };
+    m.server =
+        Some(ServerMessage { folder, gone: false, size, thread, thread_asked, thread_tries, read, change_key, filing, sent_draft, ..now.clone() });
     *m != before
 }
 

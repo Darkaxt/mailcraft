@@ -254,13 +254,142 @@ fn a_move_out_of_drafts_outlives_a_listing_afresh_that_still_has_it_there() {
         assert_eq!(state(&s, account).1, [format!("move {server} FI")], "{server} listed as a draft: {draft}");
     };
     let (mut s, account) = start();
-    let folder = s.mailbox.folder_of_kind(account, FolderKind::Drafts).unwrap();
-    let server = ServerMessage { id: "AAkP1".into(), folder: "FD".into(), read: Some(true), ..Default::default() };
-    let plain = Message { folder, subject: "Figures".into(), received: T, read: true, server: Some(server), ..Default::default() };
-    let id = s.mailbox.add_message(plain).unwrap();
+    let id = plain(&mut s, account);
     stays(s, account, id, "AAkP1", false);
     for draft in [false, true] {
         let (s, account, id) = just_sent(Way::Now);
         stays(s, account, id, "AAkD1", draft);
     }
+}
+
+/// A plain message in Drafts, never sent from here.
+fn plain(s: &mut Session, account: Id) -> Id {
+    let folder = s.mailbox.folder_of_kind(account, FolderKind::Drafts).unwrap();
+    let server = ServerMessage { id: "AAkP1".into(), folder: "FD".into(), read: Some(true), ..Default::default() };
+    let plain = Message { folder, subject: "Figures".into(), received: T, read: true, server: Some(server), ..Default::default() };
+    s.mailbox.add_message(plain).unwrap()
+}
+
+fn saved_and_read(s: &mut Session) {
+    s.mailbox = crate::io::read_mailbox(&crate::io::write_mailbox(&s.mailbox).unwrap()).unwrap();
+}
+
+/// The two pages in one order and the other: Drafts read afresh and empty, or the message said to
+/// have left it, and the message listed in `folder`.
+fn both_orders(folder: &str, id: &str) -> [[MessagePage; 2]; 4] {
+    let afresh = MessagePage { folder: "FD".into(), afresh: true, ..Default::default() };
+    let there = listed(folder, id, false);
+    [[afresh.clone(), there.clone()], [there.clone(), afresh], [left(id), there.clone()], [there, left(id)]]
+}
+
+/// (The fork, #134.) Moved here, and moved elsewhere on the server before that went up: a message
+/// never sent from here stays where it was put and the move goes up, whichever page comes first.
+#[test]
+fn a_move_out_of_drafts_outlives_a_listing_in_another_folder() {
+    for folder in ["FT", "FS"] {
+        for (n, pages) in both_orders(folder, "AAkP1").iter().enumerate() {
+            let (mut s, account) = start();
+            let id = plain(&mut s, account);
+            act(&mut s, account, id, "move");
+            run(&mut s, account, 60, pages, true);
+            let inbox = s.mailbox.folder_of_kind(account, FolderKind::Inbox).unwrap();
+            assert_eq!(s.mailbox.message(id).unwrap().folder, inbox, "{folder} {n}");
+            assert_eq!(state(&s, account).1, ["move AAkP1 FI"], "{folder} {n}");
+        }
+    }
+}
+
+/// (The fork, #134.) One sent from here follows the server out of Drafts whichever page comes first,
+/// with a Message-ID in the answer or without, moved here meanwhile, over a save, and with the pages
+/// in one run or two. Listed there, it is a message as any other: a move of it then stands.
+#[test]
+fn a_draft_sent_follows_the_server_out_of_drafts_in_any_order() {
+    for way in [Way::Before, Way::Now] {
+        for (folder, kind) in [("FS", FolderKind::Sent), ("FT", FolderKind::Deleted)] {
+            for (n, pages) in both_orders(folder, "AAkD1").iter().enumerate() {
+                for runs in [1, 2] {
+                    let why = format!("{way:?} {folder} {n} {runs}");
+                    let (mut s, account, id) = just_sent(way);
+                    act(&mut s, account, id, "move");
+                    saved_and_read(&mut s);
+                    assert_eq!(s.mailbox.message(id).unwrap().server.as_ref().unwrap().sent_draft, SentDraft::Sent, "{why}");
+                    if runs == 1 {
+                        run(&mut s, account, 60, pages, true);
+                    } else {
+                        // (The first run cut off before every folder was read.)
+                        run(&mut s, account, 60, &pages[..1], false);
+                        saved_and_read(&mut s);
+                        run(&mut s, account, 120, &pages[1..], true);
+                    }
+                    let m = s.mailbox.message(id).unwrap();
+                    assert_eq!(Some(m.folder), s.mailbox.folder_of_kind(account, kind), "{why}");
+                    assert!(!m.draft && m.server.as_ref().unwrap().sent_draft.is_no(), "{why}");
+                    let (sends, ups, _) = state(&s, account);
+                    assert!(sends.is_empty() && ups.is_empty(), "{why}: {sends:?} {ups:?}");
+
+                    act(&mut s, account, id, "move");
+                    let afresh = MessagePage { folder: folder.into(), afresh: true, ..Default::default() };
+                    let other = if folder == "FS" { "FT" } else { "FS" };
+                    run(&mut s, account, 180, &[afresh, listed(other, "AAkD1", false)], true);
+                    assert_eq!(state(&s, account).1, ["move AAkD1 FI"], "{why}");
+                }
+            }
+        }
+    }
+}
+
+/// (The fork, #134.) Put elsewhere here and back into Sent Items, a draft just sent that a listing
+/// afresh still has in Drafts, as a draft, is the message sent: it never left Drafts to come back.
+#[test]
+fn one_sent_that_never_left_drafts_is_no_draft_again() {
+    for way in [Way::Before, Way::Now] {
+        let (mut s, account, id) = just_sent(way);
+        act(&mut s, account, id, "move");
+        let sent = s.mailbox.folder_of_kind(account, FolderKind::Sent).unwrap();
+        s.run("mail.move", &json!({"ids": [id], "folder": sent})).unwrap();
+        run(&mut s, account, 60, &[MessagePage { afresh: true, ..listed("FD", "AAkD1", true) }], true);
+        let m = s.mailbox.message(id).unwrap();
+        assert_eq!((m.folder, m.draft), (sent, false), "{way:?}");
+    }
+}
+
+/// (The fork, #134.) Held in the Outbox as its answer was lost, a draft saved here went once the
+/// server has it elsewhere and no draft, whichever page comes first; still a draft there, or never a
+/// draft saved here, it stays held.
+#[test]
+fn one_whose_answer_was_lost_leaves_the_outbox_once_it_went() {
+    for (saved_here, draft) in [(true, false), (true, true), (false, false)] {
+        for turned in [false, true] {
+            let (mut s, account) = start();
+            let outbox = s.mailbox.folder_of_kind(account, FolderKind::Outbox).unwrap();
+            let id = plain(&mut s, account);
+            let m = s.mailbox.message_mut(id).unwrap();
+            m.folder = outbox;
+            m.set_held("It may have been sent".into(), false);
+            m.server_draft = saved_here.then(|| ServerDraft { marker: "mc-1".into(), ..Default::default() });
+            let mut pages = [left("AAkP1"), listed("FS", "AAkP1", draft)];
+            if turned {
+                pages.reverse();
+            }
+            run(&mut s, account, 60, &pages, true);
+            let went = saved_here && !draft;
+            let kind = if went { FolderKind::Sent } else { FolderKind::Outbox };
+            let why = format!("saved here {saved_here} draft {draft} turned {turned}");
+            assert_eq!(Some(s.mailbox.message(id).unwrap().folder), s.mailbox.folder_of_kind(account, kind), "{why}");
+        }
+    }
+}
+
+/// (The fork, #134.) Nothing is written for a message not sent so, and a mailbox from before, or with
+/// a word of a later version, opens.
+#[test]
+fn the_record_of_a_send_is_written_only_when_there_is_one() {
+    let server = |sent_draft| ServerMessage { id: "AAkD1".into(), sent_draft, ..Default::default() };
+    assert!(serde_json::to_value(server(SentDraft::No)).unwrap().get("sentDraft").is_none());
+    for sent_draft in [SentDraft::No, SentDraft::Sent, SentDraft::Left] {
+        let written = serde_json::to_value(server(sent_draft)).unwrap();
+        assert_eq!(serde_json::from_value::<ServerMessage>(written).unwrap(), server(sent_draft));
+    }
+    let later = json!({"id": "AAkD1", "sentDraft": "another"});
+    assert_eq!(serde_json::from_value::<ServerMessage>(later).unwrap(), server(SentDraft::No));
 }

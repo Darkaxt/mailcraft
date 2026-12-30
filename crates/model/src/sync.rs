@@ -593,6 +593,33 @@ pub struct ServerMessage {
     /// Sent here as this draft, and not listed as sent yet (#1175). `None` for every other message.
     #[serde(skip_serializing_if = "Option::is_none", deserialize_with = "lenient")]
     pub filing: Option<Box<Filing>>,
+    /// (The fork, #134.) Whether it was sent from here as this draft, for as long as the server
+    /// hasn't listed it outside Drafts: only that lets it follow the server against a move made
+    /// here. Kept through a move here, which ends [`crate::Message::sent_here`], and recorded also
+    /// when the server gave no Message-ID, without which there is no `filing`.
+    #[serde(skip_serializing_if = "SentDraft::is_no", deserialize_with = "lenient_or_default")]
+    pub sent_draft: SentDraft,
+}
+
+/// (The fork, #134.) What is known here of the sending of a server's draft
+/// ([`ServerMessage::sent_draft`]).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum SentDraft {
+    /// Not sent from here, or listed outside Drafts since, or a draft again.
+    #[default]
+    No,
+    /// Sent from here: the server said so.
+    Sent,
+    /// Sent from here, and the server said since that it left Drafts (never merely not listed yet by
+    /// a listing afresh): listed there as a draft after that, it is one again.
+    Left,
+}
+
+impl SentDraft {
+    pub fn is_no(&self) -> bool {
+        *self == SentDraft::No
+    }
 }
 
 /// What tells the Sent Items copy of a draft sent here ([`ServerMessage::filing`], #1175), which the
