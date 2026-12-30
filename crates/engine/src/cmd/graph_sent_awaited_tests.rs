@@ -9,6 +9,7 @@ use mailcraft_model::sync::{DraftDone, MessageChange, SendDone, SendOutcome, Ser
 use mailcraft_model::{Address, FlagStatus, ServerFolder};
 use serde_json::json;
 
+use super::super::graph_sent_wait::SENT_LISTED_WITHIN;
 use super::*;
 use crate::Session;
 
