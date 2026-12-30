@@ -680,9 +680,7 @@ pub(super) fn update(mb: &mut Mailbox, account: Id, id: Id, folder: Id, server_f
         m.set_held(super::graph_send::MAY_HAVE_GONE.to_string(), false);
     }
     // (Listed at last: known as new mail would be, by the Message-ID others answer it by, #1175.)
-    if let Some((Some(id), _)) = awaited(m) {
-        m.message_id = id.clone();
-    }
+    m.take_filed_id();
     if m.read == last.read.unwrap_or(false)
         && let Some(now_read) = now.read
     {

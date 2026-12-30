@@ -58,7 +58,7 @@ pub(crate) fn inspect(session: &Session) -> Value {
             .saturating_add(message.body.text.capacity() as u64)
             .saturating_add(message.body.html.as_ref().map_or(0, String::capacity) as u64)
             .saturating_add(message.hidden_text.capacity() as u64);
-        for value in [&message.message_id, &message.in_reply_to, &message.subject, &message.placed, &message.held] {
+        for value in [&message.message_id, &message.written_id, &message.in_reply_to, &message.subject, &message.placed, &message.held] {
             metadata = metadata.saturating_add(value.capacity() as u64);
         }
         metadata = metadata.saturating_add(address(&message.from));

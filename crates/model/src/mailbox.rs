@@ -7406,6 +7406,7 @@ impl Mailbox {
             self.sent_drafts_left.drain(..over);
             fixed.push("drafts of messages sent, kept hidden, cut".to_string());
         }
+        self.take_filed_ids();
         if self.migrate_junk_lists() {
             fixed.push("Safe and Blocked Senders moved to each account".to_string());
         }

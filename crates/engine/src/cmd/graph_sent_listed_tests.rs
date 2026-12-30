@@ -250,40 +250,98 @@ fn a_reply_to_the_settled_message_names_the_one_the_server_has() {
     assert!(s.mailbox.message(id).unwrap().answered);
 }
 
+/// The Message-ID the draft was written with here.
+const WRITTEN: &str = "AAkD1@here.example";
+
+/// A reply to `id`, saved and closed.
+fn reply_saved(s: &mut Session, id: Id) -> Id {
+    s.run("mail.reply", &json!({"id": id})).unwrap();
+    s.run("compose.set", &json!({"to": "kit@example.org"})).unwrap();
+    let draft = s.run("compose.saveDraft", &json!({})).unwrap()["draft"].as_u64().unwrap();
+    s.run("compose.close", &json!({})).unwrap();
+    draft
+}
+
+/// The reply opened again and sent, its answer taken in: the message as it went.
+fn reply_sent(s: &mut Session, account: Id, draft: Id) -> Message {
+    s.run("mail.editDraft", &json!({"id": draft})).unwrap();
+    let reply = s.run("compose.send", &json!({"confirmed": true})).unwrap()["id"].as_u64().unwrap();
+    let went = s.mailbox.message(reply).unwrap().clone();
+    super::super::super::super::graph_send::send_done(
+        &mut s.mailbox,
+        account,
+        &answer(reply, "AAkR1", Way::Before),
+        mailcraft_i18n::Lang::English,
+        &mut Vec::new(),
+    );
+    went
+}
+
 /// #178: a reply to a message just sent, saved and opened again, names it as everybody else has it, whether
 /// Sent Items listed it meanwhile or not, and marks it once it is sent.
 #[test]
 fn a_reply_saved_before_sent_items_lists_the_original_names_and_marks_it() {
     for settled_first in [true, false] {
         let (mut s, account, id) = just_sent(Way::Now);
-        assert_ne!(s.mailbox.message(id).unwrap().message_id, MID);
-        s.run("mail.reply", &json!({"id": id})).unwrap();
-        s.run("compose.set", &json!({"to": "kit@example.org"})).unwrap();
-        let draft = s.run("compose.saveDraft", &json!({})).unwrap()["draft"].as_u64().unwrap();
-        s.run("compose.close", &json!({})).unwrap();
+        let m = s.mailbox.message(id).unwrap();
+        assert_eq!((m.message_id.as_str(), m.written_id.as_str()), (MID, WRITTEN));
+        let draft = reply_saved(&mut s, id);
         let settle = |s: &mut Session| run(s, account, 60, &[left("AAkD1"), listed("FS", "AAkS9", false)], true);
         if settled_first {
             settle(&mut s);
             assert_eq!(s.mailbox.message(id).unwrap().message_id, MID);
         }
         saved_and_read(&mut s);
-        s.run("mail.editDraft", &json!({"id": draft})).unwrap();
-        let reply = s.run("compose.send", &json!({"confirmed": true})).unwrap()["id"].as_u64().unwrap();
-        let m = s.mailbox.message(reply).unwrap();
+        let m = reply_sent(&mut s, account, draft);
         assert_eq!((m.in_reply_to.as_str(), m.references.last().map(String::as_str)), (MID, Some(MID)), "settled first {settled_first}");
-        super::super::super::super::graph_send::send_done(
-            &mut s.mailbox,
-            account,
-            &answer(reply, "AAkR1", Way::Before),
-            mailcraft_i18n::Lang::English,
-            &mut Vec::new(),
-        );
         assert!(s.mailbox.message(id).unwrap().answered, "settled first {settled_first}");
         if !settled_first {
             settle(&mut s);
         }
         let m = s.mailbox.message(id).unwrap();
         assert_eq!((m.answered, m.message_id.as_str()), (true, MID), "settled first {settled_first}");
+    }
+}
+
+/// #181: a reply saved marks the original, and is of its conversation, wherever the wait for Sent Items ends:
+/// listed under the id it had, moved out for good, or listed elsewhere while it was moved away. So does one
+/// saved by an earlier version, which named the original as it was written.
+#[test]
+fn a_reply_saved_before_the_wait_ends_marks_the_original_whichever_way_it_ends() {
+    for case in ["same id", "moved out", "listed elsewhere", "an earlier version"] {
+        let (mut s, account, id) = just_sent(Way::Now);
+        if case == "an earlier version" {
+            let m = s.mailbox.message_mut(id).unwrap();
+            (m.message_id, m.written_id) = (WRITTEN.into(), String::new());
+        }
+        let draft = reply_saved(&mut s, id);
+        saved_and_read(&mut s);
+        match case {
+            "moved out" => {
+                act(&mut s, account, id, "away");
+                let change = MessageChange::MovedOut { message: id, id: "AAkD1".into(), purge: false };
+                let done = MessageChangeDone { change, outcome: MessageOutcome::Gone, there: None };
+                assert!(message_done(&mut s.mailbox, account, &done, &mut Refusals::default(), T));
+                assert!(s.mailbox.message(id).unwrap().moving_out.is_none());
+            }
+            "listed elsewhere" => {
+                act(&mut s, account, id, "away");
+                run(&mut s, account, 60, &[listed("FI", "AAkD1", false)], true);
+                assert!(s.mailbox.message(id).unwrap().moving_out.as_ref().unwrap().filing.is_none());
+            }
+            _ => {
+                run(&mut s, account, 60, &[listed("FS", "AAkD1", false)], true);
+                assert!(s.mailbox.message(id).unwrap().server.as_ref().unwrap().filing.is_none(), "{case}");
+            }
+        }
+        saved_and_read(&mut s);
+        let reply = reply_sent(&mut s, account, draft);
+        let original = s.mailbox.message(id).unwrap();
+        assert_eq!((original.answered, original.message_id.as_str(), original.written_id.as_str()), (true, MID, WRITTEN), "{case}");
+        assert_eq!(reply.in_reply_to, if case == "an earlier version" { WRITTEN } else { MID }, "{case}");
+        // (As in one account, the conversations of which are its own.)
+        let original = Message { account, ..original.clone() };
+        assert_eq!(mailcraft_model::ThreadIndex::build([&original, &reply]).members(id), [id, reply.id], "{case}");
     }
 }
 

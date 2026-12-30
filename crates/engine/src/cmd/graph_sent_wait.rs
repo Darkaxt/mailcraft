@@ -37,9 +37,9 @@ pub(super) fn awaiting_sent_items(mb: &Mailbox, account: Id, now: Timestamp) -> 
         let in_sent = |o: &Message| Some(o.folder) == sent;
         let alone = match id {
             Some(id) => {
-                let twin = |o: &Arc<Message>| {
-                    o.id != m.id && ((in_sent(o) && o.message_id == *id) || awaited(o).is_some_and(|(other, _)| other == Some(id)))
-                };
+                // (Another sent from here with that Message-ID, still in Drafts there, is no copy filed.)
+                let filed = |o: &Message| in_sent(o) && o.message_id == *id && o.server.as_ref().is_some_and(|s| s.sent_draft.is_no());
+                let twin = |o: &Arc<Message>| o.id != m.id && (filed(o) || awaited(o).is_some_and(|(other, _)| other == Some(id)));
                 !here().any(twin)
             }
             None => !in_sent(m),
@@ -86,7 +86,8 @@ pub(super) fn carry(last: &ServerMessage, now: &mut ServerMessage, still: bool) 
 /// delete was refused: the same draft in Drafts there, it is the one sent from here. Its marks and its
 /// place are as they are now, and one its owner wrote in or sent since is what that made of it.
 pub(super) fn known_as_sent(mb: &mut Mailbox, id: Id, kept: Option<&Message>, there: Option<&GraphMessage>) {
-    let Some(last) = kept.and_then(|m| m.server.as_ref()).filter(|s| !s.sent_draft.is_no()) else { return };
+    let Some(kept) = kept else { return };
+    let Some(last) = kept.server.as_ref().filter(|s| !s.sent_draft.is_no()) else { return };
     let Some(m) = mb.message(id) else { return };
     let drafts =
         |s: &ServerMessage| mb.folder_by_server(m.account, &s.folder).and_then(|f| mb.folder(f)).is_some_and(|f| f.kind == FolderKind::Drafts);
@@ -98,6 +99,7 @@ pub(super) fn known_as_sent(mb: &mut Mailbox, id: Id, kept: Option<&Message>, th
     }
     if let Ok(m) = mb.message_mut(id) {
         m.no_longer_draft();
+        m.written_id.clone_from(&kept.written_id);
         if let Some(server) = m.server.as_mut() {
             carry(last, server, true);
         }

@@ -46,9 +46,8 @@ fn a_reply_chain_is_one_conversation_through_its_references() {
     assert_eq!(threads.key(1), ThreadKey(1));
     assert_eq!(threads.members(4), [4]);
 
-    // (The fork, #178: sent from here a moment ago, it is answered by the id its server gave it.)
-    let filing = Some(Box::new(crate::sync::Filing { message_id: "filed@example.org".into(), ..Default::default() }));
-    let sent = Message { server: Some(ServerMessage { filing, ..Default::default() }), ..mail(5, "Dinner?", "written@example.org") };
+    // (The fork, #178: sent from here a moment ago, it is answered by the id its server gave it, or by its own.)
+    let sent = Message { written_id: "written@example.org".into(), ..mail(5, "Dinner?", "filed@example.org") };
     let answers = [reply(6, "RE: Dinner?", "6@example.org", "filed@example.org"), reply(7, "RE: Dinner?", "7@example.org", "written@example.org")];
     assert_eq!(ThreadIndex::build([&sent, &answers[0], &answers[1]]).members(5), [5, 6, 7]);
 }

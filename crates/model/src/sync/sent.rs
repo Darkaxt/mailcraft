@@ -80,22 +80,28 @@ impl SentListing {
 }
 
 impl Message {
-    /// (The fork, #178.) The Message-ID its server gave a message sent from here, by which everybody else
-    /// has it, while the message has its own from before still ([`Filing::message_id`]).
-    pub fn filed_id(&self) -> Option<&str> {
+    /// The Message-ID its server gave a message sent from here ([`Filing::message_id`]), when it goes by
+    /// another here.
+    fn filed_id(&self) -> Option<&str> {
         let here = self.server.as_ref().and_then(|server| server.filing.as_deref());
         let filing = here.or_else(|| self.moving_out.as_ref().and_then(|out| out.filing.as_deref()))?;
-        Some(filing.message_id.as_str()).filter(|id| !id.is_empty())
+        Some(filing.message_id.as_str()).filter(|id| !id.is_empty() && *id != self.message_id)
     }
 
-    /// The Message-ID an answer names it by: that one, or else its own.
-    pub fn answered_by(&self) -> &str {
-        self.filed_id().unwrap_or(&self.message_id)
+    /// (The fork, #178, #181.) From its sending on it goes by the Message-ID its server gave it, by which
+    /// everybody else has it, whatever becomes of the wait for Sent Items. The one it was written with
+    /// stays beside it, for what answered it by that.
+    pub fn take_filed_id(&mut self) {
+        let Some(id) = self.filed_id().map(str::to_string) else { return };
+        let written = std::mem::replace(&mut self.message_id, id);
+        if self.written_id.is_empty() {
+            self.written_id = written;
+        }
     }
 
-    /// Whether `id` is its Message-ID, by either.
+    /// Whether `id` is its Message-ID, or the one it was written with.
     pub fn goes_by(&self, id: &str) -> bool {
-        self.message_id == id || self.filed_id() == Some(id)
+        self.message_id == id || (!id.is_empty() && self.written_id == id)
     }
 
     /// (The fork, #179.) Whether it was sent from here and its server hasn't listed the copy it files yet,
@@ -112,6 +118,16 @@ pub fn held_category_refusal() -> ModelError {
 }
 
 impl Mailbox {
+    /// [`Message::take_filed_id`], of those an earlier version sent, which kept the id for the wait alone.
+    pub(crate) fn take_filed_ids(&mut self) {
+        let sent: Vec<Id> = self.messages.values().filter(|m| m.filed_id().is_some()).map(|m| m.id).collect();
+        for id in sent {
+            if let Ok(m) = self.message_mut(id) {
+                m.take_filed_id();
+            }
+        }
+    }
+
     /// Whether a change of the list of categories `account`'s items use changes them too: not a shared
     /// mailbox's of an account with its own list (as for its messages, `each_category_list`).
     fn follows_its_list(&self, account: Id) -> bool {

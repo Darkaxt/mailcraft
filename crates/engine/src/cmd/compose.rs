@@ -866,13 +866,12 @@ fn quoted_parts(m: &Message, html: &str) -> (Vec<Attachment>, Vec<Attachment>) {
     (pictures, files)
 }
 
-/// The `References` of an answer to `m`: its own, then its Message-ID (the fork, #178: the one others have
-/// it by, sent from here a moment ago). A long thread's stay
+/// The `References` of an answer to `m`: its own, then its Message-ID. A long thread's stay
 /// bounded: the root and the latest ones.
 pub(super) fn references_of(m: &Message) -> Vec<String> {
     let mut references = m.references.clone();
-    if !m.answered_by().is_empty() {
-        references.push(m.answered_by().to_string());
+    if !m.message_id.is_empty() {
+        references.push(m.message_id.clone());
     }
     if references.len() > 20 {
         let tail = references.split_off(references.len() - 19);
@@ -1104,7 +1103,7 @@ fn respond(s: &mut Session, v: &Value, mode: ComposeMode) -> CmdResult {
         format: if html { BodyFormat::Html } else { BodyFormat::Plain },
         quote,
         attachments,
-        in_reply_to: if mode == ComposeMode::Forward { String::new() } else { m.answered_by().to_string() },
+        in_reply_to: if mode == ComposeMode::Forward { String::new() } else { m.message_id.clone() },
         references: if mode == ComposeMode::Forward { Vec::new() } else { references },
         // A reply to or forward of an Encrypted message is Encrypted too, unless the owner turns it off (#30 R16).
         encrypt: super::encrypting::was_encrypted(&m).then_some(true),
@@ -3071,7 +3070,7 @@ fn answers_of(s: &Session, c: &Compose) -> Option<Answers> {
     };
     let mut originals = c.source.iter().chain(&c.also).filter_map(|id| s.mailbox.message(*id)).map(|original| Answers {
         message: original.id,
-        message_id: original.answered_by().to_string(),
+        message_id: original.message_id.clone(),
         forward,
         also: Vec::new(),
     });

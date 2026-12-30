@@ -379,6 +379,10 @@ pub struct Message {
     pub rule_processing: Option<Box<RuleProcessing>>,
     /// `Message-ID` without angle brackets.
     pub message_id: String,
+    /// (The fork, #181.) The one it was written with here, when its server gave it another as it was sent
+    /// ([`Message::take_filed_id`]). Empty for every other message.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub written_id: String,
     #[serde(skip_serializing_if = "String::is_empty")]
     pub in_reply_to: String,
     #[serde(skip_serializing_if = "Vec::is_empty")]
