@@ -319,7 +319,12 @@ internal sealed interface AddAccountState {
         val busy: Boolean = false,
         val notice: String? = null,
         val keep: KeepChoice = KeepChoice(),
-    ) : AddAccountState
+        /** (The fork: issue #126.) The cursor goes to the address: Back from its servers, to correct it. */
+        val focusEmail: Boolean = false,
+    ) : AddAccountState {
+        /** What outlives the page: never the password. */
+        fun kept() = Mail(email = email, name = name, keep = keep)
+    }
 
     /** The form: the address typed (it is only a hint for Microsoft's page), and why the last try ended. */
     data class Form(

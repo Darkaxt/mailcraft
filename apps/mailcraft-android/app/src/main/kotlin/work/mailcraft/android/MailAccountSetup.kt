@@ -15,6 +15,7 @@ import kotlinx.coroutines.launch
  * waits for, and the core keeps nothing of a set-up that was called off. [ready] is told of an
  * account that is in, or has its new password: whether it is new, and what the phone keeps of it.
  */
+@Suppress("TooManyFunctions")
 internal class MailAccountSetup(
     private val api: AccountsApi,
     private val scope: CoroutineScope,
@@ -29,7 +30,19 @@ internal class MailAccountSetup(
     /** The set-up that was called off while its servers were asked: it may have been too late. */
     private var calledOff: AddAccountState.Mail? = null
 
-    fun start() = ui.update { it.copy(add = AddAccountState.Mail()) }
+    /**
+     * (The fork: issue #126.) What was typed for a new account, until that account is in; apart from the
+     * draft of Microsoft's form, and without the password.
+     */
+    private var draft = AddAccountState.Mail()
+
+    /** The address page, as it was left. */
+    fun start() = ui.update { it.copy(add = draft) }
+
+    /** The account of [email] is in: what was typed for it is done with. */
+    fun forget(email: String) {
+        if (draft.email.trim().equals(email.trim(), ignoreCase = true)) draft = AddAccountState.Mail()
+    }
 
     /** The page before this one, or null when Add Account is left altogether. */
     fun back() {
@@ -37,7 +50,7 @@ internal class MailAccountSetup(
         ui.update { state ->
             val add = state.add
             val before = if (add is AddAccountState.Mail && add.setup != null) {
-                AddAccountState.Mail(email = add.email, name = add.name, keep = add.keep)
+                add.kept().copy(focusEmail = true)
             } else {
                 AddAccountState.Choice
             }
@@ -48,7 +61,7 @@ internal class MailAccountSetup(
     /** Calls off what is under way; the page stays with what was typed. */
     fun stop() {
         val add = ui.value.add as? AddAccountState.Mail
-        if (add?.busy == true && add.setup != null) calledOff = add
+        if (add?.busy == true && add.setup != null) calledOff = add.kept()
         job?.cancel()
         job = null
         change { it.copy(busy = false) }
@@ -64,6 +77,7 @@ internal class MailAccountSetup(
         val email = form.email.trim()
         val added = accounts.find { it.passwordSignIn && it.email.equals(email, ignoreCase = true) } ?: return
         calledOff = null
+        forget(form.email)
         ui.update { state ->
             val add = state.add
             val shown = add is AddAccountState.Mail && add.email == form.email
@@ -72,14 +86,17 @@ internal class MailAccountSetup(
         scope.launch { ready(added.id, form.keep, true) }
     }
 
-    fun change(changed: (AddAccountState.Mail) -> AddAccountState.Mail) = ui.update { state ->
-        val add = state.add
-        if (add is AddAccountState.Mail) state.copy(add = changed(add)) else state
+    fun change(changed: (AddAccountState.Mail) -> AddAccountState.Mail) {
+        ui.update { state ->
+            val add = state.add
+            if (add is AddAccountState.Mail) state.copy(add = changed(add)) else state
+        }
+        (ui.value.add as? AddAccountState.Mail)?.let { draft = it.kept() }
     }
 
     /** What the owner types: not while the servers are asked, so that what is checked is what is shown. */
     fun typed(changed: (AddAccountState.Mail) -> AddAccountState.Mail) =
-        change { if (it.busy) it else changed(it).copy(notice = null) }
+        change { if (it.busy) it else changed(it).copy(notice = null, focusEmail = false) }
 
     /** Continue: the servers of the address are looked for, or the servers shown are signed in to. */
     fun next() {
@@ -91,7 +108,7 @@ internal class MailAccountSetup(
             return
         }
         calledOff = null
-        change { it.copy(busy = true, notice = null) }
+        change { it.copy(busy = true, notice = null, focusEmail = false) }
         job = scope.launch { if (form.setup == null) find(form) else add(form) }
     }
 
@@ -114,6 +131,7 @@ internal class MailAccountSetup(
     private suspend fun add(form: AddAccountState.Mail) {
         val result = api.addMail(form)
         if (result is MailResult.Ready) {
+            forget(form.email)
             ui.update { it.copy(add = AddAccountState.Done(result.account)) }
             // (Apart from this job, which leaving the screen calls off.)
             scope.launch { ready(result.account, form.keep, true) }

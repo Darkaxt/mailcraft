@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 package work.mailcraft.android
 
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -10,7 +9,7 @@ import androidx.compose.runtime.Composable
 /** Asks before mail is deleted for good, in the desktop's words. */
 @Composable
 internal fun DeleteForGood(texts: Texts, question: DeleteQuestion, onAnswer: (Boolean) -> Unit) {
-    AlertDialog(
+    AppAlert(
         onDismissRequest = { onAnswer(false) },
         title = { Text(texts.t("Delete Permanently")) },
         text = { Text(deleteQuestionText(texts, question)) },
