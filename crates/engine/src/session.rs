@@ -6677,9 +6677,9 @@ impl Session {
         step.is_some_and(|step| crate::undo::takes_held_category(&step.mailbox, &step.touched, &self.mailbox))
     }
 
-    /// Whether redoing would take a file off a message all of which is still to come (the fork, #184).
-    pub(crate) fn redo_takes_file_still_coming(&self) -> bool {
-        self.redo.last().is_some_and(|step| crate::undo::takes_file_still_coming(&step.mailbox, &step.touched, &self.mailbox))
+    /// Why redoing can't take a file off a message again (the fork, #184, #191).
+    pub(crate) fn redo_file_refused(&self) -> Option<CmdError> {
+        self.redo.last().and_then(|step| crate::undo::files::refused(&step.mailbox, &step.touched, &self.mailbox))
     }
 
     /// Whether undoing (`redo`: redoing) would take away contacts and the like for good besides
