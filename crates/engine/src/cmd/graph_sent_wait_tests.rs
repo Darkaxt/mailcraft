@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: MailCraft contributors
 // SPDX-License-Identifier: MIT OR Apache-2.0
-//! (The fork, #151, #152, #153, #155, #156.) What is known of a sending lasts on every way a message
+//! (The fork, #151, #152, #155, #156.) What is known of a sending lasts on every way a message
 //! can take until Sent Items lists it: a change answered with "not found", a refused delete of one that
-//! came down again, a listing under a new id in between, a move away and back, a lost answer.
+//! came down again, a move away and back, a lost answer.
 
 use mailcraft_model::sync::{MessageChangeDone, MessageOutcome, MovingOut};
 use mailcraft_model::{Answers, FollowUp, Importance};
@@ -23,9 +23,11 @@ fn there(folder: &str, id: &str, draft: bool) -> GraphMessage {
     listed(folder, id, draft).messages.pop().unwrap()
 }
 
-/// The end of a listing of Drafts, with nothing (more) in it.
-fn drafts_end() -> MessagePage {
-    MessagePage { folder: "FD".into(), link: "https://graph.example/d".into(), caught_up: true, ..Default::default() }
+/// Drafts was listed to its end before, as in any account read once: a draft not found there since is in
+/// no page to come.
+fn drafts_read(s: &mut Session, account: Id) {
+    let end = MessagePage { folder: "FD".into(), link: "https://graph.example/d".into(), caught_up: true, ..Default::default() };
+    run(s, account, 0, &[end], true);
 }
 
 /// One message, in Sent Items as `server`, with the flag and the category it was given.
@@ -49,6 +51,7 @@ fn one_sent_that_a_change_finds_gone_waits_for_sent_items() {
         for filed in [Some("AAkD1"), Some("AAkS9"), None] {
             let why = format!("{n} {filed:?}");
             let (mut s, account, id) = moved_and_marked(Way::Now);
+            drafts_read(&mut s, account);
             let folder = s.mailbox.message(id).unwrap().folder;
             assert_eq!(answered(&mut s, account, wanted, MessageOutcome::Gone, None), Vec::<String>::new(), "{why}");
             for after in [0, 60, SENT_LISTED_WITHIN - 1] {
@@ -78,99 +81,6 @@ fn one_never_sent_that_a_change_finds_gone_goes_at_once() {
     assert_eq!(said.len(), 1, "{said:?}");
     run(&mut s, account, 0, &[], true);
     assert!(s.mailbox.messages.is_empty());
-}
-
-/// #153: listed in Sent Items under a new id between the pages of a listing of Drafts afresh, it is that
-/// message once Drafts has ended without it, with what was changed of either.
-#[test]
-fn one_filed_under_a_new_id_between_the_pages_of_drafts_keeps_its_marks() {
-    let first = MessagePage { caught_up: false, ..unlisted() };
-    let (mut s, account, id) = moved_and_marked(Way::Now);
-    run(&mut s, account, 60, &[first.clone(), listed("FS", "AAkS9", false), drafts_end()], true);
-    one_with_its_marks(&s, account, id, "AAkS9", "in one run");
-
-    // The copy changed here in between, in a run that was cut off.
-    let (mut s, account, id) = moved_and_marked(Way::Now);
-    run(&mut s, account, 60, &[first, listed("FS", "AAkS9", false)], false);
-    let (copy, _) = in_sent(&s, account)[0];
-    assert_ne!(copy, id);
-    let m = s.mailbox.message_mut(copy).unwrap();
-    (m.read, m.categories) = (false, vec!["Blue category".into()]);
-    run(&mut s, account, 120, &[drafts_end()], true);
-    assert_eq!(in_sent(&s, account), [(id, "AAkS9".to_string())]);
-    let m = s.mailbox.message(id).unwrap();
-    assert_eq!((m.read, m.flag, m.categories.len(), s.mailbox.messages.len()), (false, FlagStatus::Flagged, 2, 1), "{:?}", m.categories);
-}
-
-/// #159: what the owner put on the row listed in between, and only this computer knows, stays with the
-/// message: its reminder with the flag and its due date, the to-do made of it, a reply being written, a
-/// pin. With a reminder on both, the earlier time stays, whether or not somebody replies.
-#[test]
-fn one_filed_meanwhile_keeps_the_reminder_and_the_links_of_its_row() {
-    let soon = T + 3_600;
-    let own = [
-        ("none", None),
-        ("dismissed", Some(FollowUp { at: T - 5, raised: Some(T), dismissed: true, ..Default::default() })),
-        ("if nobody replies", Some(FollowUp { at: soon, if_no_reply: true, ..Default::default() })),
-        ("at a time", Some(FollowUp { at: soon, ..Default::default() })),
-    ];
-    for (why, own) in own {
-        let (mut s, account, id) = moved_and_marked(Way::Now);
-        let m = s.mailbox.message_mut(id).unwrap();
-        (m.follow_up, m.flag_due) = (own, own.filter(|f| !f.if_no_reply && !f.dismissed).map(|f| f.at));
-        let first = MessagePage { caught_up: false, ..unlisted() };
-        run(&mut s, account, 60, &[first, listed("FS", "AAkS9", false)], false);
-        let (copy, _) = in_sent(&s, account)[0];
-        assert_ne!(copy, id, "{why}");
-        let at = s.run("mail.reminder", &json!({"ids": [copy], "days": 1})).unwrap()["at"].as_i64().unwrap();
-        let task = s.run("tasks.fromMessage", &json!({"id": copy})).unwrap()["id"].as_u64().unwrap();
-        let drafts = s.mailbox.folder_of_kind(account, FolderKind::Drafts).unwrap();
-        let other = Answers { message: copy, ..Default::default() };
-        let answers = Some(Answers { message: copy, also: vec![other], ..Default::default() });
-        let reply = s.mailbox.add_message(Message { folder: drafts, draft: true, answers, ..Default::default() }).unwrap();
-        s.mailbox.message_mut(copy).unwrap().pinned = true;
-
-        run(&mut s, account, 120, &[drafts_end()], true);
-        saved_and_read(&mut s);
-        assert_eq!(in_sent(&s, account), [(id, "AAkS9".to_string())], "{why}");
-        let at = if own.is_some_and(|f| !f.dismissed) { soon } else { at };
-        let m = s.mailbox.message(id).unwrap();
-        let f = m.follow_up.unwrap();
-        assert_eq!((f.at, f.if_no_reply, f.raised, f.dismissed), (at, false, None, false), "{why}");
-        assert_eq!((m.flag, m.flag_due, m.pinned), (FlagStatus::Flagged, Some(at), true), "{why}");
-        assert_eq!(s.mailbox.tasks.values().find(|t| t.id == task).unwrap().message, Some(id), "{why}");
-        let answers = s.mailbox.message(reply).unwrap().answers.clone().unwrap();
-        assert_eq!((answers.message, answers.also[0].message), (id, id), "{why}");
-        assert_eq!(s.mailbox.settle_follow_ups(at).raised, [id], "{why}");
-    }
-}
-
-/// #153: with two copies in Sent Items by its Message-ID, or another draft that waits by it, it is
-/// taken for none; nor for the copy of another message.
-#[test]
-fn one_filed_that_could_be_another_is_not_matched() {
-    let first = MessagePage { caught_up: false, ..unlisted() };
-    let other = || {
-        let mut page = listed("FS", "AAkS9", false);
-        page.messages[0].message_id = "<other@mail.example>".into();
-        page
-    };
-    for (pages, twin, stay) in [
-        (vec![listed("FS", "AAkS8", false), listed("FS", "AAkS9", false)], false, 2),
-        (vec![listed("FS", "AAkS9", false)], true, 1),
-        // (Neither its copy nor known to be: it waits on beside it.)
-        (vec![other()], false, 2),
-    ] {
-        let (mut s, account, id) = moved_and_marked(Way::Now);
-        if twin {
-            let two = send(&mut s, account, "AAkD2", Way::Now);
-            act(&mut s, account, two, "move");
-        }
-        let pages: Vec<MessagePage> = std::iter::once(first.clone()).chain(pages).chain([drafts_end()]).collect();
-        run(&mut s, account, 60, &pages, true);
-        assert!(in_sent(&s, account).iter().all(|(copy, _)| *copy != id && s.mailbox.message(*copy).unwrap().flag == FlagStatus::None));
-        assert_eq!(s.mailbox.messages.len(), stay, "twin {twin}");
-    }
 }
 
 /// #151: opened from a search of the server while its delete waited, which the server then refused: the
@@ -366,6 +276,7 @@ fn one_moved_away_and_back_whose_original_is_gone_is_kept_here() {
 #[test]
 fn one_moved_away_that_left_drafts_meanwhile_is_not_made_there_again() {
     let (mut s, account, id) = away_and_back("move");
+    drafts_read(&mut s, account);
     let change = MessageChange::MovedOut { message: id, id: "AAkD1".into(), purge: false };
     let done = MessageChangeDone { change, outcome: MessageOutcome::Gone, there: None };
     assert!(message_done(&mut s.mailbox, account, &done, &mut Refusals::default(), T));

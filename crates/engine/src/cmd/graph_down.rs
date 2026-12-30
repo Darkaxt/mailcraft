@@ -25,7 +25,7 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::{Arc, Weak};
 
-use super::graph_sent_wait::{awaited, awaiting_sent_items, carry, filed_meanwhile, not_there};
+use super::graph_sent_wait::{awaited, awaiting_sent_items, carry, not_there};
 use super::mail::check_again;
 use mailcraft_model::messages::Chunk;
 use mailcraft_model::sync::{GraphMessage, GraphProgress, MessagePage, SentDraft, ServerMessage, merge_categories};
@@ -598,7 +598,7 @@ pub(crate) fn new_message(folder: Id, server_folder: &str, there: &GraphMessage)
 
 /// Bring a message this mailbox has in step with what the server says of it now. Whether
 /// anything changed.
-pub(super) fn update(mb: &mut Mailbox, account: Id, id: Id, folder: Id, server_folder: &str, there: &GraphMessage, answers: bool) -> bool {
+fn update(mb: &mut Mailbox, account: Id, id: Id, folder: Id, server_folder: &str, there: &GraphMessage, answers: bool) -> bool {
     let Some(m) = mb.message(id) else { return false };
     let before = m.clone();
     let last = m.server.clone().unwrap_or_default();
@@ -853,8 +853,6 @@ pub(super) fn update(mb: &mut Mailbox, account: Id, id: Id, folder: Id, server_f
 
 /// Every folder's delta reached its end: what is still gone from every folder is gone here too.
 pub fn sweep(mb: &mut Mailbox, account: Id, since: Option<Timestamp>, down: &mut Down) {
-    // (The fork, #153: what Sent Items listed meanwhile as a copy of a draft sent here is that message.)
-    down.changed += filed_meanwhile(mb, account);
     // But for a draft saved here that waits to go up: it is made on the server anew (S26); and
     // for what waits in the Outbox, or is held there (R3.4.2): it stays, for the owner to see.
     // (The fork, #146, #149, #150: only what the owner queued there, by the test `sends` and `waiting`

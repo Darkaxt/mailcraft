@@ -3,15 +3,15 @@
 //! A draft sent from here that left Drafts on the server, until Sent Items lists it (#1175; the
 //! fork, #134, #143): what it waits for, and how long. And what is known here of its sending
 //! ([`ServerMessage::sent_draft`], [`ServerMessage::filing`]) on every way it can take until then: said
-//! to be gone ([`not_there`]), told of anew by the server ([`carry`]), come down again beside what was
-//! kept of it ([`known_as_sent`]), or listed as a message of its own ([`filed_meanwhile`]).
+//! to be gone ([`not_there`]), told of anew by the server ([`carry`]), or come down again beside what was
+//! kept of it ([`known_as_sent`]).
 
 use std::collections::HashSet;
 use std::sync::Arc;
 
-use mailcraft_model::sync::{GraphMessage, SentDraft, ServerMessage, merge_categories};
+use mailcraft_model::sync::{GraphMessage, SentDraft, ServerMessage};
 use mailcraft_model::time::Timestamp;
-use mailcraft_model::{AccountKind, FlagStatus, FolderKind, FollowUp, Id, Mailbox, Message};
+use mailcraft_model::{FolderKind, Id, Mailbox, Message};
 
 /// How long after a draft sent here left Drafts it stays without Sent Items listing it, in seconds.
 pub(super) const SENT_LISTED_WITHIN: i64 = 15 * 60;
@@ -93,131 +93,6 @@ pub(super) fn known_as_sent(mb: &mut Mailbox, id: Id, kept: Option<&Message>, th
         m.no_longer_draft();
         if let Some(server) = m.server.as_mut() {
             carry(last, server, true);
-        }
-    }
-}
-
-/// (The fork, #153.) Every folder was read. A draft sent from here that is gone, and that Sent Items
-/// listed under a new id before it was known to have left Drafts, came down as a message of its own:
-/// it is this one, which takes its place with what was changed of either. Only where the two can't be
-/// others: one copy by that Message-ID in Sent Items, and one draft that waits by it. How many.
-pub(super) fn filed_meanwhile(mb: &mut Mailbox, account: Id) -> usize {
-    let Some(sent) = mb.folder_of_kind(account, FolderKind::Sent) else { return 0 };
-    let Some(there) = mb.folder(sent).and_then(|f| f.server.as_ref()).map(|s| s.id.clone()) else { return 0 };
-    let here = || mb.messages.values().filter(|m| m.account == account);
-    let copy_of = |m: &Arc<Message>| {
-        let gone = m.server.as_ref().is_some_and(|s| s.gone && !s.sent_draft.is_no());
-        let id = awaited(m).filter(|_| gone)?.0?;
-        if here().any(|o| o.id != m.id && awaited(o).is_some_and(|(other, _)| other == Some(id))) {
-            return None;
-        }
-        let mut copies = here().filter(|o| o.id != m.id && o.folder == sent && o.message_id == *id);
-        let copy = copies.next().filter(|o| o.server.as_ref().is_some_and(|s| !s.gone && s.folder == there))?;
-        copies.next().is_none().then(|| (m.id, copy.clone()))
-    };
-    let found: Vec<(Id, Arc<Message>)> = here().filter_map(copy_of).collect();
-    let answers = mb.account(account).is_some_and(|a| a.kind == AccountKind::Microsoft);
-    for (id, copy) in &found {
-        let Some(server) = copy.server.clone() else { continue };
-        let listed = GraphMessage {
-            message_id: copy.message_id.clone(),
-            subject: copy.subject.clone(),
-            from: copy.from.clone(),
-            to: copy.to.clone(),
-            cc: copy.cc.clone(),
-            reply_to: Some(copy.reply_to.clone()),
-            sent: copy.date,
-            received: copy.received,
-            has_attachments: copy.server_attachments,
-            draft: Some(false),
-            cut: copy.headers_cut,
-            categories_cut: copy.categories_cut,
-            sealed_listing: copy.sealed_listing,
-            server: server.clone(),
-            ..Default::default()
-        };
-        super::graph_down::update(mb, account, *id, sent, &there, &listed, answers);
-        if let Ok(m) = mb.message_mut(*id) {
-            let mine = reminder(m);
-            // (What was changed of the copy, but for what was changed of this one.)
-            if m.read == server.read.unwrap_or(false) {
-                m.read = copy.read;
-            }
-            if (m.flag, m.flag_due) == (server.flag, server.flag_due) {
-                (m.flag, m.flag_due) = (copy.flag, copy.flag_due);
-            }
-            if m.importance == server.importance {
-                m.importance = copy.importance;
-            }
-            if copy.categories != server.categories {
-                m.categories = merge_categories(&server.categories, &m.categories, &copy.categories);
-            }
-            keep_what_is_only_here(m, mine, copy);
-        }
-        links_follow(mb, copy.id, *id);
-        let _ = mb.forget_message(copy.id);
-    }
-    found.len()
-}
-
-/// The reminder of `m` that is still to be raised, or showing: not dismissed, nor over with its flag.
-fn reminder(m: &Message) -> Option<FollowUp> {
-    m.follow_up.filter(|f| !f.dismissed && ((f.if_no_reply && f.raised.is_none()) || m.flag == FlagStatus::Flagged))
-}
-
-/// (The fork, #159.) `m` takes over what the owner put on `copy` and no server is told of. Its reminder
-/// comes with its flag and due date. Where `m` had one too (`mine`), the earlier time stays, and it asks
-/// whether somebody replied only if both did: the owner is reminded no later than by either, and sees it.
-fn keep_what_is_only_here(m: &mut Message, mine: Option<FollowUp>, copy: &Message) {
-    match (mine, reminder(copy)) {
-        (None, Some(theirs)) => {
-            m.follow_up = Some(theirs);
-            if !theirs.if_no_reply || theirs.raised.is_some() {
-                (m.flag, m.flag_due) = (copy.flag, copy.flag_due);
-            }
-        }
-        (Some(mine), Some(theirs)) => {
-            let first = if theirs.at < mine.at { theirs } else { mine };
-            let both = FollowUp { if_no_reply: mine.if_no_reply && theirs.if_no_reply, ..first };
-            m.follow_up = Some(both);
-            if !both.if_no_reply {
-                (m.flag, m.flag_due) = (FlagStatus::Flagged, Some(both.at));
-            } else if both.raised.is_some() {
-                m.flag = FlagStatus::Flagged;
-            }
-        }
-        (_, None) => {}
-    }
-    m.pinned |= copy.pinned;
-    m.answered |= copy.answered;
-    m.forwarded |= copy.forwarded;
-    m.snooze = m.snooze.or(copy.snooze);
-    m.link_opened = m.link_opened.max(copy.link_opened);
-    for kind in &copy.warnings_dismissed {
-        if !m.warnings_dismissed.contains(kind) {
-            m.warnings_dismissed.push(kind.clone());
-        }
-    }
-}
-
-/// (The fork, #159.) What names the message `from` names `to`: the to-dos made of it, and the replies
-/// and forwards of it not sent yet.
-fn links_follow(mb: &mut Mailbox, from: Id, to: Id) {
-    for task in mb.tasks.values_mut().filter(|t| t.message == Some(from)) {
-        Arc::make_mut(task).message = Some(to);
-    }
-    let names = |m: &&Arc<Message>| m.answers.as_ref().is_some_and(|a| a.message == from || a.also.iter().any(|a| a.message == from));
-    let answering: Vec<Id> = mb.messages.values().filter(names).map(|m| m.id).collect();
-    for id in answering {
-        if let Ok(m) = mb.message_mut(id)
-            && let Some(answers) = m.answers.as_mut()
-        {
-            if answers.message == from {
-                answers.message = to;
-            }
-            for also in answers.also.iter_mut().filter(|a| a.message == from) {
-                also.message = to;
-            }
         }
     }
 }
