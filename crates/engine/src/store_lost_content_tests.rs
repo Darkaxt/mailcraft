@@ -123,8 +123,9 @@ fn an_imap_message_is_fetched_whole_again_by_its_uid_files_and_all() {
 fn a_message_no_server_has_whole_stays_unavailable() {
     let mut mb = on_server(24, AccountKind::Exchange);
     let (text, file) = text_and_file(&mb);
-    // A draft is the owner's own; one a part was removed from here would get the part back.
-    mb.message_mut(text).unwrap().draft = true;
+    // A draft that is only here; one a part was removed from here would get the part back.
+    let draft = mb.message_mut(text).unwrap();
+    (draft.draft, draft.server) = (true, None);
     mb.message_mut(file).unwrap().parts_removed = true;
     let tmp = Temp::new("lost-kept");
     let path = tmp.file();
@@ -148,6 +149,111 @@ fn a_message_no_server_has_whole_stays_unavailable() {
     let opened = opened_as(&path, Launch::default());
     assert_eq!(opened.unavailable, 2);
     assert!(opened.mailbox.messages.values().all(|m| !m.unfetched));
+}
+
+/// A Microsoft or an Exchange server account's draft, whose changes wait to go up or have gone.
+#[test]
+fn a_draft_whose_text_is_gone_is_fetched_again_and_only_lost_changes_are_told() {
+    for kind in [AccountKind::Microsoft, AccountKind::Exchange] {
+        for pending in [true, false] {
+            let mut mb = on_server(24, kind);
+            let (text, file) = text_and_file(&mb);
+            for id in [text, file] {
+                let m = mb.message_mut(id).unwrap();
+                m.draft = true;
+                m.server_draft = Some(mailcraft_model::sync::ServerDraft { marker: format!("mark-{id}"), pending, saves: 1, ..Default::default() });
+            }
+            let tmp = Temp::new("lost-draft");
+            let path = tmp.file();
+            save(&path, &mb).unwrap();
+            clear_cache();
+            lose(&path, &mb, text, file);
+            for later in [false, true] {
+                let launch = if later { Launch { checks_later: true, rows: Some(1), park: false } } else { Launch::default() };
+                let mut s = Session::new(opened_as(&path, launch).mailbox);
+                if later {
+                    let (missing, _) = content_later(&path);
+                    s.mark_unavailable(&missing.refs);
+                    s.ask_for_lost_content(&missing.gone);
+                }
+                // Changed here, its words still readable: left alone, though a file of it is gone.
+                assert_eq!((asked(&s.mailbox, text), asked(&s.mailbox, file)), (true, !pending), "{kind:?} {pending} {later}");
+                let kept = s.mailbox.message(file).unwrap().server_draft.as_ref().unwrap();
+                assert_eq!((kept.pending, kept.earlier), (pending, false));
+                let account = s.mailbox.message(text).unwrap().account;
+                let there = s.mailbox.message(text).unwrap().server.as_ref().unwrap().id.clone();
+                let mime = b"Subject: Plans\r\nMIME-Version: 1.0\r\nContent-Type: text/plain\r\n\r\nAs the server has it.\r\n";
+                let sd = s.mailbox.message(text).unwrap().server_draft.as_ref().unwrap();
+                assert_eq!(sd.pending, pending, "it waits until the server's version is here");
+                assert!(crate::cmd::graph_down::take_fetched_as(&mut s.mailbox, &mut Default::default(), account, &there, mime).is_some());
+                let m = s.mailbox.message(text).unwrap();
+                assert!(m.draft && !m.unfetched && m.body.text.contains("As the server has it."));
+                let sd = m.server_draft.as_ref().unwrap();
+                assert_eq!((sd.pending, sd.earlier, sd.synced.is_some()), (pending, pending, !pending), "{kind:?} {pending} {later}");
+            }
+        }
+    }
+}
+
+/// A draft changed here, its text in a file of its own beside the mailbox at `path`, saved; its id.
+fn changed_draft(path: &Path, kind: AccountKind) -> Id {
+    let mut mb = on_server(4, kind);
+    let id = *mb.messages.keys().next().unwrap();
+    let m = mb.message_mut(id).unwrap();
+    (m.draft, m.body.text, m.body.html, m.attachments) = (true, long_text(78), None, Vec::new());
+    m.server_draft = Some(mailcraft_model::sync::ServerDraft { marker: "mark".into(), pending: true, saves: 2, ..Default::default() });
+    save(path, &mb).unwrap();
+    clear_cache();
+    id
+}
+
+/// Draft `id` says what its owner wrote ([`changed_draft`]), waits for nothing and still goes up.
+fn is_its_owners(s: &Session, id: Id, why: &str) {
+    let m = s.loaded_message(id).unwrap();
+    assert!(m.body.text == long_text(78), "{why}: {:?}", m.body.text.get(..60));
+    let sd = m.server_draft.as_ref().unwrap();
+    assert_eq!((m.unfetched, m.attachments_on_server, sd.earlier, sd.pending), (false, false, false, true), "{why}");
+}
+
+/// The file of a draft's text is there again (a virus scanner gave it back) before its server's
+/// answer comes: what its owner wrote stays, and so does the file.
+#[test]
+fn a_draft_whose_text_is_back_before_the_servers_comes_keeps_it() {
+    use mailcraft_model::sync::{GraphFetchResult, GraphFetched};
+    for kind in [AccountKind::Microsoft, AccountKind::Exchange] {
+        for later in [false, true] {
+            let why = format!("{kind:?}, later: {later}");
+            let tmp = Temp::new("lost-draft-back");
+            let path = tmp.file();
+            let id = changed_draft(&path, kind);
+            let (file, aside) = (blob_file(&path, long_text(78).as_bytes()), path.with_file_name("aside"));
+            fs::rename(&file, &aside).unwrap();
+            let launch = if later { Launch { checks_later: true, rows: Some(1), park: false } } else { Launch::default() };
+            let mut s = Session::new(opened_as(&path, launch).mailbox);
+            s.path = Some(path.clone());
+            if later {
+                let (missing, _) = content_later(&path);
+                s.mark_unavailable(&missing.refs);
+                s.ask_for_lost_content(&missing.gone);
+            }
+            assert!(asked(&s.mailbox, id), "{why}");
+            fs::rename(&aside, &file).unwrap();
+            let m = s.mailbox.message(id).unwrap();
+            let mime = b"Subject: Plans\r\nMIME-Version: 1.0\r\nContent-Type: text/plain\r\n\r\nAs the server has it.\r\n".to_vec();
+            let fetched = vec![GraphFetched { id: m.server.as_ref().unwrap().id.clone(), mime }];
+            let answer = GraphFetchResult { account: m.account, fetched, ..Default::default() };
+            let said = crate::cmd::graph_mail::apply_graph_fetch(&mut s, answer).unwrap();
+            assert_eq!(said["fetched"], 0, "{why}");
+            is_its_owners(&s, id, &why);
+            assert!(s.dirty, "{why}");
+            save(&path, &s.mailbox).unwrap();
+            assert!(lock(&shared(&path).state).live.contains_key(&Digest::of(long_text(78).as_bytes())), "{why}: named still");
+            clear_cache();
+            let mut s = Session::new(opened_as(&path, Launch::default()).mailbox);
+            s.path = Some(path.clone());
+            is_its_owners(&s, id, &why);
+        }
+    }
 }
 
 #[test]
@@ -315,4 +421,139 @@ fn a_file_is_not_removed_while_its_message_waits_to_be_downloaded_again() {
         s.run("mail.removeAttachment", &serde_json::json!({"id": file, "index": 0})).unwrap();
         assert!(s.mailbox.message(file).unwrap().parts_removed, "{kind:?}");
     }
+}
+
+/// The mailbox at `path` in a session, nothing of any body in memory.
+fn session_at(path: &Path) -> Session {
+    *lock(&shared(path).state) = State::default();
+    let mut s = Session::new(with_budget(1, || open(path).unwrap()).mailbox);
+    s.path = Some(path.to_path_buf());
+    s
+}
+
+/// The last whole copy may be the only place that has what is missing here.
+#[test]
+fn a_copy_that_is_not_whole_never_replaces_a_file() {
+    let mb = mailbox(24);
+    let (text, file) = text_and_file(&mb);
+    let tmp = Temp::new("copy-over");
+    let path = tmp.file();
+    save(&path, &mb).unwrap();
+    clear_cache();
+    let mut s = session_at(&path);
+    let copy = tmp.0.join("copy.mailcraft");
+    // Whole, it does.
+    for _ in 0..2 {
+        s.run("file.saveAs", &json!({"path": copy})).unwrap();
+    }
+    let good = fs::read(&copy).unwrap();
+    lose(&path, &mb, text, file);
+    clear_cache();
+    let there = files(&tmp.0);
+    let e = s.run("file.saveAs", &json!({"path": copy})).unwrap_err().to_string();
+    assert!(e.contains("“copy.mailcraft” is already there"), "{e}");
+    assert!(fs::read(&copy).unwrap() == good && files(&tmp.0) == there, "nothing is changed, and nothing left behind");
+    let r = s.run("file.saveAs", &json!({"path": tmp.0.join("another.mailcraft")})).unwrap();
+    assert_eq!(r["unavailable"].as_u64(), Some(2));
+}
+
+/// A part whose file is there at its length but damaged, of a message downloaded again for another
+/// part that is gone: what came takes its place, whether the damage was found at opening or only
+/// when the part was read.
+#[test]
+fn a_damaged_file_gives_way_to_what_came_again() {
+    for read_later in [false, true] {
+        let mut mb = on_server(24, AccountKind::Exchange);
+        let (_, id) = text_and_file(&mb);
+        mb.message_mut(id).unwrap().body.text = long_text(77_001);
+        let m = mb.message(id).unwrap().clone();
+        let tmp = Temp::new("lost-damaged-too");
+        let path = tmp.file();
+        save(&path, &mb).unwrap();
+        clear_cache();
+        // The text's file damaged, the attachment's gone.
+        let damaged = blob_file(&path, m.body.text.as_bytes());
+        let mut bytes = fs::read(&damaged).unwrap();
+        bytes[0] ^= 1;
+        fs::write(&damaged, &bytes).unwrap();
+        fs::remove_file(blob_file(&path, &m.attachments[0].data)).unwrap();
+        let launch = if read_later { Launch { checks_later: true, rows: Some(0), park: false } } else { Launch::default() };
+        let mut s = Session::new(opened_as(&path, launch).mailbox);
+        s.path = Some(path.clone());
+        if read_later {
+            let missing = check_parts(&path);
+            s.mark_unavailable(&missing.refs);
+            s.ask_for_lost_content(&missing.gone);
+            assert!(s.load_for_display(id).is_err());
+        }
+        assert!(asked(&s.mailbox, id), "read later: {read_later}");
+        *s.mailbox.message_mut(id).unwrap() = m.clone();
+        save(&path, &s.mailbox).unwrap();
+        assert!(fs::read(&damaged).unwrap() == m.body.text.as_bytes(), "read later: {read_later}");
+        clear_cache();
+        let opened = opened_as(&path, Launch::default());
+        assert_eq!((opened.unavailable, opened.again), (0, 0), "read later: {read_later}");
+    }
+}
+
+/// The mailbox at `path` changed in message `id` alone, and saved.
+fn save_changed(path: &Path, mb: &mut Mailbox, id: Id) -> Saved {
+    let m = mb.message_mut(id).unwrap();
+    m.subject = format!("{}, again", m.subject);
+    save(path, mb).unwrap()
+}
+
+/// What is still thought missing of the mailbox at `path`.
+fn still_lost(path: &Path) -> HashSet<Digest> {
+    lock(&shared(path).state).lost.clone()
+}
+
+/// A part whose file is known to be damaged isn't let go of: the copy in memory is the only one.
+#[test]
+fn a_part_whose_file_is_damaged_is_not_let_go_of() {
+    let mb = on_server(24, AccountKind::Exchange);
+    let (text, _) = text_and_file(&mb);
+    let tmp = Temp::new("lost-only-copy");
+    let path = tmp.file();
+    save(&path, &mb).unwrap();
+    clear_cache();
+    let now = opened_as(&path, Launch::default()).mailbox;
+    let m = now.message(text).unwrap();
+    let damaged = blob_file(&path, m.body.text.as_bytes());
+    let mut bytes = fs::read(&damaged).unwrap();
+    bytes[0] ^= 1;
+    fs::write(&damaged, &bytes).unwrap();
+    assert!(Content.fetch_fresh(&path, &Ref::of(m.body.text.as_bytes()).to_model()).is_err());
+    assert!(evictable(&path, text, m).is_none_or(|lean| lean.body.text == m.body.text));
+    // And it is written over at the next save, though nobody changed the message.
+    save(&path, &now).unwrap();
+    assert_eq!(fs::read(&damaged).unwrap(), m.body.text.as_bytes());
+}
+
+/// The same of content found gone as the mailbox was opened: once its message has it again, a save
+/// that couldn't write it is made up for by a later one, though nobody changes the message.
+#[test]
+fn content_found_gone_at_opening_is_written_once_its_folder_can_be() {
+    let mb = on_server(24, AccountKind::Exchange);
+    let (text, file) = text_and_file(&mb);
+    let tmp = Temp::new("lost-opened-out-of-reach");
+    let path = tmp.file();
+    save(&path, &mb).unwrap();
+    clear_cache();
+    lose(&path, &mb, text, file);
+    let mut now = opened_as(&path, Launch::default()).mailbox;
+    let body = mb.message(text).unwrap().body.text.clone();
+    assert!(still_lost(&path).contains(&Digest::of(body.as_bytes())), "found gone at the opening");
+    // Its server sent it once more.
+    now.messages.insert(text, mb.messages.get(&text).unwrap().clone());
+    let dir = blob_dir(&path);
+    let away = path.with_file_name("away");
+    fs::rename(&dir, &away).unwrap();
+    fs::write(&dir, b"x").unwrap();
+    save_changed(&path, &mut now, text);
+    fs::remove_file(&dir).unwrap();
+    fs::rename(&away, &dir).unwrap();
+    let other = *newest_first(&mb).iter().find(|id| **id != text && **id != file).unwrap();
+    save_changed(&path, &mut now, other);
+    assert_eq!(fs::read(blob_file(&path, body.as_bytes())).unwrap(), body.as_bytes());
 }

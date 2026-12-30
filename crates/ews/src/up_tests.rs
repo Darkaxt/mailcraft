@@ -179,7 +179,7 @@ fn folders_are_made_renamed_moved_and_deleted_softly() {
     assert!(matches!(&again.changes[0].outcome, ChangeOutcome::Refused { why } if why.contains("already")));
     let changes = vec![
         FolderChange::Rename { folder: 10, id: projects.id.clone(), name: "Work".into() },
-        FolderChange::Move { folder: 11, id: apollo.id.clone(), parent: String::new() },
+        FolderChange::Move { folder: 11, id: apollo.id.clone(), name: String::new(), parent: String::new() },
         FolderChange::Delete { id: apollo.id.clone(), shown: Default::default() },
         FolderChange::Delete { id: apollo.id.clone(), shown: Default::default() },
     ];

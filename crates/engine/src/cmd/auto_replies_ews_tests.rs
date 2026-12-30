@@ -7,7 +7,7 @@ use mailcraft_model::Id;
 use mailcraft_model::auto_replies::AutoReplies;
 use serde_json::{Value, json};
 
-use super::auto_replies::{ARCHIVE, NOT_READ, NOT_SUPPORTED, any_on, ews_request, is_ews, reply_accounts};
+use super::auto_replies::{ARCHIVE, NOT_READ, NOT_SUPPORTED, ews_request, is_ews, reply_accounts};
 use crate::Session;
 
 /// 2026-09-21T13:46:40Z.
@@ -54,7 +54,7 @@ fn an_exchange_server_account_has_automatic_replies_like_a_microsoft_one() {
     assert!(internal.contains("Away until Monday.") && !internal.contains('<') && !internal.contains("steal"), "{internal}");
     let external = known["external"].as_str().unwrap();
     assert!(external.contains("Out of the office\nAsk bo@example.org"), "{external}");
-    assert!(any_on(&s));
+    assert_eq!(known["on"].as_bool(), Some(true));
 
     // A change in Graph's names, its times in UTC and what the owner typed as escaped HTML.
     let said = run(

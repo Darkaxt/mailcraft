@@ -190,3 +190,26 @@ fn in_columns_the_row_wears_the_seal_after_the_warning() {
     assert!(warning.max.x <= state.hit.rect("messageSignature", ids[0]).unwrap().min.x, "the seal comes after the warning");
     assert!(state.hit.rect("messageWarning", ids[1]).is_none());
 }
+
+/// While it is being checked, nothing about the message says that it is signed by anyone: the bar
+/// has a seal without a mark and turns, and its row has no seal.
+#[test]
+fn nothing_is_said_to_be_verified_while_it_is_checked() {
+    let (mut harness, ids) = window(&[DETACHED.to_vec()], true);
+    // (Any message is a large one here. The list's own check of the row had its say: again.)
+    let s = &mut harness.state_mut().session;
+    s.signature_at_once = 0;
+    s.set_trust_anchors([CA]);
+    let job = s.begin_signature_check(ids[0]).unwrap();
+    let token = job.token;
+    open(&mut harness, ids[0]);
+    assert!(harness.state().hit.rect("digitalSignature", ids[0]).is_some());
+    assert!(harness.query_by_label("Checking…").is_some());
+    assert!(!says(&harness, "igned by alice@smime.example") && !says(&harness, "verified"));
+    assert!(harness.query_by_label("Details").is_none());
+    assert!(harness.state().hit.rect("messageSignature", ids[0]).is_none(), "no seal on the row");
+    harness.state_mut().session.finish_signature_check(ids[0], token, Some(job.check()));
+    harness.run_steps(2);
+    assert!(says(&harness, "Digitally signed by alice@smime.example, and verified."));
+    assert!(harness.state().hit.rect("messageSignature", ids[0]).is_some());
+}

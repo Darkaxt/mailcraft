@@ -162,7 +162,8 @@ fn an_attached_message_is_not_opened() {
     assert_eq!(m.subject, "Fwd");
     assert_eq!(m.body.text, "See below.");
     assert_eq!(m.attachments.len(), 1);
-    assert_eq!((m.attachments[0].name.as_str(), m.attachments[0].mime.as_str()), ("message.eml", "message/rfc822"));
+    // Named by its subject, as it has no name of its own (#3112).
+    assert_eq!((m.attachments[0].name.as_str(), m.attachments[0].mime.as_str()), ("Inner.eml", "message/rfc822"));
     assert!(m.attachments[0].data.starts_with(b"Subject: Inner\r\n"));
     assert_eq!(parse(&m.attachments[0].data).body.text, "Inner text");
 }

@@ -132,10 +132,9 @@ fn google_comes_back_to_the_phones_port_and_the_window_is_forward_before_the_tok
     // (What a program calls lets the phone's way through too, and doesn't turn it down as an app address.)
     let nowhere = Endpoints { scope: String::new(), ..endpoint(&server) };
     let (phone, stop) = (RedirectStrategy::LoopbackThen(Returned(&returned)), AtomicBool::new(false));
-    let explained = sign_in_explained_via(&nowhere, &google(), "", &open, &stop, &phone);
     let ending = sign_in_ending_via(&nowhere, &google(), "", &open, &stop, &phone);
-    let said = format!("{explained:?} {ending:?}");
-    assert!(explained.is_err() && ending.is_err() && !said.contains("loopback port only"), "{said}");
+    let said = format!("{ending:?}");
+    assert!(ending.is_err() && !said.contains("loopback port only"), "{said}");
 }
 
 #[test]

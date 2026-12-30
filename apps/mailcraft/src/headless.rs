@@ -184,7 +184,7 @@ fn pump(
         if let Some(guard) = guard
             && !app.is_opening()
         {
-            guard.follow(app.session.path.as_deref());
+            guard.follow_mailbox(&mut app.session, ctx);
         }
         let mut output = ctx.end_pass();
         let delay = output.viewport_output.get(&egui::ViewportId::ROOT).map_or(Duration::MAX, |v| v.repaint_delay);

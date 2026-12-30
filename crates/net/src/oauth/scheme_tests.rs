@@ -66,15 +66,23 @@ fn noting(seen: &Seen) -> impl Fn(&str) + use<> {
 
 /// A sign-in that comes back to `template`, through the registered scheme. Gives what the
 /// sign-in said and the address of the page it opened.
-fn sign_in_back(server: &FakeHttp, template: &str) -> (Result<Tokens, NetError>, Seen) {
+fn sign_in_back(server: &FakeHttp, template: &str) -> (Result<Tokens, Ending>, Seen) {
     let seen = Seen::default();
     let handback = handback_of(&seen, template);
     let via = RedirectStrategy::CustomScheme(CustomScheme::new(SCHEME, PATH, &handback).unwrap());
-    let result = sign_in_via(&endpoints_of(server), &oauth(), "ada@example.org", &noting(&seen), &AtomicBool::new(false), &via);
+    let result = sign_in_ending_via(&endpoints_of(server), &oauth(), "ada@example.org", &noting(&seen), &AtomicBool::new(false), &via);
     (result, seen)
 }
 
-fn refused(result: Result<Tokens, NetError>, server: &FakeHttp, what: &str) {
+/// The error of a sign-in that ended in none of the ways that have a name of their own.
+fn other(end: Ending) -> NetError {
+    match end {
+        Ending::Other(error) => error,
+        end => panic!("{end:?}"),
+    }
+}
+
+fn refused(result: Result<Tokens, Ending>, server: &FakeHttp, what: &str) {
     assert!(result.is_err(), "{what}: {result:?}");
     assert_eq!(server.asked(), 0, "{what}: nothing is traded for an address that isn't right");
 }
@@ -172,12 +180,12 @@ fn an_error_says_nothing_of_the_address_the_code_or_the_state() {
     let server = token_server();
     let secret = "SECRET-code-12345";
     let (result, seen) = sign_in_back(&server, &format!("{SCHEME}:{PATH}?code={secret}&state=wrong&extra={secret}"));
-    let error = result.unwrap_err();
+    let error = other(result.unwrap_err());
     let text = format!("{error:?} {error}");
     let state = asked_of(&seen)["state"].clone();
     assert!(!text.contains(secret) && !text.contains("wrong") && !text.contains(&state) && !text.contains(SCHEME), "{text}");
     let (result, _) = sign_in_back(&server, &format!("{SCHEME}:{PATH}?code={secret}&state={{state}}&extra={secret}"));
-    let error = result.unwrap_err();
+    let error = other(result.unwrap_err());
     let text = format!("{error:?} {error}");
     assert!(!text.contains(secret), "{text}");
 }
@@ -190,8 +198,8 @@ fn a_custom_scheme_is_not_for_google() {
     let google = OAuth { provider: OAuthProvider::Google, ..oauth() };
     let opened = Arc::new(Mutex::new(false));
     let shared = opened.clone();
-    let result = sign_in_via(&endpoints_of(&server), &google, "", &move |_| *shared.lock().unwrap() = true, &AtomicBool::new(false), &via);
-    assert!(matches!(result, Err(NetError::Config(_))), "{result:?}");
+    let result = sign_in_ending_via(&endpoints_of(&server), &google, "", &move |_| *shared.lock().unwrap() = true, &AtomicBool::new(false), &via);
+    assert!(matches!(result, Err(Ending::Other(NetError::Config(_)))), "{result:?}");
     assert!(!*opened.lock().unwrap());
 }
 
@@ -234,7 +242,7 @@ fn the_retries_each_have_a_state_of_their_own_and_an_old_address_is_refused() {
     let (handback, states) = in_turn(&seen, &[&first, &first, &last]);
     let via = RedirectStrategy::CustomScheme(CustomScheme::new(SCHEME, PATH, &handback).unwrap());
     let endpoints = Endpoints { consent: "graph.send graph.calendars".into(), lesser: "graph.send".into(), ..endpoints_of(&server) };
-    let result = sign_in_via(&endpoints, &oauth(), "ada@example.org", &noting(&seen), &AtomicBool::new(false), &via);
+    let result = sign_in_ending_via(&endpoints, &oauth(), "ada@example.org", &noting(&seen), &AtomicBool::new(false), &via);
     assert!(result.is_ok(), "{result:?}");
     let states = states.lock().unwrap().clone();
     assert_eq!(states.len(), 3);
@@ -246,7 +254,7 @@ fn the_retries_each_have_a_state_of_their_own_and_an_old_address_is_refused() {
     let (handback, _) = in_turn(&seen, &[&first, &replay]);
     let via = RedirectStrategy::CustomScheme(CustomScheme::new(SCHEME, PATH, &handback).unwrap());
     let endpoints = Endpoints { consent: "graph.send".into(), ..endpoints_of(&server) };
-    let result = sign_in_via(&endpoints, &oauth(), "ada@example.org", &noting(&seen), &AtomicBool::new(false), &via);
+    let result = sign_in_ending_via(&endpoints, &oauth(), "ada@example.org", &noting(&seen), &AtomicBool::new(false), &via);
     assert!(result.is_err(), "{result:?}");
     assert_eq!(server.asked(), 0);
 }

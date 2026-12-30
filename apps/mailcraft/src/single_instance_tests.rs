@@ -19,9 +19,9 @@ fn file_beside(mailbox: &Path, name: &str) -> String {
 
 fn first_of(start: Start) -> Guard {
     match start {
-        Start::First(g) => g,
+        Start::First(g, ..) => g,
         Start::Handed => panic!("handed over"),
-        Start::Unreachable(e) => panic!("unreachable: {e}"),
+        Start::Unreachable(e) => panic!("startup did not open the mailbox: {e}"),
     }
 }
 
@@ -30,7 +30,7 @@ fn strings(list: &[&str]) -> Vec<String> {
 }
 
 fn opened(open: &[&str]) -> Handed {
-    Handed { open: strings(open), refused: 0 }
+    Handed { open: strings(open), refused: 0, token: None }
 }
 
 #[test]
@@ -59,7 +59,7 @@ fn the_second_start_hands_over_to_the_first_and_the_next_first_starts_afresh() {
     assert_eq!(got.open, ["mailcraft:new-mail", "mailcraft:new-meeting"]);
     assert_eq!(got.refused, 2);
     // A later start with nothing still asks for the window.
-    assert!(matches!(start(&mailbox, &[]), Start::Handed));
+    assert!(matches!(start_within(&mailbox, &[], REACH), Start::Handed));
     assert_eq!(first.handed_over(), Some(Handed::default()));
     assert_eq!(first.handed_over(), None);
 
@@ -71,7 +71,7 @@ fn the_second_start_hands_over_to_the_first_and_the_next_first_starts_afresh() {
     std::fs::write(beside(&mailbox, "instance"), json!({"port": 1, "key": "stale"}).to_string()).unwrap();
     let again = first_of(start(&mailbox, &[]));
     let ics = file_beside(&mailbox, "a.ics");
-    assert!(matches!(start(&mailbox, std::slice::from_ref(&ics)), Start::Handed));
+    assert!(matches!(start_within(&mailbox, std::slice::from_ref(&ics), REACH), Start::Handed));
     assert_eq!(again.handed_over(), Some(opened(&[&ics])));
     drop(again);
     let _ = std::fs::remove_dir_all(mailbox.parent().unwrap());
@@ -162,10 +162,10 @@ fn only_the_key_holder_is_listened_to_and_only_within_bounds() {
     let missing = mailbox.parent().unwrap().join("missing.eml").to_string_lossy().into_owned();
     let junk = json!(["", 7, "x".repeat(MAX_ARG + 1), "relative.eml", missing, ok]);
     assert!(ask(format!("{}\n", json!({"key": key, "open": junk}))).contains("true"));
-    assert_eq!(first.handed_over(), Some(Handed { open: vec![ok], refused: 5 }));
+    assert_eq!(first.handed_over(), Some(Handed { open: vec![ok], refused: 5, token: None }));
     // Not a list at all: refused whole, and the window still comes forward.
     assert!(ask(format!("{}\n", json!({"key": key, "open": "mailto:x@lumen.example"}))).contains("true"));
-    assert_eq!(first.handed_over(), Some(Handed { open: vec![], refused: 1 }));
+    assert_eq!(first.handed_over(), Some(Handed { open: vec![], refused: 1, token: None }));
     drop(first);
     let _ = std::fs::remove_dir_all(mailbox.parent().unwrap());
 }

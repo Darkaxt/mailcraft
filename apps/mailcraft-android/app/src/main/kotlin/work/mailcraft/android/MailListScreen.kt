@@ -67,17 +67,19 @@ internal class MailListActions(
     val onAhead: (Int, Int) -> Unit = { _, _ -> },
     /** The list is kept out of sight: no row is on screen. */
     val onHidden: () -> Unit = {},
+    /** The owner answered whether to delete for good. */
+    val onAnswer: (DeleteQuestion, Boolean) -> Unit = { _, _ -> },
 ) {
     /** These actions with a tap on a row doing [open]. */
     fun withOpen(open: (InboxRow) -> Unit) = MailListActions(
         onSearch, onEverywhere, onFilter, onConversations, onSplit, onRefresh, onRange, onTriage, onUndo,
-        onNoticeShown, open, onReply, onAhead, onHidden,
+        onNoticeShown, open, onReply, onAhead, onHidden, onAnswer,
     )
 
     /** These actions with Reply on a row doing [reply]. */
     fun withReply(reply: (InboxRow) -> Unit) = MailListActions(
         onSearch, onEverywhere, onFilter, onConversations, onSplit, onRefresh, onRange, onTriage, onUndo,
-        onNoticeShown, onOpen, reply, onAhead, onHidden,
+        onNoticeShown, onOpen, reply, onAhead, onHidden, onAnswer,
     )
 
     companion object {
@@ -124,6 +126,7 @@ internal fun MailListScreen(
 ) {
     val texts = context.texts
     if (onShow) NoticeEffect(texts, ui.notice, says.host, actions)
+    ui.question?.let { asked -> DeleteForGood(texts, asked) { yes -> actions.onAnswer(asked, yes) } }
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
         // (The fork: where this pane is low for its text, what stands above the rows scrolls with them.)
         val low = maxHeight < headStays(LocalDensity.current.fontScale)
@@ -179,11 +182,7 @@ private fun ListBody(
         when {
             ui.load == LoadState.Failed -> PullableLine(texts.t("The mailbox could not be read."), low, content)
             ui.snapshot.total == 0 ->
-                PullableLine(
-                    if (ui.query?.narrowed == true) texts.t("No messages match.") else texts.t("No messages."),
-                    low,
-                    content,
-                )
+                PullableLine(emptyListText(texts, context.accounts, ui.query), low, content)
             else -> Rows(context, ui, actions, onShow, content)
         }
     }
@@ -255,6 +254,16 @@ private fun Rows(
                 RowPlaceholder()
             } else {
                 ListedRow(context, row, actions, markers[row.account]) { menuFor = row }
+            }
+        }
+        if (visibleQuery?.moreOnServer(context.accounts) == true) {
+            item(key = "more-on-server") {
+                Text(
+                    moreOnServerText(context.texts),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(Gutter),
+                )
             }
         }
     }

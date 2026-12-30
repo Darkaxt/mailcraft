@@ -67,6 +67,7 @@ fn assert_in_set(html: &str) {
                 | "<div style=\"text-align:right\">"
                 | "</div>"
                 | "<br>"
+                | "<hr>"
                 | "<li>"
                 | "</li>"
                 | "</ul>"
@@ -196,15 +197,16 @@ fn pasted_html_is_reduced_to_the_set() {
         </body></html>"#;
     let t = from_html(pasted);
     assert_clean(&t);
-    assert_eq!(t.text(), "Title\n\nBig struck code strong em\n\nfirst\nbad link cid ok\n\ncell 1\nin a cell\n\nline\nbreak");
+    assert_eq!(t.text(), "Title\n\nBig struck code strong em\n\u{fffc}\n\nfirst\nbad link cid ok\n\ncell 1\nin a cell\n\nline\nbreak");
     let p = t.paragraphs();
     assert!(p[2].runs.iter().all(|r| r.style.size == Some(24)), "40px is shown at the most, 32px: 24pt");
     assert!(p[2].runs.iter().any(|r| r.style.bold && r.text == "strong"));
     assert_eq!(p[2].align, Align::Center);
-    assert_eq!(p[4].list, ListKind::Numbered);
-    assert_eq!(p[5].runs.iter().filter_map(|r| r.style.link.as_deref()).collect::<Vec<_>>(), ["mailto:ada@example.org"]);
-    assert_eq!(p[8].list, ListKind::Bullet);
-    assert_eq!(p[10].list, ListKind::None);
+    assert!(p[3].runs[0].rule, "the line stays one");
+    assert_eq!(p[5].list, ListKind::Numbered);
+    assert_eq!(p[6].runs.iter().filter_map(|r| r.style.link.as_deref()).collect::<Vec<_>>(), ["mailto:ada@example.org"]);
+    assert_eq!(p[9].list, ListKind::Bullet);
+    assert_eq!(p[11].list, ListKind::None);
     assert_in_set(&to_html(&t));
 }
 
@@ -223,7 +225,7 @@ fn nested_lists_are_lists_in_items_and_come_back_at_their_levels() {
     let ul = "<ul style=\"margin-top:0;margin-bottom:0\">";
     assert_eq!(html, format!("{ol}<li>a\r\n{ul}<li>a1\r\n{ul}{ul}<li>deep</li>\r\n</ul></ul></li></ul></li><li>b</li>\r\n</ol><div>end</div>\r\n"));
     assert_in_set(&html);
-    assert_eq!(from_html(&to_html_document(&t, None)), t);
+    assert_eq!(from_html(&document(&to_html(&t), None)), t);
     // What Outlook, Word and the web's editors paste: lists in items, a level per list, as deep
     // as the model goes.
     let pasted = from_html(
@@ -288,7 +290,7 @@ proptest! {
         let t = from_html(&html);
         assert_clean(&t);
         assert_in_set(&to_html(&t));
-        assert_in_set(&to_html_document(&t, None).replace("<html><head><meta http-equiv=\"Content-Type\" content=\"text/html; charset=utf-8\"></head><body>", "").replace("</body></html>", ""));
+        assert_in_set(&document(&to_html(&t), None).replace("<html><head><meta http-equiv=\"Content-Type\" content=\"text/html; charset=utf-8\"></head><body>", "").replace("</body></html>", ""));
     }
 
     /// Bytes that aren't HTML at all, too.
@@ -302,7 +304,7 @@ proptest! {
     /// What is written comes back as it was.
     #[test]
     fn the_set_survives_the_trip(t in arb_exact()) {
-        prop_assert_eq!(from_html(&to_html_document(&t, None)), t);
+        prop_assert_eq!(from_html(&document(&to_html(&t), None)), t);
     }
 }
 
@@ -388,6 +390,19 @@ fn pictures_of_a_draft_come_back_in_their_places() {
 }
 
 #[test]
+fn a_cid_src_is_read_with_its_character_references_decoded() {
+    let html = "<img src=\"cid:a&amp;b\" alt=\"A &amp; B\">";
+    let mut seen = None;
+    let _ = from_quote_with_pictures(html, &mut |img| {
+        seen = Some(img.clone());
+        None
+    });
+    let img = seen.expect("the cid picture");
+    assert_eq!(img.cid, "a&b");
+    assert_eq!(img.alt, "A & B");
+}
+
+#[test]
 fn only_pictures_claimed_and_never_a_stray_object_character() {
     let html = format!(
         "<div>a{}b<img src=\"https://x.example/p.png\">c<IMG SRC='CID:q@x' width=5>d<imgx src=\"cid:q@x\"></div>",
@@ -408,11 +423,11 @@ fn only_the_owners_own_draft_keeps_a_link_a_reader_would_not_follow() {
 }
 
 #[test]
-fn a_cid_written_into_pasted_html_is_dropped_and_never_stands_for_a_picture() {
+fn a_cid_written_into_pasted_html_never_stands_for_a_picture() {
     let html = "<p>a<img src=\"CID:pasted-0\" alt=\"x\">b<img src=\"data:image/png;base64,AAAA\">c</p>";
     let (out, found) = data_pictures_as_cid(html);
     assert_eq!(found.len(), 1, "{found:?}");
     assert_eq!(found[0].cid, "pasted-0");
-    assert_eq!(out.to_ascii_lowercase().matches("cid:").count(), 1, "{out}");
-    assert!(!out.contains("CID:") && out.contains("<p>ab<img src=\"cid:pasted-0\""), "{out}");
+    assert_eq!(out.to_ascii_lowercase().matches("cid:pasted-").count(), 1, "{out}");
+    assert!(!out.contains("CID:") && out.contains("<p>a<img src=\"cid:not-pasted\" alt=\"x\">b<img src=\"cid:pasted-0\""), "{out}");
 }

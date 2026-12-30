@@ -14,7 +14,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** An [AccountsApi] that answers as the test says; every address and name is invented. */
-private class FakeApi : AccountsApi {
+private class FakeApi : NoMailApi() {
     var signedIn: SignInResult = SignInResult.SignedIn(7u, "ada@example.org", "Ada Example")
     var granted: GrantResult = GrantResult.Granted
     var states = mutableMapOf<PermissionKind, PermissionStatus>()
@@ -81,6 +81,11 @@ private class Rig(val api: FakeApi = FakeApi()) {
     )
     val ui get() = controller.ui.value
     val actions = controller.actions()
+
+    init {
+        // (Microsoft chosen on Add Account's first page.)
+        actions.onMicrosoft()
+    }
 }
 
 class AccountsTest {
@@ -106,6 +111,7 @@ class AccountsTest {
         rig.actions.onEmail("ada@example.org")
         rig.actions.onSignIn()
         rig.actions.onLeaveAdd()
+        rig.actions.onMicrosoft()
         rig.actions.onEmail("ada@example.org")
         rig.actions.onSignIn()
         assertEquals(AddAccountState.Waiting("ada@example.org"), rig.ui.add)
@@ -155,9 +161,12 @@ class AccountsTest {
         rig.actions.onEmail("ada@example.org")
         rig.actions.onSignIn()
         rig.actions.onLeaveAdd()
-        assertEquals(AddAccountState.Form("ada@example.org"), rig.ui.add)
+        assertEquals(AddAccountState.Choice, rig.ui.add)
         api.signedIn = SignInResult.Declined
         api.gate?.complete(Unit)
+        assertEquals(AddAccountState.Choice, rig.ui.add)
+        // (The fork: issue #126.) What was typed is still in Microsoft's form.
+        rig.actions.onMicrosoft()
         assertEquals(AddAccountState.Form("ada@example.org"), rig.ui.add)
     }
 
@@ -426,6 +435,7 @@ class AccountsTest {
         rig.actions.onSignIn()
         // The owner leaves Add Account while Microsoft's page is open, comes back and signs in again.
         rig.actions.onLeaveAdd()
+        rig.actions.onMicrosoft()
         rig.actions.onEmail("ada@example.org")
         rig.actions.onSignIn()
         // The first is called off and the second waits for it to be over: it hasn't begun.
@@ -448,6 +458,7 @@ class AccountsTest {
         val rig = Rig(api)
         for (email in listOf("a@example.org", "b@example.org", "c@example.org")) {
             rig.actions.onLeaveAdd()
+            rig.actions.onMicrosoft()
             rig.actions.onEmail(email)
             rig.actions.onSignIn()
         }
@@ -469,12 +480,15 @@ class AccountsTest {
         rig.actions.onEmail("a@example.org")
         rig.actions.onSignIn()
         rig.actions.onLeaveAdd()
+        rig.actions.onMicrosoft()
         rig.actions.onEmail("b@example.org")
         rig.actions.onSignIn()
         // The owner leaves B's waiting screen (the app's own Back), and starts nothing else.
         rig.actions.onLeaveAdd()
         first.complete(Unit)
         assertEquals(listOf("a@example.org"), api.signIns)
+        assertEquals(AddAccountState.Choice, rig.ui.add)
+        rig.actions.onMicrosoft()
         assertEquals(AddAccountState.Form("b@example.org"), rig.ui.add)
     }
 
@@ -489,6 +503,7 @@ class AccountsTest {
         rig.actions.onEmail("a@example.org")
         rig.actions.onSignIn()
         rig.actions.onLeaveAdd()
+        rig.actions.onMicrosoft()
         rig.actions.onEmail("b@example.org")
         rig.actions.onSignIn()
         // Cancel on B's waiting screen, while A is still being called off.
@@ -672,18 +687,23 @@ class AccountsTest {
 
         // Leaving keeps the draft.
         rig.actions.onLeaveAdd()
+        assertEquals(AddAccountState.Choice, rig.ui.add)
+        rig.actions.onMicrosoft()
         assertEquals(AddAccountState.Form("new@example.org", keep = chosen), rig.ui.add)
 
         // Sign in again uses the existing account's address without overwriting the new-account draft.
         rig.actions.onSignInAgain(ada)
         assertEquals(AddAccountState.Form(ada.email), rig.ui.add)
         rig.actions.onLeaveAdd()
+        assertEquals(AddAccountState.Choice, rig.ui.add)
+        rig.actions.onMicrosoft()
         assertEquals(AddAccountState.Form("new@example.org", keep = chosen), rig.ui.add)
 
         // Adding the new account clears the draft.
         rig.actions.onSignIn()
         assertEquals(AddAccountState.Done(7u), rig.ui.add)
         rig.actions.onLeaveAdd()
+        rig.actions.onMicrosoft()
         assertEquals(AddAccountState.Form(), rig.ui.add)
     }
 

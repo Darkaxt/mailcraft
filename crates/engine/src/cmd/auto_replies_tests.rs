@@ -6,7 +6,6 @@
 use mailcraft_model::Id;
 use serde_json::{Value, json};
 
-use super::auto_replies::any_on;
 use crate::Session;
 
 /// 2026-09-21T13:46:40Z.
@@ -55,18 +54,17 @@ fn what_the_server_has_is_kept_as_plain_text() {
     }
     assert!(known["external"].as_str().unwrap().contains("Ask bo@example.org."));
     assert_eq!(known["on"].as_bool(), Some(true));
-    assert!(any_on(&s));
     // What is known is what `account.automaticReplies` says.
     assert_eq!(run(&mut s, "account.automaticReplies", json!({"account": account}))["known"], known);
 
     // Turned off on the server: off here, and the status bar says nothing.
-    run(&mut s, "sync.applyAutomaticReplies", json!({"account": account, "setting": {"status": "disabled"}}));
-    assert!(!any_on(&s));
+    let known = run(&mut s, "sync.applyAutomaticReplies", json!({"account": account, "setting": {"status": "disabled"}}));
+    assert_eq!(known["on"].as_bool(), Some(false));
     // Never kept in the mailbox: another mailbox knows nothing of them.
-    run(&mut s, "sync.applyAutomaticReplies", json!({"account": account, "setting": {"status": "alwaysEnabled"}}));
-    assert!(any_on(&s));
+    let known = run(&mut s, "sync.applyAutomaticReplies", json!({"account": account, "setting": {"status": "alwaysEnabled"}}));
+    assert_eq!(known["on"].as_bool(), Some(true));
     s.replace_mailbox(s.mailbox.clone(), s.path.clone());
-    assert!(!any_on(&s) && s.auto_replies.is_empty());
+    assert!(s.auto_replies.is_empty());
 }
 
 #[test]

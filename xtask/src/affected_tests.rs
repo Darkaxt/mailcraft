@@ -33,6 +33,12 @@ fn pr(list: &[&str]) -> Plan {
     plan("pull_request", false, Some(&files(list)), &workspace())
 }
 
+/// A pull request's: Windows in parts.
+const NO_MACOS: &str = concat!(
+    r#"[{"os":"ubuntu-24.04","part":"all"},"#,
+    r#"{"os":"windows-latest","part":"core"},{"os":"windows-latest","part":"ui"},{"os":"windows-latest","part":"rest"}]"#
+);
+
 fn always() -> String {
     TREE_WIDE.iter().map(|(_, t)| *t).collect::<Vec<_>>().join(" | ")
 }

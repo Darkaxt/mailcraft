@@ -46,7 +46,9 @@ pub(crate) fn escape(s: &str) -> String {
 }
 
 /// Undo [`escape`]: `\n` and `\N` are line breaks, `\\`, `\;`, `\,` (and the `\:` some writers
-/// add) their second character; any other backslash is kept.
+/// add) their second character; any other backslash is kept. An `\r` right before a `\n` is how some
+/// servers write a Windows line break: one break, the two together (#3439). One by itself stays, as a
+/// path (`C:\reports`) written without escapes has it.
 pub(crate) fn unescape(s: &str) -> String {
     if !s.contains('\\') {
         return s.to_string();
@@ -60,6 +62,8 @@ pub(crate) fn unescape(s: &str) -> String {
         }
         match chars.next() {
             Some('n' | 'N') => out.push('\n'),
+            // (The break after it is the line's.)
+            Some('r') if matches!(chars.as_str().get(..2), Some("\\n" | "\\N")) => {}
             Some(x @ ('\\' | ';' | ',' | ':')) => out.push(x),
             Some(x) => {
                 out.push('\\');

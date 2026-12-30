@@ -84,8 +84,8 @@ impl HttpExchange for World {
     }
 }
 
-fn secret() -> Secret {
-    Secret::basic(USER, PASSWORD).unwrap()
+fn secret() -> Login {
+    Login::new(USER, PASSWORD, [7; 16]).unwrap()
 }
 
 fn search(email: &str, calendars: bool, contacts: bool) -> Discovery {

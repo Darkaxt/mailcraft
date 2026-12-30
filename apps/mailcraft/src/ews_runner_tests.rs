@@ -26,7 +26,7 @@ fn last() -> EwsMailResult {
 #[test]
 fn a_certificate_the_owner_may_be_asked_about_ends_the_run_with_the_question() {
     for problem in [CertificateProblem::NotTrusted(info()), CertificateProblem::Changed(info())] {
-        let piece = settled(last(), Some(&problem), None);
+        let piece = settled(last(), Some(&problem), None, None);
         assert_eq!(piece.untrusted, "ab".repeat(32));
         assert!(piece.errors.is_empty(), "the line of a failed secure connection gives way to the question");
         assert!(!piece.whole && !piece.auth_refused && !piece.partial);
@@ -37,7 +37,7 @@ fn a_certificate_the_owner_may_be_asked_about_ends_the_run_with_the_question() {
 fn a_certificate_nobody_may_trust_is_told_in_words_and_never_offered() {
     for fault in [CertificateFault::Expired, CertificateFault::NotYetValid, CertificateFault::WrongName] {
         let problem = CertificateProblem::Unacceptable(fault, info());
-        let piece = settled(last(), Some(&problem), None);
+        let piece = settled(last(), Some(&problem), None, None);
         assert!(piece.untrusted.is_empty());
         assert_eq!(piece.errors.len(), 1);
         assert!(piece.errors[0].starts_with("the server's certificate"), "{:?}", piece.errors);

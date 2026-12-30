@@ -189,3 +189,22 @@ proptest! {
         drive(&server);
     }
 }
+
+/// A session that sends one message whose last reply is `reply`: the Message-ID it names.
+fn queued_as_after(reply: &str) -> Option<String> {
+    let mut s = Script::new(format!("220 ready\r\n{EHLO}250 OK\r\n250 OK\r\n354 go ahead\r\n{reply}\r\n"));
+    let mut smtp = Smtp::connect(&mut s).unwrap();
+    smtp.hello("[127.0.0.1]").unwrap();
+    smtp.send("ada@example.org", &["bob@example.org"], b"Subject: Hi\r\n\r\nHello.\r\n").unwrap();
+    smtp.queued_as().map(str::to_string)
+}
+
+proptest! {
+    #[test]
+    fn any_reply_to_the_message_never_panics(line in "[ -~\u{80}-\u{10ffff}]{0,300}") {
+        let reply = format!("250 {}", line.replace(['\r', '\n'], " "));
+        if let Some(id) = queued_as_after(&reply) {
+            prop_assert!(id.len() <= 998 && id.contains('@') && id.bytes().all(|b| b.is_ascii_graphic()));
+        }
+    }
+}

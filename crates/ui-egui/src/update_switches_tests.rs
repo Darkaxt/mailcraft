@@ -22,16 +22,8 @@ fn window() -> Harness<'static, MailApp> {
         })),
         ..Default::default()
     };
-    let mut app = MailApp::new(Session::at(mailcraft_model::Mailbox::with_local_account("", ""), 1_791_993_600, 0), services);
-    app.autosave = false;
-    let mut window = Harness::builder().with_accessibility_check(false).allow_missing_glyphs().with_size(egui::vec2(1200.0, 800.0)).build_ui_state(
-        |ui, app: &mut MailApp| {
-            let ctx = ui.ctx().clone();
-            app.logic(&ctx);
-            app.ui(ui);
-        },
-        app,
-    );
+    let session = Session::at(mailcraft_model::Mailbox::with_local_account("", ""), 1_791_993_600, 0);
+    let mut window = crate::testing::TestWindow::new(1200.0, 800.0).open(session, services, |_| {});
     window.run_steps(3);
     window
 }
@@ -53,8 +45,8 @@ fn about_holds_the_switch_below_check_for_updates() {
 
 #[test]
 fn the_update_window_shows_how_much_of_the_download_is_there() {
-    let running = mailcraft_model::update::Version::parse(env!("CARGO_PKG_VERSION")).unwrap();
-    let newer = mailcraft_model::update::Version { major: running.major + 1, minor: 0, patch: 0, suffix: String::new() };
+    let running = mailcraft_model::update::Version::parse(mailcraft_model::update::VERSION).unwrap();
+    let newer = mailcraft_model::update::Version { major: running.major + 1, minor: 0, patch: 0, fork: 0, suffix: String::new() };
     let found = mailcraft_model::update::Release { version: newer, page: String::new(), security: false, notes: String::new(), assets: Vec::new() };
     let services = Services {
         update_check: Some(Box::new(move |_| {

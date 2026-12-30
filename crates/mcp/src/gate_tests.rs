@@ -219,6 +219,33 @@ fn save_attachment_keeps_the_files_rule() {
     let _ = std::fs::remove_dir_all(&base);
 }
 
+/// CodeRabbit on #3078: a file inside an attached message written under `--files` is answered
+/// with its `inner`, as one answered as `data` is, so the agent can tell it was that file.
+#[test]
+fn a_file_inside_an_attached_message_written_under_files_names_its_inner() {
+    use mailcraft_engine::model::{Attachment, Mailbox, Message};
+    let base = temp("inner-path");
+    let root = base.join("files");
+    std::fs::create_dir_all(&root).unwrap();
+    let forwarded = b"From: Bo Brandt <bo@example.org>\r\nSubject: The plans\r\nMIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary=\"b\"\r\n\r\n--b\r\nContent-Type: text/plain\r\n\r\nAttached.\r\n--b\r\nContent-Type: text/plain; name=\"plans.txt\"\r\nContent-Disposition: attachment; filename=\"plans.txt\"\r\n\r\nThe plans.\r\n--b--\r\n";
+    let mut mb = Mailbox::with_local_account("Ada", "ada@example.org");
+    let inbox = mb.inbox().unwrap();
+    let attachments = vec![Attachment::new("The plans.eml", "message/rfc822", forwarded.to_vec())];
+    let id = mb.add_message(Message { folder: inbox, attachments, ..Default::default() }).unwrap();
+    let mut h = Headless::new(Session::new(mb), Vec::new());
+    let pol = Policy { files: Some(FilesDir::new(&root).unwrap()), allow: Vec::new() };
+    let r = call_tool(&mut h, &pol, "save_attachment", &json!({"id": id, "index": 0, "inner": 0, "path": "plans.txt"}));
+    assert!(!r.is_error, "{r:?}");
+    let out: Value = serde_json::from_str(r.content[0]["text"].as_str().unwrap()).unwrap();
+    assert_eq!(out, json!({"path": "plans.txt", "bytes": 10, "inner": 0}));
+    assert_eq!(std::fs::read(root.join("plans.txt")).unwrap(), b"The plans.");
+    // The attachment itself, without `inner`, is answered as before.
+    let r = call_tool(&mut h, &pol, "save_attachment", &json!({"id": id, "index": 0, "path": "whole.eml"}));
+    let out: Value = serde_json::from_str(r.content[0]["text"].as_str().unwrap()).unwrap();
+    assert!(out.get("inner").is_none(), "{out}");
+    let _ = std::fs::remove_dir_all(&base);
+}
+
 #[test]
 fn never_and_unknown_commands_are_refused() {
     let mut h = Headless::new(sample(), Class::ALL.to_vec());
@@ -444,6 +471,36 @@ impl Backend for Bridge {
     fn describe(&self) -> String {
         "test bridge".into()
     }
+}
+
+/// CodeRabbit on #3078: a window from before `inner` answers the attached message whole. Its
+/// answer names no file inside, so nothing is handed over or written, and a null `inner` never
+/// reaches it.
+#[test]
+fn a_window_that_doesnt_name_the_inner_file_it_gave_gives_the_agent_nothing() {
+    let base = temp("older-window");
+    let root = base.join("files");
+    std::fs::create_dir_all(&root).unwrap();
+    let mut b = Bridge { seen: Vec::new() };
+    let pol = Policy { files: Some(FilesDir::new(&root).unwrap()), allow: Vec::new() };
+    let why = err(&mut b, &pol, "save_attachment", json!({"id": 1, "index": 0, "inner": 0}));
+    assert!(why.as_deref().is_some_and(|e| e.contains("older")), "{why:?}");
+    let why = err(&mut b, &pol, "save_attachment", json!({"id": 1, "index": 0, "inner": 0, "path": "plans.pdf"}));
+    assert!(why.as_deref().is_some_and(|e| e.contains("older")), "{why:?}");
+    assert!(!root.join("plans.pdf").exists(), "nothing written");
+    let asked = b.seen.len();
+    for inner in [json!(null), json!(-1), json!(0.5), json!("0")] {
+        assert!(err(&mut b, &pol, "save_attachment", json!({"id": 1, "index": 0, "inner": inner})).is_some(), "{inner}");
+    }
+    assert_eq!(b.seen.len(), asked, "refused here, never asked of the window");
+    // A whole number written `0.0` is the engine's 0 (CodeRabbit on #3078): it is asked of the
+    // window, as 0, and its answer must still name the file it gave.
+    let why = err(&mut b, &pol, "save_attachment", json!({"id": 1, "index": 0, "inner": 0.0}));
+    assert!(why.as_deref().is_some_and(|e| e.contains("older")), "{why:?}");
+    assert_eq!(b.seen.last().map(|(_, p)| p["params"]["inner"].clone()), Some(json!(0)));
+    // The attachment itself, without `inner`, goes as before.
+    assert!(err(&mut b, &pol, "save_attachment", json!({"id": 1, "index": 0})).is_none());
+    let _ = std::fs::remove_dir_all(&base);
 }
 
 #[test]

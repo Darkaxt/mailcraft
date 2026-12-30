@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: MailCraft contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
 """Bind the qualified Windows x64 runtime to portable and MSI packaging.
 
 Only source/payload files are read or copied. No native executable is launched.

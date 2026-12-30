@@ -17,7 +17,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Version of the unsigned release APK, such as 0.19.3-rc.1 (empty: the workspace's)"
+        description: "Version of the unsigned release APK, such as 0.19.5 (empty: the workspace's)"
         type: string
         required: false
         default: ""
@@ -106,7 +106,10 @@ jobs:
             sleep 1
           done
           grep -q "Graph stand-in at" "$RUNNER_TEMP/standin.log"
-          "$ANDROID_HOME/platform-tools/adb" reverse tcp:8780 tcp:8780
+          # (The Graph stand-in, and the IMAP and SMTP servers beside it.)
+          for port in 8780 8781 8782; do
+            "$ANDROID_HOME/platform-tools/adb" reverse "tcp:$port" "tcp:$port"
+          done
       - name: The end-to-end test
         working-directory: apps/mailcraft-android
         run: |

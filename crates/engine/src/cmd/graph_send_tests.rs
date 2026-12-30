@@ -197,6 +197,7 @@ fn a_lost_answer_says_to_look_in_sent_items() {
         draft: None,
         draft_left: String::new(),
         blind_sent: Vec::new(),
+        filed_as: String::new(),
     };
     let mut said = Vec::new();
     assert!(send_done(&mut s.mailbox, account, &done, mailcraft_i18n::Lang::default(), &mut said));

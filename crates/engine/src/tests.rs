@@ -730,7 +730,7 @@ mod two_way {
     }
 
     fn moved(message: Id, from: &str, uid: u32, to_folder: Id, new_uid: u32, uid_validity: u32) -> Moved {
-        Moved { message, from: from.into(), uid, to_folder, new_uid, uid_validity, gone: false }
+        Moved { message, from: from.into(), uid, to_folder, new_uid, uid_validity, ..Default::default() }
     }
 
     fn apply(s: &mut Session, result: SyncResult) -> Value {
@@ -1456,9 +1456,11 @@ mod two_way {
         run(&mut s, "mail.archive", json!({"id": two}));
         run(&mut s, "mail.markRead", json!({"id": two}));
         run(&mut s, "mail.move", json!({"id": two, "folder": inbox}));
-        // It is what it was to the server, but for having been read on the way.
+        // It is what it was to the server, but for having been read on the way (and what the next
+        // listing says of its categories takes none off, as after any move).
         assert!(s.mailbox.pending.is_empty());
-        assert_eq!(s.mailbox.message(two).cloned(), before.map(|m| Message { read: true, ..m }));
+        let keywords = mailcraft_model::keywords::ServerKeywords { moved: true, ..Default::default() };
+        assert_eq!(s.mailbox.message(two).cloned(), before.map(|m| Message { read: true, keywords, ..m }));
         assert_eq!(request(&s, a).ops, [flags("INBOX", 2, Some(true), None, None)]);
         assert_eq!(known(&request(&s, a), inbox), vec![1, 2, 3]);
         // The same by undoing the move.
@@ -1540,7 +1542,14 @@ mod two_way {
             s.mailbox.pending,
             [
                 Pending::Move { account: a, message: two, from: "INBOX".into(), uid: 0, synced: Some(has(0, false, false)), to: archive },
-                Pending::Delete { account: a, from: "INBOX".into(), uid: 0, message_id: "three@mail.example".into(), seen: three_seen.clone() },
+                Pending::Delete {
+                    account: a,
+                    from: "INBOX".into(),
+                    uid: 0,
+                    message_id: "three@mail.example".into(),
+                    seen: three_seen.clone(),
+                    original: false
+                },
                 Pending::Move { account: a, message: filed, from: "Archive".into(), uid: 1, synced: Some(has(1, false, false)), to: deleted },
             ]
         );

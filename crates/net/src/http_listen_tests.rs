@@ -10,6 +10,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use super::{Url, connect, open};
 use crate::https::{self, Request};
 
 /// One step of what the server does once it has read the request.
@@ -229,9 +230,49 @@ fn a_stop_ends_the_wait_for_the_head_and_for_the_body_at_once() {
 #[test]
 fn only_a_get_without_a_body_and_plain_http_only_to_this_computer() {
     let request = Request { method: "POST", url: "http://127.0.0.1:9/", fields: &[], body: &[], max_response: 0, trusted: "" };
-    assert!(https::listen(&request, Duration::from_secs(1), &|| false).is_err());
+    // (Port 9 refuses the connection, so only the guard's own error proves that nothing was tried.)
+    assert!(matches!(https::listen(&request, Duration::from_secs(1), &|| false).unwrap_err(), crate::NetError::Config(_)));
     let request = Request { method: "GET", url: "http://127.0.0.1:9/", fields: &[], body: b"x", max_response: 0, trusted: "" };
-    assert!(https::listen(&request, Duration::from_secs(1), &|| false).is_err());
+    assert!(matches!(https::listen(&request, Duration::from_secs(1), &|| false).unwrap_err(), crate::NetError::Config(_)));
     let error = https::listen(&get("http://mail.example.org/events", &[]), Duration::from_secs(1), &|| false).unwrap_err();
     assert!(matches!(error, crate::NetError::Config(_)));
+}
+
+/// A TCP server that takes one connection, reads what comes and says nothing: its port, word of the
+/// connection once it is taken, and the thread, which ends with what it read once the connection is closed (an error if it isn't, in time).
+fn mute() -> (u16, std::sync::mpsc::Receiver<()>, std::thread::JoinHandle<Vec<u8>>) {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let (tx, taken) = std::sync::mpsc::channel();
+    let thread = std::thread::spawn(move || {
+        let (mut stream, _) = listener.accept().unwrap();
+        let _ = tx.send(());
+        stream.set_read_timeout(Some(Duration::from_secs(20))).unwrap();
+        let mut read = Vec::new();
+        stream.read_to_end(&mut read).unwrap();
+        read
+    });
+    (port, taken, thread)
+}
+
+#[test]
+fn a_connection_that_comes_after_the_time_is_over_is_sent_nothing() {
+    let (port, _taken, server) = mute();
+    let url = Url::parse(&format!("http://127.0.0.1:{port}/events")).unwrap();
+    let within = Duration::from_secs(5);
+    let stream = connect(&url, None, Instant::now() + within, &|| false).unwrap();
+    // The call began `within` ago: nothing is left of its time.
+    let began = Instant::now().checked_sub(within).unwrap();
+    let error = open(stream, &url, &[("Authorization", "Bearer token-of-example.org")], began, within, &|| false).map(|_| ()).unwrap_err();
+    assert!(https::is_too_slow(&error), "{error}");
+    assert_eq!(String::from_utf8_lossy(&server.join().unwrap()), "");
+}
+
+#[test]
+fn a_stop_already_given_sends_nothing() {
+    let (url, seen) = server(vec![Step::Send(HEAD_CHUNKED), Step::Wait(500)]);
+    let error = https::listen(&get(&url, &[]), Duration::from_secs(5), &|| true).unwrap_err();
+    assert!(https::is_stopped(&error), "{error}");
+    std::thread::sleep(Duration::from_millis(200));
+    assert!(seen.lock().unwrap().is_empty());
 }

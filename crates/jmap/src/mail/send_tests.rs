@@ -42,7 +42,7 @@ fn outbox(id: u64, message: Message) -> SendUp {
 }
 
 fn is(message: u64, outcome: SendOutcome) -> SendDone {
-    SendDone { message, outcome, draft: None, draft_left: String::new(), blind_sent: Vec::new() }
+    SendDone { message, outcome, draft: None, draft_left: String::new(), blind_sent: Vec::new(), filed_as: String::new() }
 }
 
 /// What a server that sends answers to the calls of a send (and to the others as [`reading`] does).

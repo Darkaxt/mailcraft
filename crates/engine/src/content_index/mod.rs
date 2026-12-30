@@ -147,6 +147,8 @@ pub enum QueryOrigin {
 
 pub struct Index {
     mailbox: PathBuf,
+    /// The file `mailbox` named when the index was opened, whatever an alias names since.
+    worker_mailbox: PathBuf,
     place: crate::store::IndexPlace,
     sender: Option<mpsc::SyncSender<Job>>,
     events: mpsc::Receiver<Event>,
@@ -344,6 +346,7 @@ impl Index {
             .map_err(|why| why.to_string())?;
         Ok(Self {
             mailbox: mailbox.into(),
+            worker_mailbox: std::fs::canonicalize(mailbox).or_else(|_| std::path::absolute(mailbox)).unwrap_or_else(|_| mailbox.into()),
             place,
             sender: Some(sender),
             events: received,
@@ -995,6 +998,32 @@ impl Index {
     }
 
     /// Stop the writer's and reader's work now (the window is closing).
+    /// Its mailbox is no longer the one open: stop, without waiting for a worker that is still in
+    /// a disk operation. Dropped once [`Index::worker_running`] says no, it keeps nobody waiting.
+    pub(crate) fn retire(&mut self) {
+        self.cancel();
+        self.rows.take();
+        if let Some(reader) = &mut self.reader {
+            reader.close();
+        }
+    }
+
+    /// Whether a worker of a [`Index::retire`]d index has not exited yet. The writer is told to end
+    /// only once the reader is gone, as it must be the last to close the file (see `drop`).
+    pub(crate) fn worker_running(&mut self) -> bool {
+        if self.reader.as_ref().is_some_and(query::Reader::running) {
+            return true;
+        }
+        self.reader.take();
+        self.sender.take();
+        self.worker.as_ref().is_some_and(|worker| !worker.is_finished())
+    }
+
+    /// The mailbox file its worker writes beside.
+    pub(crate) fn worker_mailbox(&self) -> &Path {
+        &self.worker_mailbox
+    }
+
     pub fn cancel(&self) {
         self.cancelled.store(true, Ordering::Release);
         #[cfg(windows)]

@@ -23,6 +23,8 @@ fn request() -> JmapMailRequest {
         bearer: true,
         window: 300,
         list_folders: true,
+        identities: true,
+        identities_since: Some("i7".into()),
         scope: JmapScope::Light { also: vec![format!("M-{ME}"), "M2".into()] },
         known: vec![
             JmapKnown { mailbox: "M1".into(), ids: vec![format!("E-{ME}"), "E2".into(), "E3".into()] },
@@ -62,6 +64,8 @@ fn result() -> JmapMailResult {
         threads: vec![crate::sync::ThreadOf { id: "E5".into(), thread: "T5".into(), ..Default::default() }],
         email: ME.into(),
         session: SESSION.into(),
+        identities: Some(vec![crate::SenderAddress { email: ME.into(), display_name: format!("Ada {ME}"), ..Default::default() }]),
+        identities_state: Some("i8".into()),
         changes: vec![
             JmapChangeDone { change: JmapChange::Destroy { id: "E9".into() }, outcome: JmapOutcome::Done { id: String::new() } },
             JmapChangeDone {
@@ -80,6 +84,7 @@ fn result() -> JmapMailResult {
             draft: None,
             draft_left: String::new(),
             blind_sent: Vec::new(),
+            filed_as: String::new(),
         }],
         listing: Some(FolderListing {
             folders: vec![GraphFolder { id: "M1".into(), name: ME.into(), kind: FolderKind::Inbox, total: 4, unread: 1, ..Default::default() }],

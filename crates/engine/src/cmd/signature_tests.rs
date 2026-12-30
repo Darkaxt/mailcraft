@@ -133,9 +133,12 @@ fn draft_signature_markers_cannot_expose_hidden_content() {
         run(&mut s, "compose.saveDraft", json!({}));
         let id = s.compose.as_ref().unwrap().draft.unwrap();
         run(&mut s, "compose.close", json!({}));
-        s.mailbox.message_mut(id).unwrap().body.html = Some(format!(
+        let m = s.mailbox.message_mut(id).unwrap();
+        m.body.html = Some(format!(
             "<html><body><p>Visible message</p>{open}<!--mailcraft-signature--><p>Hidden signature</p><!--/mailcraft-signature-->{close}</body></html>"
         ));
+        // Known as the signature, so that only its being hidden speaks against it.
+        m.signature = Some(Box::new(mailcraft_model::KeptSignature { html: "<p>Hidden signature</p>".into(), at: 0 }));
         run(&mut s, "mail.editDraft", json!({"id": id}));
         assert!(s.compose.as_ref().unwrap().body.plain().contains("Visible message"));
         assert!(!s.compose.as_ref().unwrap().body.plain().contains("Hidden signature"));
@@ -275,6 +278,8 @@ fn marked_signature_draft(before: &str, signature: &str, parts: Vec<mailcraft_mo
     let m = s.mailbox.message_mut(draft).unwrap();
     m.body.html = Some(format!("<html><body>{before}<!--mailcraft-signature-->{signature}<!--/mailcraft-signature--></body></html>"));
     m.attachments = parts;
+    // The signature it was written with, so that what stands there is known for it.
+    m.signature = Some(Box::new(mailcraft_model::KeptSignature { html: signature.into(), at: 0 }));
     (s, draft)
 }
 
@@ -307,14 +312,16 @@ fn reopened_draft_signature_parts_over_the_caps_fall_back_without_a_big_part() {
         m.body.html = Some(format!(
             "<html><body><p>Visible message</p><!--mailcraft-signature--><p>Avery Quinn</p>{imgs}<!--/mailcraft-signature--></body></html>"
         ));
+        m.signature = Some(Box::new(mailcraft_model::KeptSignature { html: format!("<p>Avery Quinn</p>{imgs}"), at: 0 }));
         run(&mut s, "mail.editDraft", json!({"id": id}));
         let c = s.compose.as_ref().unwrap();
         let kept = c.signature.as_ref().map_or(0, |sig| sig.parts.len());
         assert_eq!(kept, if restored { count } else { 0 });
         assert!(c.signature.iter().flat_map(|sig| &sig.parts).all(|p| p.data.len() <= mailcraft_html::MAX_DATA_PICTURE_BYTES));
         assert!(c.pictures.iter().all(|p| p.data.len() <= mailcraft_model::pictures::MAX_PICTURE_BYTES));
-        // Refused as the signature's own, they stay the draft's files: nothing is lost.
-        assert_eq!(c.attachments.len(), if restored { 0 } else { count });
+        // Refused as the signature's own, they stay the draft's files or, as any part the text
+        // shows (#2579), come back as pictures of the text: nothing is lost.
+        assert_eq!(c.attachments.len() + c.pictures.len(), if restored { 0 } else { count });
         assert!(c.body.plain().contains("Visible message"));
         run(&mut s, "compose.saveDraft", json!({}));
     }

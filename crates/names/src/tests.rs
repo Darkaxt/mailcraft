@@ -1,11 +1,12 @@
 // SPDX-FileCopyrightText: MailCraft contributors
 // SPDX-License-Identifier: MIT OR Apache-2.0
 //! The list of format characters and the other characters that show nothing against Unicode 17.0,
-//! and the two steps a name takes: what they remove, what they keep, how they cut, and that a name
-//! cleaned once stays as it is.
+//! and the two steps a name takes: what they remove, what they keep, how they cut (a name shown,
+//! where a letter ends), how far a name shown is read, and that a name cleaned once stays as it is.
 
 use super::*;
 use proptest::prelude::*;
+use unicode_segmentation::UnicodeSegmentation;
 
 /// General category Cf in Unicode 17.0 (`DerivedGeneralCategory.txt`): 21 ranges, 170 characters.
 const CF: [(u32, u32); 21] = [
@@ -218,6 +219,20 @@ fn cut_late(name: &str, full: &str, max: usize) -> bool {
     rest.is_empty() || name.chars().count() + next > max
 }
 
+/// Whether `name`, cut from `full` for `max` characters where a letter ends, is as long as it could
+/// be: it ends where a letter of `full` ends (a joiner after it left out), and the next letter,
+/// with the space before it, would not have fitted.
+fn cut_at_a_letter(name: &str, full: &str, max: usize) -> bool {
+    let rest = full.get(name.len()..).unwrap_or_default();
+    if rest.is_empty() {
+        return true;
+    }
+    let start = name.len() + rest.chars().take_while(|c| is_joiner(*c)).map(char::len_utf8).sum::<usize>();
+    let at_a_letter = full.grapheme_indices(true).any(|(at, _)| at == start);
+    let next = full.grapheme_indices(true).find(|(at, letter)| *at >= start && *letter != " ").map_or(full.len(), |(at, letter)| at + letter.len());
+    at_a_letter && full.get(..next).unwrap_or_default().chars().count() > max
+}
+
 /// What either step makes: one line, a space only between two characters that show, a joiner
 /// only inside a word, a variation selector only right after a character that shows, and nothing
 /// else that shows nothing.
@@ -270,7 +285,7 @@ proptest! {
             let kept = name.strip_suffix('…').unwrap_or_default();
             prop_assert!(name.ends_with('…') && full.starts_with(kept), "{:?} from {:?}", name, full);
             prop_assert!(is_clean(kept), "{:?} from {:?}", name, full);
-            prop_assert!(cut_late(kept, &full, max - 1), "{:?} from {:?} at {}", name, full, max);
+            prop_assert!(cut_at_a_letter(kept, &full, max - 1), "{:?} from {:?} at {}", name, full, max);
         }
     }
 }

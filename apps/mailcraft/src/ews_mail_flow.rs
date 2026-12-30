@@ -306,3 +306,46 @@ fn the_servers_own_folders_come_down_marked_and_cannot_be_deleted_moved_or_renam
     assert!(state.writes.is_empty());
     assert!(state.requests.iter().any(|r| r.operation.is_empty() && r.status == 403), "the lookup was refused");
 }
+
+/// A folder list read afresh has Projects in Apollo, which lies in Projects here, and Apollo only so that it can't
+/// be read (#3189; no server is known to send one, but Grommunio's, altered on the way, came to this). Apollo stays,
+/// with its mail, and the server is asked to move neither: each was taken to lie in the other, and the next run
+/// moved Projects to the top.
+#[test]
+fn a_folder_list_that_has_two_the_other_way_round_moves_none_on_the_server() {
+    let server = serve();
+    let [projects, apollo] = {
+        let mut state = server.standin.state();
+        let [projects, apollo] = ["Projects", "Apollo"].map(|name| state.add_folder(name));
+        state.folders.iter_mut().find(|f| f.id == apollo).unwrap().parent = projects.clone();
+        state.deliver(&apollo, "Kickoff", false);
+        [projects, apollo]
+    };
+    let (mut app, account) = window(&server);
+    send_receive(&mut app, json!({"account": account, "password": PASSWORD}));
+    let at = |app: &MailApp, id: &str| app.session.mailbox.folder_by_server(account, id).unwrap();
+    let [projects_here, apollo_here] = [&projects, &apollo].map(|id| at(&app, id));
+    let parents = |app: &MailApp| [projects_here, apollo_here].map(|id| app.session.mailbox.folder(id).unwrap().parent);
+    assert_eq!(parents(&app), [None, Some(projects_here)]);
+    {
+        let mut state = server.standin.state();
+        let top = state.folder_id("msgfolderroot").unwrap();
+        for f in &mut state.folders {
+            if f.id == projects {
+                f.parent.clone_from(&apollo);
+            } else if f.id == apollo {
+                (f.parent, f.name) = (top.clone(), String::new());
+            }
+        }
+        state.forget_sync_states();
+    }
+    for _ in 0..3 {
+        send_receive(&mut app, json!({"account": account}));
+        assert!(app.session.sync_status.starts_with("Up to date"), "{}", app.session.sync_status);
+        assert_eq!(parents(&app), [Some(apollo_here), None]);
+    }
+    let kickoff = here(&app, account, "Kickoff").map(|(_, folder, _)| folder);
+    assert_eq!(kickoff, Some(apollo_here), "with its mail");
+    let writes = server.standin.state().writes.clone();
+    assert!(writes.is_empty(), "{writes:?}");
+}

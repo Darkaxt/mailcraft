@@ -12,7 +12,7 @@ use egui::{CursorIcon, Rect, Sense, Stroke, Ui, pos2, vec2};
 use mailcraft_engine::list::Row;
 use mailcraft_model::Id;
 
-use super::{Look, SENDER_TEXT, TEXT_LEFT, filter_tabs, lane_width, message_row, overlay_scroll_style, scroll_style};
+use super::{ListTouch, Look, SENDER_TEXT, TEXT_LEFT, filter_tabs, lane_width, message_row, overlay_scroll_style, scroll_style};
 use crate::MailApp;
 use crate::theme::{Tokens, bold, paint_clipped};
 
@@ -106,6 +106,10 @@ pub(super) fn show(
         } else {
             scroll_style(ui, &t);
         }
+        // (A finger moves this list as it does the one below.)
+        let touch_id = ui.make_persistent_id("for_you_list_touch");
+        let (mut touch, moved) = ListTouch::begin(ui, touch_id);
+        let Look { drawn, focus, shade, in_columns, .. } = look;
         egui::ScrollArea::vertical().id_salt("for_you_list").auto_shrink([false, false]).show_viewport(ui, |ui, viewport| {
             ui.set_style(plain);
             let (area, _) = ui.allocate_exact_size(vec2(ui.available_width(), content), Sense::hover());
@@ -120,13 +124,15 @@ pub(super) fn show(
                     break;
                 }
                 seen.push(row.id);
-                message_row(app, ui, row, rect_of(i), look, scope);
+                message_row(app, ui, row, rect_of(i), Look { drawn, focus, shade, in_columns, touch: touch.as_mut() }, scope);
             }
             if let Some(label) = crate::for_you_view::show_all_label(app, rows.first().is_some_and(|r| r.for_you_more)).filter(|_| show_all_row) {
                 let y = area.min.y + content - SHOW_ALL_H / 2.0;
                 crate::for_you_view::show_all(app, ui, pos2(area.min.x + TEXT_LEFT + 1.0, y), label);
             }
+            ListTouch::scroll(touch, moved, ui);
         });
+        ListTouch::keep(touch, ui, touch_id);
     });
     if let Some(w) = side {
         // A line between the two, the list beside For you right of it; the owner drags it.

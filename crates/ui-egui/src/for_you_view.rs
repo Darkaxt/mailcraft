@@ -269,7 +269,8 @@ fn folders(app: &MailApp) -> Vec<(String, Vec<(mailcraft_model::Id, String)>)> {
     let s = &app.session;
     let mb = &s.mailbox;
     let mut groups: Vec<(String, Vec<(mailcraft_model::Id, String)>)> = Vec::new();
-    for a in &mb.accounts {
+    // (No online archive: nothing new is filed there.)
+    for a in mb.account_rows() {
         let mut folders: Vec<(mailcraft_model::Id, String)> = mb
             .folders
             .iter()
@@ -290,7 +291,7 @@ fn folders(app: &MailApp) -> Vec<(String, Vec<(mailcraft_model::Id, String)>)> {
             continue;
         }
         folders.sort_by_key(|x| x.1.to_lowercase());
-        groups.push((crate::nav::account_name(a), folders));
+        groups.push((crate::nav::account_name(a.account()), folders));
     }
     groups
 }

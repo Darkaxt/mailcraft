@@ -5,6 +5,9 @@
 //! loaded while it runs. A missing resource compiler is a warning, unless
 //! `MAILCRAFT_REQUIRE_WINRES=1` turns it into an error (for release builds).
 
+#[path = "../../packaging/windows/version_info.rs"]
+mod version_info;
+
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");
     println!("cargo:rerun-if-changed=../../packaging/windows/mailcraft.manifest");
@@ -18,6 +21,11 @@ fn main() {
     }
     let mut res = winresource::WindowsResource::new();
     res.set_manifest_file("../../packaging/windows/mailcraft.manifest");
+    // (The fork: the version with our own number.)
+    if let Err(e) = version_info::set(&mut res) {
+        eprintln!("{e}");
+        std::process::exit(1);
+    }
     if let Err(e) = res.compile() {
         if std::env::var_os("MAILCRAFT_REQUIRE_WINRES").is_some() {
             eprintln!("embedding the Windows manifest failed: {e}");

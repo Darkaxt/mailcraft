@@ -28,6 +28,26 @@ pub fn request(ctx: &Context) {
     ctx.request_repaint();
 }
 
+/// (The fork: whether this frame's close, or the first-close notice's "Continue in tray", is about
+/// to put the window away, so that the tray icon is looked for first.)
+pub fn about_to_hide(ctx: &Context, app: &MailApp) -> bool {
+    let explicit = ctx.data(|d| d.get_temp::<bool>(egui::Id::unique("mailcraft.explicitQuit"))).unwrap_or(false);
+    app.ui.close_to_tray
+        && !explicit
+        && !app.quit_requested
+        && !app.removing_data()
+        && (ctx.input(|i| i.viewport().close_requested()) || mailcraft_ui_egui::close_to_tray::hide_requested(ctx))
+}
+
+/// (The fork: Windows, Close to system tray without a tray icon: the program keeps running, with
+/// its window on the taskbar, where it can be reached (#128). One that is hidden already comes
+/// back there by itself (`tray::Tray::pump`).)
+fn minimize_instead(ctx: &Context, app: &MailApp) {
+    if !app.in_tray {
+        ctx.send_viewport_cmd(ViewportCommand::Minimized(true));
+    }
+}
+
 /// The id of the app menu's Quit item (macOS), as `muda` reports it.
 #[cfg(any(target_os = "macos", test))]
 pub const QUIT_MENU_ID: &str = "mailcraft.quit";
@@ -82,6 +102,8 @@ fn on_frame_with_tray(ctx: &Context, app: &mut MailApp, tray_available: bool, ta
     if after_notice && !ctx.input(|i| i.viewport().close_requested()) && !app.quit_requested && !app.removing_data() {
         if tray_available && app.ui.close_to_tray {
             crate::tray::hide(ctx);
+        } else if cfg!(target_os = "windows") && app.ui.close_to_tray {
+            minimize_instead(ctx, app);
         }
         return false;
     }
@@ -90,9 +112,13 @@ fn on_frame_with_tray(ctx: &Context, app: &mut MailApp, tray_available: bool, ta
         if explicit || app.quit_requested {
             mailcraft_ui_egui::close_to_tray::cancel_notice(ctx);
         }
-        if tray_available && app.ui.close_to_tray && !explicit && !app.quit_requested && !app.removing_data() {
+        // (The fork: on Windows also without a tray icon: `minimize_instead`.)
+        let stays = tray_available || cfg!(target_os = "windows");
+        if stays && app.ui.close_to_tray && !explicit && !app.quit_requested && !app.removing_data() {
             ctx.send_viewport_cmd(ViewportCommand::CancelClose);
-            if mailcraft_ui_egui::close_to_tray::confirm_hide(ctx, app) {
+            if !tray_available {
+                minimize_instead(ctx, app);
+            } else if mailcraft_ui_egui::close_to_tray::confirm_hide(ctx, app) {
                 crate::tray::hide(ctx);
             }
             return false;

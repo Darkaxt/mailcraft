@@ -245,3 +245,53 @@ fn the_reminder_is_found_by_the_owners_clock() {
     let out = patch_event(&raw, &moved_fresh(), &TIMES, 1440, &|_| 540).unwrap();
     assert!(out.contains("20261124T230000Z") && out.contains("TRIGGER:-P1D") && !out.contains("-PT20M"), "{out}");
 }
+
+/// Which rules say the same when MailCraft writes them anew.
+#[test]
+fn a_rule_is_held_only_when_all_of_it_is_written_back() {
+    let with = |rule: &str| RAW.replace("SUMMARY:Alt\r\n", &format!("SUMMARY:Alt\r\nRRULE:{rule}\r\n"));
+    assert!(rule_held(RAW), "no rule");
+    // (It starts on Tuesday 1 December 2026.)
+    for held in [
+        "FREQ=DAILY",
+        "FREQ=WEEKLY;BYDAY=TU,FR;INTERVAL=1;WKST=SU",
+        "FREQ=WEEKLY;INTERVAL=2;BYDAY=TU;WKST=MO",
+        "FREQ=WEEKLY;INTERVAL=2;BYDAY=TU;WKST=SU",
+        "FREQ=WEEKLY;INTERVAL=2;BYDAY=TU,SU;WKST=SU",
+        "FREQ=MONTHLY;BYMONTHDAY=1;COUNT=4",
+        "FREQ=MONTHLY;BYDAY=+1TU;UNTIL=20270501T080000Z",
+        "FREQ=MONTHLY;BYDAY=-1FR",
+        "FREQ=YEARLY;BYMONTH=12;BYMONTHDAY=1",
+        "freq=yearly;bymonth=12;byday=1tu",
+    ] {
+        assert!(rule_held(&with(held)), "{held}");
+    }
+    for part in [
+        "FREQ=MONTHLY;BYDAY=MO,TU,WE,TH,FR;BYSETPOS=-1",
+        "FREQ=MONTHLY;BYMONTHDAY=1,15",
+        "FREQ=MONTHLY;BYMONTHDAY=15",
+        "FREQ=MONTHLY;BYDAY=1MO,3MO",
+        "FREQ=MONTHLY;BYDAY=TU",
+        "FREQ=WEEKLY;BYDAY=TU;BYMONTH=12",
+        "FREQ=DAILY;BYHOUR=9,15",
+        "FREQ=YEARLY;BYDAY=20MO",
+        "FREQ=YEARLY;BYDAY=1TU",
+        "FREQ=YEARLY;BYMONTHDAY=1",
+        "FREQ=HOURLY",
+        "FREQ=DAILY;FREQ=DAILY",
+    ] {
+        assert!(!rule_held(&with(part)), "{part}");
+    }
+}
+
+proptest! {
+    #[test]
+    fn any_rule_and_any_start_is_looked_at_without_a_panic(rule in "\\PC{0,60}", start in "\\PC{0,40}", from in -800_000i64..3_000_000, to in -800_000i64..3_000_000) {
+        let raw = format!("BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nDTSTART{start}\r\nRRULE:{rule}\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n");
+        let _ = rule_held(&raw);
+        let day = |n| mailcraft_time::Date::new(2026, 1, 1).unwrap().add_days(n);
+        for doc in [raw.clone(), RAW.replace("SUMMARY:Alt\r\n", &format!("RRULE:{rule}\r\n"))] {
+            let _ = (rule_held(&doc), skip_days(&doc, day(from), &[], &[day(to)]));
+        }
+    }
+}

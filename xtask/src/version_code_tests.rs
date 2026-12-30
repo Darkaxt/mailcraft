@@ -2,47 +2,25 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 use super::*;
 
+/// Every commit has a higher code than the one before it, all are above those made from a version
+/// (190399 at most), and a checkout without every commit has none.
 #[test]
-fn maps_releases_and_release_candidates() {
-    assert_eq!(code("1.2.3"), Ok(1_020_399));
-    assert_eq!(code("1.2.3-rc.1"), Ok(1_020_301));
-    assert_eq!(code("1.2.3-rc.98"), Ok(1_020_398));
-    assert_eq!(code("0.12.0"), Ok(120_099));
-    assert_eq!(code("0.0.0-rc.1"), Ok(1));
-    assert_eq!(code("2099.99.99"), Ok(2_099_999_999));
-    assert!(code("2099.99.99").is_ok_and(|c| c <= PLAY_MAX));
-}
+fn the_code_rises_with_each_commit_and_a_shallow_checkout_has_none() {
+    let dir = std::env::temp_dir().join(format!("mailcraft-version-code-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let whole = dir.join("whole");
+    std::fs::create_dir_all(&whole).unwrap();
+    git(&whole, &["init", "--quiet"]).unwrap();
+    let commit = || {
+        let who = ["-c", "user.name=t", "-c", "user.email=t@example.org", "-c", "commit.gpgsign=false"];
+        git(&whole, &[&who[..], &["commit", "--quiet", "--allow-empty", "-m", "one more"]].concat()).unwrap();
+        code(&whole).unwrap()
+    };
+    let (first, second) = (commit(), commit());
+    assert!(190_399 < first && first < second, "{first} {second}");
 
-/// Every version gets its own code, and they rise in release order: Play takes each code once and
-/// wants every upload's higher than the last.
-#[test]
-fn codes_are_distinct_and_rise_in_release_order() {
-    let order = [
-        "0.9.0",
-        "0.12.0-rc.1",
-        "0.12.0-rc.2",
-        "0.12.0-rc.10",
-        "0.12.0",
-        "0.12.1-rc.1",
-        "0.12.1",
-        "0.13.0-rc.1",
-        "0.13.0",
-        "0.99.99",
-        "1.0.0-rc.1",
-        "1.0.0",
-        "1.2.3-rc.98",
-        "1.2.3",
-        "1.2.4",
-        "2.0.0",
-    ];
-    let codes: Vec<u32> = order.iter().map(|v| code(v).unwrap()).collect();
-    for (pair, versions) in codes.windows(2).zip(order.windows(2)) {
-        assert!(pair[0] < pair[1], "{versions:?}: {pair:?}");
-    }
-}
-
-#[test]
-fn the_workspace_version_has_a_code() {
-    let text = std::fs::read_to_string(crate::root().join("Cargo.toml")).unwrap();
-    code(&crate::version::read(&text).unwrap()).unwrap();
+    let from = format!("file://{}{}", if cfg!(windows) { "/" } else { "" }, whole.display().to_string().replace('\\', "/"));
+    git(&dir, &["clone", "--quiet", "--depth", "1", &from, "shallow"]).unwrap();
+    assert!(code(&dir.join("shallow")).unwrap_err().contains("doesn't have every commit"));
+    let _ = std::fs::remove_dir_all(&dir);
 }

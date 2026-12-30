@@ -163,6 +163,10 @@ impl<T> EventLoopBuilderExtWayland for EventLoopBuilder<T> {
 pub trait WindowExtWayland {
     /// Returns `xdg_toplevel` of the window or [`None`] if the window is X11 window.
     fn xdg_toplevel(&self) -> Option<NonNull<c_void>>;
+
+    /// Every monitor the window is on, even partly, in the order it entered them;
+    /// [`Window::current_monitor`] is only the first. An X11 window gives its current monitor.
+    fn current_monitors(&self) -> Vec<MonitorHandle>;
 }
 
 impl WindowExtWayland for Window {
@@ -174,6 +178,22 @@ impl WindowExtWayland for Window {
             crate::platform_impl::Window::X(_) => None,
             #[cfg(wayland_platform)]
             crate::platform_impl::Window::Wayland(window) => window.xdg_toplevel(),
+        }
+    }
+
+    #[inline]
+    fn current_monitors(&self) -> Vec<MonitorHandle> {
+        match &self.window {
+            #[cfg(x11_platform)]
+            crate::platform_impl::Window::X(_) => self.current_monitor().into_iter().collect(),
+            #[cfg(wayland_platform)]
+            crate::platform_impl::Window::Wayland(window) => window
+                .current_monitors()
+                .into_iter()
+                .map(|monitor| MonitorHandle {
+                    inner: crate::platform_impl::MonitorHandle::Wayland(monitor),
+                })
+                .collect(),
         }
     }
 }

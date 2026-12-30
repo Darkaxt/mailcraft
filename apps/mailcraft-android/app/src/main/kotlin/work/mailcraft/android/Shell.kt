@@ -259,9 +259,16 @@ private fun AppFrame(
     }
     val leaveAdd = { go(nav.leaveAddAccount()) }
     // (The fork: issue #126 — Back while waiting returns to the form instead of leaving Add account.)
-    val backFromAdd = { if (adding is AddAccountState.Waiting) actions.accounts.onEditAddress() else leaveAdd() }
+    // Back within Add Account goes a page back before it leaves.
+    val addBack = {
+        when {
+            adding is AddAccountState.Waiting -> actions.accounts.onEditAddress()
+            adding.hasPageBefore -> actions.accounts.onAddBack()
+            else -> leaveAdd()
+        }
+    }
     CompositionLocalProvider(LocalUnderDrawer provides drawer.isOpen) {
-        BackSteps(nav, data.compose.open) { if (nav.adding) backFromAdd() else back?.let(go) }
+        BackSteps(nav, data.compose.open) { if (nav.adding) addBack() else back?.let(go) }
     }
     BackWhile(drawer.isOpen) { scope.launch { drawer.close() } }
     // An account is in: the screen closes.
@@ -304,7 +311,14 @@ private fun AppFrame(
         drawerContent = { AppDrawer { tree(rememberScrollState()) } },
     ) {
       CompositionLocalProvider(LocalUnderDrawer provides drawer.isOpen) {
-        WithAppNotices(texts, data.accountsUi, actions.accounts, { nav = nav.openAddAccount() }, held) {
+        WithAppNotices(
+            texts,
+            data.accountsUi,
+            data.accounts,
+            actions.accounts,
+            onRestart = { nav = nav.openAddAccount() },
+            held = held,
+        ) {
             ShellScreen(
                 texts = texts,
                 data = data,
@@ -312,7 +326,7 @@ private fun AppFrame(
                 calendar = calendar,
                 nav = nav,
                 onNav = { nav = it },
-                onLeaveAdd = backFromAdd,
+                onLeaveAdd = addBack,
                 onMenu = { scope.launch { drawer.open() } },
                 snackbar = snackbar,
                 folders = { insets -> FolderPane(insets) { tree(paneScroll) } },
@@ -490,6 +504,7 @@ private fun AccountDialogs(texts: Texts, data: ShellData, actions: AccountAction
         val account = data.accounts.firstOrNull { it.id == question.ask.account }
         PermissionQuestionDialog(texts, question, account?.email.orEmpty(), actions)
     }
+    data.accountsUi.password?.let { PasswordDialog(texts, it, actions.mail) }
     data.accountsUi.removing?.let { RemoveAccountDialog(texts, it, actions, data.accountsUi.removeFailed) }
 }
 

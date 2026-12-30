@@ -6,7 +6,7 @@ use std::path::PathBuf;
 
 use egui::FontFamily;
 
-use super::{SystemFont, font_definitions_with, is_font};
+use super::{Cjk, SystemFont, font_definitions_with, is_font};
 
 /// A font that is certainly one: the bundled Inter, standing in for a system's face.
 const A_FONT: &[u8] = include_bytes!("../../../assets/fonts/Inter-Regular.ttf");
@@ -218,27 +218,25 @@ fn the_japanese_face_goes_in_front_of_the_fallbacks_only_in_japanese() {
     fonts.font_data.insert("SystemFallback0".into(), std::sync::Arc::new(egui::FontData::from_static(A_FONT)));
     let before = fonts.clone();
     let face = std::sync::Arc::new(egui::FontData::from_static(A_FONT));
-    assert!(super::prefer_japanese(&mut fonts, Some(&face), true));
-    assert!(fonts.font_data.contains_key(super::JAPANESE_FACE));
+    let jp = Some((Cjk::Japanese, &face));
+    assert!(super::prefer_cjk(&mut fonts, jp));
+    assert!(fonts.font_data.contains_key("SystemCjkJP"));
     for (family, faces) in &fonts.families {
-        let japanese = faces.iter().position(|n| n == super::JAPANESE_FACE).expect("the Japanese face");
+        let japanese = faces.iter().position(|n| n == "SystemCjkJP").expect("the Japanese face");
         // The fork's fallbacks come from a font provider, behind every family's own faces: a family
         // that names none yet takes the Japanese face last, in front of where they will go.
         let chinese = faces.iter().position(|n| n == "SystemFallback0").unwrap_or(faces.len());
         assert_eq!(japanese + 1, chinese, "{family:?}");
-        assert_eq!(faces.iter().filter(|n| *n == super::JAPANESE_FACE).count(), 1, "{family:?}");
+        assert_eq!(faces.iter().filter(|n| *n == "SystemCjkJP").count(), 1, "{family:?}");
     }
     // Asked again, nothing changes and it is not put in twice.
-    assert!(!super::prefer_japanese(&mut fonts, Some(&face), true));
-    assert!(fonts.families.values().all(|faces| faces.iter().filter(|n| *n == super::JAPANESE_FACE).count() == 1));
+    assert!(!super::prefer_cjk(&mut fonts, jp));
+    assert!(fonts.families.values().all(|faces| faces.iter().filter(|n| *n == "SystemCjkJP").count() == 1));
     draws(fonts.clone(), &system);
     // Out of Japanese, the fonts are as they were, the face gone too.
-    assert!(super::prefer_japanese(&mut fonts, Some(&face), false));
+    assert!(super::prefer_cjk(&mut fonts, None));
     assert_eq!(fonts.families, before.families);
-    assert!(!fonts.font_data.contains_key(super::JAPANESE_FACE));
+    assert!(!fonts.font_data.contains_key("SystemCjkJP"));
     assert_eq!(fonts.font_data.keys().collect::<Vec<_>>(), before.font_data.keys().collect::<Vec<_>>());
-    assert!(!super::prefer_japanese(&mut fonts, None, false), "nothing to take out");
-    // Where the system has no Japanese face, nothing changes.
-    assert!(!super::prefer_japanese(&mut fonts, None, true));
-    assert_eq!(fonts.families, before.families);
+    assert!(!super::prefer_cjk(&mut fonts, None), "nothing to take out");
 }

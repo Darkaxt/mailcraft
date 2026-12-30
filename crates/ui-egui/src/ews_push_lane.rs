@@ -24,14 +24,15 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, TryRecvError};
 
 use mailcraft_engine::cmd::ews_mail::apply_ews_mail;
-use mailcraft_engine::sync_driver::Waiting;
+use mailcraft_engine::sync_driver::{SignInFor, Waiting};
 use mailcraft_model::sync::{EwsMailRequest, EwsMailResult, GraphMailResult, JmapMailResult, SyncPhase, SyncResult};
 use mailcraft_model::{AccountKind, Id};
 use serde_json::json;
 
 use crate::ews_mail::EwsJob;
 use crate::jmap_mail::JmapJob;
-use crate::{GraphResult, MailApp, MailRun, now_ms};
+use crate::job_sign_in::StartedFor;
+use crate::{GraphResult, ImapSignIn, MailApp, MailRun, now_ms};
 
 /// How often the accounts are looked at for something to take up beside a busy run (milliseconds).
 const LOOK_MS: f64 = 1_500.0;
@@ -69,9 +70,9 @@ pub(crate) enum ExtraKind {
 
 /// A piece of a run beside the first, of its kind.
 enum Piece {
-    Ews(EwsMailResult),
-    Jmap(JmapMailResult),
-    Imap(SyncResult),
+    Ews(Box<EwsMailResult>),
+    Jmap(Box<JmapMailResult>),
+    Imap(Box<SyncResult>),
 }
 
 impl Piece {
@@ -94,6 +95,8 @@ pub(crate) struct RunState {
     totals: mailcraft_engine::cmd::account::SyncTotals,
     /// What its mail's pieces said went wrong (Graph).
     problems: Vec<String>,
+    /// Microsoft Graph answered with something of the mail: the sign-in went through (#1556).
+    answered: bool,
 }
 
 /// A run of an account beside the Send/Receive that is under way (fork: of any kind when the
@@ -114,13 +117,28 @@ pub(crate) struct ExtraRun {
     called_off: bool,
     /// The owner pressed Stop: it ends at its next safe place and is not made again.
     stopped: bool,
-    /// The password it went with, worth remembering once the server takes it (as the first run's is).
+    /// The password it went with, worth remembering once the server takes it (as the first run's
+    /// is), and the one a refusal is of.
     sent: Option<mailcraft_model::secret::Secret>,
+    /// That password was handed to the system to remember: once a run.
+    kept: bool,
+    /// Who its account signed in as when it started ([`MailApp::signer`]): a refusal counts at its
+    /// end only while the account still does, as the first run's (#1556 review).
+    signer: Option<String>,
     /// A piece said the server turned the password down, or a certificate asks the owner.
     refused: bool,
     untrusted: bool,
     /// What it has gathered so far.
     state: RunState,
+    /// What it told the owner went wrong, as the first run's is kept.
+    said: Vec<String>,
+    /// Something went wrong in some piece of it, and a piece said it was stopped: an online
+    /// archive's run is judged by these at its end, as the first run's is.
+    trouble: bool,
+    halted: bool,
+    /// The sign-in it was started with: the tokens its answer brings are kept only for that one
+    /// ([`crate::job_sign_in`]; Graph).
+    started_for: StartedFor,
 }
 
 impl ExtraRun {
@@ -226,7 +244,14 @@ impl MailApp {
             && (!parallel || !self.in_a_run(account))
             && self.extra_ready(account)
             && (!quiet || self.can_sync_quietly(account))
+            // (One the server's news marked for a light run, or a change here for one that only
+            // goes up, waits for the round's own run, which reads it as marked: whole here, it
+            // would read every folder, the calendar and the contacts, #2594, #3027 review.)
+            && !(quiet && (self.session.driver.round.light_next.contains(&account) || self.session.driver.round.push_only_next.contains(&account)))
         {
+            // (Read whole: a mark left would make the account's next run read less.)
+            self.session.driver.round.light_next.remove(&account);
+            self.session.driver.round.push_only_next.remove(&account);
             self.start_front_extra(account, quiet);
             return;
         }
@@ -346,7 +371,7 @@ impl MailApp {
         if let Some(first) = self.session.send_hold_unanswered(account) {
             self.status(first);
         }
-        let Ok(MailStart::Run(plan)) = plan_graph_mail(&self.session, account, true, refresh) else { return ExtraStart::Failed };
+        let Ok(MailStart::Run(plan)) = plan_graph_mail(&mut self.session, account, true, refresh) else { return ExtraStart::Failed };
         // One mark of what is being sent at a time: a send waits while another run's marks are written.
         if !plan.mail.sends.is_empty() && self.gate_shut() {
             return ExtraStart::GateShut;
@@ -368,7 +393,8 @@ impl MailApp {
             return false;
         }
         let Some((password, access)) = self.imap_secret_at_hand(account) else { return false };
-        let Ok(mut request) = mailcraft_engine::cmd::account::sync_request(&self.session, account) else { return false };
+        let by = if quiet { SignInFor::Round } else { SignInFor::Owner };
+        let Ok(mut request) = self.session.run_request(account, by) else { return false };
         if !request.outbox.is_empty() {
             return false;
         }
@@ -407,10 +433,12 @@ impl MailApp {
         let baseline = self.waiting_to_go(account);
         // (The fork: as a first run does, #1524.)
         self.remote_pictures.run_started(account, &secret);
+        // (Empty when the host holds the credential: nothing of ours to forget.)
+        let sent = Some(mailcraft_model::secret::Secret::from(secret.as_str())).filter(|sent| !sent.is_empty());
         let Ok(pieces) = self.hand_jmap(account, JmapJob { request, secret: secret.into(), cancel: cancel.clone() }) else {
             return ExtraStart::Failed;
         };
-        self.push_extra(account, ExtraKind::Jmap { pieces }, cancel, None, false, quiet, baseline);
+        self.push_extra(account, ExtraKind::Jmap { pieces }, cancel, sent, false, quiet, baseline);
         log::info!("jmap run: this account's Send/Receive goes beside the one under way");
         self.session.sync_progress.phase(account, SyncPhase::Folders);
         ExtraStart::Started
@@ -466,6 +494,9 @@ impl MailApp {
         quiet: bool,
         baseline: usize,
     ) {
+        // (An online archive signs in as its owner, #1818.)
+        let signer = self.signer(self.ews_credential_account(account));
+        let started_for = self.sign_in_now(account);
         self.extra_runs.push(ExtraRun {
             account,
             opening: self.session.openings(),
@@ -477,9 +508,15 @@ impl MailApp {
             called_off: false,
             stopped: false,
             sent,
+            kept: false,
+            signer,
             refused: false,
             untrusted: false,
             state: RunState::default(),
+            said: Vec::new(),
+            trouble: false,
+            halted: false,
+            started_for,
         });
     }
 
@@ -564,9 +601,9 @@ impl MailApp {
                 return false;
             }
             let got = match &self.extra_runs[at].kind {
-                ExtraKind::Ews { pieces } => pieces.try_recv().map(Piece::Ews),
-                ExtraKind::Jmap { pieces } => pieces.try_recv().map(Piece::Jmap),
-                ExtraKind::Imap { pieces } => pieces.try_recv().map(Piece::Imap),
+                ExtraKind::Ews { pieces } => pieces.try_recv().map(|piece| Piece::Ews(Box::new(piece))),
+                ExtraKind::Jmap { pieces } => pieces.try_recv().map(|piece| Piece::Jmap(Box::new(piece))),
+                ExtraKind::Imap { pieces } => pieces.try_recv().map(|piece| Piece::Imap(Box::new(piece))),
                 // (Its pieces, then the job's answer.)
                 ExtraKind::Graph { .. } => return self.poll_graph_extra(at),
             };
@@ -587,9 +624,9 @@ impl MailApp {
                 self.extra_runs[at].cancel();
             } else {
                 match piece {
-                    Piece::Ews(piece) => self.take_in_extra(at, piece),
-                    Piece::Jmap(piece) => self.take_in_jmap_extra(at, piece),
-                    Piece::Imap(piece) => self.take_in_imap_extra(at, piece),
+                    Piece::Ews(piece) => self.take_in_extra(at, *piece),
+                    Piece::Jmap(piece) => self.take_in_jmap_extra(at, *piece),
+                    Piece::Imap(piece) => self.take_in_imap_extra(at, *piece),
                 }
             }
             if last {
@@ -607,22 +644,47 @@ impl MailApp {
         if !push_only {
             self.logged_problems.end_run(account, "mail");
         }
+        // A piece said the password was turned down before it stopped (#1556): as at a run's end.
+        if self.extra_runs[at].refused {
+            match self.extra_runs[at].kind {
+                ExtraKind::Ews { .. } => self.extra_refused(at),
+                ExtraKind::Jmap { .. } => {
+                    if self.extra_signs_in_as_it_did(at) {
+                        let used = self.extra_runs[at].sent.clone();
+                        self.jmap_secret_refused(account, used.as_deref());
+                    }
+                }
+                ExtraKind::Imap { .. } => {
+                    let (ours, used) = (self.extra_signs_in_as_it_did(at), self.extra_runs[at].sent.clone());
+                    self.forget_refused_sign_in(account, ours, used.as_deref(), false);
+                }
+                // (Its sign-in is judged by the job's answer, which never came.)
+                ExtraKind::Graph { .. } => {}
+            }
+        }
         self.note_pushed(account);
+    }
+
+    /// Whether the account of the run at `at` still signs in as it did when the run started: what
+    /// the run finds of the sign-in counts only then, as for the first run ([`MailApp::runs_sign_in`]).
+    fn extra_signs_in_as_it_did(&self, at: usize) -> bool {
+        self.extra_runs.get(at).is_some_and(|run| run.signer.is_some() && self.signer(self.ews_credential_account(run.account)) == run.signer)
     }
 
     /// Take in a piece of the JMAP run at `at`; the last one ends it, as the first run's does
     /// ([`MailApp::poll_jmap`]).
     fn take_in_jmap_extra(&mut self, at: usize, piece: JmapMailResult) {
         let (account, last) = (self.extra_runs[at].account, !piece.partial);
-        let (whole, refused, made) = self.jmap_piece(account, piece);
+        let (ours, before, went_well) = (self.extra_signs_in_as_it_did(at), self.extra_runs[at].refused, piece.whole);
+        let (whole, refused, made) = self.jmap_piece(account, piece, ours, before);
         let run = &mut self.extra_runs[at];
         run.refused |= refused;
         run.state.made = run.state.made.saturating_add(made);
         if last {
             let run = &self.extra_runs[at];
             let again = run.called_off.then_some((account, run.quiet));
-            let (refused, made) = (run.refused, run.state.made);
-            self.end_jmap_run(account, again, refused, whole, made);
+            let (refused, made, used) = (run.refused, run.state.made, run.sent.clone());
+            self.end_jmap_run(account, again, refused, (went_well, whole), made, ours, used.as_deref());
         }
     }
 
@@ -650,6 +712,7 @@ impl MailApp {
             } else if !taken.is_empty() {
                 let run = &mut self.extra_runs[at];
                 run.state.made = run.state.made.saturating_add(taken.len());
+                run.state.answered |= taken.iter().any(GraphMailResult::answered);
                 let mut problems = std::mem::take(&mut run.state.problems);
                 self.take_in_graph_pieces(account, taken, &mut problems);
                 self.extra_runs[at].state.problems = problems;
@@ -674,6 +737,15 @@ impl MailApp {
         if gone {
             return true;
         }
+        // The owner changed how the account signs in while the job ran: what it renewed is the old
+        // sign-in's, never kept under the new one, as for the first run's (GHSA-m8gv-9w82-whgj).
+        if !self.sign_in_still(Some(&self.extra_runs[at].started_for), account) {
+            log::info!("graph, account {account}: the sign-in changed while a run beside the first ran; the tokens it brought are let go of");
+            result.tokens = None;
+            result.token_refused = false;
+        }
+        let graph_answered = self.extra_runs[at].state.answered || result.mail.as_ref().is_some_and(GraphMailResult::answered);
+        let signer = self.extra_runs[at].signer.clone();
         self.graph_answer_held(account, &mut result, answered);
         let (quiet, called_off, streamed) = (self.extra_runs[at].quiet, self.extra_runs[at].called_off, self.extra_runs[at].state.made > 0);
         // Called off to let what was done meanwhile go up first: it goes on after.
@@ -681,7 +753,7 @@ impl MailApp {
             self.session.driver.round.queue.push_front((account, quiet));
         }
         let problems = std::mem::take(&mut self.extra_runs[at].state.problems);
-        if let Some(errors) = self.graph_answer_taken(account, quiet, false, result, streamed, false, problems) {
+        if let Some(errors) = self.graph_answer_taken(account, quiet, false, result, streamed, false, problems, graph_answered, signer.as_deref()) {
             // (Only accounts kept in step through Graph go beside the first: none has a mail server's leg.)
             self.note_sync_problems(account, &errors, true);
         }
@@ -693,7 +765,8 @@ impl MailApp {
     fn take_in_imap_extra(&mut self, at: usize, piece: SyncResult) {
         let (account, last) = (self.extra_runs[at].account, !piece.partial);
         let mut totals = std::mem::take(&mut self.extra_runs[at].state.totals);
-        let (refused, signed_in) = self.take_in_imap(account, vec![piece], &mut totals);
+        let signed = self.extra_signed_in(at);
+        let (refused, signed_in) = self.take_in_imap(account, vec![piece], &mut totals, &signed);
         self.extra_runs[at].state.totals = totals;
         self.extra_runs[at].refused |= refused;
         // The server let the run in: the password it went with is worth remembering (#802).
@@ -711,19 +784,37 @@ impl MailApp {
         if called_off {
             self.session.driver.round.queue.push_front((account, quiet));
         }
-        let run = &mut self.extra_runs[at];
-        let (totals, refused, sent) = (std::mem::take(&mut run.state.totals), run.refused, run.sent.take());
-        self.end_imap_run(account, totals, refused, sent, None, false, false);
+        let totals = std::mem::take(&mut self.extra_runs[at].state.totals);
+        let signed = self.extra_signed_in(at);
+        self.end_imap_run(account, totals, &signed, quiet, false);
+    }
+
+    /// What the IMAP run at `at` signed in with and what was said of it so far. (It never sends, so
+    /// no outgoing password goes with it.)
+    fn extra_signed_in(&self, at: usize) -> ImapSignIn {
+        let run = &self.extra_runs[at];
+        let (ours, refused, sent, kept) = (self.extra_signs_in_as_it_did(at), run.refused, run.sent.clone(), run.kept);
+        ImapSignIn { ours, refused, sent, kept, outgoing: None, outbox_left: false }
     }
 
     /// Take in a piece of the run at `at`; the last one ends it.
     fn take_in_extra(&mut self, at: usize, piece: EwsMailResult) {
         let (account, push_only) = (self.extra_runs[at].account, self.extra_runs[at].push_only);
         let (last, whole) = (!piece.partial, piece.whole);
-        self.extra_runs[at].refused |= piece.auth_refused;
-        // The server answered with its folders or its mail: it took the password (#802).
+        // (A piece for the address or server the account had before says nothing of its sign-in,
+        // as for the first run's, #1556.)
+        let ours = self.extra_signs_in_as_it_did(at)
+            && mailcraft_engine::cmd::ews_mail::run_is_for(&self.session.mailbox, account, &piece.email, &piece.url, &piece.username);
+        self.extra_runs[at].refused |= ours && piece.auth_refused;
+        self.extra_runs[at].trouble |= !piece.errors.is_empty() || piece.auth_refused || !piece.blocked.is_empty() || !piece.untrusted.is_empty();
+        self.extra_runs[at].halted |= piece.stopped;
+        // The server answered with its folders or its mail: it took the password (#802), and the
+        // sign-in went through (#1556).
         if piece.server_answered() {
             self.keep_extra_password(at);
+            if ours && !self.extra_runs[at].refused {
+                self.note_sign_in_needed(self.ews_credential_account(account), false);
+            }
         }
         let mut saw = false;
         if !push_only {
@@ -734,6 +825,7 @@ impl MailApp {
         // (What the server took lowers its line at once, as the first run's does: a change the
         // owner makes before the next look still counts, [`MailApp::call_off_extra_for_changes`].)
         let (applied, took) = self.take_counted(account, piece, apply_ews_mail);
+        let whole = whole && applied.is_ok();
         if let Some(run) = self.extra_runs.get_mut(at) {
             run.baseline = run.baseline.saturating_sub(took);
         }
@@ -744,12 +836,20 @@ impl MailApp {
                 self.ews_calendar_run_read(stretch, &said);
                 // (A rule's desktop alert for mail this run took in, as for the first run's.)
                 crate::alerts::downloaded(self, &said);
-                self.note_ews_answer(account, &said, last && !push_only);
+                if let Some(run) = self.extra_runs.get_mut(at) {
+                    run.trouble |= said["readFailed"].as_bool().unwrap_or(true);
+                }
+                let mut told = self.extra_runs.get_mut(at).map(|run| std::mem::take(&mut run.said)).unwrap_or_default();
+                self.note_ews_answer(account, &said, last && !push_only, &mut told);
+                if let Some(run) = self.extra_runs.get_mut(at) {
+                    run.said = told;
+                }
             }
             Err(e) => {
                 // A piece that was refused is not skipped over: the run is called off.
                 self.status(e.to_string());
                 self.session.driver.sending.doubted(account);
+                self.extra_runs[at].trouble = true;
                 if !last {
                     self.extra_runs[at].cancel();
                 }
@@ -763,12 +863,29 @@ impl MailApp {
     /// The password the run at `at` went with is worth remembering (when the owner lets it be): once
     /// a run at most, and never after a piece said a sign-in was refused.
     fn keep_extra_password(&mut self, at: usize) {
-        if self.extra_runs[at].refused || !self.ui.remember_sign_in {
+        let remember = self.ui.remember_sign_in;
+        let Some(run) = self.extra_runs.get_mut(at) else { return };
+        if run.refused || run.kept || !remember {
             return;
         }
-        let Some(sent) = self.extra_runs[at].sent.take() else { return };
-        let account = self.extra_runs[at].account;
+        let Some(sent) = run.sent.clone() else { return };
+        run.kept = true;
+        let account = run.account;
         self.keep_password_sent(account, &sent);
+    }
+
+    /// The run at `at` was turned down: as the first run's refusal ([`MailApp::poll_ews`]), only
+    /// while its account still signs in as it did when the run started. One edited since (another
+    /// user name or server) keeps its password and its mark, which the refusal said nothing of;
+    /// and a password typed since is kept to be tried (#1556 review).
+    fn extra_refused(&mut self, at: usize) {
+        let Some(run) = self.extra_runs.get(at) else { return };
+        let (account, sent) = (run.account, run.sent.clone());
+        if !self.extra_signs_in_as_it_did(at) {
+            log::info!("ews run: the sign-in turned down beside the first was the one it had before an edit; nothing forgotten");
+            return;
+        }
+        self.ews_password_refused(account, sent.as_deref());
     }
 
     /// What a piece of a run that reads says besides its mail: more to fetch whole, how the run
@@ -804,14 +921,26 @@ impl MailApp {
             self.session.driver.round.queue.push_front((account, quiet));
         }
         if refused {
-            self.ews_password_refused(account);
+            self.extra_refused(at);
         } else if untrusted {
             // The certificate question comes first (File › Info): no round by itself tries again.
             self.jmap_refused.insert(account);
         } else if whole && !push_only {
             self.keep_extra_password(at);
             self.ews_certificate.remove(&account);
-            self.note_sync_problems(account, &[], true);
+            let said = self.extra_runs.get_mut(at).map(|run| std::mem::take(&mut run.said)).unwrap_or_default();
+            self.note_ews_run_ended(account, &said);
+        } else if push_only {
+            let said = self.extra_runs.get_mut(at).map(|run| std::mem::take(&mut run.said)).unwrap_or_default();
+            self.note_ews_part_ended(account, &said);
+        }
+        // (An online archive is judged by the whole run, as the first run's is, [`MailApp::poll_ews`]:
+        // one called off to be started again and stopped, with nothing wrong, is no failed read. One
+        // that only went up read nothing, and says nothing of the reads, #3486.)
+        let (trouble, halted) = self.extra_runs.get(at).map_or((true, true), |run| (run.trouble, run.halted));
+        if !push_only && !(called_off && halted && !trouble) {
+            let said = self.extra_runs.get_mut(at).map(|run| std::mem::take(&mut run.said)).unwrap_or_default();
+            self.archive_run_ended(account, !trouble && !halted, &said);
         }
         self.note_pushed(account);
     }

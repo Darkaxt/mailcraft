@@ -16,9 +16,9 @@ fn a_picture_on_the_clipboard_is_kept_as_png() {
 fn fallback_html_is_reused_only_for_matching_text_and_cleared_on_mismatch() {
     let cached = FallbackHtml::default();
     cached.remember("A", "<b>A</b>");
-    assert_eq!(cached.matching("A").as_deref(), Some("<b>A</b>"));
-    assert_eq!(cached.matching("B"), None);
-    assert_eq!(cached.matching("A"), None);
+    assert_eq!(cached.matching("A", false).as_deref(), Some("<b>A</b>"));
+    assert_eq!(cached.matching("B", false), None);
+    assert_eq!(cached.matching("A", false), None);
 }
 
 #[test]
@@ -29,7 +29,7 @@ fn native_html_offer_clears_cached_fallback_before_the_next_plain_text_match() {
     // Model observing a native HTML offer: it must invalidate the fallback, not merely
     // return the newly read HTML while leaving the old fallback available afterward.
     cached.clear();
-    assert_eq!(cached.matching("A"), None);
+    assert_eq!(cached.matching("A", false), None);
 }
 
 #[test]
@@ -37,8 +37,8 @@ fn replacing_cached_fallback_html_replaces_the_old_offer() {
     let cached = FallbackHtml::default();
     cached.remember("A", "<b>A</b>");
     cached.remember("B", "<i>B</i>");
-    assert_eq!(cached.matching("B").as_deref(), Some("<i>B</i>"));
-    assert_eq!(cached.matching("A"), None);
+    assert_eq!(cached.matching("B", false).as_deref(), Some("<i>B</i>"));
+    assert_eq!(cached.matching("A", false), None);
 }
 
 /// The real clipboard of the machine the test runs on: HTML put there comes back, and its
@@ -65,9 +65,10 @@ fn html_goes_on_the_system_clipboard_and_comes_back() {
 #[test]
 fn copied_rows_go_into_the_table_open_around_them_without_the_rest_of_it() {
     let copied = |before: &str| {
-        html_of(&format!("Version:0.9\r\n<html><body>{before}<!--StartFragment--><tr><td>picked</td></tr><!--EndFragment--></table>")).unwrap()
+        html_of(&format!("Version:0.9\r\n<html><body>{before}<!--StartFragment--><tr><td>picked</td><td>too</td></tr><!--EndFragment--></table>"))
+            .unwrap()
     };
-    let rows = "<tr><td>picked</td></tr></table>";
+    let rows = "<tr><td>picked</td><td>too</td></tr></table>";
     let nested = "<table border=0><col width=64><tr><td><table><col width=9><tr><td>in</td></tr></table></td></tr>";
     assert_eq!(copied(nested), format!("<table border=0><col width=64>{rows}"));
     assert_eq!(copied("<table><!-- <tr> --><col width=5>"), format!("<table><col width=5>{rows}"));
@@ -95,8 +96,8 @@ fn copied_rows_go_into_the_table_open_around_them_without_the_rest_of_it() {
     for other in ["<track src=x>", "<tr-x>a</tr-x>", "<thing>a</thing>", "<colour>a</colour>"] {
         assert_eq!(html_of(other).as_deref(), Some(other));
     }
-    assert_eq!(html_of("<TR\n><td>a</td></TR>").as_deref(), Some("<table><TR\n><td>a</td></TR></table>"));
+    assert_eq!(html_of("<TR\n><td>a</td><td>b</td></TR>").as_deref(), Some("<table><TR\n><td>a</td><td>b</td></TR></table>"));
     // Rows as large as is taken aren't lost for want of room for the table around them.
-    let most = format!("<td>{}", "x".repeat(MAX_HTML - 4));
+    let most = format!("<td><td>{}", "x".repeat(MAX_HTML - 8));
     assert_eq!(html_of(&most).as_deref(), Some(most.as_str()));
 }

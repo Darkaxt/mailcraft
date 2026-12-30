@@ -13,6 +13,7 @@ pub mod discovery;
 pub mod document;
 pub mod href;
 pub mod http;
+pub mod login;
 pub mod request;
 #[cfg(any(test, feature = "stand-in"))]
 pub mod standin;

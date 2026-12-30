@@ -13,7 +13,7 @@ use crate::{CmdResult, CommandSpec, Session};
 /// The project's repository, as the build names it (`https://github.com/…/mailcraft`).
 pub const REPOSITORY: &str = env!("CARGO_PKG_REPOSITORY");
 /// This copy's version.
-pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+pub const VERSION: &str = mailcraft_model::update::VERSION;
 
 pub fn specs() -> Vec<CommandSpec> {
     vec![

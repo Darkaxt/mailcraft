@@ -48,18 +48,19 @@ internal val TapHeight = 48.dp
 /** Something said above the app ([text]), and what can be done about it: each by its words. */
 internal class NoticeSaid(val text: String, val actions: List<Pair<String, () -> Unit>> = emptyList())
 
-/** [content] under what is wrong with keeping the mailbox, a sign-in the system cut short, and a [held] message. */
+/** [content] under what is wrong with keeping the mailbox, a password that is asked for, a sign-in the system cut short, and a [held] message. */
 @Composable
 @Suppress("LongParameterList")
 internal fun WithAppNotices(
     texts: Texts,
     ui: AccountsUi,
+    accounts: List<AccountItem>,
     actions: AccountActions,
     onRestart: () -> Unit,
-    held: NoticeSaid?,
+    held: NoticeSaid? = null,
     content: @Composable () -> Unit,
 ) {
-    val said = accountNotices(texts, ui, actions, onRestart) + listOfNotNull(held)
+    val said = accountNotices(texts, ui, accounts, actions, onRestart) + listOfNotNull(held)
     Column(modifier = Modifier.fillMaxSize()) {
         if (said.isNotEmpty()) {
             Box(modifier = Modifier.beforeHinge().statusBarsPadding()) { Notices(texts, said) }
@@ -70,14 +71,22 @@ internal fun WithAppNotices(
     }
 }
 
-private fun accountNotices(texts: Texts, ui: AccountsUi, actions: AccountActions, onRestart: () -> Unit): List<NoticeSaid> =
-    listOfNotNull(
+private fun accountNotices(
+    texts: Texts,
+    ui: AccountsUi,
+    accounts: List<AccountItem>,
+    actions: AccountActions,
+    onRestart: () -> Unit,
+): List<NoticeSaid> {
+    val refused = accounts.firstOrNull { it.id in ui.passwordsNeeded }
+    return listOfNotNull(
         NoticeSaid(texts.t("MailCraft couldn't set aside the saved mailbox it couldn't read, so changes aren't saved this time. Free up space and restart the app."))
             .takeIf { ui.savingOff },
         NoticeSaid(
             texts.t("MailCraft couldn't save your latest changes yet. It will try again; if the app closes first they may be lost."),
             listOf(texts.t("Retry") to actions.onRetrySave),
         ).takeIf { ui.saveFailed },
+        refused?.let { passwordNotice(texts, it, ui.passwordSaid[it.id], actions.mail) },
         NoticeSaid(
             texts.t("Android closed MailCraft while Microsoft's page was open, so that sign-in could not be finished. Nothing was added."),
             listOf(
@@ -86,6 +95,7 @@ private fun accountNotices(texts: Texts, ui: AccountsUi, actions: AccountActions
             ),
         ).takeIf { ui.interrupted != null },
     )
+}
 
 /** All that is [said], in the room it may have ([noticeRoom]; more scrolls), or in one line where that is too much. */
 @Composable

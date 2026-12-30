@@ -47,7 +47,7 @@ fn refuses_unusable_addresses() {
 #[test]
 fn transport_rule() {
     for ok in ["https://example.com/", "http://localhost/", "http://LocalHost:8080/", "http://127.0.0.1/", "http://127.9.8.7:1/", "http://[::1]/"] {
-        assert!(Address::parse_secure(ok).is_ok(), "{ok}");
+        assert_eq!(Address::parse(ok).unwrap().require_secure_transport(), Ok(()), "{ok}");
     }
     for refused in [
         "http://example.com/",
@@ -57,7 +57,7 @@ fn transport_rule() {
         "http://[2001:db8::2]/",
         "http://[::ffff:127.0.0.1]/",
     ] {
-        assert_eq!(Address::parse_secure(refused), Err(AddressError::InsecureTransport), "{refused}");
+        assert_eq!(Address::parse(refused).unwrap().require_secure_transport(), Err(AddressError::InsecureTransport), "{refused}");
     }
 }
 

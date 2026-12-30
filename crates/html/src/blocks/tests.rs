@@ -176,6 +176,25 @@ fn white_space_collapses() {
     assert_eq!(parse("<p>a&nbsp;&nbsp;b</p>"), [para("a\u{a0}\u{a0}b")]);
 }
 
+/// White space kept in front of the text is not read again at each newline after a picture, nor
+/// at each element that could be a box: a sender can write 2 MB of it.
+#[test]
+fn hostile_kept_white_space_is_linear() {
+    let n = 200_000;
+    let (spaces, newlines) = (" ".repeat(n), "\n".repeat(n));
+    for (value, before) in [("pre-wrap", "<img src='cid:x'>"), ("pre-line", "<img src='cid:x'>"), ("pre-wrap", "")] {
+        let boxes = "<a style='display:inline-block;padding:9px;background:#123456'>x</a>".repeat(20_000);
+        for rest in [newlines.as_str(), &"<br>".repeat(n), &" \n".repeat(n), &boxes, &"<img src='cid:x'> \n".repeat(20_000)] {
+            let html = format!("<div style='white-space:{value}'>{before}{spaces}\u{a0}a{rest}b</div>");
+            let started = std::time::Instant::now();
+            let blocks = parse(&html);
+            let took = started.elapsed();
+            assert!(!blocks.is_empty());
+            assert!(took < std::time::Duration::from_secs(10), "{value} {before:?} {:?} took {took:?}", rest.get(..20));
+        }
+    }
+}
+
 #[test]
 fn entities_decode_in_text() {
     assert_eq!(parse("<p>Tom &amp; Jerry &lt;3 &copy; 2026 &#8212; caf&eacute;</p>"), [para("Tom & Jerry <3 © 2026 — café")]);
@@ -657,6 +676,11 @@ fn absurd_attributes_are_tamed() {
     }
 }
 
+/// How `span` looks, for telling two apart whatever their text (and whatever font they ask for).
+fn look(span: &Span) -> Span {
+    Span { text: String::new(), font: None, ..span.clone() }
+}
+
 /// What holds of every block, whatever the input.
 pub(crate) fn check_block(block: &Block, context: &str) {
     assert!(block.space <= MAX_SPACE, "{context}: {block:?}");
@@ -704,7 +728,7 @@ pub(crate) fn check_block(block: &Block, context: &str) {
         assert!(span.link.as_deref().is_none_or(is_safe_url), "{context}");
         assert!(span.size.is_none_or(|s| (MIN_FONT_PX..=MAX_FONT_PX).contains(&s)), "{context}: {span:?}");
         if let Some(next) = block.spans.get(i + 1) {
-            assert!(!span.same_format(next), "{context}: unmerged spans in {block:?}");
+            assert!(look(span) != look(next), "{context}: unmerged spans in {block:?}");
         }
     }
 }
@@ -879,4 +903,10 @@ proptest::proptest! {
             }
         }
     }
+}
+
+#[test]
+fn a_block_span_end_keeps_text_in_a_zero_size_css_row_hidden() {
+    let html = "<span style='display:block;width:100%'><div><div style='display:table-row;font-size:0'></span>hidden sample</div></div>";
+    assert!(!crate::to_text(html).contains("hidden sample"));
 }

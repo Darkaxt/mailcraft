@@ -165,9 +165,10 @@ pub fn mailboxes_for(s: &Session) -> Vec<(Id, String)> {
             mb.folder(s.view.folder).filter(|f| usable(f.account)).map(|f| (f.account, String::new())).into_iter().collect()
         }
         Scope::Everywhere => mb.accounts.iter().filter(|a| usable(a.id)).map(|a| (a.id, String::new())).collect(),
+        // (The fork: an online archive isn't Microsoft's here and has no Inbox: the rows leave it out.)
         Scope::Inboxes => mb
-            .accounts
-            .iter()
+            .account_rows()
+            .into_iter()
             .filter(|a| usable(a.id))
             .filter_map(|a| {
                 let folder = mb.folder_of_kind(a.id, FolderKind::Inbox)?;
@@ -286,7 +287,7 @@ pub fn apply(s: &mut Session, result: GraphSearchResult) -> CmdResult {
     let account = result.account;
     let a = s.mailbox.account(account).ok_or_else(|| failed!("no account with id {id}", id = account))?;
     if !result.email.is_empty() && !a.email.trim().eq_ignore_ascii_case(result.email.trim()) {
-        return Err(failed!("these results were for another mailbox, not for {name}", name = a.name));
+        return Err(failed!("these results were for another mailbox, not for {name}", name = a.shown_name(120)));
     }
     let Some(at) = s.server_search.mailboxes.iter().position(|m| m.account == account) else {
         return Ok(json!({"taken": 0, "stale": true}));

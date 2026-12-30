@@ -12,14 +12,19 @@ import android.net.Uri
 import android.util.Log
 import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.ComposeTestRule
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.printToString
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -33,9 +38,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assume.assumeTrue
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -54,8 +61,9 @@ import uniffi.mailcraft_mobile.standInSentTo
  * (`adb reverse tcp:8780 tcp:8780` joins it to the computer's, where
  * `cargo run -p mailcraft-net --features stand-in --example standin -- --port 8780 --e2e` runs),
  * and names the sign-in page at `https://stand-in.invalid`, which this test plays: the browser is
- * never opened, and the test comes back to the app's port on the phone
- * as the browser would. Without that build the test is skipped. See docs/android.md › End to end.
+ * never opened, and the test comes back to the app's port on the phone as the browser would. The mail
+ * account with a password (#2804) is at the stand-in's IMAP and SMTP servers (ports 8781 and 8782,
+ * joined the same way). Without that build the tests are skipped. See docs/android.md › End to end.
  */
 @RunWith(AndroidJUnit4::class)
 class EndToEndTest {
@@ -66,12 +74,63 @@ class EndToEndTest {
     private val context get() = instrumentation.targetContext
     private val folds by lazy { Folds(compose, instrumentation, SUBJECT, BODY) }
 
-    @Test
-    fun signInSyncReadReplyAndReminder() {
+    @Before
+    fun onlyInItsOwnBuild() {
         val arguments = InstrumentationRegistry.getArguments()
         assumeTrue("needs a -Pmailcraft.e2e=true build and the stand-in", arguments.getString("e2e") == "true")
         // (Given before the window opens, so that no system question stands in front of it.)
         instrumentation.uiAutomation.grantRuntimePermission(context.packageName, Manifest.permission.POST_NOTIFICATIONS)
+    }
+
+    /** Each test starts with no account. */
+    @After
+    fun removeAccounts() {
+        runBlocking {
+            runCatching {
+                core().folders(0uL).accounts.filter { it.kind != "local" }.forEach { core().removeAccount(it.id) }
+            }
+        }
+    }
+
+    @Test
+    fun mailAccountWithAPassword() {
+        ActivityScenario.launch(MainActivity::class.java)
+        waitFor(hasText("Add account"))
+        compose.onAllNodes(hasText("Add account")).onFirst().performClick()
+        click("Other mail account (IMAP)")
+        waitFor(hasText("Email address") and hasSetTextAction())
+        compose.onNode(hasText("Email address") and hasSetTextAction()).performTextInput(MAIL_ADDRESS)
+        click("Continue")
+        // A wrong password is said, and typed again.
+        waitFor(hasText("Password") and hasSetTextAction())
+        compose.onNode(hasText("Password") and hasSetTextAction()).performTextInput("not this one")
+        click("Sign in")
+        waitFor(hasText("didn't accept", substring = true))
+        compose.onNode(hasText("Password") and hasSetTextAction()).performTextReplacement(MAIL_PASSWORD)
+        click("Sign in")
+        bring(MAIL_SUBJECT)
+        compose.onAllNodes(hasText(MAIL_SUBJECT)).onFirst().performClick()
+        waitFor(hasText(MAIL_BODY, substring = true))
+        write()
+        // What went out over SMTP arrives in the Inbox, and is told of as new mail.
+        val manager = context.getSystemService(NotificationManager::class.java)
+        waitForValue(SYNC_WAIT) {
+            askEveryNowAndThen()
+            manager.activeNotifications.firstOrNull {
+                it.notification.extras.getCharSequence(Notification.EXTRA_TEXT)?.contains("RE: $MAIL_SUBJECT") == true
+            }
+        }
+    }
+
+    private fun click(text: String) {
+        waitFor(hasText(text) and hasClickAction())
+        compose.onAllNodes(hasText(text) and hasClickAction()).onFirst().performScrollToIfItCan().performClick()
+    }
+
+    private fun SemanticsNodeInteraction.performScrollToIfItCan() = apply { runCatching { performScrollTo() } }
+
+    @Test
+    fun signInSyncReadReplyAndReminder() {
         val page = SignInPageStandIn()
         instrumentation.addMonitor(page)
         try {
@@ -99,6 +158,7 @@ class EndToEndTest {
     private fun signIn(page: SignInPageStandIn) {
         waitFor(hasText("Add account"))
         compose.onAllNodes(hasText("Add account")).onFirst().performClick()
+        click("Microsoft account")
         waitFor(hasText("Sign in with Microsoft"))
         compose.onAllNodes(hasText("Sign in with Microsoft")).onFirst().performClick()
         val asked = waitForValue(SIGN_IN_WAIT) { page.asked.get() }
@@ -125,6 +185,22 @@ class EndToEndTest {
 
     /** Send/Receive brings the stand-in's Inbox; the message opens with its body. */
     private fun read() {
+        bring(SUBJECT)
+        compose.onAllNodes(hasText(SUBJECT)).onFirst().performClick()
+        waitFor(hasText(BODY, substring = true))
+    }
+
+    private var lastAsked = 0L
+
+    private fun askEveryNowAndThen() {
+        if (System.currentTimeMillis() - lastAsked > SYNC_EVERY) {
+            lastAsked = System.currentTimeMillis()
+            runBlocking { runCatching { core().syncNow() } }
+        }
+    }
+
+    /** Waits for the message [subject] in the list. */
+    private fun bring(subject: String) {
         // (The sign-in starts a Send/Receive; another is asked for now and then while the mail isn't there.)
         var asked = 0L
         var said = ""
@@ -137,13 +213,11 @@ class EndToEndTest {
                             .getOrElse { it.toString() }
                     }
                 }
-                compose.onAllNodes(hasText(SUBJECT)).fetchSemanticsNodes().isNotEmpty()
+                compose.onAllNodes(hasText(subject)).fetchSemanticsNodes().isNotEmpty()
             }
         } catch (timeout: ComposeTimeoutException) {
             throw AssertionError("the stand-in's mail never came; Send/Receive said: $said", timeout)
         }
-        compose.onAllNodes(hasText(SUBJECT)).onFirst().performClick()
-        waitFor(hasText(BODY, substring = true))
     }
 
     /**
@@ -152,9 +226,7 @@ class EndToEndTest {
      * sent: the stand-in holds the send until both folds are done.
      */
     private fun reply() {
-        compose.onAllNodes(hasText("Reply")).onFirst().performClick()
-        waitFor(hasContentDescription("Message"))
-        compose.onAllNodes(hasContentDescription("Message")).onFirst().performTextInput(REPLY)
+        begin()
         folds.writes(hasText(REPLY, substring = true))
         standInHoldSends(true)
         val asking = CoroutineScope(Dispatchers.IO)
@@ -184,6 +256,19 @@ class EndToEndTest {
         runBlocking { core().syncNow() }
         assertEquals("the answer is to the sender, once", listOf(SENDER), sentToStandIn())
         assertEquals("with its file, once", listOf(Folds.ATTACHED), standInSentAttachments(SUBJECT))
+    }
+
+    /** An answer to the message that is open, sent. */
+    private fun write() {
+        begin()
+        compose.onAllNodes(hasText("Send")).onFirst().performClick()
+    }
+
+    /** An answer to the message that is open, half written. */
+    private fun begin() {
+        compose.onAllNodes(hasText("Reply")).onFirst().performClick()
+        waitFor(hasContentDescription("Message"))
+        compose.onAllNodes(hasContentDescription("Message")).onFirst().performTextInput(REPLY)
     }
 
     /** A meeting a minute or two away, with a reminder at its start: the system raises it. */
@@ -260,6 +345,10 @@ class EndToEndTest {
         const val SUBJECT = "Quarterly figures for review"
         const val BODY = "The quarterly figures are ready for your review"
         const val SENDER = "ada@example.org"
+        const val MAIL_ADDRESS = "ada@lumen.example"
+        const val MAIL_PASSWORD = "an invented password"
+        const val MAIL_SUBJECT = "The keys to the boathouse"
+        const val MAIL_BODY = "under the blue pot"
         const val REPLY = "Thank you, the figures look right."
         const val EVENT = "End-to-end reminder check"
 

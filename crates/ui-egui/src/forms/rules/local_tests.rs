@@ -208,14 +208,14 @@ fn conflict_inspection_includes_other_destinations_and_save_preserves_conflictin
     assert_eq!(form.preview.as_ref().unwrap()["conflicts"][0]["id"], 502);
     assert_eq!(form.listed_rules(&harness.state().session.mailbox).len(), 1, "analysis does not broaden the folder's rule list");
     assert_eq!(harness.state().session.mailbox.rules, original);
-    harness.get_by_label("Save Rule").click();
+    harness.get_by_label("Save").click();
     harness.run_steps(3);
     let Some(crate::dialogs::Dialog::Form(crate::forms::Form::Rules(form))) = &harness.state().dialog else {
         panic!("failed save keeps editor open")
     };
     assert!(form.error.contains("filing conflict"));
     assert_eq!(harness.state().session.mailbox.rules, original);
-    for label in ["Save Rule", "Preview", "Check conflicts", "Cancel edit", "Close"] {
+    for label in ["Save", "Preview", "Check conflicts", "Cancel"] {
         assert!(viewport.contains_rect(harness.get_by_label(label).rect()), "{label} stays visible");
     }
 }
@@ -250,7 +250,7 @@ fn shots_of_destination_rule_editor_conflicts() {
                 harness.get_by_label("Conflicting destinations: 1 confirmed; 0 potential.").scroll_to_me();
                 harness.run_steps(4);
                 let viewport = egui::Rect::from_min_size(egui::Pos2::ZERO, size);
-                for label in ["Save Rule", "Preview", "Check conflicts", "Cancel edit", "Close"] {
+                for label in ["Save", "Preview", "Check conflicts", "Cancel"] {
                     assert!(viewport.contains_rect(harness.get_by_label(label).rect()));
                 }
                 let path =
@@ -277,13 +277,15 @@ fn cog_opens_exact_destination_without_selecting_it_and_editor_preserves_regex()
     };
     assert_eq!(form.destination, Some(to));
     assert_eq!(form.listed_rules(&harness.state().session.mailbox).len(), 1);
-    harness.get_by_label("Edit this local rule").click();
+    harness.get_by_label("More for the rule File invoices").click();
+    harness.run_steps(3);
+    harness.get_by_label("Edit Rule").click();
     harness.run_steps(3);
     let Some(crate::dialogs::Dialog::Form(crate::forms::Form::Rules(form))) = &harness.state().dialog else { panic!("the rule editor stays open") };
     assert_eq!(form.editing, Some(501));
     assert!(form.conds[0].regex && form.conds[0].case_sensitive);
     assert!(form.conds[1].exception);
-    harness.get_by_label("Save Rule").click();
+    harness.get_by_label("Save").click();
     harness.run_steps(3);
     assert_eq!(harness.state().session.mailbox.rules[0].id, 501);
     assert!(!harness.state().session.mailbox.rules[0].enabled);
@@ -369,7 +371,7 @@ fn an_invalid_expression_explains_the_error_above_the_fixed_buttons_at_minimum_s
     harness.run_steps(4);
     let error = error_rect(&harness);
     assert!(egui::Rect::from_min_size(egui::Pos2::ZERO, size).contains_rect(error));
-    assert!(error.max.y <= harness.get_by_label("Save Rule").rect().min.y, "the error must remain above the fixed buttons");
+    assert!(error.max.y <= harness.get_by_label("Save").rect().min.y, "the error must remain above the fixed buttons");
     assert_eq!(harness.state().session.mailbox.rules, original);
     let Some(crate::dialogs::Dialog::Form(crate::forms::Form::Rules(form))) = &harness.state().dialog else { panic!("the original form stays open") };
     assert!(form.error.contains("unclosed character class"));
@@ -458,7 +460,7 @@ fn shots_of_destination_rule_editor() {
                 harness.input_mut().max_texture_side = Some(8192);
                 harness.run_steps(4);
                 let viewport = egui::Rect::from_min_size(egui::Pos2::ZERO, vec2(width, height));
-                for label in ["Save Rule", "Preview", "Cancel edit", "Close"] {
+                for label in ["Save", "Preview", "Cancel"] {
                     let rect = harness.get_by_label(label).rect();
                     assert!(viewport.contains_rect(rect), "{label} must remain visible at {width}x{height}, DPI {pixels}: {rect:?}");
                 }
@@ -470,8 +472,8 @@ fn shots_of_destination_rule_editor() {
                     harness.run_steps(4);
                     let condition = harness.query_all_by_label("Regex").last().unwrap().rect();
                     assert!(viewport.contains_rect(condition), "the conditions must scroll into view");
-                    assert!(condition.max.y <= harness.get_by_label("Save Rule").rect().min.y, "the footer must not cover the condition");
-                    for label in ["Save Rule", "Preview", "Cancel edit", "Close"] {
+                    assert!(condition.max.y <= harness.get_by_label("Save").rect().min.y, "the footer must not cover the condition");
+                    for label in ["Save", "Preview", "Cancel"] {
                         assert!(viewport.contains_rect(harness.get_by_label(label).rect()), "scrolling must keep {label} visible");
                     }
                     let path =
@@ -486,9 +488,9 @@ fn shots_of_destination_rule_editor() {
                     harness.get_by_label("Preview").click();
                     harness.run_steps(4);
                     let error = error_rect(&harness);
-                    assert!(viewport.contains_rect(error) && error.max.y <= harness.get_by_label("Save Rule").rect().min.y);
+                    assert!(viewport.contains_rect(error) && error.max.y <= harness.get_by_label("Save").rect().min.y);
                     assert_eq!(harness.state().session.mailbox.rules, original);
-                    for label in ["Save Rule", "Preview", "Cancel edit", "Close"] {
+                    for label in ["Save", "Preview", "Cancel"] {
                         assert!(viewport.contains_rect(harness.get_by_label(label).rect()), "an error must keep {label} visible");
                     }
                     let path = std::path::Path::new(&directory).join(format!("rules-{theme}-{}-{}-error.png", width as u32, (pixels * 100.0) as u32));
@@ -531,14 +533,16 @@ fn shots_of_destination_rule_editor_merged_senders() {
                 harness.input_mut().max_texture_side = Some(8192);
                 harness.run_steps(4);
                 let viewport = egui::Rect::from_min_size(egui::Pos2::ZERO, vec2(width, height));
-                for label in ["Save Rule", "Preview", "Check conflicts", "Cancel edit", "Close"] {
+                for label in ["Save", "Preview", "Check conflicts", "Cancel"] {
                     assert!(viewport.contains_rect(harness.get_by_label(label).rect()));
                 }
                 let original = harness.state().session.mailbox.rules.clone();
-                harness.get_by_label("Save Rule").click();
+                harness.get_by_label("Save").click();
                 harness.run_steps(3);
                 assert_eq!(harness.state().session.mailbox.rules, original);
-                harness.get_by_label("Edit this local rule").click();
+                harness.get_by_label("More for the rule File invoices").click();
+                harness.run_steps(3);
+                harness.get_by_label("Edit Rule").click();
                 harness.run_steps(3);
                 let suffix = if exact { "merged-exact" } else { "merged" };
                 let path = std::path::Path::new(&directory).join(format!("rules-{theme}-{}-{}-{suffix}.png", width as u32, (pixels * 100.0) as u32));
@@ -547,4 +551,21 @@ fn shots_of_destination_rule_editor_merged_senders() {
             }
         }
     }
+}
+
+/// Only what was changed is sent, except an exception kept among the conditions: it is saved as an
+/// exception, so the two go together and neither is lost, whichever of them was changed.
+#[test]
+fn saving_one_part_of_a_rule_never_drops_an_exception_kept_among_its_conditions() {
+    let (app, _, _) = rendered_app();
+    let mut session = app.session;
+    let mut form = RulesForm::new(&session, &json!({"edit": 501}));
+    form.name = "Renamed".into();
+    let (command, params) = form.saved(None);
+    assert_eq!(command, "rules.edit");
+    assert!(params.get("conditions").is_some() && params.get("exceptions").is_some() && params.get("actions").is_none());
+    session.run(command, &params).unwrap();
+    let rule = &session.mailbox.rules[0];
+    assert_eq!((rule.name.as_str(), rule.conditions.len()), ("Renamed", 1));
+    assert_eq!(rule.exceptions, [Condition::FromContains(vec!["archive@example.org".into()])]);
 }

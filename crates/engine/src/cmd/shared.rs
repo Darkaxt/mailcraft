@@ -182,7 +182,7 @@ fn remove(s: &mut Session, v: &Value) -> CmdResult {
     };
     let account = s.mailbox.account(id).ok_or_else(|| failed!("no account with id {id}", id))?;
     if !account.is_shared() {
-        return Err(failed!("{name} isn't a shared mailbox: remove it with account.remove", name = account.name));
+        return Err(failed!("{name} isn't a shared mailbox: remove it with account.remove", name = account.shown_name(120)));
     }
     // Remembered under its owner, to be added again in one click (Q4), unless the window says it
     // was never there for the owner (an address being checked that wasn't kept).

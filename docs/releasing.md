@@ -152,7 +152,10 @@ WordCraft does.
    newest first, and removes the fragments. Then set the status line of each document that got
    rows: **Last updated** is its newest row's date, and **Change** is the largest kind among
    them. Pull requests don't touch status lines, so this is the only place they change.
-2. Bump the version: `cargo xtask version set 0.2.0` (the one source of truth is
+2. Bump the version: `cargo xtask version set 0.2.0` (the fork: `set 0.20.0.1`, upstream's version
+   and a number of our own, 1 to 65535, that starts again at 1 with each upstream version;
+   `Cargo.toml` then holds `0.20.0+1`, as Cargo takes three numbers, and the program, the tag and
+   the file names all say `0.20.0.1`, which is a normal release) (the one source of truth is
    `[workspace.package] version`; the app shows it in `--version` and About, with the commit from
    `MAILCRAFT_BUILD_SHA`), commit, and get `cargo xtask ci` green.
 3. Tag that commit `v0.2.0` and push the tag. The workflow refuses a tag that isn't the version in
@@ -283,7 +286,9 @@ made for it alone, checked against the signed list's SHA-256 as it is opened, ne
 itself. So a release's packages must keep their names
 (`mailcraft-<version>-<os>-<arch>.<ext>`), the `.dmg` must hold the app at its top, and the `.msi`
 must keep its `UpgradeCode` and `AllowDowngrades` (going back installs the older `.msi` over the
-newer). An organisation installs the `.msi` with `DISABLEAUTOMATICUPDATES=1` to turn updating by
+newer), and it must install over an existing install into that install's folder (read from the
+per-machine `App Paths` value, which only an administrator can change; an `INSTALLFOLDER` on the
+command line wins), so that an update never moves a copy installed in a custom folder. An organisation installs the `.msi` with `DISABLEAUTOMATICUPDATES=1` to turn updating by
 itself off for every user of the computer.
 
 **On macOS a copy doesn't install updates by itself for now** (#497): it says a new version is
@@ -408,11 +413,9 @@ The same version tag builds the Android app (`.github/workflows/android.yml`, ca
 `release.yml` beside `package.yml`). It has the desktop's shape:
 
 1. **Build, no secrets.** cargo-ndk builds the Rust library, Gradle makes the unsigned release APK
-   and AAB (`versionName` is the tag's version; `versionCode` comes from `cargo xtask version-code`:
-   `major*1000000 + minor*10000 + patch*100 + N`, N being a release candidate's number, 1 to 98,
-   and 99 for the release, so `1.2.3-rc.1` < `1.2.3-rc.2` < `1.2.3` each have their own code and
-   Play takes them in turn; minor and patch stay under 100, major under 2100, and a version
-   without a code, another kind of prerelease among them, stops the build), and the files are
+   and AAB (`versionName` is the tag's version; `versionCode` comes from `cargo xtask version-code`.
+   The fork's is 1000000 plus the number of commits up to the tagged one, so it rises with every
+   commit on `main`, whatever the version; a shallow checkout stops the build), and the files are
    handed on by digest.
 2. **Sign, in the `release` environment, for a pushed version tag only.** The job checks the
    digest, decodes the upload keystore into the runner's temp folder, signs the APK (`zipalign`
@@ -621,6 +624,7 @@ macOS, `mailto:` links are handed to the program (`CFBundleURLTypes`, #514), not
 a release build. On Linux a
 sign-in remembered in the Secret Service across a restart is still to be seen on GNOME and KDE,
 and in the Flatpak (which is granted `org.freedesktop.secrets` for it).
+The Flatpak is also granted `org.kde.StatusNotifierWatcher` (and nothing wider) so Close to system tray can register its icon, which there owns no bus name of its own (#1443); to be tried on a desktop with a tray.
 
 ## Revision history
 

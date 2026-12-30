@@ -48,7 +48,7 @@ private val Gap = 12.dp
 private val Spinner = 28.dp
 private val ChipGap = 8.dp
 
-/** Add Account: Microsoft first. Its three faces are the form, the wait, and what to do when an administrator has to approve. */
+/** Add Account: the kind of account, then Microsoft's form, wait and approval help, or the address, servers and password of another. */
 @Composable
 internal fun AddAccountScreen(texts: Texts, state: AddAccountState, actions: AccountActions, onBack: () -> Unit) {
     Scaffold(
@@ -66,6 +66,8 @@ internal fun AddAccountScreen(texts: Texts, state: AddAccountState, actions: Acc
             verticalArrangement = Arrangement.spacedBy(Gap),
         ) {
             when (state) {
+                is AddAccountState.Choice -> AccountChoice(texts, actions)
+                is AddAccountState.Mail -> MailAccountForm(texts, state, actions)
                 is AddAccountState.Form -> AddAccountForm(texts, state, actions)
                 is AddAccountState.Waiting -> SignInWaiting(texts, state, actions)
                 is AddAccountState.Approval -> ApprovalHelp(texts, state, actions)
@@ -114,7 +116,7 @@ private fun AddAccountForm(texts: Texts, state: AddAccountState.Form, actions: A
 
 /** What the phone keeps of the new account's mail: the defaults chosen, so the owner can just go on. */
 @Composable
-private fun KeepOnPhone(texts: Texts, keep: KeepChoice, actions: AccountActions) {
+internal fun KeepOnPhone(texts: Texts, keep: KeepChoice, actions: AccountActions, enabled: Boolean = true) {
     Text(texts.t("Mail on this phone"), style = MaterialTheme.typography.titleSmall)
     Text(
         texts.t("Recent mail is kept on this phone, and older mail stays on your mail server. Nothing is deleted from the server."),
@@ -124,13 +126,18 @@ private fun KeepOnPhone(texts: Texts, keep: KeepChoice, actions: AccountActions)
     Text(texts.t("Keep mail from the last"), style = MaterialTheme.typography.bodyLarge)
     FlowRow(horizontalArrangement = Arrangement.spacedBy(ChipGap)) {
         KeepSpan.entries.forEach { span ->
-            FilterChip(selected = keep.span == span, onClick = { actions.onKeepSpan(span) }, label = { Text(span.label(texts)) })
+            FilterChip(selected = keep.span == span, onClick = { actions.onKeepSpan(span) }, enabled = enabled, label = { Text(span.label(texts)) })
         }
     }
     Text(texts.t("Space for mail, at most"), style = MaterialTheme.typography.bodyLarge)
     FlowRow(horizontalArrangement = Arrangement.spacedBy(ChipGap)) {
         KeepChoice.STORAGE_STEPS.forEach { mb ->
-            FilterChip(selected = keep.storageMb == mb, onClick = { actions.onStorage(mb) }, label = { Text(KeepChoice.storageLabel(texts, mb)) })
+            FilterChip(
+                selected = keep.storageMb == mb,
+                onClick = { actions.onStorage(mb) },
+                enabled = enabled,
+                label = { Text(KeepChoice.storageLabel(texts, mb)) },
+            )
         }
     }
 }
@@ -140,7 +147,7 @@ internal fun NoticeCard(text: String) {
     Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)) {
         Text(
             text,
-            modifier = Modifier.padding(Gutter),
+            modifier = Modifier.padding(Gutter).spoken(),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onErrorContainer,
         )
@@ -221,7 +228,7 @@ internal fun NoAccount(texts: Texts, onAdd: () -> Unit, modifier: Modifier = Mod
     ) {
         Text(texts.t("No account yet"), style = MaterialTheme.typography.titleMedium)
         Text(
-            texts.t("Add a Microsoft account to read your mail here."),
+            texts.t("Add an account to read your mail here."),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -233,6 +240,9 @@ internal fun NoAccount(texts: Texts, onAdd: () -> Unit, modifier: Modifier = Mod
 @Composable
 internal fun AccountsPage(texts: Texts, accounts: List<AccountItem>, ui: AccountsUi, actions: AccountActions, onAdd: () -> Unit) {
     LaunchedEffect(accounts) { actions.onShown(accounts) }
+    ui.syncProblems.forEach { problem ->
+        Box(modifier = Modifier.padding(horizontal = Gutter, vertical = Gap / 2)) { NoticeCard(problem) }
+    }
     accounts.forEach { account ->
         Column(modifier = Modifier.fillMaxWidth().padding(horizontal = Gutter, vertical = Gap)) {
             Text(account.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -243,13 +253,16 @@ internal fun AccountsPage(texts: Texts, accounts: List<AccountItem>, ui: Account
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            PermissionKind.entries.forEach { kind ->
-                PermissionRow(texts, account, kind, ui.statuses[StatusKey(account.id, kind)] ?: PermissionStatus.Checking, actions) {
-                    // Add Account opens with the address as its hint.
-                    actions.onSignInAgain(account)
-                    onAdd()
+            if (account.microsoft) {
+                PermissionKind.entries.forEach { kind ->
+                    PermissionRow(texts, account, kind, ui.statuses[StatusKey(account.id, kind)] ?: PermissionStatus.Checking, actions) {
+                        // Add Account opens with the address as its hint.
+                        actions.onSignInAgain(account)
+                        onAdd()
+                    }
                 }
             }
+            if (account.passwordSignIn) PasswordRow(texts, account, account.id in ui.passwordsNeeded, ui.passwordSaid[account.id], actions.mail)
             TextButton(onClick = { actions.onRemoveAsk(account) }) { Text(texts.t("Remove account")) }
         }
         HorizontalDivider()

@@ -2,11 +2,16 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 //! The desktop tray: bounded, coalesced events wake the main window even while it is hidden.
 //! The window is hidden only while a tray is available; losing the tray brings it back.
+//! (The fork: on Windows the icon is looked for, not taken for granted ([`Tray::check`], #128), and
+//! a window whose icon can't be put back comes back minimized, without taking the keyboard; it goes
+//! back to the tray with the icon unless the owner has used it meanwhile. After a start in the tray
+//! the taskbar has half a minute to get ready first (#129).)
 
 use std::sync::{
     Arc,
     atomic::{AtomicBool, AtomicU8, Ordering},
 };
+use std::time::{Duration, Instant};
 
 use egui::{Context, ViewportCommand};
 use mailcraft_ui_egui::MailApp;
@@ -27,6 +32,28 @@ use template::template_icons;
 const SHOW: u8 = 1;
 const QUIT: u8 = 2;
 const SYNC: u8 = 4;
+
+/// How often the icon is looked for while the window is hidden, and while there is none.
+const CHECK_HIDDEN: Duration = Duration::from_secs(15);
+const CHECK_MISSING: Duration = Duration::from_secs(60);
+/// (The fork: at sign-in Windows may still be making the taskbar: how long a window started in the
+/// tray stays hidden without an icon, and how often it is looked for meanwhile, #129.)
+const START_WAIT: Duration = Duration::from_secs(30);
+const CHECK_START: Duration = Duration::from_secs(3);
+
+/// (The fork: whether the icon is to be looked for now: `since` the last look, if there was one;
+/// `starting`: none was found yet after a start in the tray. An icon that is there is left alone
+/// while the window is on screen: a close looks for itself.)
+fn check_due(hidden: bool, online: bool, starting: bool, since: Option<Duration>) -> bool {
+    let every = if starting {
+        CHECK_START
+    } else if hidden {
+        CHECK_HIDDEN
+    } else {
+        CHECK_MISSING
+    };
+    (hidden || !online) && since.is_none_or(|since| since >= every)
+}
 
 /// Reuse the folder pane's cached counts for Inboxes of the owner's server accounts,
 /// the same account and folder scope as new-mail alerts. Shared, local and imported
@@ -166,13 +193,24 @@ pub struct Tray {
     signals: Arc<Signals>,
     hidden: bool,
     can_hide: bool,
+    /// When the icon was last looked for ([`Tray::check`]).
+    checked: Option<Instant>,
+    /// The window is to come back minimized ([`Tray::take_back_minimized`]).
+    back_minimized: bool,
+    /// The program left the window minimized as its icon was missing, and the owner hasn't used it
+    /// since: it goes back to the tray with the icon.
+    left_minimized: bool,
+    /// Started in the tray, and no icon found yet: until when the window stays hidden without one.
+    waits_until: Option<Instant>,
 }
 
 impl Tray {
     /// Called on the GUI thread after eframe has created its window and event loop.
-    pub fn new(ctx: &Context, can_hide: bool) -> Self {
+    /// `start_hidden`: this is a start in the tray.
+    pub fn new(ctx: &Context, can_hide: bool, start_hidden: bool) -> Self {
         let signals = Arc::new(Signals { pending: AtomicU8::new(0), online: AtomicBool::new(false), ctx: ctx.clone() });
-        Self { backend: None, signals, hidden: false, can_hide }
+        let waits_until = start_hidden.then(|| Instant::now() + START_WAIT);
+        Self { backend: None, signals, hidden: false, can_hide, checked: None, back_minimized: false, left_minimized: false, waits_until }
     }
 
     /// Whether the main window is put away in the tray.
@@ -192,12 +230,62 @@ impl Tray {
         ctx.send_viewport_cmd(ViewportCommand::Focus);
         ctx.request_repaint();
         self.hidden = false;
+        self.back_minimized = false;
+        self.left_minimized = false;
+        self.waits_until = None;
+    }
+
+    /// (The fork: Windows: look for the icon, put it back when it is gone, and remember what came
+    /// of it. While Explorer hangs there is no look, and what the last one found still counts
+    /// (#130). Elsewhere the desktop says itself when the tray comes and goes.)
+    fn check(&mut self) {
+        self.checked = Some(Instant::now());
+        #[cfg(target_os = "windows")]
+        {
+            let was = self.signals.online.load(Ordering::Relaxed);
+            if let Some(backend) = &mut self.backend
+                && let Some(there) = backend.check(was)
+            {
+                if there != was {
+                    self.signals.online(there);
+                }
+                if there {
+                    self.waits_until = None;
+                }
+            }
+        }
+    }
+
+    /// (The fork: whether the icon is missing, or may be: Windows refused a change to it.)
+    fn missing(&self) -> bool {
+        #[cfg(target_os = "windows")]
+        if self.backend.as_ref().is_some_and(|backend| !backend.there) {
+            return true;
+        }
+        !self.signals.online.load(Ordering::Relaxed)
+    }
+
+    /// (The fork: whether a close may put the window away in the tray now, with the icon looked
+    /// for first when one is about to.)
+    pub fn available_for_close(&mut self, ctx: &Context, app: &MailApp) -> bool {
+        if crate::quit::about_to_hide(ctx, app) {
+            self.check();
+        }
+        self.available()
+    }
+
+    /// (The fork: whether the host is to show the window minimized without the keyboard now, said
+    /// once. No viewport command does that: they activate the window on the way.)
+    #[cfg_attr(not(target_os = "windows"), allow(dead_code))]
+    pub fn take_back_minimized(&mut self) -> bool {
+        std::mem::take(&mut self.back_minimized)
     }
 
     /// After the app's logic: tray actions and existing requests to focus the window (a
     /// notification, another launch, an unsaved-work question) restore a hidden window too.
     pub fn pump(&mut self, ctx: &Context, app: &mut MailApp) {
         self.configure(app.ui.close_to_tray, backend::Backend::start);
+        self.look_after_icon();
         let unread = self.backend.is_some() && has_unread(&mut app.session);
         if let Some(backend) = &mut self.backend {
             backend.poll(unread);
@@ -220,8 +308,35 @@ impl Tray {
         if pending & QUIT != 0 {
             app.quit_requested = true;
         }
-        if pending & (SHOW | QUIT) != 0 || app.quit_requested || self.hidden && (focus || !self.available() || !app.ui.close_to_tray) {
+        // (The fork: restored or focused, the window is the owner's again.)
+        if focus || ctx.input(|i| i.viewport().focused == Some(true) || i.viewport().minimized == Some(false)) {
+            self.left_minimized = false;
+        }
+        if pending & (SHOW | QUIT) != 0 || app.quit_requested || self.hidden && (focus || !app.ui.close_to_tray) {
             self.show(ctx);
+        } else if self.hidden && !self.available() {
+            // (The fork: on Windows only the icon is missing: the owner may be typing elsewhere,
+            // so the window goes to the taskbar. After a start in the tray it waits for one first.)
+            if !cfg!(target_os = "windows") {
+                self.show(ctx);
+            } else if self.waits_until.is_none_or(|until| Instant::now() >= until) {
+                self.hidden = false;
+                self.back_minimized = true;
+                self.left_minimized = true;
+                self.waits_until = None;
+                ctx.request_repaint();
+            }
+        } else if self.left_minimized && !self.hidden && self.available() {
+            // (The fork: the icon is back, and the window is as the program left it.)
+            self.left_minimized = false;
+            hide(ctx);
+        }
+    }
+
+    fn look_after_icon(&mut self) {
+        let since = self.checked.map(|at| at.elapsed());
+        if cfg!(target_os = "windows") && self.backend.is_some() && check_due(self.hidden, !self.missing(), self.waits_until.is_some(), since) {
+            self.check();
         }
     }
 
@@ -231,8 +346,11 @@ impl Tray {
             // its replacement online or deliver a late menu action to it.
             self.signals = Arc::new(Signals { pending: AtomicU8::new(0), online: AtomicBool::new(false), ctx: self.signals.ctx.clone() });
             self.backend = Some(start(self.signals.clone()));
+            // An icon Windows refused is made to look made: it is looked for at once.
+            self.check();
         } else if !enabled && self.backend.is_some() {
             self.backend = None;
+            self.left_minimized = false;
             self.signals.online(false);
             self.signals.pending.store(0, Ordering::Relaxed);
         }
@@ -262,7 +380,10 @@ impl Tray {
             });
         }
         if self.hidden {
-            ctx.request_repaint_after(std::time::Duration::from_secs(1));
+            ctx.request_repaint_after(Duration::from_secs(1));
+        } else if cfg!(target_os = "windows") && self.backend.is_some() && (self.missing() || !self.available()) {
+            // The missing icon is tried again although nothing else happens.
+            ctx.request_repaint_after(CHECK_MISSING);
         }
     }
 }

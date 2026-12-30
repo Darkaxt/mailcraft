@@ -21,7 +21,7 @@ fn rules() -> Vec<Recurrence> {
                 (vec![Weekday::Wed, Weekday::Sun, Weekday::Wed], Some(-1)),
                 (vec![Weekday::Fri], Some(5)),
             ] {
-                out.push(Recurrence { freq, interval, by_day, nth, count: Some(150), until: None });
+                out.push(Recurrence { freq, interval, by_day, nth, count: Some(150), ..Default::default() });
             }
         }
     }

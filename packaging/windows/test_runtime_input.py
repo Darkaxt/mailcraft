@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: MailCraft contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
 """Regression for the trusted runtime-input producer's exact numeric API route."""
 import hashlib
 import importlib.util

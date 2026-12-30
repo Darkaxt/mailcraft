@@ -35,7 +35,7 @@ pub struct Archive {
 
 /// Every frame: the next batch of old mail is archived, every minute.
 pub(crate) fn tick(app: &mut MailApp) {
-    if app.opening.is_some() || !app.session.mailbox.accounts.iter().any(|a| a.archive_after > 0) {
+    if app.opening.is_some() || !app.session.mailbox.account_rows().iter().any(|a| a.archive_after > 0) {
         return;
     }
     let now = app.session.now();

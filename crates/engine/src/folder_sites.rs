@@ -58,7 +58,7 @@ impl Session {
         {
             return said.clone();
         }
-        let own: HashSet<String> = self.mailbox.accounts.iter().map(|a| a.email.trim().to_lowercase()).filter(|a| !a.is_empty()).collect();
+        let own: HashSet<String> = self.mailbox.account_rows().iter().map(|a| a.email.trim().to_lowercase()).filter(|a| !a.is_empty()).collect();
         let said = verdict(ids.iter().filter_map(|m| self.mailbox.message(*m)), &own);
         self.site_cache.insert(id, (ids.len(), said.clone()));
         said

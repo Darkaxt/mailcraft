@@ -268,8 +268,9 @@ pub struct Own {
 impl Own {
     pub fn of(mb: &Mailbox, p: &ForYouPrefs) -> Own {
         let addresses: HashSet<String> = mb
-            .accounts
-            .iter()
+            .account_rows()
+            .into_iter()
+            .map(|row| row.account())
             .flat_map(|a| std::iter::once(a.email.as_str()).chain(a.sender_addresses().map(|x| x.email.as_str())))
             .map(|e| e.trim().to_lowercase())
             .filter(|e| !e.is_empty())
@@ -570,7 +571,7 @@ pub(crate) fn section(s: &Session, out: &mut Vec<Row>) -> usize {
     }
     // Sender warnings are looked at only for the rows that would be shown: a message that has
     // them is never in the section, and its row goes by its next message that qualifies.
-    let facts = s.last_facts().unwrap_or_else(|| Arc::new(FactsBuilder::default().accounts(mb.accounts.iter()).build()));
+    let facts = s.last_facts().unwrap_or_else(|| accounts_facts(mb));
     let warned = |id: Id| mb.message(id).is_none_or(|m| warned(s, m, &facts));
     let strong = |t: Tier, id: Id| mb.message(id).map_or(0, |m| strength(t, m, &stats));
     let mut heap: BinaryHeap<(Reverse<Tier>, u16, Timestamp, Reverse<usize>)> =
@@ -637,8 +638,14 @@ pub fn alerts_for(s: &Session, m: &Message) -> bool {
     if !folder && tier(m, &s.for_you_stats(), p, &Own::of(&s.mailbox, p), now).is_none() {
         return false;
     }
-    let facts = s.last_facts().unwrap_or_else(|| Arc::new(FactsBuilder::default().accounts(s.mailbox.accounts.iter()).build()));
+    let facts = s.last_facts().unwrap_or_else(|| accounts_facts(&s.mailbox));
     !warned(s, m, &facts)
+}
+
+/// What the accounts alone say for the sender warnings, until the window has worked out the rest.
+/// (An online archive has its account's address and name, so it adds nothing.)
+fn accounts_facts(mb: &Mailbox) -> Arc<Facts> {
+    Arc::new(FactsBuilder::default().accounts(mb.account_rows().into_iter().map(|row| row.account())).build())
 }
 
 /// Whether the sender warnings of `m` (its header alone) would show a banner.

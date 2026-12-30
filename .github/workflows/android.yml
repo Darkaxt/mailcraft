@@ -32,10 +32,10 @@ on:
         type: boolean
         required: false
         default: false
-      # (The fork: a test build that goes onto a phone is a release candidate of the next version, so
-      # that each has a version code above the last one's and below the release's.)
+      # (The fork: a test build that goes onto a phone carries the workspace's plain number; its
+      # version code counts the commits, so each is above the last one's.)
       version:
-        description: "The version to build as (X.Y.Z or X.Y.Z-rc.N); the workspace's when empty"
+        description: "The version to build as (X.Y.Z, or X.Y.Z.N for ours); the workspace's when empty"
         type: string
         required: false
         default: ""
@@ -72,6 +72,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          # Every commit: the version code counts them.
+          fetch-depth: 0
       - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master (no releases; pinned by hash) # zizmor: ignore[ref-version-mismatch]
         with:
           toolchain: 1.98.1
@@ -83,10 +85,10 @@ jobs:
         run: |
           set -euo pipefail
           . packaging/env.sh
-          # Each version its own code, rising in release order (1.2.3-rc.1 < 1.2.3-rc.2 < 1.2.3):
-          # worked out and tested in one place, xtask/src/version_code.rs. A version without one
-          # (another kind of prerelease, a number too big) stops the build here.
-          code="$(cargo run --locked --quiet --package xtask -- version-code "$VERSION")"
+          # (The fork: 1000000 plus the number of commits, rising with every commit on main:
+          # worked out and tested in one place, xtask/src/version_code.rs. A shallow checkout stops
+          # the build here.)
+          code="$(cargo run --locked --quiet --package xtask -- version-code)"
           { echo "version=$VERSION"; echo "code=$code"; } >>"$GITHUB_OUTPUT"
       - name: Android SDK pieces the app is built with
         run: |

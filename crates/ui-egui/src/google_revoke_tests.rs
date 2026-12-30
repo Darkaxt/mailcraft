@@ -89,8 +89,9 @@ fn said(a: &MailApp) -> String {
     a.status_msg.as_ref().map(|(s, _)| s.clone()).unwrap_or_default()
 }
 
+/// Both of the sign-in's tokens, the refresh token once though it is in memory and in the store.
 #[test]
-fn removal_revokes_the_token_and_says_nothing_when_google_agrees() {
+fn removal_revokes_both_tokens_once_and_says_nothing_when_google_agrees() {
     let store = Store::default();
     let (mut a, sent) = app(&store, Some(true));
     let id = add(&mut a, "one@example.org", true);
@@ -222,6 +223,7 @@ fn pending(a: &mut MailApp, account: Id) -> (mpsc::Sender<Result<Tokens, String>
     let cancel = Arc::new(std::sync::atomic::AtomicBool::new(false));
     let snapshot = a.session.mailbox.account(account).cloned();
     a.signing_in = Some(crate::SigningIn {
+        refresh_refused: Default::default(),
         graph: false,
         favorites: false,
         quiet: false,

@@ -257,11 +257,20 @@ impl<T> EventLoopBuilderExtWindows for EventLoopBuilder<T> {
     }
 }
 
+/// Whether the taskbar hangs: its window has not answered Windows for some seconds. Windows itself
+/// is asked, so this does not wait for the taskbar. `false` when there is no taskbar.
+pub fn taskbar_hangs() -> bool {
+    crate::platform_impl::taskbar_hangs()
+}
+
 /// Additional methods on `Window` that are specific to Windows.
 pub trait WindowExtWindows {
     /// Publish rendered client-area caption regions without replacing the native window procedure.
     /// `None` restores ordinary winit hit testing. Native system commands retain their normal path.
     fn set_caption_regions(&self, regions: Option<CaptionRegions>);
+    /// Show a hidden window minimized, on the taskbar, without activating it: neither
+    /// `set_visible` nor `set_minimized` can, as both may activate the window on the way.
+    fn show_minimized_inactive(&self);
     /// Enables or disables mouse and keyboard input to the specified window.
     ///
     /// A window must be enabled before it can be activated.
@@ -372,6 +381,11 @@ impl WindowExtWindows for Window {
     fn set_caption_regions(&self, regions: Option<CaptionRegions>) {
         self.window.set_caption_regions(regions)
     }
+
+    fn show_minimized_inactive(&self) {
+        self.window.show_minimized_inactive()
+    }
+
     #[inline]
     fn set_enable(&self, enabled: bool) {
         self.window.set_enable(enabled)

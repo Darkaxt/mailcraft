@@ -16,7 +16,7 @@ mod windows;
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicI64, AtomicU32, Ordering};
 
-use crate::{DAY, DateTime, HOUR, MINUTE, Timestamp};
+use crate::{DateTime, HOUR, MINUTE, Timestamp};
 
 /// Longest name of a zone that is looked up, in bytes.
 pub const MAX_ZONE_NAME: usize = 128;
@@ -402,17 +402,6 @@ impl Zone {
     /// `UTC-05:00`, `UTC+05:45`, `UTC`: how far the zone is from UTC at an instant.
     pub fn offset_label(self, instant: Timestamp) -> String {
         offset_text(self.offset_seconds_at(instant))
-    }
-
-    /// Whether the two zones have the same clock around an instant: the same offset then and
-    /// through the year after it. (`Europe/Berlin` and `Europe/Paris` are different zones with
-    /// the same clock.)
-    pub fn same_clock(self, other: Zone, instant: Timestamp) -> bool {
-        self == other
-            || (0..12).all(|month| {
-                let at = instant.saturating_add(month * 31 * DAY);
-                self.offset_seconds_at(at) == other.offset_seconds_at(at)
-            })
     }
 
     /// The changes of the zone's offset from `from` up to `to`, in order (daylight saving

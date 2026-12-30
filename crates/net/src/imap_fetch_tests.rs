@@ -55,7 +55,7 @@ fn key(remote: &str, uid_validity: u32, uid: u32) -> String {
 }
 
 fn fetch(imap: &FakeImap, ids: Vec<String>) -> mailcraft_model::sync::GraphFetchResult {
-    fetch_imap(&ImapFetchRequest { account: account(imap), ids, background: false }, PASSWORD, &AtomicBool::new(false))
+    fetch_imap(&ImapFetchRequest { account: account(imap), ids, background: false, ..Default::default() }, PASSWORD, &AtomicBool::new(false))
 }
 
 #[test]
@@ -111,11 +111,18 @@ fn a_server_that_is_not_there_is_offline_and_a_wrong_password_is_said_without_it
     let imap = server();
     let mut lost = account(&imap);
     lost.incoming = Some(Server { host: "127.0.0.1".into(), port: 1, security: Security::None });
-    let result = fetch_imap(&ImapFetchRequest { account: lost, ids: vec![key("INBOX", 11, 4)], background: true }, PASSWORD, &AtomicBool::new(false));
+    let result = fetch_imap(
+        &ImapFetchRequest { account: lost, ids: vec![key("INBOX", 11, 4)], background: true, ..Default::default() },
+        PASSWORD,
+        &AtomicBool::new(false),
+    );
     assert!(result.offline && result.fetched.is_empty());
     let wrong = "wrong-secret-77";
-    let result =
-        fetch_imap(&ImapFetchRequest { account: account(&imap), ids: vec![key("INBOX", 11, 4)], background: false }, wrong, &AtomicBool::new(false));
+    let result = fetch_imap(
+        &ImapFetchRequest { account: account(&imap), ids: vec![key("INBOX", 11, 4)], background: false, ..Default::default() },
+        wrong,
+        &AtomicBool::new(false),
+    );
     assert!(!result.offline && result.fetched.is_empty() && !result.errors.is_empty());
     assert!(result.errors.iter().all(|line| !line.contains(wrong)), "{:?}", result.errors);
 }
@@ -126,7 +133,7 @@ fn nothing_asked_for_opens_no_connection_and_cancel_stops_it() {
     let result = fetch(&imap, Vec::new());
     assert_eq!(result.fetched.len() + result.errors.len(), 0);
     let result = fetch_imap(
-        &ImapFetchRequest { account: account(&imap), ids: vec![key("INBOX", 11, 4)], background: false },
+        &ImapFetchRequest { account: account(&imap), ids: vec![key("INBOX", 11, 4)], background: false, ..Default::default() },
         PASSWORD,
         &AtomicBool::new(true),
     );
