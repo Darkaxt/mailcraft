@@ -22,6 +22,7 @@ mod place;
 mod problems_tests;
 mod progress;
 mod search;
+mod sent;
 #[cfg(test)]
 mod tokens_tests;
 mod zimbra;
@@ -34,6 +35,7 @@ pub use moving_out::*;
 pub use place::*;
 pub use progress::*;
 pub use search::*;
+pub use sent::*;
 pub use zimbra::*;
 
 /// A folder as the mailbox knows it, for the server side to continue from.
@@ -601,45 +603,6 @@ pub struct ServerMessage {
     /// when the server gave no Message-ID, without which there is no `filing`.
     #[serde(skip_serializing_if = "SentDraft::is_no", deserialize_with = "lenient_or_default")]
     pub sent_draft: SentDraft,
-}
-
-/// (The fork, #134.) What is known here of the sending of a server's draft
-/// ([`ServerMessage::sent_draft`]).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum SentDraft {
-    /// Not sent from here, or listed outside Drafts since, or a draft again.
-    #[default]
-    No,
-    /// Sent from here: the server said so.
-    Sent,
-    /// Sent from here, and the server said since that it left Drafts (never merely not listed yet by
-    /// a listing afresh): listed there as a draft after that, it is one again.
-    Left,
-}
-
-impl SentDraft {
-    pub fn is_no(&self) -> bool {
-        *self == SentDraft::No
-    }
-}
-
-/// What tells the Sent Items copy of a draft sent here ([`ServerMessage::filing`], #1175), which the
-/// server may list a run after it says the draft left Drafts, under the draft's id or a new one.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default, rename_all = "camelCase")]
-pub struct Filing {
-    /// The Message-ID the server gave the draft, which its copy in Sent Items has too. (The fork,
-    /// #143: empty when it gave none; the copy is then known by the draft's id alone.)
-    pub message_id: String,
-    /// When the server said it left Drafts, wherever it lay in the account here: gone since, but not
-    /// removed for a while (`graph_down::sweep`).
-    pub left: Option<Timestamp>,
-    /// (The fork, #143.) When a listing of Drafts afresh first didn't have it, while the server hasn't
-    /// said that it left: no word that it did, but it isn't removed for as long. Listed there again,
-    /// it is there.
-    #[serde(skip_serializing_if = "Option::is_none", deserialize_with = "lenient")]
-    pub missing: Option<Timestamp>,
 }
 
 /// Most runs a message's server may refuse to say its conversation before it isn't asked again.

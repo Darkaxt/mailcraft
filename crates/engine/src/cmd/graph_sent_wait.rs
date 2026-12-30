@@ -63,6 +63,14 @@ pub(super) fn not_there(server: &mut ServerMessage, now: Timestamp) {
     server.gone = true;
 }
 
+/// (The fork, #153.) [`not_there`], by the server's answer to a change: it has it nowhere by that id.
+pub(super) fn not_found(server: &mut ServerMessage, now: Timestamp) {
+    not_there(server, now);
+    if let Some(filing) = server.filing.as_mut() {
+        filing.not_found = true;
+    }
+}
+
 /// (The fork, #134, #145.) What was known of the sending of a server's draft, `last`, goes on being
 /// known by what the server says of it `now`, for as long as it is a draft sent (`still`): the server
 /// has it in Drafts, and it is no draft here. It is there, so not missing.
@@ -71,7 +79,7 @@ pub(super) fn carry(last: &ServerMessage, now: &mut ServerMessage, still: bool) 
     now.sent_draft = if still { last.sent_draft } else { SentDraft::No };
     now.filing = last.filing.clone().filter(|_| still);
     if let Some(filing) = now.filing.as_mut() {
-        filing.missing = None;
+        (filing.missing, filing.not_found) = (None, false);
     }
 }
 

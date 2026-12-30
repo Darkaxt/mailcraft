@@ -30,7 +30,7 @@ use mailcraft_model::sync::{
 use mailcraft_model::{AccountKind, FlagStatus, Folder, FolderKind, Id, Mailbox, Message, Queued};
 use mailcraft_time::{DateTime, Timestamp};
 
-use super::graph_sent_wait::{carry, known_as_sent, not_there};
+use super::graph_sent_wait::{carry, known_as_sent, not_found};
 use crate::Session;
 
 /// The changes of messages made in `account` that its server hasn't heard of: at most `limit`
@@ -498,7 +498,7 @@ pub fn message_done(mb: &mut Mailbox, account: Id, done: &MessageChangeDone, ref
                 }
                 // (The fork, #152: a draft sent from here has left Drafts, to be filed: it waits for
                 // that with what was changed here, and nothing was refused.)
-                MessageOutcome::Gone if !server.sent_draft.is_no() => not_there(&mut server, now),
+                MessageOutcome::Gone if !server.sent_draft.is_no() => not_found(&mut server, now),
                 _ => {
                     // Put back to how the server has it, but for what was changed again here.
                     // A refusal of the read change itself ends at the unread default the server
@@ -561,7 +561,7 @@ pub fn message_done(mb: &mut Mailbox, account: Id, done: &MessageChangeDone, ref
                     }
                 }
                 // (The fork, #152: as for a change of its marks.)
-                MessageOutcome::Gone if !server.sent_draft.is_no() => not_there(server, now),
+                MessageOutcome::Gone if !server.sent_draft.is_no() => not_found(server, now),
                 MessageOutcome::Gone => {
                     server.gone = true;
                     let subject = m.subject.clone();
@@ -673,7 +673,7 @@ pub fn message_done(mb: &mut Mailbox, account: Id, done: &MessageChangeDone, ref
                 // (The fork, #155: not removed by that but gone before, a draft sent from here has left
                 // Drafts, to be filed: made there again, it would lie beside its copy in Sent Items.)
                 if let Some(server) = m.server.as_mut().filter(|s| matches!(done.outcome, MessageOutcome::Gone) && !s.sent_draft.is_no()) {
-                    not_there(server, now);
+                    not_found(server, now);
                     return true;
                 }
                 (m.server, m.uid, m.synced) = (None, 0, None);

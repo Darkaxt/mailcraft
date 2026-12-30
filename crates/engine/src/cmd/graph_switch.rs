@@ -347,6 +347,7 @@ pub fn switch(s: &mut Session, account: Id) -> Result<Switched, CmdError> {
     }
     // Nothing the IMAP server was still to be told is told anybody now.
     mb.pending.retain(|p| p.account() != account);
+    mb.sent_listings.retain(|held| held.account != account);
     // Nor the changes of its folders that were for it (v0.12.14).
     mb.queued.retain(|q| !(q.account() == account && matches!(q, Queued::MoveFolder { .. } | Queued::DeleteMailbox { .. })));
     let calendars = super::dav_sync::calendars_here(mb, account);

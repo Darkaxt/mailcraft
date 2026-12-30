@@ -380,6 +380,8 @@ pub fn open(s: &mut Session, index: usize) -> Result<Id, CmdError> {
             // Brought here meanwhile (a run, or opened before): that one.
             let there =
                 s.mailbox.messages.values().find(|m| m.account == account && m.server.as_ref().is_some_and(|sv| sv.id == server_id)).map(|m| m.id);
+            // (The fork, #153: or the draft sent from here that this is the copy of, listed or not yet.)
+            let there = there.or_else(|| super::graph_sent_listed::sent_as(&s.mailbox, account, &result.found));
             match there {
                 Some(id) => id,
                 None => {

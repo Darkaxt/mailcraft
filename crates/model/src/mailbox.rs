@@ -2140,6 +2140,10 @@ pub struct Mailbox {
     /// [`MAX_REFUSED_COPIES`] ([`Mailbox::note_sent_draft_left`]).
     #[serde(skip_serializing_if = "Vec::is_empty", deserialize_with = "crate::sync::lenient_list")]
     pub sent_drafts_left: Vec<(Id, String, String)>,
+    /// (The fork, #153.) What Sent Items listed that is a draft sent from here or another message, held
+    /// back until that is known ([`crate::sync::SentListing`]).
+    #[serde(skip_serializing_if = "Vec::is_empty", deserialize_with = "crate::sync::lenient_list")]
+    pub sent_listings: Vec<crate::sync::SentListing>,
     /// The renames of each Microsoft account's list of categories that its server hasn't the new
     /// name of yet (#661): the old name, as the server has it, by [`category_key`] of the new one.
     /// When the server won't make the new name, its old one is kept there; any other deletion
@@ -2283,6 +2287,7 @@ impl Default for Mailbox {
             gone_with_folders: BTreeMap::new(),
             refused_copies: Vec::new(),
             sent_drafts_left: Vec::new(),
+            sent_listings: Vec::new(),
             own_lists_began: 0,
             zone: String::new(),
             redecoded: false,
@@ -2576,6 +2581,7 @@ impl Mailbox {
         self.sent_copies_unwanted.retain(|(account, _, _)| !going.contains(account));
         self.refused_copies.retain(|(account, ..)| !going.contains(account));
         self.sent_drafts_left.retain(|(account, ..)| !going.contains(account));
+        self.sent_listings.retain(|held| !going.contains(&held.account));
         // Its to-dos stay, and use the shared list from now on: what they carry comes across.
         let carried: Vec<Category> = self
             .tasks

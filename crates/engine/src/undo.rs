@@ -691,6 +691,8 @@ pub(crate) fn keep_in_step(mut out: Mailbox, touched: &Touched, now: &Mailbox, l
     let mut left = now.sent_drafts_left.clone();
     left.retain(|(account, ..)| out.account(*account).is_some());
     out.sent_drafts_left = left;
+    // (The fork, #153: so is what Sent Items listed that waits to be told apart.)
+    out.sent_listings = now.sent_listings.iter().filter(|held| out.account(held.account).is_some()).cloned().collect();
     // (Whether an account has to be signed in again, #1556, is its server's word too: the steps
     // are told it as it comes, [`crate::Session::sign_in_word_in_steps`].)
     returned(&mut out, now);

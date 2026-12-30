@@ -139,6 +139,8 @@ pub const FULL_SWEEP_EVERY: i64 = 60 * 60;
 fn full_sweep_due(s: &Session, account: Id) -> bool {
     let due = s.graph_swept.get(&account).is_none_or(|at| s.now().saturating_sub(*at) >= FULL_SWEEP_EVERY);
     due || s.mailbox.messages.values().any(|m| m.account == account && m.server.as_ref().is_some_and(|server| server.gone))
+        // (The fork, #153: what Sent Items listed waits for Drafts to be read.)
+        || s.mailbox.sent_listings.iter().any(|held| held.account == account)
         // Mail set aside with a folder the server deleted may be in a folder passed over (#2401).
         // (Not for ever: a folder that never finishes would force a full run every time, #2401.)
         || (s.graph_aside_full.get(&account).copied().unwrap_or(0) < MAX_ASIDE_FULL_RUNS
@@ -591,6 +593,8 @@ fn apply_graph_news(s: &mut Session, result: GraphMailResult) -> CmdResult {
     for page in &result.pages {
         graph_down::take_page(&mut s.mailbox, &mut index, account, page, &mut down);
     }
+    // (The fork, #153: also when the run read nothing, for what the answers to its changes say.)
+    super::graph_sent_listed::settle(&mut s.mailbox, &mut index, account, &mut down, false);
     s.graph_index = index;
     // (The Inbox pass is a download of its own for what the account had.)
     down.end_piece(s, account, result.partial && !result.inbox_pass_end);

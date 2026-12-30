@@ -25,6 +25,7 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::{Arc, Weak};
 
+use super::graph_sent_listed;
 use super::graph_sent_wait::{awaited, awaiting_sent_items, carry, not_there};
 use super::mail::check_again;
 use mailcraft_model::messages::Chunk;
@@ -100,7 +101,7 @@ impl ServerIndex {
         }
     }
 
-    fn note(&mut self, mb: &Mailbox, account: Id, id: &str, m: Id) {
+    pub(super) fn note(&mut self, mb: &Mailbox, account: Id, id: &str, m: Id) {
         self.ids.insert((account, id.to_string()), m);
         self.count = mb.messages.len();
     }
@@ -116,6 +117,8 @@ pub struct Down {
     pub removed: usize,
     /// New messages a rule moved out of the account as they arrived (#567).
     pub left: usize,
+    /// (The fork, #153.) What is taken in was held back, and is now a message of its own.
+    pub(super) as_rows: bool,
     /// The clock the rules run by on what arrives ([`Session::rule_clock`](crate::Session::rule_clock));
     /// without one, this computer's.
     pub clock: Option<mailcraft_model::RuleClock>,
@@ -167,7 +170,7 @@ impl Down {
         self.had.as_ref().is_some_and(|(_, had)| had.contains(id))
     }
 
-    fn rule_clock(&self) -> mailcraft_model::RuleClock {
+    pub(super) fn rule_clock(&self) -> mailcraft_model::RuleClock {
         let system = || mailcraft_model::RuleClock { now: mailcraft_time::now(), zone: mailcraft_time::Zone::system(), due_hour: 17 };
         self.clock.unwrap_or_else(system)
     }
@@ -210,22 +213,8 @@ pub fn take_page(mb: &mut Mailbox, index: &mut ServerIndex, account: Id, page: &
     } else {
         Vec::new()
     };
-    // What was sent from here as the server's draft and has left Drafts there (#1175). Not what this
-    // page lists under the draft's own id: that is it, whatever else has its Message-ID. (The fork,
-    // #143: wherever in the account it was moved here meanwhile. One that a listing of Drafts afresh
-    // merely hasn't had yet may be in a page to come, under its own id: not before that has ended.)
-    let own = |m: &Message| page.messages.iter().any(|there| m.server.as_ref().is_some_and(|s| s.id == there.server.id));
-    let left_drafts = |m: &Message| {
-        let ended =
-            |s: &ServerMessage| mb.folder_by_server(account, &s.folder).and_then(|f| mb.folder(f)?.server.as_ref()).is_some_and(|f| f.caught_up);
-        m.server.as_ref().is_some_and(|s| s.sent_draft == SentDraft::Left || ended(s))
-    };
-    let unlisted: Vec<Id> = mb
-        .messages
-        .values()
-        .filter(|m| sent_items && m.account == account && awaited(m).is_some_and(|(id, _)| id.is_some()) && left_drafts(m) && !own(m))
-        .map(|m| m.id)
-        .collect();
+    // What was sent from here as the server's draft and has left Drafts there (#1175).
+    let unlisted = if sent_items && !down.as_rows { graph_sent_listed::unlisted(mb, account, page) } else { Vec::new() };
     // What was sent from here as MIME and turned away (or is being sent): a server that refuses a
     // send (Send As denied, say) may have kept what it was given in Drafts, under an id this
     // mailbox has never seen. That copy, listed, is the same message, taken by its Message-ID: not
@@ -313,10 +302,12 @@ pub fn take_page(mb: &mut Mailbox, index: &mut ServerIndex, account: Id, page: &
     // whose answer is Outlook's (#575): a JMAP server may count an invitation's own calendar part
     // (RFC 8621 §4.1.4), and an Exchange server of another make may count as it likes.
     let answers = mb.account(account).is_some_and(|a| a.kind == mailcraft_model::AccountKind::Microsoft);
+    graph_sent_listed::before(mb, account, page);
     for there in &page.messages {
         if there.server.id.is_empty() {
             continue;
         }
+        let since = graph_sent_listed::let_go(mb, account, &there.server.id);
         let mut found = index.find(mb, account, &there.server.id);
         // The copy of a refused send that the owner changed in another program since it was taken
         // for a held message: no longer that message's. It is let go, and comes down as the draft
@@ -440,6 +431,10 @@ pub fn take_page(mb: &mut Mailbox, index: &mut ServerIndex, account: Id, page: &
                     down.changed += 1;
                     continue;
                 }
+                // (The fork, #153: or of one not known to have left yet: held back until that is known.)
+                if sent_items && graph_sent_listed::hold(mb, account, &message, there, since, down) {
+                    continue;
+                }
                 // The server's copy of a message held in the Outbox, kept in Drafts when it refused
                 // the send: its id is put on the message held, which stays the one message it was.
                 // It is marked as a draft saved from here, so that it is not taken for mail the
@@ -540,6 +535,7 @@ pub fn take_page(mb: &mut Mailbox, index: &mut ServerIndex, account: Id, page: &
         // The counts the link was got with, or none (#276): a new link never keeps the old one's.
         s.counts = page.counts;
     }
+    graph_sent_listed::settle(mb, index, account, down, drafts && page.caught_up);
 }
 
 /// Whether `there` is the server's copy of a refused send that a held message of `account`'s
@@ -598,7 +594,7 @@ pub(crate) fn new_message(folder: Id, server_folder: &str, there: &GraphMessage)
 
 /// Bring a message this mailbox has in step with what the server says of it now. Whether
 /// anything changed.
-fn update(mb: &mut Mailbox, account: Id, id: Id, folder: Id, server_folder: &str, there: &GraphMessage, answers: bool) -> bool {
+pub(super) fn update(mb: &mut Mailbox, account: Id, id: Id, folder: Id, server_folder: &str, there: &GraphMessage, answers: bool) -> bool {
     let Some(m) = mb.message(id) else { return false };
     let before = m.clone();
     let last = m.server.clone().unwrap_or_default();

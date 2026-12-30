@@ -231,6 +231,55 @@ fn a_mark_removed_here_stays_removed_after_a_move_away_and_back() {
     }
 }
 
+/// #163: and so of a message not sent from here. What was changed of its marks here before it was moved
+/// away and back goes up, and what was not is the server's.
+#[test]
+fn marks_of_received_mail_changed_here_go_up_after_a_move_away_and_back() {
+    for back in BACK {
+        for (had, has, listed_with) in [(false, true, false), (true, false, true), (true, true, false)] {
+            let why = format!("{back}: the server had them {had}, here {has}, listed with them {listed_with}");
+            let (mut s, account) = start();
+            let id = plain(&mut s, account);
+            let inbox = s.mailbox.folder_of_kind(account, FolderKind::Inbox).unwrap();
+            let mut with = ServerMessage::default();
+            marked(&mut with);
+            let m = s.mailbox.message_mut(id).unwrap();
+            m.folder = inbox;
+            if has {
+                (m.flag, m.flag_due, m.importance, m.categories) = (with.flag, with.flag_due, with.importance, with.categories.clone());
+            }
+            let server = m.server.as_mut().unwrap();
+            server.folder = "FI".into();
+            if had {
+                marked(server);
+            }
+            act(&mut s, account, id, "away");
+            match back {
+                "move" => {
+                    saved_and_read(&mut s);
+                    act(&mut s, account, id, "move");
+                }
+                "undo" => {
+                    s.run("edit.undo", &json!({})).unwrap();
+                }
+                _ => super::super::super::graph_place::put_back(&mut s.mailbox, id, false, None),
+            }
+            let changed: &[&str] = if had == has { &[] } else { &["marks"] };
+            assert_eq!(state(&s, account).1, changed, "{why}");
+
+            let mut page = listed("FI", "AAkP1", false);
+            if listed_with {
+                marked(&mut page.messages[0].server);
+            }
+            run(&mut s, account, 60, &[page], true);
+            let stays = has && !had;
+            let m = s.mailbox.message(id).unwrap();
+            assert_eq!((m.folder, m.flag == FlagStatus::Flagged, m.categories.len()), (inbox, stays, usize::from(stays)), "{why}");
+            assert_eq!(state(&s, account).1, changed, "{why}");
+        }
+    }
+}
+
 /// #155: back in its account as the message the server has, it is still known as sent: it waits, and is
 /// the one Sent Items lists, with its marks.
 #[test]
@@ -292,8 +341,9 @@ fn one_moved_away_that_left_drafts_meanwhile_is_not_made_there_again() {
     assert_eq!((out.folder.as_str(), out.sent_draft, out.filing), ("FI", SentDraft::No, None));
 }
 
-/// #155, #160: nothing is written for a message not sent so, and a mailbox from before, or with a word of
-/// a later version, opens. One not sent from here comes back with the marks it has here, as before.
+/// #155, #160: that it was sent isn't written for a message not sent so, and a mailbox from before, or with
+/// a word of a later version, opens. Of one from before, which has no marks of the server's, a message
+/// comes back with those it has here.
 #[test]
 fn a_move_out_says_that_it_was_sent_only_when_it_was() {
     let out = MovingOut { account: 1, id: "AAkD1".into(), ..Default::default() };
@@ -304,7 +354,10 @@ fn a_move_out_says_that_it_was_sent_only_when_it_was() {
 
     let mut server = ServerMessage { id: "AAkD1".into(), ..Default::default() };
     marked(&mut server);
-    assert_eq!(MovingOut::of(1, &server), out);
+    let now = MovingOut::of(1, &server);
+    assert_eq!(MovingOut { marks: None, ..now.clone() }, out);
+    assert_eq!(serde_json::from_value::<MovingOut>(serde_json::to_value(&now).unwrap()).unwrap(), now);
+    assert_eq!(now.server_again(&Message::default()), server);
     let m = Message { flag: FlagStatus::Complete, categories: vec!["Blue category".into()], ..Default::default() };
     let again = out.server_again(&m);
     assert_eq!((again.flag, again.categories, again.importance), (m.flag, m.categories, Importance::Normal));
@@ -351,3 +404,6 @@ fn a_lost_send_known_to_have_gone_marks_what_it_answers_once() {
         }
     }
 }
+
+#[path = "graph_sent_listed_tests.rs"]
+mod listed_tests;
