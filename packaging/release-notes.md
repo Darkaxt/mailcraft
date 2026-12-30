@@ -1,3 +1,10 @@
+**MailCraft 0.19.5** — What you sent stays sent
+- Fixed: a message you had sent from a Microsoft account and then moved to the Outbox could be sent a second time.
+- Fixed: a flag or category you put on a message right after sending it could be lost when you had also moved it. MailCraft now waits up to 15 minutes for the server to list it in Sent Items, puts it there and keeps your marks. A message the server gave no Message-ID can still lose them.
+- Fixed: a message that was sent although the server's answer got lost no longer says Held and offers Send Again, once the server lists it as sent.
+- Fixed: when the server refused to delete a message you had just sent, MailCraft forgot that it was sent.
+- Everything from 0.19.4 stays.
+
 **MailCraft 0.19.4** — Upstream through 30 December
 - Account Problems at the top right lists an account whose sign-in ran out, with Sign in again. It stays until the sign-in goes through.
 - The Rules window is laid out anew: a search by name, a switch and arrows on every rule, and each rule opens to show what it does.
