@@ -354,11 +354,11 @@ fn one_sent_that_never_left_drafts_is_no_draft_again() {
 }
 
 /// (The fork, #134.) Held in the Outbox as its answer was lost, a draft saved here went once the
-/// server has it elsewhere and no draft, whichever page comes first; still a draft there, or never a
-/// draft saved here, it stays held.
+/// server has it elsewhere and no draft, whichever page comes first, and is held no more (#144); still
+/// a draft there, never a draft saved here, or listed under a new id, it stays, and stays held.
 #[test]
 fn one_whose_answer_was_lost_leaves_the_outbox_once_it_went() {
-    for (saved_here, draft) in [(true, false), (true, true), (false, false)] {
+    for (saved_here, draft, filed) in [(true, false, "AAkP1"), (true, true, "AAkP1"), (false, false, "AAkP1"), (true, false, "AAkS9")] {
         for turned in [false, true] {
             let (mut s, account) = start();
             let outbox = s.mailbox.folder_of_kind(account, FolderKind::Outbox).unwrap();
@@ -367,15 +367,17 @@ fn one_whose_answer_was_lost_leaves_the_outbox_once_it_went() {
             m.folder = outbox;
             m.set_held("It may have been sent".into(), false);
             m.server_draft = saved_here.then(|| ServerDraft { marker: "mc-1".into(), ..Default::default() });
-            let mut pages = [left("AAkP1"), listed("FS", "AAkP1", draft)];
+            let mut pages = [left("AAkP1"), listed("FS", filed, draft)];
             if turned {
                 pages.reverse();
             }
             run(&mut s, account, 60, &pages, true);
-            let went = saved_here && !draft;
+            let went = saved_here && !draft && filed == "AAkP1";
             let kind = if went { FolderKind::Sent } else { FolderKind::Outbox };
-            let why = format!("saved here {saved_here} draft {draft} turned {turned}");
-            assert_eq!(Some(s.mailbox.message(id).unwrap().folder), s.mailbox.folder_of_kind(account, kind), "{why}");
+            let why = format!("saved here {saved_here} draft {draft} {filed} turned {turned}");
+            let m = s.mailbox.message(id).unwrap();
+            assert_eq!(Some(m.folder), s.mailbox.folder_of_kind(account, kind), "{why}");
+            assert_eq!(m.held.is_empty(), went, "{why}");
         }
     }
 }
@@ -392,4 +394,126 @@ fn the_record_of_a_send_is_written_only_when_there_is_one() {
     }
     let later = json!({"id": "AAkD1", "sentDraft": "another"});
     assert_eq!(serde_json::from_value::<ServerMessage>(later).unwrap(), server(SentDraft::No));
+}
+
+/// (The fork, #143.) A draft just sent, moved, flagged and put in a category here, all before the
+/// server says that it left Drafts.
+fn moved_and_marked(way: Way) -> (Session, Id, Id) {
+    let (mut s, account, id) = just_sent(way);
+    act(&mut s, account, id, "move");
+    act(&mut s, account, id, "flag");
+    s.mailbox.message_mut(id).unwrap().categories = vec!["Red category".into()];
+    (s, account, id)
+}
+
+/// (The fork, #143.) Moved and marked here before it left Drafts, it stays through runs that end
+/// before Sent Items lists it, and is the one Sent Items then lists, with its marks; but for one
+/// without a Message-ID listed under a new id, which nothing tells it by.
+#[test]
+fn a_draft_sent_and_moved_early_keeps_its_marks_until_sent_items_lists_it() {
+    for way in [Way::Before, Way::Now] {
+        for filed in FILED {
+            let why = format!("{way:?} {filed}");
+            let (mut s, account, id) = moved_and_marked(way);
+            let inbox = s.mailbox.folder_of_kind(account, FolderKind::Inbox).unwrap();
+            run(&mut s, account, 0, &[left("AAkD1")], true);
+            saved_and_read(&mut s);
+            run(&mut s, account, 60, &[], true);
+            let m = s.mailbox.message(id).unwrap();
+            assert_eq!((m.folder, m.flag, m.categories.len()), (inbox, FlagStatus::Flagged, 1), "{why}");
+            let (sends, ups, _) = state(&s, account);
+            assert!(sends.is_empty() && ups.is_empty(), "{why}: {sends:?} {ups:?}");
+
+            run(&mut s, account, 120, &[listed("FS", filed, false)], true);
+            if way == Way::Before && filed != "AAkD1" {
+                // Its copy is a message of its own, never taken for it; it goes when its time is up.
+                assert_eq!(s.mailbox.message(id).unwrap().folder, inbox, "{why}");
+                assert!(matches!(&in_sent(&s, account)[..], [(other, server)] if *other != id && server == filed), "{why}");
+                run(&mut s, account, SENT_LISTED_WITHIN, &[], true);
+                assert!(s.mailbox.message(id).is_none(), "{why}");
+                assert_eq!(s.mailbox.messages.len(), 1, "{why}");
+                continue;
+            }
+            assert_eq!(in_sent(&s, account), [(id, filed.to_string())], "{why}");
+            assert_eq!(s.mailbox.messages.len(), 1, "{why}");
+            let m = s.mailbox.message(id).unwrap();
+            assert_eq!((m.flag, &m.categories[..]), (FlagStatus::Flagged, &["Red category".to_string()][..]), "{why}");
+            assert!(m.server.as_ref().is_some_and(|s| !s.gone && s.sent_draft.is_no() && s.filing.is_none()), "{why}");
+            assert_eq!(state(&s, account).1, ["marks"], "{why}");
+        }
+    }
+}
+
+/// (The fork, #143.) Never listed, it was deleted there: it stays no longer than the wait.
+#[test]
+fn a_draft_sent_and_moved_early_goes_when_its_time_is_up() {
+    for way in [Way::Before, Way::Now] {
+        let (mut s, account, id) = moved_and_marked(way);
+        run(&mut s, account, 0, &[left("AAkD1")], true);
+        run(&mut s, account, SENT_LISTED_WITHIN - 1, &[], true);
+        assert!(s.mailbox.message(id).is_some(), "{way:?}");
+        run(&mut s, account, SENT_LISTED_WITHIN, &[], true);
+        assert!(s.mailbox.messages.is_empty(), "{way:?}");
+    }
+}
+
+/// (The fork, #143.) Two moved here that wait by one Message-ID: a copy listed under a new id is
+/// taken for neither, and neither waits on.
+#[test]
+fn two_moved_early_that_cannot_be_told_apart_are_not_matched() {
+    let (mut s, account, one) = just_sent(Way::Now);
+    let two = send(&mut s, account, "AAkD2", Way::Now);
+    for id in [one, two] {
+        act(&mut s, account, id, "move");
+    }
+    run(&mut s, account, 0, &[left("AAkD1"), left("AAkD2"), listed("FS", "AAkS9", false)], false);
+    assert!(matches!(&in_sent(&s, account)[..], [(id, _)] if *id != one && *id != two));
+    run(&mut s, account, 60, &[], true);
+    assert_eq!(s.mailbox.messages.len(), 1);
+}
+
+/// (The fork, #134.) Out of Drafts by a move the server made, or a copy the server made of it: no
+/// record of a send goes with it.
+#[test]
+fn neither_a_move_made_there_nor_a_copy_has_the_record_of_the_send() {
+    let done = |s: &mut Session, account: Id, wanted: fn(&MessageChange) -> bool, id: &str| {
+        let change = super::super::graph_up::message_changes(s, account, 100).0.into_iter().find(wanted).unwrap();
+        let outcome = mailcraft_model::sync::MessageOutcome::Done { categories: None, flag: None, folder: "FI".into(), id: id.into() };
+        let done = mailcraft_model::sync::MessageChangeDone { change, outcome, there: None };
+        assert!(super::super::graph_up::message_done(&mut s.mailbox, account, &done, &mut Default::default()));
+    };
+    let record = |s: &Session, id: Id| {
+        let server = s.mailbox.message(id).unwrap().server.clone().unwrap();
+        (server.folder, server.sent_draft, server.filing.is_some())
+    };
+    let (mut s, account, id) = just_sent(Way::Now);
+    act(&mut s, account, id, "move");
+    assert_eq!(record(&s, id), ("FD".into(), SentDraft::Sent, true));
+    done(&mut s, account, |c| matches!(c, MessageChange::Move { .. }), "");
+    assert_eq!(record(&s, id), ("FI".into(), SentDraft::No, false));
+
+    let (mut s, account, id) = just_sent(Way::Now);
+    act(&mut s, account, id, "copy");
+    done(&mut s, account, |c| matches!(c, MessageChange::Copy { .. }), "AAkC1");
+    let copy = s.mailbox.messages.values().find(|m| m.id != id).unwrap().id;
+    assert_eq!(record(&s, copy), ("FI".into(), SentDraft::No, false));
+    assert_eq!(record(&s, id), ("FD".into(), SentDraft::Sent, true));
+}
+
+/// (The fork, #144.) Its answer lost and moved out of the Outbox here, it stays where it was put, and
+/// is held no more once the server says that it went; not while it is still a draft there.
+#[test]
+fn one_whose_answer_was_lost_is_held_no_more_where_it_was_moved() {
+    for draft in [false, true] {
+        let (mut s, account) = start();
+        let inbox = s.mailbox.folder_of_kind(account, FolderKind::Inbox).unwrap();
+        let id = plain(&mut s, account);
+        let m = s.mailbox.message_mut(id).unwrap();
+        m.folder = inbox;
+        m.set_held("It may have been sent".into(), false);
+        m.server_draft = Some(ServerDraft { marker: "mc-1".into(), ..Default::default() });
+        run(&mut s, account, 60, &[left("AAkP1"), listed("FS", "AAkP1", draft)], true);
+        let m = s.mailbox.message(id).unwrap();
+        assert_eq!((m.folder, m.held.is_empty()), (inbox, !draft));
+    }
 }

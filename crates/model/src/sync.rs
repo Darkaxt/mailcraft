@@ -627,9 +627,10 @@ impl SentDraft {
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Filing {
-    /// The Message-ID the server gave the draft, which its copy in Sent Items has too.
+    /// The Message-ID the server gave the draft, which its copy in Sent Items has too. (The fork,
+    /// #143: empty when it gave none; the copy is then known by the draft's id alone.)
     pub message_id: String,
-    /// When the server said it left Drafts, while it lay in Sent Items here: gone since, but not
+    /// When the server said it left Drafts, wherever it lay in the account here: gone since, but not
     /// removed for a while (`graph_down::sweep`).
     pub left: Option<Timestamp>,
 }

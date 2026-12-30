@@ -542,7 +542,7 @@ pub fn message_done(mb: &mut Mailbox, account: Id, done: &MessageChangeDone, ref
                     server.folder = if folder.is_empty() { to.clone() } else { folder.clone() };
                     server.refused_move = None;
                     // (The fork, #134: out of Drafts by this move, not by its sending.)
-                    server.sent_draft = SentDraft::No;
+                    (server.sent_draft, server.filing) = (SentDraft::No, None);
                     // An Exchange server gives a moved message an id of its own in its new folder
                     // (a Microsoft account's ids stay: it says none).
                     if !now.is_empty() {
