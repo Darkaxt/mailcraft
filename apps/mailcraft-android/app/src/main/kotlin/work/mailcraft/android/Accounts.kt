@@ -321,9 +321,24 @@ internal sealed interface AddAccountState {
         val keep: KeepChoice = KeepChoice(),
         /** (The fork: issue #126.) The cursor goes to the address: Back from its servers, to correct it. */
         val focusEmail: Boolean = false,
+        /** (The fork: issue #172.) The servers as they were found, and what the owner made of them. */
+        val edits: ServerEdits? = null,
     ) : AddAccountState {
         /** What outlives the page: never the password. */
-        fun kept() = Mail(email = email, name = name, keep = keep)
+        fun kept(): Mail = Mail(email = email, name = name, keep = keep, edits = edits?.with(setup)?.takeIf { it.any })
+
+        /** The servers' page, with those [found] for the address and what the owner changed for its domain before. */
+        fun withServers(found: SetupForm): Mail {
+            val domain = domainOf(email)
+            val before = edits?.takeIf { it.domain == domain }
+            val setup = before?.over(found) ?: found
+            return copy(
+                setup = setup,
+                showServers = !found.found || setup != found,
+                busy = false,
+                edits = ServerEdits(domain, found, setup),
+            )
+        }
     }
 
     /** The form: the address typed (it is only a hint for Microsoft's page), and why the last try ended. */

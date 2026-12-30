@@ -70,14 +70,22 @@ private val ada = AccountItem(7u, "Ada Example", "ada@example.org", emptyList())
 private class Rig(val api: FakeApi = FakeApi()) {
     var accounts = listOf(ada)
     var changes = 0
+
+    /** The save of the mailbox after a sign-in, while it hangs. */
+    var saving: CompletableDeferred<Unit>? = null
+    val synced = mutableListOf<ULong>()
     val copied = mutableListOf<String>()
     val controller = AccountsController(
         api = api,
         scope = CoroutineScope(Dispatchers.Unconfined),
         texts = EnglishTexts,
         accounts = { accounts },
-        changed = { changes++ },
+        changed = {
+            changes++
+            saving?.await()
+        },
         copy = { copied.add(it) },
+        signedIn = { account, _, _ -> synced.add(account) },
     )
     val ui get() = controller.ui.value
     val actions = controller.actions()
@@ -675,6 +683,99 @@ class AccountsTest {
 
         gate.complete(Unit)
         assertEquals(AddAccountState.Done(7u), rig.ui.add)
+    }
+
+    /** Ada's sign-in has succeeded, and the save after it hangs. */
+    private fun savingAda(): Rig {
+        val api = FakeApi().apply {
+            signInResults.add(SignInResult.SignedIn(7u, "ada@example.org", "Ada Example"))
+            signedIn = SignInResult.SignedIn(8u, "bo@example.org", "Bo Example")
+        }
+        val rig = Rig(api)
+        rig.saving = CompletableDeferred()
+        rig.actions.onEmail("ada@example.org")
+        rig.actions.onSignIn()
+        assertEquals(AddAccountState.Waiting("ada@example.org"), rig.ui.add)
+        return rig
+    }
+
+    /** The save returns; Ada's account is listed and synced whatever the screen shows by then. */
+    private fun Rig.saved() {
+        val save = saving
+        saving = null
+        save?.complete(Unit)
+        assertEquals(7uL, synced.first())
+        assertTrue(ui.statuses.keys.any { it.account == 7uL })
+    }
+
+    @Test
+    fun aSavedSignInClosesTheFormChangeAddressLeftUntouched() {
+        val rig = savingAda()
+        rig.actions.onEditAddress()
+        rig.saved()
+        assertEquals(AddAccountState.Done(7u), rig.ui.add)
+        rig.actions.onLeaveAdd()
+        rig.actions.onMicrosoft()
+        assertEquals(AddAccountState.Form(), rig.ui.add)
+    }
+
+    @Test
+    fun aSavedSignInLeavesAnotherAddressBeingTypedAlone() {
+        val rig = savingAda()
+        rig.actions.onEditAddress()
+        rig.actions.onEmail("bo@example.org")
+        rig.saved()
+        assertEquals(AddAccountState.Form("bo@example.org"), rig.ui.add)
+        rig.actions.onLeaveAdd()
+        rig.actions.onMicrosoft()
+        assertEquals("its draft too", AddAccountState.Form("bo@example.org"), rig.ui.add)
+    }
+
+    @Test
+    fun aSavedSignInLeavesTheNextOneItsWaitAndItsPage() {
+        val rig = savingAda()
+        val page = CompletableDeferred<Unit>()
+        rig.api.gate = page
+        rig.actions.onEditAddress()
+        rig.actions.onEmail("bo@example.org")
+        rig.actions.onSignIn()
+        assertEquals("queued behind the save", listOf("ada@example.org"), rig.api.signIns)
+        rig.saved()
+        assertEquals(AddAccountState.Waiting("bo@example.org"), rig.ui.add)
+        assertEquals(listOf("ada@example.org", "bo@example.org"), rig.api.signIns)
+        page.complete(Unit)
+        assertEquals(AddAccountState.Done(8u), rig.ui.add)
+        assertEquals(listOf<ULong>(7u, 8u), rig.synced)
+    }
+
+    @Test
+    fun startAgainWithTheSameAddressOpensNoPageOnceTheFirstSignInIsIn() {
+        val rig = savingAda()
+        rig.actions.onRestartSignIn()
+        assertEquals(AddAccountState.Waiting("ada@example.org"), rig.ui.add)
+        rig.saved()
+        assertEquals(AddAccountState.Done(7u), rig.ui.add)
+        assertEquals("the queued one never opened its page", listOf("ada@example.org"), rig.api.signIns)
+        assertEquals(listOf<ULong>(7u), rig.synced)
+    }
+
+    @Test
+    fun startAgainThenCancelClosesOnceTheFirstSignInIsInUnlessSomethingWasTyped() {
+        val rig = savingAda()
+        rig.actions.onRestartSignIn()
+        rig.actions.onCancelSignIn()
+        assertEquals(AddAccountState.Form("ada@example.org", Notice.Cancelled), rig.ui.add)
+        rig.saved()
+        assertEquals(AddAccountState.Done(7u), rig.ui.add)
+        assertEquals(listOf("ada@example.org"), rig.api.signIns)
+
+        val typed = savingAda()
+        typed.actions.onRestartSignIn()
+        typed.actions.onCancelSignIn()
+        typed.actions.onEmail("bo@example.org")
+        typed.saved()
+        assertEquals(AddAccountState.Form("bo@example.org"), typed.ui.add)
+        assertEquals(listOf("ada@example.org"), typed.api.signIns)
     }
 
     @Test
