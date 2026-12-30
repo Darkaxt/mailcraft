@@ -31484,6 +31484,11 @@ msgstr "yazılmakta olan veya gönderilmeyi bekleyen bir ileti ertelenemez"
 msgid "a message is saved in the background by the window's own timer alone"
 msgstr "bir ileti arka planda yalnızca pencerenin kendi zamanlayıcısı tarafından kaydedilir"
 
+#. what a command says
+#: crates/model/src/sync/sent.rs
+msgid "a message sent moments ago with this category is still being matched with its copy here: try again in a few minutes"
+msgstr ""
+
 #. why a mail server couldn't be used
 #: crates/proto/src/imap/mod.rs
 #, fuzzy

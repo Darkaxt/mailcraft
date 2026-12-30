@@ -31442,6 +31442,11 @@ msgstr "Egy üzenet, amit megírnak vagy várnak, hogy elküldjék, nem lehet el
 msgid "a message is saved in the background by the window's own timer alone"
 msgstr "egy üzenet mentése a háttérben az ablak saját időzítője egyedül"
 
+#. what a command says
+#: crates/model/src/sync/sent.rs
+msgid "a message sent moments ago with this category is still being matched with its copy here: try again in a few minutes"
+msgstr ""
+
 #. why a mail server couldn't be used
 #: crates/proto/src/imap/mod.rs
 #, fuzzy

@@ -31425,6 +31425,11 @@ msgstr "un messaggio in fase di scrittura o in attesa di invio non può essere p
 msgid "a message is saved in the background by the window's own timer alone"
 msgstr "un messaggio viene salvato in background solo dal timer della finestra"
 
+#. what a command says
+#: crates/model/src/sync/sent.rs
+msgid "a message sent moments ago with this category is still being matched with its copy here: try again in a few minutes"
+msgstr ""
+
 #. why a mail server couldn't be used
 #: crates/proto/src/imap/mod.rs
 #, fuzzy

@@ -31479,6 +31479,11 @@ msgstr "uma mensagem em redação ou esperando envio não pode ser adiada"
 msgid "a message is saved in the background by the window's own timer alone"
 msgstr "uma mensagem é guardada em segundo plano só pelo temporizador da própria janela"
 
+#. what a command says
+#: crates/model/src/sync/sent.rs
+msgid "a message sent moments ago with this category is still being matched with its copy here: try again in a few minutes"
+msgstr ""
+
 #. why a mail server couldn't be used
 #: crates/proto/src/imap/mod.rs
 #, fuzzy
