@@ -857,18 +857,14 @@ fn update(mb: &mut Mailbox, account: Id, id: Id, folder: Id, server_folder: &str
 pub fn sweep(mb: &mut Mailbox, account: Id, since: Option<Timestamp>, down: &mut Down) {
     // But for a draft saved here that waits to go up: it is made on the server anew (S26); and
     // for what waits in the Outbox, or is held there (R3.4.2): it stays, for the owner to see.
-    // (Never one that went and was put there: with no server record it would be sent a second time,
-    // #1175. The fork, #146: known by the record of its sending, with a Message-ID or without, however
-    // long ago that was, or as mail the server has in Sent Items; it is removed as from any folder.)
+    // (The fork, #146, #149, #150: only what the owner queued there, by the test `sends` and `waiting`
+    // go by. One that went and was put there, #1175, or any other mail of the server's, would be sent
+    // with its server record gone: it is removed as from any folder, wherever the server last had it.)
     let outbox = mb.folder_of_kind(account, mailcraft_model::FolderKind::Outbox);
-    let sent_there = mb.folder_of_kind(account, FolderKind::Sent).and_then(|f| mb.folder(f)?.server.as_ref()).map(|f| f.id.clone());
-    let went = |m: &Message| {
-        super::graph_send::from_server(m)
-            && m.server.as_ref().is_some_and(|s| !s.sent_draft.is_no() || sent_there.as_ref().is_some_and(|sent| *sent == s.folder))
-    };
     let awaiting = awaiting_sent_items(mb, account, down.rule_clock().now);
     for m in mb.messages.values_mut() {
-        let keeps = (m.draft && m.server_draft.as_ref().is_some_and(|d| d.pending)) || (Some(m.folder) == outbox && !went(m));
+        let keeps =
+            (m.draft && m.server_draft.as_ref().is_some_and(|d| d.pending)) || (Some(m.folder) == outbox && !super::graph_send::from_server(m));
         let waits = m.account == account && keeps && m.server.as_ref().is_some_and(|s| s.gone);
         if waits {
             let m = std::sync::Arc::make_mut(m);

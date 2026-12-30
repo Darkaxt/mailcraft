@@ -708,3 +708,94 @@ fn one_that_may_have_gone_and_stays_in_the_outbox_is_held() {
         assert!(state(&s, account).0.is_empty(), "held {held}");
     }
 }
+
+/// Out of `from` on the server, by a word that it left or a listing afresh without it.
+fn out_of(from: &str, id: &str) -> [MessagePage; 2] {
+    let page = MessagePage { folder: from.into(), ..Default::default() };
+    [
+        MessagePage { removed: vec![id.into()], ..page.clone() },
+        MessagePage { afresh: true, link: "https://graph.example/d".into(), caught_up: true, ..page },
+    ]
+}
+
+/// (The fork, #149, #150.) Mail of the server's put in the Outbox here is never sent, nor once the
+/// server has it no more, in whatever folder it last was there: a lost send confirmed since, one sent
+/// as any other, and one received.
+#[test]
+fn mail_of_the_servers_put_in_the_outbox_is_never_sent_once_it_is_gone_there() {
+    for what in ["lost send", "sent", "received"] {
+        for last in ["FS", "FI", "FT"] {
+            for n in 0..2 {
+                let why = format!("{what} {last} {n}");
+                let (mut s, account) = start();
+                let (id, server) = match what {
+                    "lost send" => {
+                        let outbox = s.mailbox.folder_of_kind(account, FolderKind::Outbox).unwrap();
+                        let id = plain(&mut s, account);
+                        let m = s.mailbox.message_mut(id).unwrap();
+                        m.folder = outbox;
+                        m.set_held("It may have been sent".into(), false);
+                        m.server_draft = Some(ServerDraft { marker: "mc-1".into(), ..Default::default() });
+                        (id, "AAkP1")
+                    }
+                    "sent" => (send(&mut s, account, "AAkD1", Way::Now), "AAkD1"),
+                    _ => {
+                        run(&mut s, account, 0, &[listed("FI", "AAkR1", false)], true);
+                        (*s.mailbox.messages.keys().next().unwrap(), "AAkR1")
+                    }
+                };
+                if what != "received" {
+                    run(&mut s, account, 0, &[left(server), listed("FS", server, false)], true);
+                }
+                // Moved there by another program.
+                run(&mut s, account, 30, &[listed(last, server, false)], true);
+                let m = s.mailbox.message_mut(id).unwrap();
+                (m.unfetched, m.to) = (false, vec![Address::new("Kit", "kit@example.org")]);
+                assert_eq!(m.server.as_ref().map(|s| s.folder.as_str()), Some(last), "{why}");
+                act(&mut s, account, id, "outbox");
+                assert!(s.mailbox.message(id).unwrap().held.is_empty() && state(&s, account).0.is_empty(), "{why}");
+                for after in [60, 2_000] {
+                    run(&mut s, account, after, &out_of(last, server)[n..=n], true);
+                    assert!(state(&s, account).0.is_empty(), "{why} {after}");
+                    saved_and_read(&mut s);
+                }
+                assert!(s.mailbox.messages.is_empty(), "{why}: gone, as from any folder");
+            }
+        }
+    }
+}
+
+/// (The fork, #150.) What the owner queued and never sent still goes, once: a draft saved here whose
+/// copy on the server is gone, by its marker or by a change still to go up, and one that never was there.
+#[test]
+fn what_was_queued_here_still_goes_once_its_server_copy_is_gone() {
+    let marked = ServerDraft { marker: "mc-1".into(), ..Default::default() };
+    let changed = ServerDraft { pending: true, ..Default::default() };
+    for (saved, there) in [(Some(marked), true), (Some(changed), true), (None, false)] {
+        for gone in out_of("FD", "AAkP1") {
+            let why = format!("{saved:?} afresh {}", gone.afresh);
+            let (mut s, account) = start();
+            let outbox = s.mailbox.folder_of_kind(account, FolderKind::Outbox).unwrap();
+            let id = plain(&mut s, account);
+            let m = s.mailbox.message_mut(id).unwrap();
+            (m.folder, m.to) = (outbox, vec![Address::new("Kit", "kit@example.org")]);
+            m.server_draft = saved.clone();
+            if !there {
+                m.server = None;
+            }
+            for after in [0, 60] {
+                run(&mut s, account, after, std::slice::from_ref(&gone), true);
+                saved_and_read(&mut s);
+                assert_eq!(state(&s, account).0, [id], "{why} {after}");
+            }
+            super::super::graph_send::send_done(
+                &mut s.mailbox,
+                account,
+                &answer(id, "AAkP1", Way::Now),
+                mailcraft_i18n::Lang::English,
+                &mut Vec::new(),
+            );
+            assert!(state(&s, account).0.is_empty(), "{why}");
+        }
+    }
+}
