@@ -39,6 +39,13 @@ fn names(h: &Harness<'_, MailApp>) -> Vec<String> {
     h.state().session.mailbox.rules.iter().map(|r| r.name.clone()).collect()
 }
 
+/// Opens "Rules for". (The fork: the button for the message list's rows is a choice too, which has
+/// a name and no value.)
+fn open_rules_for(h: &mut Harness<'_, MailApp>) {
+    h.get_all_by_role(egui::accesskit::Role::ComboBox).find(|c| c.accesskit_node().value().is_some()).unwrap().click();
+    h.run_steps(3);
+}
+
 /// Delete Rule asks first, over the lists, as Outlook does: Cancel and Escape leave the rule and
 /// the window as they were, and Delete deletes it (#786).
 #[test]
@@ -147,8 +154,7 @@ fn rules_for_every_account_are_listed_apart_under_all_accounts() {
     assert!(h.query_by_label("Mine").is_some());
     assert!(h.query_by_label("Old").is_none() && h.query_by_label("Older").is_none());
     assert!(h.query_by_label_contains("those of All accounts first, then these").is_some());
-    h.get_by_role(egui::accesskit::Role::ComboBox).click();
-    h.run_steps(3);
+    open_rules_for(&mut h);
     h.get_by_label("All accounts").click();
     h.run_steps(4);
     assert!(h.query_by_label("Mine").is_none());
@@ -176,11 +182,14 @@ fn rules_for_every_account_are_listed_apart_under_all_accounts() {
 /// A rule that went to be made on its server, with no answer yet, can't be changed before the
 /// server says whether it made it (`rules.edit` refuses it): Edit Rule is greyed for it, and the
 /// window named open on it opens no page. Once the answer is in, it is edited as any other.
+/// (The fork: the lists are worked out once per change to the mailbox, which is told of each, as
+/// `mark_sent` and the server's answer do.)
 #[test]
 fn edit_rule_waits_for_the_servers_answer_to_a_new_rule() {
     let mut h = window(&["Alpha"]);
     let alpha = h.state().session.mailbox.rules.first().unwrap().id;
     h.state_mut().session.mailbox.rules.first_mut().unwrap().unanswered = true;
+    h.state_mut().session.mailbox_changed();
     h.run_steps(3);
     h.get_by_label("More for the rule Alpha").click();
     h.run_steps(3);
@@ -189,6 +198,7 @@ fn edit_rule_waits_for_the_servers_answer_to_a_new_rule() {
     assert!(!RulesForm::new(&h.state().session, &json!({"edit": alpha})).is_editing());
     // The answer comes while the menu is open.
     h.state_mut().session.mailbox.rules.first_mut().unwrap().unanswered = false;
+    h.state_mut().session.mailbox_changed();
     h.run_steps(3);
     assert!(!edit_greyed(&h));
     assert!(RulesForm::new(&h.state().session, &json!({"edit": alpha})).is_editing());
@@ -226,8 +236,7 @@ fn run_rules_now_runs_the_chosen_accounts_rules_over_that_accounts_mail() {
     h.run_steps(6);
     let read = |h: &Harness<'_, MailApp>, id: Id| h.state().session.mailbox.message(id).unwrap().read;
     assert!(h.query_by_label("Mine").is_some());
-    h.get_by_role(egui::accesskit::Role::ComboBox).click();
-    h.run_steps(3);
+    open_rules_for(&mut h);
     h.get_by_label("b@example.org").click();
     h.run_steps(4);
     assert!(h.query_by_label("Theirs").is_some() && h.query_by_label("Mine").is_none());
