@@ -530,6 +530,100 @@ fn a_file_removed_before_the_original_turns_up_again_stays_removed() {
     assert_eq!(s.mailbox.message(id).unwrap().server.as_ref().unwrap().id, "AAkS9");
 }
 
+/// The files of `id` with their bytes, the bytes it came as, and whether a part of it was removed here.
+type Files = (Vec<(String, Vec<u8>)>, Option<Vec<u8>>, bool);
+
+fn files(s: &Session, id: Id) -> Files {
+    let m = s.mailbox.message(id).unwrap();
+    let files = m.attachments.iter().map(|a| (a.name.clone(), a.data.to_vec())).collect();
+    (files, m.original_bytes().map(<[u8]>::to_vec), m.parts_removed)
+}
+
+fn step(s: &mut Session, command: &str) {
+    s.run(command, &json!({})).unwrap();
+}
+
+/// Why Check again has nothing to do for `id`.
+fn not_checked(s: &mut Session, id: Id) -> String {
+    s.run("mail.checkAgain", &json!({"id": id})).unwrap_err().to_string()
+}
+
+/// #184: Undo of a removed file gives back the very file and the bytes the message came as, and Redo takes
+/// both away again, of two files with one name the one that was removed.
+#[test]
+fn a_removed_file_undone_brings_back_the_bytes_the_message_came_as() {
+    for kind in [AccountKind::Microsoft, AccountKind::Imap, AccountKind::Local] {
+        let (mut s, account, id) = with_file();
+        s.mailbox.account_mut(account).unwrap().kind = kind;
+        let m = s.mailbox.message_mut(id).unwrap();
+        let mut other = m.attachments[0].clone();
+        other.data = std::sync::Arc::new(vec![4, 5, 6]);
+        m.attachments.push(other);
+        let was = files(&s, id);
+        assert!(was.0.len() == 2 && was.1.is_some() && !was.2, "{kind:?}");
+        remove_file(&mut s, id);
+        let without = files(&s, id);
+        assert_eq!(without, (vec![("a.pdf".into(), vec![4, 5, 6])], None, true), "{kind:?}");
+        assert!(not_checked(&mut s, id).contains("a part was removed"), "{kind:?}");
+        for _ in 0..2 {
+            step(&mut s, "edit.undo");
+            assert_eq!(files(&s, id), was, "{kind:?}");
+            assert!(not_checked(&mut s, id).contains("has the bytes it came as already"), "{kind:?}");
+            step(&mut s, "edit.redo");
+            assert_eq!(files(&s, id), without, "{kind:?}");
+        }
+    }
+}
+
+/// #184: listed under a new id between the two, the message is whole again and its new copy is asked for, as
+/// if no file had been removed. That copy come, Redo removes the file from it, and Undo gives that copy's back;
+/// but not while all of the message is still to come, which would bring the file back.
+#[test]
+fn a_removed_file_undone_after_the_message_was_listed_asks_for_its_new_copy() {
+    let (mut s, account, id) = with_file();
+    let was = files(&s, id);
+    remove_file(&mut s, id);
+    run(&mut s, account, 60, &[left("AAkD1"), listed("FS", "AAkS9", false)], true);
+    without_file(&s, id, "listed");
+    step(&mut s, "edit.undo");
+    assert_eq!(files(&s, id), was);
+    asked_for(&s, id, true, "undone");
+    assert_eq!(s.mailbox.message(id).unwrap().server.as_ref().unwrap().id, "AAkS9");
+
+    s.mailbox.message_mut(id).unwrap().unfetched = true;
+    let before = s.mailbox.clone();
+    let said = s.run("edit.redo", &json!({})).unwrap_err().to_string();
+    assert!(said.contains("waits to be downloaded") && s.mailbox == before, "{said}");
+
+    assert_eq!(comes(&mut s, account), Some(id));
+    let new = files(&s, id);
+    assert!(new.0.len() == 1 && new.0 != was.0 && !new.2);
+    step(&mut s, "edit.redo");
+    without_file(&s, id, "redone");
+    assert!(s.mailbox.message(id).unwrap().body.text.contains("As it was sent."));
+    assert_eq!(comes(&mut s, account), None);
+    step(&mut s, "edit.undo");
+    assert_eq!(files(&s, id), new);
+    asked_no_more(&s, id, "undone again");
+}
+
+/// #184: another version of the message came from its server since the file was removed, with its file: Undo
+/// puts nothing of the earlier one over it.
+#[test]
+fn a_removed_file_undone_leaves_a_version_that_came_since() {
+    let (mut s, account, id) = with_file();
+    let was = files(&s, id);
+    remove_file(&mut s, id);
+    run(&mut s, account, 60, &[left("AAkD1"), listed("FS", "AAkS9", false)], true);
+    let m = s.mailbox.message_mut(id).unwrap();
+    (m.unfetched, m.stale) = (true, true);
+    assert_eq!(comes(&mut s, account), Some(id));
+    let now = s.mailbox.message(id).unwrap().clone();
+    assert!(now.attachments.len() == 1 && files(&s, id).0 != was.0);
+    step(&mut s, "edit.undo");
+    assert_eq!(*s.mailbox.message(id).unwrap(), now);
+}
+
 /// What its server has of the message sent with a file.
 fn as_filed() -> String {
     format!(

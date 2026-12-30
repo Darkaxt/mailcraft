@@ -103,6 +103,12 @@ fn refuse_held_category(s: &Session, redo: bool) -> Result<(), CmdError> {
     if s.undo_takes_held_category(redo) { Err(mailcraft_model::sync::held_category_refusal().into()) } else { Ok(()) }
 }
 
+/// (The fork, #184.) Nor is a file taken off a message again while all of it is still to come from its
+/// server, which would bring the file back: as Remove Attachment is refused then.
+fn refuse_file_still_coming(s: &Session) -> Result<(), CmdError> {
+    if s.redo_takes_file_still_coming() { Err(super::mail::file_still_comes()) } else { Ok(()) }
+}
+
 fn undo(s: &mut Session, _: &Value) -> CmdResult {
     refuse_under_composer(s, false)?;
     refuse_taking(s, "edit.undo", false)?;
@@ -117,6 +123,7 @@ fn redo(s: &mut Session, _: &Value) -> CmdResult {
     refuse_under_composer(s, true)?;
     refuse_taking(s, "edit.redo", true)?;
     refuse_held_category(s, true)?;
+    refuse_file_still_coming(s)?;
     let label = s.redo_label();
     s.redo();
     let said = said(s);
