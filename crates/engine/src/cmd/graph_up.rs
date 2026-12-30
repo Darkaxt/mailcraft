@@ -745,8 +745,7 @@ pub(super) fn put_back(mb: &mut Mailbox, account: Id, id: &str, kept: Option<Box
 }
 
 /// Messages the server said were gone before they could be fetched: one being moved out of the
-/// account is kept as it is (its headers and preview), marked incomplete (S19). (The fork, #182: one
-/// that is whole here all the same isn't incomplete, and waits for nothing more.)
+/// account is kept as it is (its headers and preview), marked incomplete (S19).
 pub fn missing(mb: &mut Mailbox, account: Id, ids: &[String]) -> usize {
     let mut marked = 0;
     for id in ids {
@@ -754,25 +753,28 @@ pub fn missing(mb: &mut Mailbox, account: Id, ids: &[String]) -> usize {
         if let Ok(m) = mb.message_mut(found)
             && m.unfetched
         {
-            m.moving_out = None;
-            if m.whole_here {
-                m.stays_as_here();
-            } else {
-                m.incomplete = true;
-            }
+            (m.moving_out, m.incomplete) = (None, true);
             marked += 1;
         }
     }
     marked
 }
 
-/// (The fork, #182.) Messages larger than is taken here: how many of them are whole here, and wait for that
-/// copy no more ([`super::mail::check_again::too_large_to_come`]). Any other waits as it did.
-pub(super) fn too_large(mb: &mut Mailbox, index: &mut super::graph_down::ServerIndex, account: Id, ids: &[String]) -> usize {
+/// (The fork, #187.) Of `ids`, which their server has no more or are larger than is taken here: how many
+/// are whole here and were only asked for anew ([`Message::refresh_wanted`]), which they are no more.
+pub(super) fn no_refresh<'a>(
+    mb: &mut Mailbox,
+    index: &mut super::graph_down::ServerIndex,
+    account: Id,
+    ids: impl Iterator<Item = &'a String>,
+) -> usize {
     let mut settled = 0;
     for id in ids {
         let Some(found) = index.find(mb, account, id).or_else(|| super::graph_down::moving_out(mb, account, id)) else { continue };
-        if mb.message_mut(found).is_ok_and(super::mail::check_again::too_large_to_come) {
+        if mb.message(found).is_some_and(|m| m.refresh_wanted)
+            && let Ok(m) = mb.message_mut(found)
+        {
+            m.refresh_wanted = false;
             settled += 1;
         }
     }

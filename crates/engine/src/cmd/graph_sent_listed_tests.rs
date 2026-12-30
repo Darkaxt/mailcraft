@@ -398,7 +398,15 @@ fn remove_file(s: &mut Session, id: Id) {
 /// The file is gone from `id`, for good: nothing is to be fetched that would bring it back.
 fn without_file(s: &Session, id: Id, why: &str) {
     let m = s.mailbox.message(id).unwrap();
-    assert_eq!((m.attachments.len(), m.has_original(), m.parts_removed, m.unfetched, m.stale), (0, false, true, false, false), "{why}");
+    assert_eq!((m.attachments.len(), m.has_original(), m.parts_removed, m.refresh_wanted, m.stale), (0, false, true, false, false), "{why}");
+    // (One asked for the bytes it came as alone waits for them, and takes no file with them.)
+    assert!(!m.unfetched || m.original_wanted, "{why}");
+}
+
+/// `id` is asked for: anew, being whole here, or as one of which only a preview is.
+fn asked_for(s: &Session, id: Id, whole: bool, why: &str) {
+    let m = s.mailbox.message(id).unwrap();
+    assert_eq!((m.refresh_wanted, m.unfetched), (whole, !whole), "{why}");
 }
 
 /// #179, #182: a file removed from a message just sent stays removed when its server files the message under
@@ -436,10 +444,10 @@ fn a_file_removed_from_a_message_just_sent_stays_removed() {
 }
 
 /// #182: its account made local before the new copy of a message sent is fetched, or as it is taken over by
-/// that very step, or while only the bytes it came as are asked for: what is whole here is so again, and its
-/// file can be removed. One that never was downloaded isn't, and waits still.
+/// that very step, or while only the bytes it came as are asked for: what is whole here is so, and its file
+/// can be removed. One that never was downloaded isn't, and waits still.
 #[test]
-fn a_message_whole_here_is_no_longer_to_be_fetched_once_its_account_is_made_local() {
+fn a_message_whole_here_is_so_once_its_account_is_made_local() {
     for case in ["listed", "taken over as it leaves", "moved away", "original asked for", "never downloaded"] {
         for shared in [false, true] {
             let why = format!("{case}, shared {shared}");
@@ -457,12 +465,11 @@ fn a_message_whole_here_is_no_longer_to_be_fetched_once_its_account_is_made_loca
                 }
                 _ => run(&mut s, account, 60, &[drafts_go_on(true), listed("FS", "AAkS9", false), drafts_end()], false),
             }
-            if case != "taken over as it leaves" {
-                assert!(s.mailbox.message(id).unwrap().unfetched, "{why}");
-            }
             if case == "moved away" {
                 act(&mut s, account, id, "away");
-                assert!(s.mailbox.message(id).unwrap().unfetched, "{why}");
+            }
+            if !matches!(case, "taken over as it leaves" | "original asked for") {
+                asked_for(&s, id, case != "never downloaded", &why);
             }
             saved_and_read(&mut s);
             let mut leaves = account;
@@ -475,12 +482,12 @@ fn a_message_whole_here_is_no_longer_to_be_fetched_once_its_account_is_made_loca
             saved_and_read(&mut s);
             assert!(s.mailbox.sent_listings.is_empty(), "{why}");
             let m = s.mailbox.message(id).unwrap();
-            assert_eq!((m.attachments.len(), m.has_original(), m.original_wanted, m.whole_here), (1, true, false, false), "{why}");
+            assert_eq!((m.attachments.len(), m.has_original()), (1, true), "{why}");
             if case == "never downloaded" {
                 waits_still(&mut s, id, &why);
                 continue;
             }
-            assert!(!m.unfetched && !m.attachments_on_server, "{why}");
+            assert_eq!(m.only_a_part_here(), case == "original asked for", "{why}");
             remove_file(&mut s, id);
             saved_and_read(&mut s);
             without_file(&s, id, &why);
@@ -541,7 +548,7 @@ fn a_file_of_a_message_sent_is_removed_while_its_new_copy_is_waited_for() {
                 act(&mut s, account, id, "away");
             }
             saved_and_read(&mut s);
-            assert!(s.mailbox.message(id).unwrap().unfetched, "{why}");
+            asked_for(&s, id, case != "never downloaded", &why);
             match case {
                 "fetched" => assert_eq!(comes(&mut s, account), Some(id), "{why}"),
                 "never downloaded" => {
@@ -584,17 +591,84 @@ fn a_message_whole_here_whose_new_copy_is_too_large_is_asked_for_no_more() {
                 continue;
             }
             let m = s.mailbox.message(id).unwrap();
-            assert!(!m.only_a_part_here() && !m.whole_here && m.has_original() && m.attachments.len() == 1, "{why}");
+            assert!(!m.only_a_part_here() && !m.refresh_wanted && m.has_original() && m.attachments.len() == 1, "{why}");
             assert!(super::super::super::super::graph_down::fetch_queue(&s.mailbox, account, 5, T).is_empty(), "{why}");
         }
     }
 }
 
-/// #182, #185: moved away while its new copy, or the bytes it came as, are waited for, and that copy then
-/// gone: with its account or shared mailbox, found missing by the fetch, or deleted there. What is whole
-/// here is so again, and its file can be removed (by itself, too, before the run that says so has ended).
+/// #187: its server lists it under a new id, and what is here is all of it: in Sent Items or moved away, it
+/// is exported, saved, printed, moved to another account and read by a rule, before and after a refused
+/// fetch. Then the server's copy comes, and takes its place.
 #[test]
-fn a_message_whole_here_moved_away_waits_no_more_once_its_copy_is_gone() {
+fn a_message_whole_here_is_whole_while_its_new_copy_is_waited_for() {
+    for (away, refused) in [(true, false), (true, true), (false, false), (false, true)] {
+        let why = format!("moved away {away}, refused {refused}");
+        let (mut s, account, id) = with_file();
+        run(&mut s, account, 60, &[drafts_go_on(true), listed("FS", "AAkS9", false), drafts_end()], false);
+        if away {
+            act(&mut s, account, id, "away");
+        }
+        saved_and_read(&mut s);
+        if refused {
+            let result = mailcraft_model::sync::GraphFetchResult { account, failed: vec!["AAkS9".into()], ..Default::default() };
+            crate::cmd::graph_mail::apply_graph_fetch(&mut s, result).unwrap();
+            saved_and_read(&mut s);
+        }
+        asked_for(&s, id, true, &why);
+        let (folder, its) = s.mailbox.message(id).map(|m| (m.folder, m.account)).unwrap();
+        s.run("file.exportFolder", &json!({"id": folder})).unwrap();
+        s.run("file.exportMessage", &json!({"id": id})).unwrap();
+        assert_eq!(s.print_ids(&[id]).unwrap(), [id], "{why}");
+        if away {
+            let before = s.mailbox.clone();
+            // (Run Rules Now reads no mail in Sent Items.)
+            s.mailbox.rules.push(mailcraft_model::Rule {
+                id: 999,
+                account: its,
+                enabled: true,
+                conditions: vec![mailcraft_model::Condition::BodyContains(vec!["written here".into()])],
+                actions: vec![mailcraft_model::Action::MarkRead],
+                ..Default::default()
+            });
+            s.mailbox.message_mut(id).unwrap().read = false;
+            assert_eq!(s.run("rules.run", &json!({"folder": folder, "id": 999})).unwrap()["applied"], 1, "{why}");
+            assert!(s.mailbox.message(id).unwrap().read, "{why}");
+            let other = mailcraft_model::Account { email: "kim@mail.example".into(), kind: AccountKind::Microsoft, ..Default::default() };
+            let other = s.mailbox.add_account(other);
+            act(&mut s, other, id, "move");
+            assert_eq!(s.mailbox.message(id).unwrap().account, other, "{why}");
+            s.mailbox = before;
+            assert_eq!(super::super::super::super::graph_down::fetch_queue(&s.mailbox, account, 5, T), ["AAkS9"], "{why}");
+        }
+        assert_eq!(comes(&mut s, account), Some(id), "{why}");
+        saved_and_read(&mut s);
+        let m = s.mailbox.message(id).unwrap();
+        assert!(!m.only_a_part_here() && !m.refresh_wanted && m.body.text.contains("As it was sent."), "{why}");
+        assert_eq!((m.attachments.len(), comes(&mut s, account)), (1, None), "{why}");
+    }
+}
+
+/// #187: a listing that leaves out recipients takes none from a message that is whole here.
+#[test]
+fn a_listing_cut_short_shortens_no_message_whole_here() {
+    for cut in [false, true] {
+        let (mut s, account, id) = with_file();
+        let mut page = listed("FS", "AAkS9", false);
+        page.messages[0].cut = cut;
+        page.messages[0].to = vec![Address::new("Lou", "lou@example.org")];
+        run(&mut s, account, 60, &[left("AAkD1"), page], true);
+        asked_for(&s, id, true, "listed");
+        let m = s.mailbox.message(id).unwrap();
+        assert_eq!((m.to[0].email.as_str(), m.headers_cut), (if cut { "kit@example.org" } else { "lou@example.org" }, false));
+    }
+}
+
+/// #182: moved away while its new copy, or the bytes it came as, are waited for, and that copy then gone:
+/// with its account or shared mailbox, found missing by the fetch, or deleted there. What is whole here is
+/// so, and its file can be removed.
+#[test]
+fn a_file_of_a_message_moved_away_is_removed_though_its_new_copy_is_gone() {
     for gone in ["account removed", "shared mailbox removed", "owner removed", "missing", "deleted", "deleted, the run goes on"] {
         for case in ["listed", "original asked for", "never downloaded"] {
             let why = format!("{case}, {gone}");
@@ -619,11 +693,14 @@ fn a_message_whole_here_moved_away_waits_no_more_once_its_copy_is_gone() {
             act(&mut s, account, id, "away");
             saved_and_read(&mut s);
             let m = s.mailbox.message(id).unwrap();
-            assert!(m.unfetched && m.moving_out.as_ref().is_some_and(|out| out.id == "AAkS9"), "{why}");
+            assert_eq!(m.unfetched, case != "listed", "{why}");
+            assert!(m.moving_out.as_ref().is_some_and(|out| out.id == "AAkS9"), "{why}");
             match gone {
                 "missing" => {
-                    let missing = super::super::super::super::graph_up::missing(&mut s.mailbox, account, &["AAkS9".into()]);
-                    assert_eq!(missing, 1, "{why}");
+                    let missing = vec!["AAkS9".to_string()];
+                    let result = mailcraft_model::sync::GraphFetchResult { account, missing, ..Default::default() };
+                    crate::cmd::graph_mail::apply_graph_fetch(&mut s, result).unwrap();
+                    assert!(!s.mailbox.message(id).unwrap().refresh_wanted, "{why}");
                 }
                 "deleted" | "deleted, the run goes on" => {
                     let page = MessagePage { folder: "FS".into(), removed: vec!["AAkS9".into()], ..Default::default() };
@@ -644,14 +721,17 @@ fn a_message_whole_here_moved_away_waits_no_more_once_its_copy_is_gone() {
                 continue;
             }
             let m = s.mailbox.message(id).unwrap();
-            if gone != "deleted, the run goes on" {
-                assert!(!m.only_a_part_here() && !m.whole_here && !m.original_wanted && !m.attachments_on_server, "{why}");
+            assert_eq!(m.only_a_part_here(), case != "listed", "{why}");
+            if case == "original asked for" && gone == "deleted" {
+                // (Whole as it is, it is refused once the run has given up what it asked for, #185.)
+                continue;
             }
             assert_eq!((m.attachments.len(), m.has_original()), (1, case == "listed"), "{why}");
             remove_file(&mut s, id);
             saved_and_read(&mut s);
             without_file(&s, id, &why);
-            assert_eq!(comes(&mut s, account), None, "{why}");
+            let came = comes(&mut s, account);
+            assert!(came.is_none() || case == "original asked for", "{why}");
             without_file(&s, id, &why);
         }
     }

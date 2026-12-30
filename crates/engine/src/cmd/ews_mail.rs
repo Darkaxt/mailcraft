@@ -993,8 +993,7 @@ pub(super) fn take_too_large(s: &mut Session, account: Id, result: &GraphFetchRe
     if !marked.is_empty() {
         s.mailbox_changed();
     }
-    // (The fork, #182: nothing is said of one that is whole here.)
-    marked.iter().filter_map(|id| s.mailbox.message(*id)).filter(|m| m.not_downloaded > 0).map(|m| too_large_said(s, m)).collect()
+    marked.iter().filter_map(|id| s.mailbox.message(*id)).map(|m| too_large_said(s, m)).collect()
 }
 
 /// What the owner is told of a message that is larger than is taken: of an IMAP account, or of an

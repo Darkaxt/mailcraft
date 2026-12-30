@@ -608,10 +608,11 @@ pub struct Message {
     /// message of a file from before this was kept is whole.
     #[serde(skip_serializing_if = "is_false")]
     pub unfetched: bool,
-    /// (The fork, #182.) While it is not fetched: all of it is here nevertheless, and is only asked for
-    /// again, under a new id or for the bytes it came as ([`Message::stays_as_here`]).
+    /// (The fork, #187.) All of it is here, and its server has it under another id since: what the server
+    /// has is asked for all the same (#1175), and taken once it comes. Only what fetches messages goes by
+    /// this: for everything else it is a message like any other ([`Message::asks_refresh`]).
     #[serde(skip_serializing_if = "is_false")]
-    pub whole_here: bool,
+    pub refresh_wanted: bool,
     /// A message of an IMAP account that was kept with U+FFFD in its subject, names or text
     /// (stored before character sets beyond UTF-8 were read, #178) and is to be downloaded again
     /// by its UID, once (#650): its subject, names and text are written over by the new copy's,
@@ -1250,7 +1251,7 @@ impl Message {
         self.hidden_text = String::new();
         self.attachments.clear();
         self.kept = None;
-        (self.original, self.original_wanted, self.whole_here) = (None, false, false);
+        (self.original, self.original_wanted) = (None, false);
         self.attachments_on_server = had_files;
         self.unfetched = true;
     }

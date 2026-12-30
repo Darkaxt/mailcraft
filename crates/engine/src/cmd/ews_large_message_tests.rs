@@ -100,26 +100,21 @@ fn a_message_too_large_is_asked_for_once_and_not_again_after_a_restart() {
     assert_eq!((big.subject.as_str(), big.body.text.as_str()), ("About big", "Attached are the drawings"));
 }
 
-/// (The fork, #182.) One that is whole here, whose new copy or the bytes it came as are too large, keeps
-/// what is here: nothing calls it too large, and it is not asked for again.
+/// (The fork, #182.) One that is whole here, whose copy on the server is too large, keeps what is here:
+/// nothing calls it too large, and it is not asked for again.
 #[test]
 fn a_message_whole_here_whose_new_copy_is_too_large_stays_as_it_is() {
-    for original in [false, true] {
-        let (mut s, account) = session();
-        let id = here(&s, "big").id;
-        let m = s.mailbox.message_mut(id).unwrap();
-        m.unfetched = false;
-        m.awaits_version(true);
-        (m.unfetched, m.stale, m.original_wanted) = (true, !original, original);
-        assert_eq!(queue(&s, account), ["big", "draft", "small"]);
-        let answer = apply_ews_fetch(&mut s, too_large(account, &["big"])).unwrap();
-        assert_eq!(answer["tooLarge"], json!([]), "original {original}");
-        let again = opened_again(&s);
-        assert_eq!(queue(&again, account), ["draft", "small"], "original {original}");
-        let big = here(&again, "big");
-        assert!(!big.partly_here() && !big.stale && !big.whole_here && !big.original_wanted, "original {original}");
-        assert_eq!(big.original_tries > 0, original);
-    }
+    let (mut s, account) = session();
+    let id = here(&s, "big").id;
+    let m = s.mailbox.message_mut(id).unwrap();
+    (m.unfetched, m.refresh_wanted) = (false, true);
+    assert_eq!(queue(&s, account), ["big", "draft", "small"]);
+    let answer = apply_ews_fetch(&mut s, too_large(account, &["big"])).unwrap();
+    assert_eq!(answer["tooLarge"], json!([]));
+    let again = opened_again(&s);
+    assert_eq!(queue(&again, account), ["draft", "small"]);
+    let big = here(&again, "big");
+    assert!(!big.partly_here() && !big.refresh_wanted);
 }
 
 /// It can't be moved to another account, whose copy would be the headers alone, nor forwarded as

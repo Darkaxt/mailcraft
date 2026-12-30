@@ -779,15 +779,14 @@ pub(super) fn update(mb: &mut Mailbox, account: Id, id: Id, folder: Id, server_f
     if drafted {
         m.draft = true;
     }
-    // (So is the copy of a draft sent here that got another id: the server says what it is. The fork,
+    // (So is, when not all of it is here, the copy of a draft sent here that got another id: the server says what it is. The fork,
     // #179, #182: not one with a file removed here since, which would come back with it.)
-    let afresh = changed_there || sent || drafted || (last.id != now.id && !m.parts_removed);
+    let afresh = changed_there || sent || drafted || (last.id != now.id && !m.parts_removed && !m.asks_refresh(there));
     if afresh {
         // Changed elsewhere only: the server's version, fetched afresh.
         // (Its recipients and subject are the listing's now, and so is whether it left some out.
         // What else is here of it is the version downloaded before, kept until the new one comes,
         // and no word on what it is now: no rule goes by it meanwhile, [`Message::stale`], #566.)
-        m.awaits_version(!(changed_there || sent || drafted));
         (m.subject, m.to, m.cc, m.unfetched) = (there.subject.clone(), there.to.clone(), there.cc.clone(), true);
         m.headers_cut = there.cut;
         // (And who it is from with what was listed of that, of a server that stores messages encrypted, or
@@ -799,6 +798,7 @@ pub(super) fn update(mb: &mut Mailbox, account: Id, id: Id, folder: Id, server_f
         } else {
             m.from = there.from.clone();
         }
+        m.stale = true;
         // (Too large before, or without a file it lost; what it is now is found out by asking, #3129.)
         (m.not_downloaded, m.incomplete) = (0, false);
         m.attachments_on_server = there.has_attachments.unwrap_or(m.attachments_on_server);
@@ -1106,8 +1106,8 @@ pub(crate) fn outdated(mb: &Mailbox, index: &mut ServerIndex, account: Id, versi
 /// [`Message::not_downloaded`]): its headers and preview stay, still not fetched, and it isn't asked
 /// for again. When only its answer was too large (`measured` is false), the size its server lists has
 /// to say so as well. Not a draft in a version that isn't known (`versioned`), which the next may not
-/// be, nor a message that is whole here ([`check_again::too_large_to_come`]). Which message it was,
-/// when it is changed now.
+/// be, nor a message that is whole here and asks for the bytes it came as alone (#30). Which message
+/// it was, when it is marked now.
 // lean: a version that takes larger messages has to clear the marks its limit covers.
 pub(crate) fn mark_too_large(
     mb: &mut Mailbox,
@@ -1118,16 +1118,13 @@ pub(crate) fn mark_too_large(
     most: u64,
 ) -> Option<Id> {
     let here = index.find(mb, account, id).or_else(|| moving_out(mb, account, id))?;
-    let m = mb.message(here).filter(|m| still_to_fetch(mb, m))?;
+    let m = mb.message(here).filter(|m| m.unfetched && still_to_fetch(mb, m))?;
     let listed = m.server.as_ref().map_or(0, |s| s.size);
-    if !(measured || listed > most) || (m.draft && !versioned) || (m.original_wanted && !m.stale && !m.whole_here) {
+    if !(measured || listed > most) || (m.draft && !versioned) || (m.original_wanted && !m.stale) {
         return None;
     }
-    let m = mb.message_mut(here).ok()?;
-    if !check_again::too_large_to_come(m) {
-        // (A server may list less than the message weighs written out.)
-        m.not_downloaded = listed.max(most.saturating_add(1));
-    }
+    // (A server may list less than the message weighs written out.)
+    mb.message_mut(here).ok()?.not_downloaded = listed.max(most.saturating_add(1));
     Some(here)
 }
 
@@ -1160,7 +1157,7 @@ pub(crate) fn take_mime(mb: &mut Mailbox, here: Id, account: Id, mime: &[u8], al
     // the encrypted bytes may say less ("..." for the subject), so what was listed stays (#1520).
     let advertised = mb.account(account).is_some_and(|a| a.encrypted_bodies);
     let m = mb.message_mut(here).ok()?;
-    m.whole_here = false;
+    let refresh = std::mem::take(&mut m.refresh_wanted);
     // Sealed is an encrypted message that came of such a server, or was sealed before it was moved to
     // another account or its server stopped saying so: a plain one says itself what it has.
     let sealed = (advertised || m.parts_sealed) && crate::decrypt::kind_of(mime).is_some();
@@ -1173,7 +1170,7 @@ pub(crate) fn take_mime(mb: &mut Mailbox, here: Id, account: Id, mime: &[u8], al
         if no_room > 0 {
             m.original_no_room = no_room;
         }
-        if !m.stale {
+        if !m.stale && !refresh {
             // (A copy that brings none, one put on the server from its parts, takes nothing away.)
             if !m.parts_removed && read.original.is_some() {
                 m.original = read.original;
@@ -1375,13 +1372,13 @@ pub(crate) fn still_to_fetch(mb: &Mailbox, m: &Message) -> bool {
 pub(crate) fn may_take(mb: &Mailbox, m: &Message) -> bool {
     // (The cheap tests first: the folder is looked up by a walk over the folders, and this is asked
     // of every message of the mailbox, most of them whole: tens of milliseconds for a large one.)
-    m.unfetched && !change_waits(m) && !mb.folder(m.folder).is_some_and(|f| f.kind == FolderKind::Outbox)
+    (m.unfetched || m.refresh_wanted) && !change_waits(m) && !mb.folder(m.folder).is_some_and(|f| f.kind == FolderKind::Outbox)
 }
 
 /// [`still_to_fetch`] for a walk over many messages, `outboxes` being the mailbox's Outboxes,
 /// found once for all of them.
 fn waits_to_be_fetched(m: &Message, outboxes: &[Id]) -> bool {
-    m.unfetched && !m.never_coming() && !change_waits(m) && !outboxes.contains(&m.folder)
+    (m.unfetched || m.refresh_wanted) && !m.never_coming() && !change_waits(m) && !outboxes.contains(&m.folder)
 }
 
 /// Whether `m`, not fetched, has a change of the owner's waiting to go up that what is fetched would
@@ -1406,7 +1403,7 @@ pub fn thin_message(m: &mut Message, preview: String) {
     // The bytes a Digitally signed or Encrypted message came as stay (#30): the server's copy
     // may be one put there from its parts, which brings none back.
     m.original_wanted = false;
-    (m.unfetched, m.whole_here) = (true, false);
+    m.unfetched = true;
 }
 
 /// Once a mailbox (#185): the messages of Microsoft accounts fetched whole whose subject, names

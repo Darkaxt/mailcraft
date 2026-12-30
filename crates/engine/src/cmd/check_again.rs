@@ -79,7 +79,7 @@ pub(crate) fn ask(kind: Option<AccountKind>, m: &mut Message) {
     } else {
         // Its text and files stay until the new copy comes and is taken in.
         m.attachments_on_server = m.has_attachments();
-        (m.unfetched, m.whole_here) = (true, true);
+        m.unfetched = true;
     }
 }
 
@@ -113,7 +113,6 @@ pub(crate) fn lost(kind: Option<AccountKind>, m: &mut Message) -> bool {
 /// original too: what is taken for the original alone would leave its text and files missing. Each
 /// is named in the log, by its id alone. Whether the server was asked.
 pub(crate) fn content_lost(kind: Option<AccountKind>, m: &mut Message, gone: impl Fn(&ContentRef) -> bool) -> bool {
-    m.whole_here = false;
     let changed = m.draft && changed_here(m);
     let original_alone = m.original_wanted && asked_of_own(kind, m);
     let asked_otherwise = (m.original_wanted || m.refetch || m.unfetched) && !original_alone;
@@ -226,38 +225,19 @@ pub(crate) fn source_copy(mb: &Mailbox, id: Id) -> Option<(Id, bool)> {
 /// The asks for the bytes a message came as (#30) that nothing will answer any more: made of
 /// the copy it was being moved out of, which is gone (deleted there, its account removed, the
 /// move called off), with no copy of its own on a server. Let go of, so that Check again may be
-/// asked, and so that it waits for nothing. (The fork, #182: so is any other wait of a message that is
-/// whole here, which reads as that again.)
+/// asked, and so that it waits for nothing.
 pub(crate) fn settle(mb: &mut Mailbox) {
     let stale: Vec<Id> = mb.messages.values().filter(|m| stale(mb, m)).map(|m| m.id).collect();
     for id in stale {
         if let Ok(m) = mb.message_mut(id) {
             (m.original_wanted, m.refetch) = (false, false);
-            if m.whole_here {
-                m.stays_as_here();
-            }
         }
     }
 }
 
-/// (The fork, #182.) The copy `m` waits for is larger than is taken here. One that is whole here stays as
-/// it is, and isn't asked for again, nor are the bytes it came as, unless its owner asks ([`given_up`]).
-/// Whether it was.
-pub(crate) fn too_large_to_come(m: &mut Message) -> bool {
-    if !m.whole_here {
-        return false;
-    }
-    if m.original_wanted {
-        m.original_tries = ORIGINAL_TRIES;
-    }
-    m.stays_as_here();
-    true
-}
-
-/// Whether `m` asks for the bytes it came as, or, whole here, for another copy, where nothing will answer
-/// any more ([`settle`]).
+/// Whether `m` asks for the bytes it came as where nothing will answer any more ([`settle`]).
 fn stale(mb: &Mailbox, m: &Message) -> bool {
-    (m.original_wanted || m.whole_here) && !asked_of_own(mb.account(m.account).map(|a| a.kind), m) && source_copy(mb, m.id).is_none()
+    m.original_wanted && !asked_of_own(mb.account(m.account).map(|a| a.kind), m) && source_copy(mb, m.id).is_none()
 }
 
 /// Whether the ask for the bytes `m` came as goes to its own account's server (of `kind`), which

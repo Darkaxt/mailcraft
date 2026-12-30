@@ -104,23 +104,26 @@ impl Message {
         self.message_id == id || (!id.is_empty() && self.written_id == id)
     }
 
-    /// (The fork, #182.) Its server lists another version of it, to be fetched whole in place of what is
-    /// here ([`Message::stale`]). `same`: this very message, under another id only. Said before it is
-    /// marked not fetched, which tells whether all of it was here.
-    pub fn awaits_version(&mut self, same: bool) {
-        self.whole_here = same && (self.whole_here || !self.partly_here());
-        self.stale = true;
-    }
-
-    /// No server is asked for it any more (its account left it, the copy there is gone, or a file was
-    /// removed here, which that would bring back): what is here is all there is. One that is whole here
-    /// ([`Message::whole_here`]) is no longer to be fetched; any other stays so.
-    pub fn stays_as_here(&mut self) {
-        self.stale = false;
-        if std::mem::take(&mut self.whole_here) {
-            (self.unfetched, self.original_wanted) = (false, false);
-            (self.not_downloaded, self.attachments_on_server) = (0, false);
+    /// (The fork, #182, #187.) Its server lists it as `there`, under another id, with nothing to say that
+    /// it changed. When all of it is here it stays so, and is asked for anew ([`Message::refresh_wanted`]);
+    /// of its subject and people it takes what is listed whole. Whether all of it is here.
+    pub fn asks_refresh(&mut self, there: &GraphMessage) -> bool {
+        if self.partly_here() {
+            return false;
         }
+        self.refresh_wanted = true;
+        let nameless = there.to.iter().chain(&there.cc).any(|a| a.email.trim().is_empty());
+        if !self.draft && !there.cut && !nameless && there.sealed_listing.is_empty() {
+            for (here, listed) in [(&mut self.to, &there.to), (&mut self.cc, &there.cc)] {
+                if !listed.is_empty() {
+                    here.clone_from(listed);
+                }
+            }
+            if !there.subject.is_empty() {
+                self.subject.clone_from(&there.subject);
+            }
+        }
+        true
     }
 }
 
@@ -130,24 +133,6 @@ pub fn held_category_refusal() -> ModelError {
 }
 
 impl Mailbox {
-    /// Microsoft account `account`, and the shared mailboxes read with its sign-in.
-    pub fn read_through(&self, account: Id) -> Vec<Id> {
-        let theirs = |a: &Id| *a == account || self.owner_of(*a).is_some_and(|owner| owner.id == account);
-        self.accounts.iter().map(|a| a.id).filter(theirs).collect()
-    }
-
-    /// (The fork, #182.) No run of the accounts `leaving` comes any more: nor is a message, theirs or one
-    /// moved away from them, fetched anew ([`Message::stays_as_here`]).
-    pub fn stay_as_here(&mut self, leaving: impl Fn(Id) -> bool) {
-        let theirs = |m: &Message| leaving(m.account) || m.moving_out.as_ref().is_some_and(|out| leaving(out.account));
-        let waiting: Vec<Id> = self.messages.values().filter(|m| (m.stale || m.whole_here) && theirs(m)).map(|m| m.id).collect();
-        for id in waiting {
-            if let Ok(m) = self.message_mut(id) {
-                m.stays_as_here();
-            }
-        }
-    }
-
     /// [`Message::take_filed_id`], of those an earlier version sent, which kept the id for the wait alone.
     pub(crate) fn take_filed_ids(&mut self) {
         let sent: Vec<Id> = self.messages.values().filter(|m| m.filed_id().is_some()).map(|m| m.id).collect();

@@ -1425,13 +1425,12 @@ fn remove_attachment(s: &mut Session, v: &Value) -> CmdResult {
     // download, and the bytes it came as with it: refused until it has come. (One whose original
     // alone is asked for keeps its files, [`check_again::ask`], unless its server has had another
     // version of it since, [`Message::stale`]: what comes is then taken whole, `take_mime`.)
-    // (The fork, #182: nor one that is whole here, whatever became of the copy it waits for: that is
-    // waited for no more, and what still comes of it is dropped, `graph_down::may_take`.)
-    if s.mailbox.message(id).is_some_and(|m| m.unfetched && !m.whole_here && (!m.original_wanted || m.stale)) {
+    if s.mailbox.message(id).is_some_and(|m| m.unfetched && (!m.original_wanted || m.stale)) {
         return Err(fail("the message waits to be downloaded again from its server; an attachment can be removed once it has come"));
     }
     let m = s.mailbox.message_mut(id)?;
-    m.stays_as_here();
+    // (The fork, #182: nor is it asked for anew, which would bring the file back.)
+    m.refresh_wanted = false;
     let removed = m.attachments.remove(index);
     // The bytes it came as hold the file still: they go with it (#30), so that a copy of the
     // message elsewhere never brings it back. Its Digital signature can't check without it.

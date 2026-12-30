@@ -363,11 +363,7 @@ pub(super) fn settle(mb: &mut Mailbox, account: Id, lang: mailcraft_i18n::Lang) 
                 let folder = m.folder;
                 m.lies_in(folder, to.account, 0, None);
                 m.left_gmail_inbox();
-                // What is only a preview here can't be fetched any more. (The fork, #182: nor is one that
-                // is whole here to be, which isn't incomplete for that.)
-                if m.whole_here {
-                    m.stays_as_here();
-                }
+                // What is only a preview here can't be fetched any more.
                 m.incomplete |= m.unfetched || m.not_downloaded > 0;
                 (m.server, m.moving_out, m.returned) = (None, None, 0);
             }

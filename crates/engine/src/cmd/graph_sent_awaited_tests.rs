@@ -173,7 +173,7 @@ fn a_draft_sent_stays_until_sent_items_lists_it() {
         assert_eq!(in_sent(&s, account), [(id, filed.to_string())]);
         let m = s.mailbox.message(id).unwrap();
         assert!(m.flag == FlagStatus::Flagged && m.server.as_ref().is_some_and(|s| !s.gone && s.filing.is_none()));
-        assert_eq!((m.body.text.as_str(), m.unfetched), ("As written here.", filed != "AAkD1"));
+        assert_eq!((m.body.text.as_str(), m.unfetched, m.refresh_wanted), ("As written here.", false, filed != "AAkD1"));
         assert_eq!(state(&s, account).1, ["marks"], "the flag goes up to it");
         // From then on it is a message as any other.
         run(&mut s, account, 180, &[MessagePage { folder: "FS".into(), removed: vec![filed.into()], ..Default::default() }], true);

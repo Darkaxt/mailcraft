@@ -2608,7 +2608,6 @@ impl Mailbox {
             }
         }
         self.messages.retain(|_, m| !going.contains(&m.account));
-        self.stay_as_here(|account| going.contains(&account));
         self.pending.retain(|p| !going.contains(&p.account()));
         self.event_changes.retain(|change| !going.contains(&change.account));
         self.event_checks.retain(|check| !going.contains(&check.account));
@@ -4556,7 +4555,7 @@ impl Mailbox {
             (copy.server, copy.moving_out, copy.returned, copy.rule_alert) = (None, None, 0, false);
             copy.rules_waiting = None;
             // (Made on the other server from what is here: nothing of it waits to be fetched again.)
-            copy.stale = false;
+            (copy.stale, copy.refresh_wanted) = (false, false);
             (copy.snooze, copy.follow_up) = (None, None);
             // (What the server it was copied from said isn't said by this one.)
             copy.keywords.elsewhere();
@@ -4612,7 +4611,7 @@ impl Mailbox {
         copy.rules_waiting = None;
         // A copy has no server's version of its own to wait for: the rules read it as it is here
         // (#566).
-        copy.stale = false;
+        (copy.stale, copy.refresh_wanted) = (false, false);
         copy.placed.clear();
         copy.vanished = false;
         copy.left_gmail_inbox();
