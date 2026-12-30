@@ -1,5 +1,5 @@
-**MailCraft 0.19.6** — What you do with a message right after sending it holds
-- Fixed: flags, categories and the folder you gave a Microsoft message right after sending it could still be lost when the server answered in an unusual order, or when you moved the message to another account and straight back.
+**MailCraft 0.19.6** — Marks on a message you just sent hold
+- Fixed: flags and categories you gave a Microsoft message right after sending it could still be lost when the server answered in an unusual order, or when you moved the message to another account and straight back.
 - Fixed: a message sent from an Exchange or personal Microsoft account could go out a second time when you moved its copy to the Outbox before the server listed it.
 - Fixed: when a delete was refused while the same message was open from a server search, MailCraft forgot that it was sent.
 - When a scheduled reply went out but the server's answer got lost, the message you answered now shows as replied to, and an "if no reply" reminder counts from when it was sent.
