@@ -113,7 +113,8 @@ impl Message {
     }
 
     /// No server is asked for it any more (its account left it, the copy there is gone, or a file was
-    /// removed here, which that would bring back): what is here is all there is. One that is whole here ([`Message::whole_here`]) is no longer to be fetched; any other stays so.
+    /// removed here, which that would bring back): what is here is all there is. One that is whole here
+    /// ([`Message::whole_here`]) is no longer to be fetched; any other stays so.
     pub fn stays_as_here(&mut self) {
         self.stale = false;
         if std::mem::take(&mut self.whole_here) {

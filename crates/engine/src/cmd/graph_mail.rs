@@ -392,6 +392,7 @@ fn take_fetch(s: &mut Session, result: GraphFetchResult) -> CmdResult {
     let mut index = std::mem::take(&mut s.graph_index);
     let taken: Vec<Id> =
         result.fetched.iter().filter_map(|f| graph_down::take_fetched_as(&mut s.mailbox, &mut index, account, &f.id, &f.mime)).collect();
+    let stay = graph_up::too_large(&mut s.mailbox, &mut index, account, &result.too_large);
     s.graph_index = index;
     // New mail its rules couldn't tell of from what its server listed: they have their say now
     // that it is here whole (#566), a Microsoft account's and an Exchange server account's alike
@@ -429,7 +430,7 @@ fn take_fetch(s: &mut Session, result: GraphFetchResult) -> CmdResult {
     let incomplete = graph_up::missing(&mut s.mailbox, account, &result.missing);
     // Refused although there: not asked for again in the background this session.
     s.graph_unfetchable.extend(result.failed.iter().take(1_000).map(|id| (account, id.clone())));
-    if taken + incomplete > 0 {
+    if taken + incomplete + stay > 0 {
         s.mailbox_changed();
     }
     let now = s.now();

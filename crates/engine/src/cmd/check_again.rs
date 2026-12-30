@@ -240,6 +240,20 @@ pub(crate) fn settle(mb: &mut Mailbox) {
     }
 }
 
+/// (The fork, #182.) The copy `m` waits for is larger than is taken here. One that is whole here stays as
+/// it is, and isn't asked for again, nor are the bytes it came as, unless its owner asks ([`given_up`]).
+/// Whether it was.
+pub(crate) fn too_large_to_come(m: &mut Message) -> bool {
+    if !m.whole_here {
+        return false;
+    }
+    if m.original_wanted {
+        m.original_tries = ORIGINAL_TRIES;
+    }
+    m.stays_as_here();
+    true
+}
+
 /// Whether `m` asks for the bytes it came as, or, whole here, for another copy, where nothing will answer
 /// any more ([`settle`]).
 fn stale(mb: &Mailbox, m: &Message) -> bool {

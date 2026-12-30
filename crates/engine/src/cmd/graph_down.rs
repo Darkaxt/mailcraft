@@ -1106,8 +1106,8 @@ pub(crate) fn outdated(mb: &Mailbox, index: &mut ServerIndex, account: Id, versi
 /// [`Message::not_downloaded`]): its headers and preview stay, still not fetched, and it isn't asked
 /// for again. When only its answer was too large (`measured` is false), the size its server lists has
 /// to say so as well. Not a draft in a version that isn't known (`versioned`), which the next may not
-/// be, nor a message that is whole here and asks for the bytes it came as alone (#30). Which message
-/// it was, when it is marked now.
+/// be, nor a message that is whole here ([`check_again::too_large_to_come`]). Which message it was,
+/// when it is changed now.
 // lean: a version that takes larger messages has to clear the marks its limit covers.
 pub(crate) fn mark_too_large(
     mb: &mut Mailbox,
@@ -1120,11 +1120,14 @@ pub(crate) fn mark_too_large(
     let here = index.find(mb, account, id).or_else(|| moving_out(mb, account, id))?;
     let m = mb.message(here).filter(|m| still_to_fetch(mb, m))?;
     let listed = m.server.as_ref().map_or(0, |s| s.size);
-    if !(measured || listed > most) || (m.draft && !versioned) || (m.original_wanted && !m.stale) {
+    if !(measured || listed > most) || (m.draft && !versioned) || (m.original_wanted && !m.stale && !m.whole_here) {
         return None;
     }
-    // (A server may list less than the message weighs written out.)
-    mb.message_mut(here).ok()?.not_downloaded = listed.max(most.saturating_add(1));
+    let m = mb.message_mut(here).ok()?;
+    if !check_again::too_large_to_come(m) {
+        // (A server may list less than the message weighs written out.)
+        m.not_downloaded = listed.max(most.saturating_add(1));
+    }
     Some(here)
 }
 

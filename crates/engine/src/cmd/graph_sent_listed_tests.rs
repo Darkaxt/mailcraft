@@ -562,6 +562,34 @@ fn a_file_of_a_message_sent_is_removed_while_its_new_copy_is_waited_for() {
     }
 }
 
+/// #182: its new copy is larger than is taken here: what is whole here stays, and is asked for no more. One
+/// that never was downloaded waits.
+#[test]
+fn a_message_whole_here_whose_new_copy_is_too_large_is_asked_for_no_more() {
+    for away in [false, true] {
+        for whole in [true, false] {
+            let why = format!("whole {whole}, moved away {away}");
+            let (mut s, account, id) = with_file();
+            s.mailbox.message_mut(id).unwrap().unfetched = !whole;
+            run(&mut s, account, 60, &[left("AAkD1"), listed("FS", "AAkS9", false)], true);
+            if away {
+                act(&mut s, account, id, "away");
+            }
+            let ids = vec!["AAkS9".to_string()];
+            let result = mailcraft_model::sync::GraphFetchResult { account, failed: ids.clone(), too_large: ids, ..Default::default() };
+            crate::cmd::graph_mail::apply_graph_fetch(&mut s, result).unwrap();
+            saved_and_read(&mut s);
+            if !whole {
+                waits_still(&mut s, id, &why);
+                continue;
+            }
+            let m = s.mailbox.message(id).unwrap();
+            assert!(!m.only_a_part_here() && !m.whole_here && m.has_original() && m.attachments.len() == 1, "{why}");
+            assert!(super::super::super::super::graph_down::fetch_queue(&s.mailbox, account, 5, T).is_empty(), "{why}");
+        }
+    }
+}
+
 /// #182, #185: moved away while its new copy, or the bytes it came as, are waited for, and that copy then
 /// gone: with its account or shared mailbox, found missing by the fetch, or deleted there. What is whole
 /// here is so again, and its file can be removed (by itself, too, before the run that says so has ended).

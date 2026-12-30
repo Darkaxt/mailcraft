@@ -562,14 +562,21 @@ fn a_to_do_made_of_a_message_goes_to_its_copy() {
 
 #[test]
 fn a_preview_kept_here_is_marked_incomplete_and_forgets_gmail() {
-    let mut r = rig();
-    let m = r.server_mail(r.old, 1, "a");
-    let p = r.s.mailbox.message_mut(m).unwrap();
-    (p.unfetched, p.gmail_id, p.gmail_labels) = (true, 42, vec!["Old".into()]);
-    r.gone_twice();
-    assert!(r.kept_here());
-    let p = r.s.mailbox.message(m).unwrap();
-    assert!(p.incomplete && p.gmail_id == 0 && p.gmail_labels.is_empty());
+    // (The fork, #182: one that is whole here all the same is not incomplete. The folders are settled
+    // straight away here: the end of a run before would have ended its wait already.)
+    for whole in [false, true] {
+        let mut r = rig();
+        let m = r.server_mail(r.old, 1, "a");
+        let p = r.s.mailbox.message_mut(m).unwrap();
+        (p.unfetched, p.whole_here, p.gmail_id, p.gmail_labels) = (true, whole, 42, vec!["Old".into()]);
+        let f = r.s.mailbox.folder_mut(r.old).unwrap();
+        (f.unlisted, f.unlisted_runs) = (true, 2);
+        super::gone_folders::settle(&mut r.s.mailbox, r.account, mailcraft_i18n::Lang::English);
+        assert!(r.kept_here(), "whole {whole}");
+        let p = r.s.mailbox.message(m).unwrap();
+        assert_eq!((p.incomplete, p.only_a_part_here()), (!whole, !whole));
+        assert!(p.gmail_id == 0 && p.gmail_labels.is_empty(), "whole {whole}");
+    }
 }
 
 #[test]

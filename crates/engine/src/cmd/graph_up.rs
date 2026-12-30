@@ -766,6 +766,19 @@ pub fn missing(mb: &mut Mailbox, account: Id, ids: &[String]) -> usize {
     marked
 }
 
+/// (The fork, #182.) Messages larger than is taken here: how many of them are whole here, and wait for that
+/// copy no more ([`super::mail::check_again::too_large_to_come`]). Any other waits as it did.
+pub(super) fn too_large(mb: &mut Mailbox, index: &mut super::graph_down::ServerIndex, account: Id, ids: &[String]) -> usize {
+    let mut settled = 0;
+    for id in ids {
+        let Some(found) = index.find(mb, account, id).or_else(|| super::graph_down::moving_out(mb, account, id)) else { continue };
+        if mb.message_mut(found).is_ok_and(super::mail::check_again::too_large_to_come) {
+            settled += 1;
+        }
+    }
+    settled
+}
+
 #[cfg(test)]
 #[path = "graph_up_tests.rs"]
 pub(crate) mod tests;
