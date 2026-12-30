@@ -115,20 +115,25 @@ pub(super) fn hold(mb: &mut Mailbox, account: Id, message: &Message, there: &Gra
 }
 
 /// (#168.) `account` stops being a Microsoft account: no run of it, or of a shared mailbox opened through
-/// it, comes any more to tell what is held back, so that it is told by what is known now.
+/// it, comes any more to tell what is held back, so that it is told by what is known now. Nor to fetch a
+/// message, theirs or one moved away from them, anew: what is whole here stays so (#182).
 pub(super) fn settle_before_leaving(s: &mut Session, account: Id) {
-    let mb = &s.mailbox;
-    let leaving = |a: &Id| *a == account || mb.owner_of(*a).is_some_and(|owner| owner.id == account);
-    let mut accounts: Vec<Id> = mb.sent_listings.iter().map(|held| held.account).filter(leaving).collect();
-    accounts.dedup();
+    let accounts = s.mailbox.read_through(account);
     let mut index = std::mem::take(&mut s.graph_index);
-    for account in accounts {
+    for &account in &accounts {
         for held in s.mailbox.sent_listings.iter_mut().filter(|held| held.account == account) {
             held.since = Timestamp::MIN;
         }
         settle(&mut s.mailbox, &mut index, account, &mut Down::default(), false);
     }
     s.graph_index = index;
+    let theirs = |m: &Message| accounts.contains(&m.account) || m.moving_out.as_ref().is_some_and(|out| accounts.contains(&out.account));
+    let waiting: Vec<Id> = s.mailbox.messages.values().filter(|m| (m.stale || m.whole_here) && theirs(m)).map(|m| m.id).collect();
+    for id in waiting {
+        if let Ok(m) = s.mailbox.message_mut(id) {
+            m.stays_as_here();
+        }
+    }
 }
 
 /// What becomes of the listings held back, after each page and at the end of a run. The draft left

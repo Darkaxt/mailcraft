@@ -787,6 +787,7 @@ pub(super) fn update(mb: &mut Mailbox, account: Id, id: Id, folder: Id, server_f
         // (Its recipients and subject are the listing's now, and so is whether it left some out.
         // What else is here of it is the version downloaded before, kept until the new one comes,
         // and no word on what it is now: no rule goes by it meanwhile, [`Message::stale`], #566.)
+        m.awaits_version(!(changed_there || sent || drafted));
         (m.subject, m.to, m.cc, m.unfetched) = (there.subject.clone(), there.to.clone(), there.cc.clone(), true);
         m.headers_cut = there.cut;
         // (And who it is from with what was listed of that, of a server that stores messages encrypted, or
@@ -798,7 +799,6 @@ pub(super) fn update(mb: &mut Mailbox, account: Id, id: Id, folder: Id, server_f
         } else {
             m.from = there.from.clone();
         }
-        m.stale = true;
         // (Too large before, or without a file it lost; what it is now is found out by asking, #3129.)
         (m.not_downloaded, m.incomplete) = (0, false);
         m.attachments_on_server = there.has_attachments.unwrap_or(m.attachments_on_server);
@@ -1157,6 +1157,7 @@ pub(crate) fn take_mime(mb: &mut Mailbox, here: Id, account: Id, mime: &[u8], al
     // the encrypted bytes may say less ("..." for the subject), so what was listed stays (#1520).
     let advertised = mb.account(account).is_some_and(|a| a.encrypted_bodies);
     let m = mb.message_mut(here).ok()?;
+    m.whole_here = false;
     // Sealed is an encrypted message that came of such a server, or was sealed before it was moved to
     // another account or its server stopped saying so: a plain one says itself what it has.
     let sealed = (advertised || m.parts_sealed) && crate::decrypt::kind_of(mime).is_some();
@@ -1402,7 +1403,7 @@ pub fn thin_message(m: &mut Message, preview: String) {
     // The bytes a Digitally signed or Encrypted message came as stay (#30): the server's copy
     // may be one put there from its parts, which brings none back.
     m.original_wanted = false;
-    m.unfetched = true;
+    (m.unfetched, m.whole_here) = (true, false);
 }
 
 /// Once a mailbox (#185): the messages of Microsoft accounts fetched whole whose subject, names

@@ -435,6 +435,61 @@ fn a_file_removed_from_a_message_just_sent_stays_removed() {
     }
 }
 
+/// #182: its account made local before the new copy of a message sent is fetched, or as it is taken over by
+/// that very step, or while only the bytes it came as are asked for: what is whole here is so again, and its
+/// file can be removed. One that never was downloaded isn't, and waits still.
+#[test]
+fn a_message_whole_here_is_no_longer_to_be_fetched_once_its_account_is_made_local() {
+    for case in ["listed", "taken over as it leaves", "moved away", "original asked for", "never downloaded"] {
+        for shared in [false, true] {
+            let why = format!("{case}, shared {shared}");
+            let (mut s, account, id) = with_file();
+            s.mailbox.message_mut(id).unwrap().unfetched = case == "never downloaded";
+            let mut other = MessagePage { afresh: true, link: "https://graph.example/s".into(), ..listed("FS", "AAkS7", false) };
+            other.messages[0].message_id = "<other@mail.example>".into();
+            match case {
+                "original asked for" => {
+                    crate::cmd::mail::check_again::ask(Some(AccountKind::Microsoft), s.mailbox.message_mut(id).unwrap());
+                }
+                "taken over as it leaves" => {
+                    run(&mut s, account, 60, &[drafts_go_on(true), listed("FS", "AAkS9", false), other, drafts_end()], false);
+                    assert_eq!((s.mailbox.sent_listings.len(), s.mailbox.message(id).unwrap().unfetched), (1, false), "{why}");
+                }
+                _ => run(&mut s, account, 60, &[drafts_go_on(true), listed("FS", "AAkS9", false), drafts_end()], false),
+            }
+            if case != "taken over as it leaves" {
+                assert!(s.mailbox.message(id).unwrap().unfetched, "{why}");
+            }
+            if case == "moved away" {
+                act(&mut s, account, id, "away");
+                assert!(s.mailbox.message(id).unwrap().unfetched, "{why}");
+            }
+            saved_and_read(&mut s);
+            let mut leaves = account;
+            if shared {
+                let owner = mailcraft_model::Account { email: "kim@mail.example".into(), kind: AccountKind::Microsoft, ..Default::default() };
+                leaves = s.mailbox.add_account(owner);
+                s.mailbox.account_mut(account).unwrap().shared_of = Some(leaves);
+            }
+            s.run("account.edit", &json!({"id": leaves, "kind": "local"})).unwrap();
+            saved_and_read(&mut s);
+            assert!(s.mailbox.sent_listings.is_empty(), "{why}");
+            let m = s.mailbox.message(id).unwrap();
+            assert_eq!((m.attachments.len(), m.has_original(), m.original_wanted, m.whole_here), (1, true, false, false), "{why}");
+            if case == "never downloaded" {
+                assert!(m.unfetched, "{why}");
+                let said = s.run("mail.removeAttachment", &json!({"id": id, "index": 0})).unwrap_err().to_string();
+                assert!(said.contains("waits to be downloaded"), "{why}: {said}");
+                continue;
+            }
+            assert!(!m.unfetched && !m.attachments_on_server, "{why}");
+            remove_file(&mut s, id);
+            saved_and_read(&mut s);
+            without_file(&s, id, &why);
+        }
+    }
+}
+
 /// #179: so does one removed while the message is moved away and a listing of Drafts afresh hasn't had its
 /// original yet, which a later page then has.
 #[test]

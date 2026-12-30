@@ -335,6 +335,7 @@ fn message() -> impl Strategy<Value = Message> {
             parts_cut: false,
             categories_cut: false,
             stale: false,
+            whole_here: false,
             rules_waiting: None,
             server_draft: None,
             held: String::new(),

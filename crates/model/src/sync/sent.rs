@@ -103,6 +103,24 @@ impl Message {
     pub fn goes_by(&self, id: &str) -> bool {
         self.message_id == id || (!id.is_empty() && self.written_id == id)
     }
+
+    /// (The fork, #182.) Its server lists another version of it, to be fetched whole in place of what is
+    /// here ([`Message::stale`]). `same`: this very message, under another id only. Said before it is
+    /// marked not fetched, which tells whether all of it was here.
+    pub fn awaits_version(&mut self, same: bool) {
+        self.whole_here = same && (self.whole_here || !self.partly_here());
+        self.stale = true;
+    }
+
+    /// No server is asked for it any more, its account having left it: what is here is all there is. One
+    /// that is whole here ([`Message::whole_here`]) is no longer to be fetched; any other stays so.
+    pub fn stays_as_here(&mut self) {
+        self.stale = false;
+        if std::mem::take(&mut self.whole_here) {
+            (self.unfetched, self.original_wanted) = (false, false);
+            (self.not_downloaded, self.attachments_on_server) = (0, false);
+        }
+    }
 }
 
 /// (The fork, #168, #176.) What a change of a category says that such a listing keeps from being made.
@@ -111,6 +129,12 @@ pub fn held_category_refusal() -> ModelError {
 }
 
 impl Mailbox {
+    /// Microsoft account `account`, and the shared mailboxes read with its sign-in.
+    pub fn read_through(&self, account: Id) -> Vec<Id> {
+        let theirs = |a: &Id| *a == account || self.owner_of(*a).is_some_and(|owner| owner.id == account);
+        self.accounts.iter().map(|a| a.id).filter(theirs).collect()
+    }
+
     /// [`Message::take_filed_id`], of those an earlier version sent, which kept the id for the wait alone.
     pub(crate) fn take_filed_ids(&mut self) {
         let sent: Vec<Id> = self.messages.values().filter(|m| m.filed_id().is_some()).map(|m| m.id).collect();

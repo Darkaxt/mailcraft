@@ -79,7 +79,7 @@ pub(crate) fn ask(kind: Option<AccountKind>, m: &mut Message) {
     } else {
         // Its text and files stay until the new copy comes and is taken in.
         m.attachments_on_server = m.has_attachments();
-        m.unfetched = true;
+        (m.unfetched, m.whole_here) = (true, true);
     }
 }
 
@@ -113,6 +113,7 @@ pub(crate) fn lost(kind: Option<AccountKind>, m: &mut Message) -> bool {
 /// original too: what is taken for the original alone would leave its text and files missing. Each
 /// is named in the log, by its id alone. Whether the server was asked.
 pub(crate) fn content_lost(kind: Option<AccountKind>, m: &mut Message, gone: impl Fn(&ContentRef) -> bool) -> bool {
+    m.whole_here = false;
     let changed = m.draft && changed_here(m);
     let original_alone = m.original_wanted && asked_of_own(kind, m);
     let asked_otherwise = (m.original_wanted || m.refetch || m.unfetched) && !original_alone;
