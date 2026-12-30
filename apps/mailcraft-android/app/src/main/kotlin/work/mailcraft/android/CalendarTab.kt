@@ -46,7 +46,8 @@ internal fun rememberCalendarTab(
             onHandled()
         }
     }
-    return CalendarTab(CalendarPane(calendarState, CalendarActions.of(calendar)), requestTab) { requestTab = null }
+    val shown = calendarState.copy(leaving = calendar.guard.asking)
+    return CalendarTab(CalendarPane(shown, CalendarActions.of(calendar)), requestTab) { requestTab = null }
 }
 
 /**

@@ -6670,6 +6670,18 @@ impl Session {
         self.undo_category_deletes(redo).into_iter().map(|(_, name)| name).collect()
     }
 
+    /// Whether undoing (`redo`: redoing) would take away or rename a category that a listing held back
+    /// has (the fork, #168, #176): refused meanwhile, as that change itself is.
+    pub(crate) fn undo_takes_held_category(&self, redo: bool) -> bool {
+        let step = if redo { self.redo.last() } else { self.history.last() };
+        step.is_some_and(|step| crate::undo::takes_held_category(&step.mailbox, &step.touched, &self.mailbox))
+    }
+
+    /// Why redoing can't take a file off a message again (the fork, #184, #191).
+    pub(crate) fn redo_file_refused(&self) -> Option<CmdError> {
+        self.redo.last().and_then(|step| crate::undo::files::refused(&step.mailbox, &step.touched, &self.mailbox))
+    }
+
     /// Whether undoing (`redo`: redoing) would take away contacts and the like for good besides
     /// the categories it has deleted in Outlook, which the owner's question names on their own
     /// (#661). Those are known by the label [`Session::undo_takes`] gives a category of an

@@ -5316,8 +5316,8 @@ msgstr ""
 msgid "Continue Without It"
 msgstr "Doorgaan zonder sleutel"
 
-#. interface
-#: crates/ui-egui/src/reading.rs
+#. android, interface
+#: apps/mailcraft-android/app/src/main/kotlin/work/mailcraft/android/LeaveGuard.kt crates/ui-egui/src/reading.rs
 #, fuzzy
 msgid "Continue editing"
 msgstr "Doorgaan met bewerken"
@@ -6552,7 +6552,7 @@ msgid "Disabled until repaired: {why}"
 msgstr ""
 
 #. android, command label, interface, ribbon
-#: apps/mailcraft-android/app/src/main/kotlin/work/mailcraft/android/ComposerScreen.kt crates/engine/src/cmd/compose.rs crates/ui-egui/src/agent_gate.rs crates/ui-egui/src/compose.rs crates/ui-egui/src/dialogs.rs crates/ui-egui/src/ribbon.rs
+#: apps/mailcraft-android/app/src/main/kotlin/work/mailcraft/android/ComposerScreen.kt apps/mailcraft-android/app/src/main/kotlin/work/mailcraft/android/LeaveGuard.kt crates/engine/src/cmd/compose.rs crates/ui-egui/src/agent_gate.rs crates/ui-egui/src/compose.rs crates/ui-egui/src/dialogs.rs crates/ui-egui/src/ribbon.rs
 msgid "Discard"
 msgstr "Verwerpen"
 
@@ -20784,6 +20784,11 @@ msgstr "'{subject}' verzonden zonder bezorgbevestiging: een JMAP-account vraagt 
 msgid "Sent Items"
 msgstr "Verzonden items"
 
+#. what a command says
+#: crates/model/src/sync/sent.rs
+msgid "Sent Items still has to be brought up to date for a message with this category: use Send/Receive, then try again"
+msgstr ""
+
 #. interface
 #: crates/ui-egui/src/signatures.rs
 #, fuzzy
@@ -28671,8 +28676,8 @@ msgstr "Ongelezen: {n}"
 msgid "Unresolved alias metadata: {count}"
 msgstr ""
 
-#. interface
-#: crates/ui-egui/src/dialogs.rs
+#. android, interface
+#: apps/mailcraft-android/app/src/main/kotlin/work/mailcraft/android/LeaveGuard.kt crates/ui-egui/src/dialogs.rs
 #, fuzzy
 msgid "Unsaved Changes"
 msgstr "Niet-opgeslagen wijzigingen"
@@ -35587,6 +35592,11 @@ msgstr ""
 #, fuzzy
 msgid "this message was Encrypted when it was sent, and can't be sent again from here until MailCraft can decrypt"
 msgstr "dit bericht was versleuteld toen het werd verzonden en kan vanaf hier niet opnieuw worden verzonden totdat MailCraft kan ontsleutelen"
+
+#. what a command says
+#: crates/engine/src/cmd/search_server.rs
+msgid "this message was sent moments ago and is still being matched with its copy here: try again in a few minutes"
+msgstr ""
 
 #. what a command says
 #: crates/engine/src/cmd/dav_sync.rs

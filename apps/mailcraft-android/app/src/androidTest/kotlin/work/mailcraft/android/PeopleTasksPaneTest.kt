@@ -242,6 +242,45 @@ class PeopleTasksPaneTest {
         }
     }
 
+    /** (The fork: issue #175.) System Back and the arrow ask before a changed task goes. */
+    @Test
+    fun backAsksBeforeAChangedTaskGoes() {
+        var editor by mutableStateOf<DraftState?>(DraftState.Ready(newDraft(0u).copy(title = TYPED_TASK)))
+        val guard = LeaveGuard { editor.changed() }
+        val close = { guard.leave { editor = null } }
+        val model = TasksModel(
+            today = "2026-10-14",
+            groups = emptyList(),
+            places = listOf(TaskPlace(0u, "This phone")),
+            offer = null,
+            showCompleted = false,
+        )
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.onActivity { activity ->
+                activity.setContent {
+                    MaterialTheme {
+                        TasksScreen(
+                            texts = EnglishTexts,
+                            data = TasksData(TasksState.Ready(model), editor, leaving = guard.asking),
+                            actions = TasksActions(editor = EditorActions(onBack = close, onLeave = guard::answer)),
+                        )
+                    }
+                }
+            }
+            compose.onNodeWithText(TYPED_TASK).assertIsDisplayed()
+
+            scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+            compose.onNodeWithText("Continue editing").performClick()
+            compose.onNodeWithText("Unsaved Changes").assertDoesNotExist()
+            compose.onNodeWithText(TYPED_TASK).assertIsDisplayed()
+
+            compose.onNodeWithContentDescription("Back").performClick()
+            compose.onNodeWithText("Discard").performClick()
+            compose.onNodeWithText("Unsaved Changes").assertDoesNotExist()
+            compose.onNodeWithText(TYPED_TASK).assertDoesNotExist()
+        }
+    }
+
     private fun assertFocusedWithCursor(typed: String) {
         val node = compose.onNode(hasSetTextAction() and hasText(typed))
         node.assertIsFocused()

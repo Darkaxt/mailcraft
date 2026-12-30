@@ -58,6 +58,8 @@ internal class PeopleData(
     val places: PersonPlaces? = null,
     /** Move to contacts folder, while it is open over the person's page. */
     val move: MoveState? = null,
+    /** The owner is asked whether the new-person form may go. */
+    val leaving: Boolean = false,
 )
 
 /** What the People tab asks of the app. */
@@ -78,6 +80,10 @@ internal class FormActions(
     val onDraft: (PersonDraft) -> Unit = {},
     val onSave: () -> Unit = {},
     val onCancel: () -> Unit = {},
+    /** Back, which asks first when something was typed. */
+    val onBack: () -> Unit = onCancel,
+    /** The answer to that question: true lets the form go. */
+    val onLeave: (Boolean) -> Unit = {},
 )
 
 /**
@@ -95,7 +101,7 @@ internal fun PeopleScreen(
     val hasOpen = data.editor != null || data.open != null
     BackWhile(hasOpen) {
         when {
-            data.editor != null -> actions.form.onCancel()
+            data.editor != null -> actions.form.onBack()
             data.move != null -> actions.move.onCancel()
             else -> actions.onClose()
         }
@@ -109,6 +115,7 @@ internal fun PeopleScreen(
     ) { beside ->
         PersonPane(texts, data, actions, showBack = !beside || hideEmptyPane, Modifier.fillMaxSize())
     }
+    if (data.leaving) LeaveQuestion(texts, actions.form.onLeave)
 }
 
 @Composable
@@ -205,7 +212,7 @@ private fun PersonPane(texts: Texts, data: PeopleData, actions: PeopleActions, s
     Column(modifier = modifier) {
         if (showBack) {
             val back = when {
-                data.editor != null -> actions.form.onCancel
+                data.editor != null -> actions.form.onBack
                 data.move != null -> actions.move.onCancel
                 else -> actions.onClose
             }

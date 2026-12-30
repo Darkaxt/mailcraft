@@ -123,6 +123,7 @@ internal fun CalendarScreen(
         if (state.page !is CalendarPage.Editor) state.notice?.let { Notice(texts, it, actions.onDismissNotice) }
     }
     state.ask?.let { AskDialog(texts, it, actions) }
+    if (state.leaving) LeaveQuestion(texts, actions.onLeave)
 }
 
 @Composable

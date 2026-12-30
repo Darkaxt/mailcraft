@@ -1,3 +1,26 @@
+**MailCraft 0.19.8** — A message you just sent keeps what you did to it
+- Fixed: a flag, category, reminder or task link you gave a Microsoft message right after sending it is kept when Sent Items lists the message before MailCraft has finished reading Drafts. Undo and an open reply keep working on it too.
+- Fixed: a reply to a message you just sent stays in its conversation and marks the message as replied to, also when you save the reply and send it later.
+- Fixed: a file you remove from a message you just sent no longer comes back.
+- Fixed: a message found by a server search right after you sent it opens as the right one.
+- Changed: a category on a message you just sent can be renamed or removed once Sent Items is up to date. MailCraft says so when it is too early.
+- Fixed: the Bcc of a message you just sent, and what it replies to, are kept when MailCraft downloads the server's copy of it.
+- Audited by Astra 6.3 at 4a8817597: AUTHORIZE (6 findings fixed; deferred #184, #185, #186, #188, #189).
+- Everything from 0.19.7 stays.
+
+**MailCraft 0.19.7** — Marks survive a move away and back
+- Fixed: a flag, category or importance you changed on a Microsoft message right before moving it to another account and back reaches the server. Before, the change could be undone by the next sync.
+- Audited by Astra 6.3 at 808bf1107: AUTHORIZE (1 finding fixed; deferred #153, #169, #177, #178, #179).
+- Everything from 0.19.6 stays.
+
+**MailCraft 0.19.6** — Marks on a message you just sent hold
+- Fixed: flags and categories you gave a Microsoft message right after sending it could still be lost when the server, with Drafts already synced, said the message was gone before Sent Items listed it, or when you moved the message to another account and straight back.
+- Fixed: a message sent from an Exchange or personal Microsoft account could go out a second time when you moved its copy to the Outbox before the server listed it.
+- Fixed: when a delete was refused while the same message was open from a server search, MailCraft forgot that it was sent.
+- When a scheduled reply went out but the server's answer got lost, the message you answered now shows as replied to, and an "if no reply" reminder counts from when it was sent.
+- Audited by Astra 6.3 at e130b81d3: AUTHORIZE (6 findings fixed; deferred #153, #161, #162, #163).
+- Everything from 0.19.5 stays.
+
 **MailCraft 0.19.5** — What you sent stays sent
 - Fixed: in a Microsoft account, a message you had sent or received could be sent again when you moved it to the Outbox and it then went from the server.
 - Fixed: a flag or category you put on a message right after sending it could be lost when you had also moved it. MailCraft now waits up to 15 minutes for the server to list it in Sent Items, puts it there and keeps your marks. A message the server gave no Message-ID can still lose them.

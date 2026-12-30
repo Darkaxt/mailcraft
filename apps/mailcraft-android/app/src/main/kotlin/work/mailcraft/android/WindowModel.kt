@@ -63,11 +63,12 @@ internal class WindowModel @JvmOverloads constructor(
             now = { LocalDateTime.now(zone) },
             texts = texts,
         )
-        saved.get<HashMap<String, String>>(DRAFT)?.let { SavedDraft.read(it) }?.let { made.restore(it) }
+        kept(DRAFT)?.let { made.restore(it, kept(OPENED)) }
         keeping?.cancel()
         keeping = viewModelScope.launch {
-            made.state.map { (it.page as? CalendarPage.Editor)?.draft }.distinctUntilChanged().collect { draft ->
-                saved[DRAFT] = draft?.let { SavedDraft.write(it) }
+            made.state.map { it.page as? CalendarPage.Editor }.distinctUntilChanged().collect { editor ->
+                saved[DRAFT] = editor?.draft?.let { SavedDraft.write(it) }
+                saved[OPENED] = editor?.opened?.let { SavedDraft.write(it) }
             }
         }
         calendar = made
@@ -75,8 +76,13 @@ internal class WindowModel @JvmOverloads constructor(
         return made
     }
 
+    private fun kept(key: String): EventDraft? = saved.get<HashMap<String, String>>(key)?.let { SavedDraft.read(it) }
+
     private companion object {
         const val PENDING_FILE = "handoff.pending"
         const val DRAFT = "calendar.draft"
+
+        /** What the editor opened with, to know a changed event from an untouched one. */
+        const val OPENED = "calendar.opened"
     }
 }

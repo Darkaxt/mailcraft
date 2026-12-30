@@ -16,11 +16,13 @@ mod drafts;
 mod ews;
 mod imap_fetch;
 mod jmap;
+mod moving_out;
 mod place;
 #[cfg(test)]
 mod problems_tests;
 mod progress;
 mod search;
+mod sent;
 #[cfg(test)]
 mod tokens_tests;
 mod zimbra;
@@ -29,9 +31,11 @@ pub use drafts::*;
 pub use ews::*;
 pub use imap_fetch::*;
 pub use jmap::*;
+pub use moving_out::*;
 pub use place::*;
 pub use progress::*;
 pub use search::*;
+pub use sent::*;
 pub use zimbra::*;
 
 /// A folder as the mailbox knows it, for the server side to continue from.
@@ -601,45 +605,6 @@ pub struct ServerMessage {
     pub sent_draft: SentDraft,
 }
 
-/// (The fork, #134.) What is known here of the sending of a server's draft
-/// ([`ServerMessage::sent_draft`]).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum SentDraft {
-    /// Not sent from here, or listed outside Drafts since, or a draft again.
-    #[default]
-    No,
-    /// Sent from here: the server said so.
-    Sent,
-    /// Sent from here, and the server said since that it left Drafts (never merely not listed yet by
-    /// a listing afresh): listed there as a draft after that, it is one again.
-    Left,
-}
-
-impl SentDraft {
-    pub fn is_no(&self) -> bool {
-        *self == SentDraft::No
-    }
-}
-
-/// What tells the Sent Items copy of a draft sent here ([`ServerMessage::filing`], #1175), which the
-/// server may list a run after it says the draft left Drafts, under the draft's id or a new one.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default, rename_all = "camelCase")]
-pub struct Filing {
-    /// The Message-ID the server gave the draft, which its copy in Sent Items has too. (The fork,
-    /// #143: empty when it gave none; the copy is then known by the draft's id alone.)
-    pub message_id: String,
-    /// When the server said it left Drafts, wherever it lay in the account here: gone since, but not
-    /// removed for a while (`graph_down::sweep`).
-    pub left: Option<Timestamp>,
-    /// (The fork, #143.) When a listing of Drafts afresh first didn't have it, while the server hasn't
-    /// said that it left: no word that it did, but it isn't removed for as long. Listed there again,
-    /// it is there.
-    #[serde(skip_serializing_if = "Option::is_none", deserialize_with = "lenient")]
-    pub missing: Option<Timestamp>,
-}
-
 /// Most runs a message's server may refuse to say its conversation before it isn't asked again.
 pub const MAX_THREAD_TRIES: u32 = 3;
 
@@ -676,38 +641,6 @@ impl ThreadOf {
     pub fn refused(id: &str) -> ThreadOf {
         ThreadOf { id: id.to_string(), thread: String::new(), refused: true }
     }
-}
-
-/// The server's copy of a message that is **being moved** out of a Microsoft account
-/// ([`Message::moving_out`], R3 spec S19): the account and the copy's server id.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default, rename_all = "camelCase")]
-pub struct MovingOut {
-    pub account: Id,
-    pub id: String,
-    /// The server id of the folder the copy is in there, when it is known: where the message goes
-    /// back to when its move into another mailbox of the same owner's is refused (#70).
-    #[serde(skip_serializing_if = "String::is_empty")]
-    pub folder: String,
-    /// What the server had said of the copy's read state when the move went out: a copy coming
-    /// back is restored with this, not with the local mark — the server's opinion is what the
-    /// next comparison measures against, and a mark that never went up must still be seen as
-    /// waiting (review, #2406).
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub read: Option<bool>,
-    /// The server said the copy left that folder (deleted, or moved on by another program) and
-    /// hasn't shown it in another since: there may be nothing there to go back to (#451).
-    #[serde(skip_serializing_if = "is_false")]
-    pub left: bool,
-    /// `left` was said by a listing of that folder afresh that hasn't ended (#30): the copy may
-    /// still be there, in a page to come, and counts as one that may hold the bytes the message
-    /// came as until the listing ends without it.
-    #[serde(skip_serializing_if = "is_false")]
-    pub listing: bool,
-    /// Moved into the local archive (v0.12.10): the server's copy goes for good, and only once
-    /// the message is in a backup too.
-    #[serde(skip_serializing_if = "is_false")]
-    pub archive: bool,
 }
 
 /// Whether two names are the same category's. Outlook's categories are matched by name and a

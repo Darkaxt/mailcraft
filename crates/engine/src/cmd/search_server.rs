@@ -20,7 +20,8 @@
 //!   local results. A new search, or clearing it, forgets them.
 //! - **Opening one** ([`open`], `search.openServerResult`) puts it into its folder as a message
 //!   not fetched yet, as a run would have brought it, and selects it: the window then fetches it
-//!   whole, and it stays as any synced message.
+//!   whole, and it stays as any synced message. (The fork, #167: not one in Sent Items that may be the
+//!   copy of a message sent from here a moment ago, while that is found out: it is refused.)
 //! - **Refusals** are said in the words a run has for them, and the local results stand.
 //!
 //! Nothing of the query or of what was found goes into a log line.
@@ -366,35 +367,39 @@ pub fn as_message(account: Id, folder: Id, found: &GraphMessage) -> Message {
     Message { account, ..graph_down::new_message(folder, &found.server.folder, found) }
 }
 
+/// (The fork, #167, #177.) Why `found`, a result under an id not known here, can't be brought here yet: it
+/// may be the copy of a message sent from here that is still awaited, and would stand beside it as another.
+pub fn still_matched(s: &Session, account: Id, found: &GraphMessage) -> Option<CmdError> {
+    super::graph_sent_listed::awaits_match(&s.mailbox, account, found, s.now())
+        .then(|| fail("this message was sent moments ago and is still being matched with its copy here: try again in a few minutes"))
+}
+
 /// Open the server result at `index`: into its folder, as a message not fetched yet, and
 /// selected (the window fetches it whole). The message it became, which a result opened already
-/// is.
+/// is. (The fork, #167: by its own server id, before what it was opened as; never another message.)
 pub fn open(s: &mut Session, index: usize) -> Result<Id, CmdError> {
     current(s);
     let result = s.server_search.results.get(index).cloned().ok_or_else(|| bad(format!("there is no result {index} from the server")))?;
     let account = result.account;
-    let id = match result.opened.filter(|id| s.mailbox.message(*id).is_some()) {
+    let server_id = &result.found.server.id;
+    // Brought here meanwhile (a run, or opened before): that one.
+    let there = s.mailbox.messages.values().find(|m| m.account == account && m.server.as_ref().is_some_and(|sv| sv.id == *server_id)).map(|m| m.id);
+    let id = match there.or(result.opened.filter(|id| s.mailbox.message(*id).is_some())) {
         Some(id) => id,
         None => {
-            let server_id = result.found.server.id.clone();
-            // Brought here meanwhile (a run, or opened before): that one.
-            let there =
-                s.mailbox.messages.values().find(|m| m.account == account && m.server.as_ref().is_some_and(|sv| sv.id == server_id)).map(|m| m.id);
-            match there {
-                Some(id) => id,
-                None => {
-                    let folder = s
-                        .mailbox
-                        .folder_by_server(account, &result.found.server.folder)
-                        .ok_or_else(|| fail("the folder this message is in isn't on this computer any more"))?;
-                    if s.file_is_current() {
-                        s.note_saved();
-                    }
-                    let id = s.mailbox.add_message(as_message(account, folder, &result.found)).map_err(|e| fail(e.to_string()))?;
-                    s.mailbox_changed();
-                    id
-                }
+            if let Some(why) = still_matched(s, account, &result.found) {
+                return Err(why);
             }
+            let folder = s
+                .mailbox
+                .folder_by_server(account, &result.found.server.folder)
+                .ok_or_else(|| fail("the folder this message is in isn't on this computer any more"))?;
+            if s.file_is_current() {
+                s.note_saved();
+            }
+            let id = s.mailbox.add_message(as_message(account, folder, &result.found)).map_err(|e| fail(e.to_string()))?;
+            s.mailbox_changed();
+            id
         }
     };
     if let Some(r) = s.server_search.results.get_mut(index) {

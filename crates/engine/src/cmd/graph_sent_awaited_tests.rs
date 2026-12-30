@@ -9,6 +9,7 @@ use mailcraft_model::sync::{DraftDone, MessageChange, SendDone, SendOutcome, Ser
 use mailcraft_model::{Address, FlagStatus, ServerFolder};
 use serde_json::json;
 
+use super::super::graph_sent_wait::SENT_LISTED_WITHIN;
 use super::*;
 use crate::Session;
 
@@ -172,7 +173,7 @@ fn a_draft_sent_stays_until_sent_items_lists_it() {
         assert_eq!(in_sent(&s, account), [(id, filed.to_string())]);
         let m = s.mailbox.message(id).unwrap();
         assert!(m.flag == FlagStatus::Flagged && m.server.as_ref().is_some_and(|s| !s.gone && s.filing.is_none()));
-        assert_eq!((m.body.text.as_str(), m.unfetched), ("As written here.", filed != "AAkD1"));
+        assert_eq!((m.body.text.as_str(), m.unfetched, m.refresh_wanted), ("As written here.", false, filed != "AAkD1"));
         assert_eq!(state(&s, account).1, ["marks"], "the flag goes up to it");
         // From then on it is a message as any other.
         run(&mut s, account, 180, &[MessagePage { folder: "FS".into(), removed: vec![filed.into()], ..Default::default() }], true);
@@ -488,7 +489,7 @@ fn neither_a_move_made_there_nor_a_copy_has_the_record_of_the_send() {
         let change = super::super::graph_up::message_changes(s, account, 100).0.into_iter().find(wanted).unwrap();
         let outcome = mailcraft_model::sync::MessageOutcome::Done { categories: None, flag: None, folder: "FI".into(), id: id.into() };
         let done = mailcraft_model::sync::MessageChangeDone { change, outcome, there: None };
-        assert!(super::super::graph_up::message_done(&mut s.mailbox, account, &done, &mut Default::default()));
+        assert!(super::super::graph_up::message_done(&mut s.mailbox, account, &done, &mut Default::default(), T));
     };
     let record = |s: &Session, id: Id| {
         let server = s.mailbox.message(id).unwrap().server.clone().unwrap();
@@ -658,7 +659,7 @@ fn one_sent_whose_delete_was_refused_keeps_the_record_while_it_is_in_drafts() {
                 let there = listed(folder, "AAkD1", draft).messages.pop().map(Box::new);
                 let outcome = mailcraft_model::sync::MessageOutcome::Refused { status: 403 };
                 let done = mailcraft_model::sync::MessageChangeDone { change, outcome, there };
-                assert!(super::super::graph_up::message_done(&mut s.mailbox, account, &done, &mut Default::default()), "{why}");
+                assert!(super::super::graph_up::message_done(&mut s.mailbox, account, &done, &mut Default::default(), T), "{why}");
 
                 let record = |s: &Session| {
                     let m = s.mailbox.messages.values().next().unwrap();
@@ -836,3 +837,6 @@ fn one_written_here_and_held_without_a_marker_stays_once_its_draft_is_gone() {
         }
     }
 }
+
+#[path = "graph_sent_wait_tests.rs"]
+mod wait_tests;

@@ -5459,8 +5459,8 @@ msgstr ""
 msgid "Continue Without It"
 msgstr "Continuare fără ea"
 
-#. interface
-#: crates/ui-egui/src/reading.rs
+#. android, interface
+#: apps/mailcraft-android/app/src/main/kotlin/work/mailcraft/android/LeaveGuard.kt crates/ui-egui/src/reading.rs
 #, fuzzy
 msgid "Continue editing"
 msgstr "Continuați editarea"
@@ -6731,7 +6731,7 @@ msgid "Disabled until repaired: {why}"
 msgstr ""
 
 #. android, command label, interface, ribbon
-#: apps/mailcraft-android/app/src/main/kotlin/work/mailcraft/android/ComposerScreen.kt crates/engine/src/cmd/compose.rs crates/ui-egui/src/agent_gate.rs crates/ui-egui/src/compose.rs crates/ui-egui/src/dialogs.rs crates/ui-egui/src/ribbon.rs
+#: apps/mailcraft-android/app/src/main/kotlin/work/mailcraft/android/ComposerScreen.kt apps/mailcraft-android/app/src/main/kotlin/work/mailcraft/android/LeaveGuard.kt crates/engine/src/cmd/compose.rs crates/ui-egui/src/agent_gate.rs crates/ui-egui/src/compose.rs crates/ui-egui/src/dialogs.rs crates/ui-egui/src/ribbon.rs
 #, fuzzy
 msgid "Discard"
 msgstr "Renunțare"
@@ -21357,6 +21357,11 @@ msgstr "S-a trimis '{subject}' fără confirmare de livrare: un cont JMAP nu cer
 msgid "Sent Items"
 msgstr "Elemente trimise"
 
+#. what a command says
+#: crates/model/src/sync/sent.rs
+msgid "Sent Items still has to be brought up to date for a message with this category: use Send/Receive, then try again"
+msgstr ""
+
 #. interface
 #: crates/ui-egui/src/signatures.rs
 #, fuzzy
@@ -29353,8 +29358,8 @@ msgstr "Necitite: {n}"
 msgid "Unresolved alias metadata: {count}"
 msgstr ""
 
-#. interface
-#: crates/ui-egui/src/dialogs.rs
+#. android, interface
+#: apps/mailcraft-android/app/src/main/kotlin/work/mailcraft/android/LeaveGuard.kt crates/ui-egui/src/dialogs.rs
 #, fuzzy
 msgid "Unsaved Changes"
 msgstr "Modificări nesalvate"
@@ -36317,6 +36322,11 @@ msgstr ""
 #, fuzzy
 msgid "this message was Encrypted when it was sent, and can't be sent again from here until MailCraft can decrypt"
 msgstr "acest mesaj era criptat când a fost trimis și nu poate fi retrimis de aici până când MailCraft poate decripta"
+
+#. what a command says
+#: crates/engine/src/cmd/search_server.rs
+msgid "this message was sent moments ago and is still being matched with its copy here: try again in a few minutes"
+msgstr ""
 
 #. what a command says
 #: crates/engine/src/cmd/dav_sync.rs

@@ -11,9 +11,10 @@ import uniffi.mailcraft_mobile.CoreException
 import uniffi.mailcraft_mobile.TaskDetail
 
 /**
- * What the editor holds. A draft of a task that exists ([id]) remembers [base], the task as it
- * was read, so that saving sends only what the owner changed: a note too long to be handed over
- * whole is never written back, and what the owner did not touch stays as the server has it.
+ * What the editor holds. A draft remembers [base], what the form opened with. Of a task that exists
+ * ([id]) that is the task as it was read, so that saving sends only what the owner changed: a note too
+ * long to be handed over whole is never written back, and what the owner did not touch stays as the
+ * server has it. A new task is sent whole.
  */
 internal data class TaskDraft(
     val id: ULong?,
@@ -31,7 +32,7 @@ internal data class TaskDraft(
     /** The parameters of `tasks.new` or `tasks.edit`, as JSON. */
     fun params(): String {
         val fields = ArrayList<String>()
-        val before = base
+        val before = base.takeIf { id != null }
         if (id != null) fields.add("\"id\":$id") else fields.add("\"account\":$account")
         val changed = { mine: Any?, theirs: Any? -> before == null || mine != theirs }
         if (changed(title, before?.title)) fields.add("\"title\":" + jsonString(title.trim().takeScalars(MAX_TITLE)))
@@ -45,10 +46,10 @@ internal data class TaskDraft(
         return fields.joinToString(prefix = "{", postfix = "}", separator = ",")
     }
 
-    /** True when saving would change nothing. */
+    /** True when the form shows what it opened with. */
     val unchanged: Boolean
         get() = base != null && title == base.title && notes == base.notes && due == base.due &&
-            important == base.important
+            important == base.important && account == base.account
 }
 
 /**
@@ -76,8 +77,10 @@ internal fun draftOf(detail: TaskDetail): TaskDraft {
     return base.copy(base = base)
 }
 
-internal fun newDraft(account: ULong, due: String? = null): TaskDraft =
-    TaskDraft(id = null, title = "", notes = "", due = due, important = false, account = account)
+internal fun newDraft(account: ULong, due: String? = null): TaskDraft {
+    val base = TaskDraft(id = null, title = "", notes = "", due = due, important = false, account = account)
+    return base.copy(base = base)
+}
 
 internal sealed interface DraftState {
     data object Loading : DraftState
@@ -100,6 +103,9 @@ internal sealed interface DraftState {
         )
     }
 }
+
+/** Whether the editor holds something the owner changed. */
+internal fun DraftState?.changed(): Boolean = this is DraftState.Ready && !draft.unchanged
 
 private const val TASK_FIELDS = 8
 

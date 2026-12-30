@@ -30,6 +30,7 @@ use mailcraft_model::sync::{
 use mailcraft_model::{AccountKind, FlagStatus, Folder, FolderKind, Id, Mailbox, Message, Queued};
 use mailcraft_time::{DateTime, Timestamp};
 
+use super::graph_sent_wait::{carry, known_as_sent, not_found};
 use crate::Session;
 
 /// The changes of messages made in `account` that its server hasn't heard of: at most `limit`
@@ -453,8 +454,8 @@ pub(super) fn mine<'m>(mb: &'m mut Mailbox, account: Id, message: Id, id: &str) 
     (m.account == account && m.server.as_ref().is_some_and(|s| s.id == id)).then_some(m)
 }
 
-/// Take in what became of one change of a message. Whether anything changed here.
-pub fn message_done(mb: &mut Mailbox, account: Id, done: &MessageChangeDone, refusals: &mut Refusals) -> bool {
+/// Take in, at `now`, what became of one change of a message. Whether anything changed here.
+pub fn message_done(mb: &mut Mailbox, account: Id, done: &MessageChangeDone, refusals: &mut Refusals, now: Timestamp) -> bool {
     let why = Why::of(&done.outcome);
     match &done.change {
         MessageChange::Update { message, id, read, flag, categories, importance } => {
@@ -495,6 +496,9 @@ pub fn message_done(mb: &mut Mailbox, account: Id, done: &MessageChangeDone, ref
                         server.importance = *importance;
                     }
                 }
+                // (The fork, #152: a draft sent from here has left Drafts, to be filed: it waits for
+                // that with what was changed here, and nothing was refused.)
+                MessageOutcome::Gone if !server.sent_draft.is_no() => not_found(&mut server, now),
                 _ => {
                     // Put back to how the server has it, but for what was changed again here.
                     // A refusal of the read change itself ends at the unread default the server
@@ -556,6 +560,8 @@ pub fn message_done(mb: &mut Mailbox, account: Id, done: &MessageChangeDone, ref
                         forget = true;
                     }
                 }
+                // (The fork, #152: as for a change of its marks.)
+                MessageOutcome::Gone if !server.sent_draft.is_no() => not_found(server, now),
                 MessageOutcome::Gone => {
                     server.gone = true;
                     let subject = m.subject.clone();
@@ -664,6 +670,12 @@ pub fn message_done(mb: &mut Mailbox, account: Id, done: &MessageChangeDone, ref
                 if !back || matches!(done.outcome, MessageOutcome::Refused { .. }) {
                     return false;
                 }
+                // (The fork, #155: not removed by that but gone before, a draft sent from here has left
+                // Drafts, to be filed: made there again, it would lie beside its copy in Sent Items.)
+                if let Some(server) = m.server.as_mut().filter(|s| matches!(done.outcome, MessageOutcome::Gone) && !s.sent_draft.is_no()) {
+                    not_found(server, now);
+                    return true;
+                }
                 (m.server, m.uid, m.synced) = (None, 0, None);
                 mb.place_again(*message);
                 return true;
@@ -688,8 +700,11 @@ pub fn message_done(mb: &mut Mailbox, account: Id, done: &MessageChangeDone, ref
 /// yet brings it down with its first listing. The subject, for saying so.
 pub(super) fn put_back(mb: &mut Mailbox, account: Id, id: &str, kept: Option<Box<Message>>, there: Option<&GraphMessage>) -> String {
     let subject = kept.as_ref().map(|m| m.subject.clone()).or_else(|| there.map(|t| t.subject.clone())).unwrap_or_default();
-    // Back already (it came down again meanwhile): nothing to do.
-    if mb.messages.values().any(|m| m.account == account && m.server.as_ref().is_some_and(|s| s.id == id)) {
+    // Back already (it came down again meanwhile): nothing to do. (The fork, #151: but to know that it
+    // was sent from here, which what came down doesn't say.)
+    let back = mb.messages.values().find(|m| m.account == account && m.server.as_ref().is_some_and(|s| s.id == id)).map(|m| m.id);
+    if let Some(back) = back {
+        known_as_sent(mb, back, kept.as_deref(), there);
         return subject;
     }
     let there = there.filter(|t| t.server.id == id);
@@ -710,11 +725,10 @@ pub(super) fn put_back(mb: &mut Mailbox, account: Id, id: &str, kept: Option<Box
             let read = server.read.or_else(|| m.server.as_ref().and_then(|s| s.read));
             // (The fork, #145: what the server says of it now says nothing of its sending from here.
             // That is known until it is outside Drafts, as in a listing.)
-            let (sent_draft, filing) = match m.server.as_ref().filter(|s| in_drafts && s.id == id) {
-                Some(s) => (s.sent_draft, s.filing.clone()),
-                None => (SentDraft::No, None),
-            };
-            m.server = Some(ServerMessage { id: id.to_string(), gone: false, size, read, sent_draft, filing, ..server });
+            let last = m.server.take().filter(|s| s.id == id).unwrap_or_default();
+            let mut server = ServerMessage { id: id.to_string(), gone: false, size, read, ..server };
+            carry(&last, &mut server, in_drafts);
+            m.server = Some(server);
             let _ = mb.add_message(m);
         }
         (None, Some(server), Some(folder)) => {
@@ -744,6 +758,27 @@ pub fn missing(mb: &mut Mailbox, account: Id, ids: &[String]) -> usize {
         }
     }
     marked
+}
+
+/// (The fork, #187.) Of `ids`, which their server has no more or are larger than is taken here: how many
+/// are whole here and were only asked for anew ([`Message::refresh_wanted`]), which they are no more.
+pub(super) fn no_refresh<'a>(
+    mb: &mut Mailbox,
+    index: &mut super::graph_down::ServerIndex,
+    account: Id,
+    ids: impl Iterator<Item = &'a String>,
+) -> usize {
+    let mut settled = 0;
+    for id in ids {
+        let Some(found) = index.find(mb, account, id) else { continue };
+        if mb.message(found).is_some_and(|m| m.refresh_wanted)
+            && let Ok(m) = mb.message_mut(found)
+        {
+            m.refresh_wanted = false;
+            settled += 1;
+        }
+    }
+    settled
 }
 
 #[cfg(test)]

@@ -39,10 +39,12 @@ use std::sync::Arc;
 use mailcraft_model::contact_sync::ContactField;
 use mailcraft_model::keywords::ServerKeywords;
 use mailcraft_model::sync::RemoteFlags;
-use mailcraft_model::sync::{DraftState, MovingOut, ServerMessage, same_category};
+use mailcraft_model::sync::{DraftState, MovingOut, same_category};
 use mailcraft_model::{
     Account, AccountKind, Calendar, DavServer, Event, Folder, FolderKind, Id, Mailbox, Message, Pending, Queued, RETURNED_LISTINGS, category_key,
 };
+
+pub(crate) mod files;
 
 /// What a change did to the mail of the Microsoft accounts: the messages and folders it changed,
 /// as they were right after it (`None`: it took them away). Nothing for a mailbox without one.
@@ -406,6 +408,19 @@ pub(crate) fn touched(before: &Mailbox, after: &Mailbox) -> Touched {
     t
 }
 
+/// (The fork, #168, #176.) Whether the step that did `touched`, undone to `target`, takes a category off
+/// its list, or renames it there, that a listing held back has ([`Mailbox::held_categories`]).
+pub(crate) fn takes_held_category(target: &Mailbox, touched: &Touched, now: &Mailbox) -> bool {
+    now.held_categories().any(|(account, name)| {
+        let key = category_key(name);
+        let changed = match now.category_list_owner(account) {
+            Some(owner) => touched.categories.get(&owner).is_some_and(|step| step.left.contains_key(&key)),
+            None => touched.shared_categories.contains(&key),
+        };
+        changed && now.category_of(account, name).is_some() && target.category_of(account, name).is_none()
+    })
+}
+
 /// The categories of each account's own list that differ between `before` and `after`: made,
 /// taken away, recoloured, written otherwise, or put on or off this computer alone.
 fn touched_categories(before: &Mailbox, after: &Mailbox) -> BTreeMap<Id, CategoryStep> {
@@ -691,6 +706,8 @@ pub(crate) fn keep_in_step(mut out: Mailbox, touched: &Touched, now: &Mailbox, l
     let mut left = now.sent_drafts_left.clone();
     left.retain(|(account, ..)| out.account(*account).is_some());
     out.sent_drafts_left = left;
+    // (The fork, #153: so is what Sent Items listed that waits to be told apart.)
+    out.sent_listings = now.sent_listings.iter().filter(|held| out.account(held.account).is_some()).cloned().collect();
     // (Whether an account has to be signed in again, #1556, is its server's word too: the steps
     // are told it as it comes, [`crate::Session::sign_in_word_in_steps`].)
     returned(&mut out, now);
@@ -2109,13 +2126,7 @@ fn fields(t: &Message, a: &Message, c: &Arc<Message>, now: &Mailbox, g: &BTreeSe
             if first {
                 said.queued.push(Queued::DeleteMessage { account: c.account, id: placed.id.clone(), kept: None });
             } else {
-                m.moving_out = Some(MovingOut {
-                    account: c.account,
-                    id: placed.id.clone(),
-                    folder: placed.folder.clone(),
-                    read: placed.read,
-                    ..Default::default()
-                });
+                m.moving_out = Some(MovingOut::of(c.account, placed));
             }
             (m.server, m.uid, m.synced) = (None, 0, None);
         } else if from_server {
@@ -2132,15 +2143,7 @@ fn fields(t: &Message, a: &Message, c: &Arc<Message>, now: &Mailbox, g: &BTreeSe
                 // No server record to go back to: what the move-out remembered the server saying
                 // is all there is — silence for silence, a saying kept, as at every other
                 // restore (review, #2406).
-                Some(ServerMessage {
-                    id: out.id.clone(),
-                    read: out.read,
-                    flag: t.flag,
-                    flag_due: t.flag_due,
-                    categories: t.categories.clone(),
-                    importance: t.importance,
-                    ..Default::default()
-                })
+                Some(out.server_again(t))
             });
             (m.moving_out, m.uid, m.synced) = (None, 0, None);
             // Its run may be removing the server's copy: should that answer be lost, it is kept
@@ -2152,7 +2155,7 @@ fn fields(t: &Message, a: &Message, c: &Arc<Message>, now: &Mailbox, g: &BTreeSe
                 .server
                 .as_ref()
                 .filter(|s| !s.gone)
-                .map(|s| MovingOut { account: c.account, id: s.id.clone(), folder: s.folder.clone(), ..Default::default() })
+                .map(|s| MovingOut { read: None, ..MovingOut::of(c.account, s) })
                 // What is known now of the same original (where it is, whether it left) stands.
                 .or_else(|| match (&t.moving_out, &c.moving_out) {
                     (Some(then), Some(now)) if now.account == then.account && now.id == then.id => Some(now.clone()),
@@ -2160,7 +2163,8 @@ fn fields(t: &Message, a: &Message, c: &Arc<Message>, now: &Mailbox, g: &BTreeSe
                 });
             (m.server, m.uid, m.synced) = (None, t.uid, t.synced);
         }
-        m.account = t.account;
+        // (The fork, #190: asked for anew no more, out of the account it was in.)
+        (m.account, m.refresh_wanted) = (t.account, false);
     }
     macro_rules! back {
         ($($field:ident),*) => {
@@ -2202,7 +2206,8 @@ fn fields(t: &Message, a: &Message, c: &Arc<Message>, now: &Mailbox, g: &BTreeSe
         }
     }
     // (With its parts, whether they are its own, #1520.)
-    back!(subject, from, reply_to, to, cc, bcc, date, attachments, parts_sealed, sealed_listing, in_reply_to, references);
+    back!(subject, from, reply_to, to, cc, bcc, date, parts_sealed, sealed_listing, in_reply_to, references);
+    files::back(&mut m, t, a, now);
     back!(signature);
     // The body goes back as one with where it is kept and what the sender hid (#688): a body only
     // brought in from disk while the change ran differs from the one there before, which named
@@ -2212,15 +2217,6 @@ fn fields(t: &Message, a: &Message, c: &Arc<Message>, now: &Mailbox, g: &BTreeSe
         m.kept = t.kept.clone();
         m.hidden_text = t.hidden_text.clone();
     }
-    // With its attachments, what stood for them (#575), whether or not the change changed that:
-    // the server's answer then, if it has said otherwise since.
-    if t.attachments != a.attachments && !m.draft {
-        m.attachments_changed_here = match t.attachments_changed_here {
-            None if m.server_attachments != t.server_attachments => t.server_attachments,
-            kept => kept,
-        };
-    }
-    back!(attachments_on_server);
     if t.account != c.account {
         m.folder = t.folder;
     }

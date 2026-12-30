@@ -251,6 +251,7 @@ fn message() -> impl Strategy<Value = Message> {
             (read, answered, flag, importance, categories, headers),
         )| Message {
             message_id,
+            written_id: String::new(),
             in_reply_to,
             references,
             from,
@@ -334,6 +335,7 @@ fn message() -> impl Strategy<Value = Message> {
             parts_cut: false,
             categories_cut: false,
             stale: false,
+            refresh_wanted: false,
             rules_waiting: None,
             server_draft: None,
             held: String::new(),

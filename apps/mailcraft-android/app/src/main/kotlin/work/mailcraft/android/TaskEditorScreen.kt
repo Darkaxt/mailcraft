@@ -56,7 +56,7 @@ internal fun EditorPane(
     val model = (data.state as? TasksState.Ready)?.model
     Column(modifier = modifier) {
         if (showBack) {
-            IconButton(onClick = actions.onClose) { Icon(AppIcons.Back, contentDescription = texts.t("Back")) }
+            IconButton(onClick = actions.onBack) { Icon(AppIcons.Back, contentDescription = texts.t("Back")) }
         }
         // (Beside the lists the notice is drawn with them.)
         if (showNotice) {

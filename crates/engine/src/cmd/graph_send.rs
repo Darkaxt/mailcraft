@@ -46,6 +46,14 @@ pub fn from_server(m: &mailcraft_model::Message) -> bool {
     m.server.is_some() && m.server_draft.as_ref().is_none_or(|sd| sd.marker.is_empty() && !sd.pending)
 }
 
+/// Whether `m`, in an Outbox, is there for its owner to have it sent, held or not: the one test of
+/// what is made ready and sent, of what waits, and of what stays there once a server has it no more. (The fork, #150,
+/// #157: never the server's own mail, nor what is kept here as sent already, whose server's copy is
+/// yet to be listed. Moved there, neither was given to Send.)
+pub fn queued_here(m: &mailcraft_model::Message) -> bool {
+    !from_server(m) && !m.sent_kept
+}
+
 /// What `account` has waiting to be sent: every message of its Outbox that isn't held, whole.
 /// What a message keeps on disk is read for it (R6.1); one whose content can't be read waits in
 /// the Outbox for the next run, with a line in the log, rather than going without its files.
@@ -60,7 +68,7 @@ pub fn sends(s: &Session, account: Id) -> Vec<SendUp> {
     let by_smtp = mb.account(account).is_some_and(sends_by_smtp);
     // (Not what waits for its Send time: due is judged here, at each run, #950.)
     let now = s.now();
-    let mut waiting: Vec<_> = mb.messages_in(outbox).filter(|m| m.held.is_empty() && !m.waits_until(now) && !from_server(m)).map(|m| m.id).collect();
+    let mut waiting: Vec<_> = mb.messages_in(outbox).filter(|m| m.held.is_empty() && !m.waits_until(now) && queued_here(m)).map(|m| m.id).collect();
     waiting.sort_unstable();
     waiting
         .into_iter()
@@ -144,7 +152,7 @@ pub fn sends_by_smtp(account: &mailcraft_model::Account) -> bool {
 /// same (a JMAP server that keeps no two emails alike, RFC 8621 §4.8). Whether anything changed.
 pub fn date_undated(mb: &mut Mailbox, account: Id, now: i64) -> bool {
     let Some(outbox) = mb.folder_of_kind(account, FolderKind::Outbox) else { return false };
-    let undated: Vec<Id> = mb.messages_in(outbox).filter(|m| m.date == 0 && m.held.is_empty() && !from_server(m)).map(|m| m.id).collect();
+    let undated: Vec<Id> = mb.messages_in(outbox).filter(|m| m.date == 0 && m.held.is_empty() && queued_here(m)).map(|m| m.id).collect();
     for id in &undated {
         if let Ok(m) = mb.message_mut(*id) {
             m.date = now;
@@ -185,7 +193,7 @@ fn hold_unreadable(s: &mut Session, account: Id) -> (bool, bool) {
     let looked: Vec<(Id, bool)> = s
         .mailbox
         .messages_in(outbox)
-        .filter(|m| !m.sending && !from_server(m) && !m.only_a_part_here())
+        .filter(|m| !m.sending && queued_here(m) && !m.only_a_part_here())
         .filter(|m| m.held == UNREADABLE_HELD || (m.held.is_empty() && !m.waits_until(now) && !here(m)))
         .map(|m| (m.id, m.held.is_empty()))
         .collect();
@@ -242,7 +250,7 @@ pub fn hold_kept_encrypted(s: &mut Session, account: Id) -> bool {
         // One this run Encrypts under its account's setting is recorded as to be Encrypted now:
         // Sent Items keeps it as it went whatever the setting is when it is filed, and a later try
         // that can't encrypt it holds it (CodeRabbit on #1116).
-        let by_account = s.mailbox.message(id).filter(|m| m.encrypt.is_none() && m.held.is_empty() && !m.waits_until(now) && !from_server(m));
+        let by_account = s.mailbox.message(id).filter(|m| m.encrypt.is_none() && m.held.is_empty() && !m.waits_until(now) && queued_here(m));
         // (Planned as the run plans it, signing first: the form it is signed in is the form it is
         // Encrypted in, #2222.)
         if by_account.cloned().is_some_and(|m| super::signing::decided(&s.mailbox, m, now).encrypt_with.is_some())
@@ -292,7 +300,7 @@ pub fn waiting(s: &Session, account: Id) -> usize {
 /// [`waiting`] against a mailbox and a clock: a message with a Send time ahead of `now` doesn't wait to go.
 pub fn waiting_at(mb: &Mailbox, now: i64, account: Id) -> usize {
     mb.folder_of_kind(account, FolderKind::Outbox)
-        .map_or(0, |outbox| mb.messages_in(outbox).filter(|m| m.held.is_empty() && !m.waits_until(now) && !from_server(m)).count())
+        .map_or(0, |outbox| mb.messages_in(outbox).filter(|m| m.held.is_empty() && !m.waits_until(now) && queued_here(m)).count())
 }
 
 /// Take in what became of one message sent. Whether anything changed; a line for the owner when
@@ -309,7 +317,8 @@ pub fn send_done(mb: &mut Mailbox, account: Id, done: &SendDone, lang: mailcraft
 /// whose server's copy was listed meanwhile would be forgotten here, or that copy deleted (#2964
 /// review). Said by the message ([`mailcraft_model::Message::sent_kept`]), not by the folder it is
 /// in: its owner may have filed it elsewhere since (the Outbox included, until a run is to send it
-/// again: [`note_sends`]), or put it in Sent Items while it was being sent.
+/// again: [`note_sends`]; the fork, #157: which only Send Again has it do, [`queued_here`]), or put it
+/// in Sent Items while it was being sent.
 fn taken_as_sent(mb: &Mailbox, account: Id, message: Id) -> bool {
     mb.message(message).is_some_and(|m| m.kept_as_sent_by(account) && !m.sending)
 }
@@ -449,6 +458,7 @@ pub fn send_done_at(
                 if let (Some(server), Some(id)) = (m.server.as_mut(), done.draft.as_ref().and_then(|d| filed_as(&d.message_id))) {
                     server.filing = Some(Box::new(mailcraft_model::sync::Filing { message_id: id.to_string(), ..Default::default() }));
                 }
+                m.take_filed_id();
                 return true;
             }
             // An Exchange server account's message went as its MIME and the server files a copy in
@@ -829,7 +839,9 @@ fn hold_sends(s: &mut Session, v: &Value) -> CmdResult {
 fn send_again(s: &mut Session, v: &Value) -> CmdResult {
     let id = p::message_strict(v)?.or(s.reading()).ok_or_else(|| bad("select a message first"))?;
     let m = s.mailbox.message(id).ok_or_else(|| failed!("no message with id {id}", id))?;
-    if m.held.is_empty() {
+    // (The fork, #157: one kept as sent that was put in the Outbox goes again by this alone.)
+    let kept = m.sent_kept && m.server.is_none() && s.mailbox.folder(m.folder).is_some_and(|f| f.kind == FolderKind::Outbox);
+    if m.held.is_empty() && !kept {
         return Err(fail("that message isn't held"));
     }
     // A draft goes with Send, which asks what it asks of the recipients first (#509); Send Again
@@ -871,7 +883,7 @@ fn send_again(s: &mut Session, v: &Value) -> CmdResult {
     // The hold is gone, and the fact that nothing had gone goes with it (#1686): tried again, it
     // may be handed over, after which it must not be takeable.
     m.clear_held();
-    m.sending = false;
+    (m.sending, m.sent_kept, m.sent_kept_by) = (false, false, None);
     if key.is_some() {
         m.sign_with = key;
     }

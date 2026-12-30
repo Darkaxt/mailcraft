@@ -132,10 +132,9 @@ fn a_move_out_of_the_account_waits_for_the_whole_message_and_the_save() {
     s.mailbox.message_mut(m).unwrap().unfetched = true;
     s.run("mail.move", &json!({"ids": [m], "folder": kept})).unwrap();
     let moved = s.mailbox.message(m).unwrap();
-    assert_eq!(
-        moved.moving_out,
-        Some(MovingOut { account, id: "M-1".into(), folder: "F-in".into(), read: None, left: false, listing: false, archive: false })
-    );
+    let marks = moved.moving_out.as_ref().and_then(|out| out.marks.clone());
+    assert!(marks.is_some(), "as the server last said them");
+    assert_eq!(moved.moving_out, Some(MovingOut { account, id: "M-1".into(), folder: "F-in".into(), marks, ..Default::default() }));
     assert!(moved.server.is_none() && moved.folder == kept);
     // Fetched first of all, whatever its size.
     assert_eq!(super::super::graph_down::fetch_queue(&s.mailbox, account, 5, s.now()), ["M-1"]);

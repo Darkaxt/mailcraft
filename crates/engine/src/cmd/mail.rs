@@ -1393,7 +1393,7 @@ fn save_attachment(s: &mut Session, v: &Value) -> CmdResult {
         }
         return Ok(saved);
     }
-    let a = s.mailbox.message(id).and_then(|m| m.attachments.get(index)).ok_or_else(|| fail("no such attachment"))?;
+    let a = s.mailbox.message(id).and_then(|m| m.attachments.get(index)).ok_or_else(no_such_attachment)?;
     // A message can name its attachment anything: the name is made safe as for opening it (an
     // attached message's as a message's file, #3112).
     let name = s.attachment_save_name(id, index, a);
@@ -1410,12 +1410,27 @@ fn open_attachment(s: &mut Session, v: &Value) -> CmdResult {
     // A file inside the message attached at `index` (#3026) is judged by its own name.
     let name = match attached::inner_param(v)? {
         Some(inner) => s.attached_file(id, index, inner)?.0,
-        None => s.mailbox.message(id).and_then(|m| m.attachments.get(index)).map(|a| a.name.clone()).ok_or_else(|| fail("no such attachment"))?,
+        None => s.mailbox.message(id).and_then(|m| m.attachments.get(index)).map(|a| a.name.clone()).ok_or_else(no_such_attachment)?,
     };
     Err(match crate::opening::verdict(&name) {
         crate::opening::Verdict::Blocked => fail(crate::opening::blocked_message(&name)),
         _ => crate::CmdError::Disabled("attachments are opened in the MailCraft window; `mail.saveAttachment` gives the file".into()),
     })
+}
+
+/// Why no file is taken off a message that [`comes_whole`].
+pub(crate) fn file_still_comes() -> crate::CmdError {
+    fail("the message waits to be downloaded again from its server; an attachment can be removed once it has come")
+}
+
+/// What names a file the message doesn't have, or that can't be told among those it has.
+pub(crate) fn no_such_attachment() -> crate::CmdError {
+    fail("no such attachment")
+}
+
+/// Whether what is downloaded of `m` next takes the place of all of it, its files too.
+pub(crate) fn comes_whole(m: &mailcraft_model::Message) -> bool {
+    m.unfetched && (!m.original_wanted || m.stale)
 }
 
 fn remove_attachment(s: &mut Session, v: &Value) -> CmdResult {
@@ -1425,10 +1440,12 @@ fn remove_attachment(s: &mut Session, v: &Value) -> CmdResult {
     // download, and the bytes it came as with it: refused until it has come. (One whose original
     // alone is asked for keeps its files, [`check_again::ask`], unless its server has had another
     // version of it since, [`Message::stale`]: what comes is then taken whole, `take_mime`.)
-    if s.mailbox.message(id).is_some_and(|m| m.unfetched && (!m.original_wanted || m.stale)) {
-        return Err(fail("the message waits to be downloaded again from its server; an attachment can be removed once it has come"));
+    if s.mailbox.message(id).is_some_and(comes_whole) {
+        return Err(file_still_comes());
     }
     let m = s.mailbox.message_mut(id)?;
+    // (The fork, #182: nor is it asked for anew, which would bring the file back.)
+    m.refresh_wanted = false;
     let removed = m.attachments.remove(index);
     // The bytes it came as hold the file still: they go with it (#30), so that a copy of the
     // message elsewhere never brings it back. Its Digital signature can't check without it.

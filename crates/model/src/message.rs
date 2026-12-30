@@ -379,6 +379,10 @@ pub struct Message {
     pub rule_processing: Option<Box<RuleProcessing>>,
     /// `Message-ID` without angle brackets.
     pub message_id: String,
+    /// (The fork, #181.) The one it was written with here, when its server gave it another as it was sent
+    /// ([`Message::take_filed_id`]). Empty for every other message.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub written_id: String,
     #[serde(skip_serializing_if = "String::is_empty")]
     pub in_reply_to: String,
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -604,6 +608,12 @@ pub struct Message {
     /// message of a file from before this was kept is whole.
     #[serde(skip_serializing_if = "is_false")]
     pub unfetched: bool,
+    /// (The fork, #187.) All of it is here, and its server has it under another id since: what the server
+    /// has is asked for all the same (#1175), and taken once it comes. Only what fetches messages goes by
+    /// this: for everything else it is a message like any other ([`Message::asks_refresh`]). It is of the
+    /// account it lies in, and goes when the message leaves that (#190).
+    #[serde(skip_serializing_if = "is_false")]
+    pub refresh_wanted: bool,
     /// A message of an IMAP account that was kept with U+FFFD in its subject, names or text
     /// (stored before character sets beyond UTF-8 were read, #178) and is to be downloaded again
     /// by its UID, once (#650): its subject, names and text are written over by the new copy's,
@@ -820,7 +830,8 @@ pub struct Message {
     pub sent_clear: bool,
     /// Kept here as what was sent ([`Message::sent_clear`]): the answer that it went was taken in,
     /// and the same answer again changes nothing, wherever the message lies by then (#2964
-    /// review). False again once it is handed to a run to be sent, and for a copy of it.
+    /// review). False again once it is handed to a run to be sent, and for a copy of it. (The fork,
+    /// #157: put in the Outbox it is handed to none, but by its owner's Send Again.)
     #[serde(skip_serializing_if = "is_false")]
     pub sent_kept: bool,
     /// The account that sent it, of a message kept as sent ([`Message::sent_kept`]): another
@@ -1069,6 +1080,8 @@ impl Message {
         // Kept as sent by the account it was sent from, it is not another account's (#2211 review):
         // that one's server files no copy of it to take it for, nor to delete when it goes.
         self.sent_clear &= account == self.account;
+        // (The fork, #190: nor is what the server it leaves has of it asked for in its place any more.)
+        self.refresh_wanted &= account == self.account;
         if account != self.account {
             self.keywords.elsewhere();
         } else if self.synced.is_some() {
