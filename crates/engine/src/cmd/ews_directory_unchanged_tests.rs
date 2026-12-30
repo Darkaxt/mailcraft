@@ -251,11 +251,6 @@ fn a_newer_version_passed_over_while_an_edit_waits_arrives_once_the_edit_is_refu
     assert_eq!(asks(&s, account).calendar_states, vec![state("S2", 1_000, 9_000)]);
 }
 
-/// The one contacts folder of `account`.
-fn book(s: &mut Session, account: Id) -> &mut mailcraft_model::contact_sync::ContactFolder {
-    s.mailbox.contact_folders.iter_mut().find(|f| f.account == account).unwrap()
-}
-
 /// A later run that changed a contact of a book and stopped before it read that book: an older read
 /// of it doesn't take the change back. One that only listed the book, and one of an older request
 /// whose changes come late, leave the order as it was.
@@ -355,12 +350,6 @@ fn of(asked: &mailcraft_model::sync::EwsDirectoryRequest, mut result: EwsDirecto
     result.turn = asked.turn;
     result.contacts.iter_mut().for_each(|c| c.read_at = asked.read_at);
     result
-}
-
-/// The list of the account's address books: the main one and `others`.
-fn list(others: &[&str]) -> Vec<mailcraft_model::sync::JmapContactPlace> {
-    let books = std::iter::once("").chain(others.iter().copied()).map(str::to_owned).collect();
-    vec![mailcraft_model::sync::JmapContactPlace { owner: FolderOwner::Own, state: String::new(), books }]
 }
 
 fn contact(s: &Session, remote: &str) -> Option<Id> {

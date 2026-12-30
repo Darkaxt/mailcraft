@@ -34,10 +34,6 @@ fn complete(s: &mut Session, id: Id) -> Option<Id> {
     run(s, "tasks.complete", json!({"id": id, "value": true}))["next"].as_u64()
 }
 
-fn due(s: &Session, id: Id) -> Date {
-    s.mailbox.task(id).unwrap().due.unwrap()
-}
-
 #[test]
 fn completing_a_task_that_repeats_makes_the_next_one() {
     let mut s = session(d(2026, 12, 14));

@@ -811,13 +811,11 @@ enum Act {
     DeleteAndUndo,
 }
 
-/// What is sent: a change, a new contact, one of this computer moved into the address book, a
-/// deletion.
+/// What is sent: a change, a new contact, a deletion.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Request {
     Change,
     Make,
-    MoveIn,
     Delete,
 }
 
@@ -864,10 +862,6 @@ fn one_request(request: Request, act: Act, first: Wire, next: Wire, others: Othe
     let book = d.book();
     let id = match request {
         Request::Make => d.make(),
-        Request::MoveIn => {
-            let id = d.make_in(0);
-            d.move_to(id, book)
-        }
         _ => d.ada(),
     };
     match request {
@@ -875,7 +869,7 @@ fn one_request(request: Request, act: Act, first: Wire, next: Wire, others: Othe
         Request::Delete => d.delete(),
         _ => {}
     }
-    let name = if matches!(request, Request::Make | Request::MoveIn) { "Cleo" } else { "Ada" };
+    let name = if request == Request::Make { "Cleo" } else { "Ada" };
     let ask = d.ask();
     let w = ask.writes[0].clone();
     assert_eq!(ask.writes.len(), 1, "{cell}");

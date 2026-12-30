@@ -148,13 +148,6 @@ fn asked(s: &mut Session, id: Id) -> (String, Vec<String>) {
     (c.sync_token.clone(), c.known.iter().map(|k| k.href.clone()).collect())
 }
 
-/// The owner's `title` is an event of this computer's, once, and the server's is shown as it is.
-fn copied(s: &Session, title: &str, theirs: &str) {
-    let of = |t: &str, here: bool| s.mailbox.events.values().filter(|e| e.title == t && e.origin.id.is_empty() == here).count();
-    let all: Vec<_> = s.mailbox.events.values().map(|e| (e.title.clone(), e.origin.id.clone())).collect();
-    assert_eq!((of(title, true), of(theirs, false), s.mailbox.event_changes.len()), (1, 1, 0), "{all:?}");
-}
-
 /// An answer to what was sent, with nothing read.
 fn answered(s: &mut Session, id: Id, more: serde_json::Value) -> serde_json::Value {
     let a = s.mailbox.account(id).unwrap();
