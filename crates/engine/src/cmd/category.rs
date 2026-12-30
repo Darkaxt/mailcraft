@@ -203,8 +203,7 @@ pub fn in_outlook(s: &Session, account: Id, name: &str) -> Option<bool> {
 fn rename(s: &mut Session, v: &Value) -> CmdResult {
     let account = list_account(s, v)?;
     let before = categorized_events(s);
-    let now = s.now();
-    s.mailbox.rename_category(account, p::req_str(v, "from")?, p::req_str(v, "to")?, now)?;
+    s.mailbox.rename_category(account, p::req_str(v, "from")?, p::req_str(v, "to")?)?;
     tell_events(s, &before)?;
     done()
 }
@@ -212,8 +211,7 @@ fn rename(s: &mut Session, v: &Value) -> CmdResult {
 fn remove(s: &mut Session, v: &Value) -> CmdResult {
     let account = list_account(s, v)?;
     let before = categorized_events(s);
-    let now = s.now();
-    s.mailbox.remove_category(account, p::req_str(v, "name")?, now)?;
+    s.mailbox.remove_category(account, p::req_str(v, "name")?)?;
     tell_events(s, &before)?;
     done()
 }

@@ -10,8 +10,10 @@ use mailcraft_model::sync::{GraphMessage, MessagePage, SentDraft, SentListing, S
 use mailcraft_model::time::Timestamp;
 use mailcraft_model::{AccountKind, FolderKind, Id, Mailbox, Message};
 
+use crate::Session;
+
 use super::graph_down::{Down, ServerIndex, new_message, take_page, update};
-use super::graph_sent_wait::{SENT_LISTED_WITHIN, awaited};
+use super::graph_sent_wait::{SENT_LISTED_WITHIN, awaited, not_there};
 
 /// Whether `m`, a draft sent from here, is known to have left Drafts there. (The fork, #143: one that a
 /// listing of Drafts afresh merely hasn't had yet may be in a page to come, under its own id: not
@@ -100,13 +102,31 @@ pub(super) fn hold(mb: &mut Mailbox, account: Id, message: &Message, there: &Gra
     true
 }
 
+/// (#168.) `account` stops being a Microsoft account: no run of it, or of a shared mailbox opened through
+/// it, comes any more to tell what is held back, so that it is told by what is known now.
+pub(super) fn settle_before_leaving(s: &mut Session, account: Id) {
+    let mb = &s.mailbox;
+    let leaving = |a: &Id| *a == account || mb.owner_of(*a).is_some_and(|owner| owner.id == account);
+    let mut accounts: Vec<Id> = mb.sent_listings.iter().map(|held| held.account).filter(leaving).collect();
+    accounts.dedup();
+    let mut index = std::mem::take(&mut s.graph_index);
+    for account in accounts {
+        for held in s.mailbox.sent_listings.iter_mut().filter(|held| held.account == account) {
+            held.since = Timestamp::MIN;
+        }
+        settle(&mut s.mailbox, &mut index, account, &mut Down::default(), false);
+    }
+    s.graph_index = index;
+}
+
 /// What becomes of the listings held back, after each page and at the end of a run. The draft left
 /// Drafts: it is the message listed, and stays the one it is here, with all that names it. It may still
 /// be in Drafts: the listing waits, but no longer than [`SENT_LISTED_WITHIN`]. And a message of its own,
 /// as one listed at any other time, when Drafts was read to its end since (`drafts_ended`) and still has
 /// the draft, when two listings or two drafts have the Message-ID, or when the draft isn't here any more
 /// (deleted, moved to another account, or listed elsewhere). One that a listing afresh hasn't had yet
-/// becomes neither ([`before`]): it waits, and past its time that listing brings it, if it is there.
+/// becomes neither ([`before`]) but past its time, when it is a message that listing is to find there
+/// still, as all that were in the folder are: gone if it doesn't, and what is changed of it meanwhile kept.
 pub(super) fn settle(mb: &mut Mailbox, index: &mut ServerIndex, account: Id, down: &mut Down, drafts_ended: bool) {
     if down.as_rows || !mb.sent_listings.iter().any(|held| held.account == account) {
         return;
@@ -121,12 +141,11 @@ pub(super) fn settle(mb: &mut Mailbox, index: &mut ServerIndex, account: Id, dow
         // (Its folder gone, it went with the mail in it.)
         let Some(folder) = mb.folder_by_server(account, &held.listed.server.folder) else { continue };
         let early = held.waits(now);
-        if held.unseen {
-            if early {
-                mb.sent_listings.push(held);
-            }
+        if held.unseen && early {
+            mb.sent_listings.push(held);
             continue;
         }
+        let unseen = held.unseen.then(|| held.listed.server.id.clone());
         let alone = ids.iter().filter(|id| **id == held.listed.message_id).count() == 1;
         // (A message here has its id by now, a copy made here say: this is what the server says of it.)
         let known = index.find(mb, account, &held.listed.server.id).is_some();
@@ -145,6 +164,12 @@ pub(super) fn settle(mb: &mut Mailbox, index: &mut ServerIndex, account: Id, dow
                 take_page(mb, index, account, &page, down);
                 down.as_rows = false;
             }
+        }
+        if let Some(id) = unseen.and_then(|id| index.find(mb, account, &id))
+            && let Ok(m) = mb.message_mut(id)
+            && let Some(server) = m.server.as_mut()
+        {
+            not_there(server, now);
         }
     }
 }

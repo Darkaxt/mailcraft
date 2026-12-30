@@ -97,8 +97,8 @@ fn refuse_under_composer(s: &Session, redo: bool) -> Result<(), CmdError> {
     if held { Err(fail("that step changes a message that is open for writing: close it first")) } else { Ok(()) }
 }
 
-/// (The fork, #168, #176.) Nor while it would take away or rename a category that a message sent moments
-/// ago has, whose copy listed by its server is still held back: as that change itself is refused.
+/// (The fork, #168, #176.) Nor while it would take away or rename a category of a message sent from here
+/// whose copy, listed by its server, is still held back: as that change itself is refused.
 fn refuse_held_category(s: &Session, redo: bool) -> Result<(), CmdError> {
     if s.undo_takes_held_category(redo) { Err(mailcraft_model::sync::held_category_refusal().into()) } else { Ok(()) }
 }

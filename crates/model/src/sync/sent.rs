@@ -63,7 +63,7 @@ pub struct SentListing {
     /// What was listed, its folder and its Message-ID as a message has them.
     pub listed: GraphMessage,
     /// (#168.) A listing of its folder afresh hasn't had it yet: it may be in a page to come, and is
-    /// neither a message nor gone before that listing has ended.
+    /// neither a message nor gone before that listing has ended, or its time is over.
     #[serde(skip_serializing_if = "is_false")]
     pub unseen: bool,
 }
@@ -81,7 +81,7 @@ impl SentListing {
 
 /// (The fork, #168, #176.) What a change of a category says that such a listing keeps from being made.
 pub fn held_category_refusal() -> ModelError {
-    ModelError::Invalid("a message sent moments ago with this category is still being matched with its copy here: try again in a few minutes".into())
+    ModelError::Invalid("Sent Items still has to be brought up to date for a message with this category: use Send/Receive, then try again".into())
 }
 
 impl Mailbox {
@@ -91,18 +91,18 @@ impl Mailbox {
         self.category_list_owner(account).is_none() || !self.account(account).is_some_and(|a| a.is_shared())
     }
 
-    /// (The fork, #168, #176.) The categories, each with its account, of the listings that wait at `now`.
-    /// None of them is renamed or removed meanwhile: the change would miss the message it becomes, and
-    /// undoing it too.
-    pub fn held_categories(&self, now: Timestamp) -> impl Iterator<Item = (Id, &str)> {
-        let waiting = self.sent_listings.iter().filter(move |held| held.waits(now) && self.follows_its_list(held.account));
+    /// (The fork, #168, #176.) The categories, each with its account, of the listings held back, however
+    /// long: the first run past their time makes messages of them. None is renamed or removed before
+    /// that: the change would miss the message it becomes, and undoing it too.
+    pub fn held_categories(&self) -> impl Iterator<Item = (Id, &str)> {
+        let waiting = self.sent_listings.iter().filter(move |held| self.follows_its_list(held.account));
         waiting.flat_map(|held| held.listed.server.categories.iter().map(move |name| (held.account, name.as_str())))
     }
 
     /// An error when `name`, of the list `account`'s items use, is one of [`Mailbox::held_categories`].
-    pub(crate) fn refuse_held(&self, account: Id, name: &str, now: Timestamp) -> Result<(), ModelError> {
+    pub(crate) fn refuse_held(&self, account: Id, name: &str) -> Result<(), ModelError> {
         let list = self.category_list_owner(account);
-        let held = self.held_categories(now).any(|(account, held)| self.category_list_owner(account) == list && same_category(held, name));
+        let held = self.held_categories().any(|(account, held)| self.category_list_owner(account) == list && same_category(held, name));
         if held { Err(held_category_refusal()) } else { Ok(()) }
     }
 

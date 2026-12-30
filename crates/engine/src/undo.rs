@@ -407,9 +407,9 @@ pub(crate) fn touched(before: &Mailbox, after: &Mailbox) -> Touched {
 }
 
 /// (The fork, #168, #176.) Whether the step that did `touched`, undone to `target`, takes a category off
-/// its list, or renames it there, that a listing held back at `at` has ([`Mailbox::held_categories`]).
-pub(crate) fn takes_held_category(target: &Mailbox, touched: &Touched, now: &Mailbox, at: mailcraft_model::time::Timestamp) -> bool {
-    now.held_categories(at).any(|(account, name)| {
+/// its list, or renames it there, that a listing held back has ([`Mailbox::held_categories`]).
+pub(crate) fn takes_held_category(target: &Mailbox, touched: &Touched, now: &Mailbox) -> bool {
+    now.held_categories().any(|(account, name)| {
         let key = category_key(name);
         let changed = match now.category_list_owner(account) {
             Some(owner) => touched.categories.get(&owner).is_some_and(|step| step.left.contains_key(&key)),

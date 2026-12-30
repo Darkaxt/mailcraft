@@ -274,7 +274,7 @@ fn a_rename_meanwhile_keeps_a_waiting_copy_into_another_account() {
         // (In the fork a copy into another account makes the whole message wait.)
         assert!(mb.message(m).unwrap().rules_wait_for_content(), "the copy waits for the message");
         if rename {
-            mb.rename_category(a, "Work", "Office", 0).unwrap();
+            mb.rename_category(a, "Work", "Office").unwrap();
         }
         if flag {
             mb.message_mut(m).unwrap().flag = FlagStatus::Flagged;

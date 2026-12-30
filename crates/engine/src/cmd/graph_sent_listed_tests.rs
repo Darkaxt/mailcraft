@@ -63,9 +63,12 @@ fn the_draft_takes_over_what_was_held_back_once_it_is_known_to_have_left() {
             assert_eq!((m.follow_up.map(|f| f.at), m.flag_due, m.pinned), (at, at, true), "{why}");
             assert_eq!(s.mailbox.tasks.values().find(|t| t.id == task).unwrap().message, Some(id), "{why}");
             assert_eq!(s.compose.take().unwrap().source, Some(id), "{why}");
-            s.run("edit.undo", &json!({})).unwrap();
-            assert!(!s.mailbox.message(id).unwrap().pinned, "{why}");
-            one_with_its_marks(&s, account, id, "AAkS9", &why);
+            for (step, pinned) in [("edit.undo", false), ("edit.redo", true)] {
+                s.run(step, &json!({})).unwrap();
+                assert_eq!(s.mailbox.message(id).unwrap().pinned, pinned, "{why}");
+                assert_eq!(s.mailbox.tasks.values().find(|t| t.id == task).unwrap().message, Some(id), "{why}");
+                one_with_its_marks(&s, account, id, "AAkS9", &why);
+            }
         }
     }
 }
@@ -267,7 +270,7 @@ fn held_with_blue(afresh: bool) -> (Session, Id, Id) {
 fn not_now(s: &mut Session, command: &str, params: &serde_json::Value, why: &str) {
     let before = s.mailbox.clone();
     let said = s.run(command, params).unwrap_err().to_string();
-    assert!(said.contains("try again in a few minutes") && s.mailbox == before, "{why}: {command}: {said}");
+    assert!(said.contains("use Send/Receive, then try again") && s.mailbox == before, "{why}: {command}: {said}");
 }
 
 fn remove_blue() -> serde_json::Value {
@@ -275,14 +278,16 @@ fn remove_blue() -> serde_json::Value {
 }
 
 /// #168, #176: a category what is held back has is neither renamed nor removed meanwhile, by an Undo or a
-/// Redo neither; any other is, one of another list too, and so is that one once its time is over, though
-/// no run came.
+/// Redo neither, however long no run comes; any other is, and one of another list.
 #[test]
 fn a_category_of_what_is_held_back_is_not_renamed_or_removed_meanwhile() {
     let (mut s, account, _) = held_with_blue(true);
     saved_and_read(&mut s);
     not_now(&mut s, "category.remove", &remove_blue(), "held");
     not_now(&mut s, "category.rename", &json!({"from": "blue CATEGORY", "to": "Sky"}), "held");
+    s.mailbox.sent_listings[0].since = T - SENT_LISTED_WITHIN;
+    not_now(&mut s, "category.remove", &remove_blue(), "past its time");
+    not_now(&mut s, "category.rename", &json!({"from": BLUE, "to": "Sky"}), "past its time");
     s.run("category.set", &json!({"name": BLUE, "color": "#102030"})).unwrap();
     s.run("category.remove", &json!({"name": "Green category"})).unwrap();
     s.run("category.rename", &json!({"from": "Red category", "to": "Rose"})).unwrap();
@@ -290,11 +295,14 @@ fn a_category_of_what_is_held_back_is_not_renamed_or_removed_meanwhile() {
     // The account has a list of its own from here on: the one the others share is another.
     let mut own = s.mailbox.clone();
     own.start_account_categories(account, &[]);
-    assert!(own.remove_category(account, BLUE, T).unwrap_err().to_string().contains("try again"));
-    own.remove_category(0, BLUE, T).unwrap();
+    assert!(own.remove_category(account, BLUE).unwrap_err().to_string().contains("try again"));
+    own.remove_category(0, BLUE).unwrap();
 
-    s.mailbox.sent_listings[0].since = T - SENT_LISTED_WITHIN;
+    // Its account leaves the server: what is held back is a message at once, as no run comes to tell it.
+    s.run("account.edit", &json!({"id": account, "kind": "local"})).unwrap();
+    assert_eq!((s.mailbox.sent_listings.len(), in_sent(&s, account).len()), (0, 1));
     s.run("category.remove", &remove_blue()).unwrap();
+    assert!(s.mailbox.message(in_sent(&s, account)[0].0).unwrap().categories.is_empty());
 
     // Removed or renamed, and that undone, before it was listed.
     for (command, params) in [("category.remove", remove_blue()), ("category.rename", json!({"from": BLUE, "to": "Sky"}))] {
@@ -307,13 +315,18 @@ fn a_category_of_what_is_held_back_is_not_renamed_or_removed_meanwhile() {
 }
 
 /// #176: once it is the draft's, or a message of its own, the category is removed from it as from any,
-/// which goes up, and Undo and Redo give it back and take it again.
+/// which goes up, and Undo and Redo give it back and take it again. Past its time the next run tells it,
+/// though that brings nothing.
 #[test]
 fn a_category_removed_after_it_is_told_apart_is_given_back_by_undo() {
-    for takes_over in [false, true] {
+    for (takes_over, late) in [(false, false), (true, false), (false, true), (true, true)] {
         let (mut s, account, id) = held_with_blue(takes_over);
+        if late {
+            s.mailbox.sent_listings[0].since = T - SENT_LISTED_WITHIN;
+        }
         not_now(&mut s, "category.remove", &remove_blue(), "held");
-        run(&mut s, account, 120, &[drafts_end()], false);
+        run(&mut s, account, 0, &[if late && !takes_over { nothing() } else { drafts_end() }], false);
+        assert!(s.mailbox.sent_listings.is_empty());
         let of = in_sent(&s, account)[0].0;
         assert_eq!(of == id, takes_over);
         for (command, params, has) in [("category.remove", remove_blue(), false), ("edit.undo", json!({}), true), ("edit.redo", json!({}), false)] {
@@ -350,7 +363,8 @@ fn what_is_held_back_takes_the_spelling_of_its_server() {
 }
 
 /// #168: a listing of Sent Items afresh that hasn't had it yet, begun once or twice, makes nothing of what
-/// is held back, whatever Drafts says meanwhile; it goes when that listing ends without it.
+/// is held back, whatever Drafts says meanwhile; it goes when that listing ends without it. Past its time
+/// it is a message that listing is still to find, and a category removed from it stays so.
 #[test]
 fn what_is_held_back_stays_until_a_listing_afresh_has_ended() {
     let page = |id: &str, afresh, caught_up| {
@@ -378,22 +392,27 @@ fn what_is_held_back_stays_until_a_listing_afresh_has_ended() {
                     assert!(s.mailbox.sent_listings.is_empty() && listed_as(&s, account).is_empty(), "{why}");
                     continue;
                 }
-                let after = if ends == "too late" { SENT_LISTED_WITHIN } else { 240 };
-                if ends == "too late" {
+                let late = ends == "too late";
+                let after = if late { SENT_LISTED_WITHIN } else { 240 };
+                if late {
                     run(&mut s, account, after, &[nothing()], false);
-                    assert!(s.mailbox.sent_listings.is_empty() && listed_as(&s, account).is_empty(), "{why}");
+                    let there = listed_as(&s, account);
+                    assert_eq!((there.len(), there.contains(&id), s.mailbox.sent_listings.len()), (1, takes_over, 0), "{why}");
+                    assert!(s.mailbox.message(there[0]).unwrap().server.as_ref().unwrap().gone, "{why}: still to be found there");
+                    s.run("category.remove", &remove_blue()).unwrap();
                 }
                 let rest = MessagePage { link: "https://graph.example/s".into(), caught_up: true, ..blue_copy() };
                 run(&mut s, account, after, &[rest], false);
-                if !takes_over {
-                    let since = if ends == "too late" { T + after } else { T };
-                    assert_eq!(s.mailbox.sent_listings.iter().map(|held| (held.since, held.unseen)).collect::<Vec<_>>(), [(since, false)], "{why}");
+                if !takes_over && !late {
+                    assert_eq!(s.mailbox.sent_listings.iter().map(|held| (held.since, held.unseen)).collect::<Vec<_>>(), [(T, false)], "{why}");
                     run(&mut s, account, after + 60, &[drafts_end()], false);
                 }
                 let there = listed_as(&s, account);
                 assert_eq!((there.len(), there.contains(&id)), (1, takes_over), "{why}");
                 assert!(s.mailbox.sent_listings.is_empty(), "{why}");
-                assert!(s.mailbox.message(there[0]).unwrap().categories.iter().any(|c| c == BLUE), "{why}");
+                let m = s.mailbox.message(there[0]).unwrap();
+                assert_eq!((m.categories.iter().any(|c| c == BLUE), m.server.as_ref().unwrap().gone), (!late, false), "{why}");
+                assert_eq!(m.server.as_ref().unwrap().categories, [BLUE], "{why}: so that a removal goes up");
             }
         }
     }

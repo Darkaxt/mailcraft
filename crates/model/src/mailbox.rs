@@ -6167,19 +6167,19 @@ impl Mailbox {
     /// on this computer alone stays so. Refused, changing nothing, when an exception would then
     /// name more categories than a rule looks for, when a rule for every account's mail names it
     /// while another list has a category of its own by the new name, and while a rule naming it
-    /// waits for its server's answer. (The fork, #168: nor while a listing held back at `now` has it.)
-    pub fn rename_category(&mut self, account: Id, from: &str, to: &str, now: crate::time::Timestamp) -> Result<(), ModelError> {
-        self.rename_listed(account, from, to, Some(now))
+    /// waits for its server's answer. (The fork, #168: nor while a listing held back has it.)
+    pub fn rename_category(&mut self, account: Id, from: &str, to: &str) -> Result<(), ModelError> {
+        self.rename_listed(account, from, to, false)
     }
 
     /// The category `name` of the list `account`'s items use, written as its server writes it now: no
     /// change of the owner's, and so not refused for a listing held back, which takes it too (#168).
     pub fn respell_category(&mut self, account: Id, name: &str) -> Result<(), ModelError> {
         let from = self.category_of(account, name).map(|c| c.name.clone()).unwrap_or_default();
-        self.rename_listed(account, &from, name, None)
+        self.rename_listed(account, &from, name, true)
     }
 
-    fn rename_listed(&mut self, account: Id, from: &str, to: &str, now: Option<crate::time::Timestamp>) -> Result<(), ModelError> {
+    fn rename_listed(&mut self, account: Id, from: &str, to: &str, by_server: bool) -> Result<(), ModelError> {
         let to = crate::remote::category_name(to).ok_or_else(|| invalid("a category needs a name"))?;
         let from = from.trim();
         // Taken by another category in any script's case, as the rules tell names apart: else a rule
@@ -6194,8 +6194,8 @@ impl Mailbox {
             return Ok(());
         }
         self.refuse_read_only(account)?;
-        if let Some(now) = now {
-            self.refuse_held(account, from, now)?;
+        if !by_server {
+            self.refuse_held(account, from)?;
         }
         // The rules for the mail that uses this list follow it (#566): else an exception for the
         // category stops leaving that mail alone.
@@ -6307,7 +6307,7 @@ impl Mailbox {
             }
         };
         self.each_category_list(account, rename);
-        if now.is_none() {
+        if by_server {
             self.respell_held(account, rename);
         }
         // One the sender wrote into a message is still the sender's, under its new name.
@@ -6373,13 +6373,13 @@ impl Mailbox {
 
     /// Remove a category from the list `account`'s items use, and from the items that use it
     /// (as [`Mailbox::rename_category`] says which, and when not).
-    pub fn remove_category(&mut self, account: Id, name: &str, now: crate::time::Timestamp) -> Result<(), ModelError> {
+    pub fn remove_category(&mut self, account: Id, name: &str) -> Result<(), ModelError> {
         let name = name.trim();
         if self.category_of(account, name).is_none() {
             return Err(invalid(format!("no category named \"{name}\"")));
         }
         self.refuse_read_only(account)?;
-        self.refuse_held(account, name, now)?;
+        self.refuse_held(account, name)?;
         self.categories_of_mut(account).retain(|c| !same_category(&c.name, name));
         if let Some(names) = self.synced_list_owner(account).and_then(|owner| self.local_categories.get_mut(&owner)) {
             names.retain(|n| !same_category(n, name));

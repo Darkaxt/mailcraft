@@ -1685,9 +1685,9 @@ fn beside_makes_in_outlook(s: &Session, id: &str, params: &Value) -> Vec<(String
             after.tasks.clear();
             after.notes.clear();
             after.journal.clear();
-            // (The fork, #168: nor for a message that is matched yet, which refuses it for a while only.)
+            // (The fork, #168: nor for a message sent that is matched yet, which refuses it until the next Send/Receive only.)
             after.sent_listings.clear();
-            if after.rename_category(account, from, to, s.now()).is_err() {
+            if after.rename_category(account, from, to).is_err() {
                 return out;
             }
             // What the rules give mail that is new on a list kept in step with Outlook then, and

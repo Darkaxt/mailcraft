@@ -6674,7 +6674,7 @@ impl Session {
     /// has (the fork, #168, #176): refused meanwhile, as that change itself is.
     pub(crate) fn undo_takes_held_category(&self, redo: bool) -> bool {
         let step = if redo { self.redo.last() } else { self.history.last() };
-        step.is_some_and(|step| crate::undo::takes_held_category(&step.mailbox, &step.touched, &self.mailbox, self.now()))
+        step.is_some_and(|step| crate::undo::takes_held_category(&step.mailbox, &step.touched, &self.mailbox))
     }
 
     /// Whether undoing (`redo`: redoing) would take away contacts and the like for good besides
