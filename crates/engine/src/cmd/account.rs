@@ -1777,6 +1777,13 @@ pub fn sign_in_identity(a: &Account) -> String {
         keep_categories: _,
         server_addresses: _,
         server_addresses_looked_up: _,
+        // (The fork: the colours of its rows, its writing styles, how long its mail stays on the
+        // server, and the shared mailboxes it had before: none of them is asked at a sign-in.)
+        row_color: _,
+        alias_row_colors: _,
+        writing: _,
+        archive_after: _,
+        shared_before: _,
     } = a;
     let lower = |text: &str| text.trim().to_lowercase();
     // (A server may tell `Ada` from `ada`; the address itself is one, whatever its case.)

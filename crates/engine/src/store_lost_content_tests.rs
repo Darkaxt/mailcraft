@@ -169,7 +169,7 @@ fn a_draft_whose_text_is_gone_is_fetched_again_and_only_lost_changes_are_told() 
             clear_cache();
             lose(&path, &mb, text, file);
             for later in [false, true] {
-                let launch = if later { Launch { checks_later: true, rows: Some(1) } } else { Launch::default() };
+                let launch = if later { Launch { checks_later: true, rows: Some(1), park: false } } else { Launch::default() };
                 let mut s = Session::new(opened_as(&path, launch).mailbox);
                 if later {
                     let (missing, _) = content_later(&path);
@@ -228,7 +228,7 @@ fn a_draft_whose_text_is_back_before_the_servers_comes_keeps_it() {
             let id = changed_draft(&path, kind);
             let (file, aside) = (blob_file(&path, long_text(78).as_bytes()), path.with_file_name("aside"));
             fs::rename(&file, &aside).unwrap();
-            let launch = if later { Launch { checks_later: true, rows: Some(1) } } else { Launch::default() };
+            let launch = if later { Launch { checks_later: true, rows: Some(1), park: false } } else { Launch::default() };
             let mut s = Session::new(opened_as(&path, launch).mailbox);
             s.path = Some(path.clone());
             if later {
@@ -477,7 +477,7 @@ fn a_damaged_file_gives_way_to_what_came_again() {
         bytes[0] ^= 1;
         fs::write(&damaged, &bytes).unwrap();
         fs::remove_file(blob_file(&path, &m.attachments[0].data)).unwrap();
-        let launch = if read_later { Launch { checks_later: true, rows: Some(0) } } else { Launch::default() };
+        let launch = if read_later { Launch { checks_later: true, rows: Some(0), park: false } } else { Launch::default() };
         let mut s = Session::new(opened_as(&path, launch).mailbox);
         s.path = Some(path.clone());
         if read_later {

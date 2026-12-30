@@ -1131,6 +1131,41 @@ impl ListTouch {
         }
         (delta, released)
     }
+
+    /// The finger on the list whose finger is kept as `id`, and what [`ListTouch::read`] says of it.
+    fn begin(ui: &Ui, id: egui::Id) -> (Option<Self>, (f32, Option<(egui::Id, f32)>)) {
+        let mut touch = ui.data(|data| data.get_temp::<Self>(id));
+        let moved = ui.input(|input| Self::read(input, &mut touch, cfg!(target_arch = "wasm32")));
+        (touch, moved)
+    }
+
+    /// Scroll the list drawn in `ui` by what its finger moved, once its rows are drawn.
+    fn scroll(touch: Option<Self>, (delta, released): (f32, Option<(egui::Id, f32)>), ui: &Ui) {
+        // The row may scroll out of the rendered range while it still owns the drag.
+        let active_delta = if touch.and_then(|touch| touch.row).is_some_and(|row| ui.ctx().dragged_id() == Some(row)) { delta } else { 0.0 };
+        // egui clears its pending drag on release before assigning a drag ID. If the
+        // pointer moved far enough in that batch, use the row that received the press.
+        let released_delta = released
+            .filter(|(row, _)| match ui.ctx().drag_stopped_id() {
+                Some(stopped) => stopped == *row,
+                None => ui.input(|input| input.pointer.is_decidedly_dragging()),
+            })
+            .map_or(0.0, |(_, delta)| delta);
+        let scroll = active_delta + released_delta;
+        if scroll != 0.0 {
+            ui.scroll_with_delta_animation(vec2(0.0, scroll), egui::style::ScrollAnimation::none());
+        }
+    }
+
+    /// Keep the finger as `id` for the next frame.
+    fn keep(touch: Option<Self>, ui: &Ui, id: egui::Id) {
+        ui.data_mut(|data| match touch {
+            Some(touch) => {
+                data.insert_temp(id, touch);
+            }
+            None => data.remove::<Self>(id),
+        });
+    }
 }
 
 fn list_body(app: &mut MailApp, ui: &mut Ui, in_columns: bool, show_all_placed: bool) {
@@ -1245,7 +1280,7 @@ fn list_body(app: &mut MailApp, ui: &mut Ui, in_columns: bool, show_all_placed: 
     // view in the list it is in.
     let focused_section = rows.iter().take(section).position(|r| Some((r.id, r.copy)) == focus);
     let (section_seen, beside) = if section > 0 {
-        let look = Look { drawn: &drawn, focus, shade: false, in_columns };
+        let look = Look { drawn: &drawn, focus, shade: false, in_columns, touch: None };
         let reveal_section = focused_section.filter(|_| reveal).map(|i| (i, centered));
         let rows = rows.get(..section).unwrap_or_default();
         for_you_panel::show(app, ui, rows, row_h, look, swipe_scope, reveal_section, !show_all_placed)
@@ -1288,8 +1323,7 @@ fn list_body(app: &mut MailApp, ui: &mut Ui, in_columns: bool, show_all_placed: 
         area = area.vertical_scroll_offset(to);
     }
     let touch_id = ui.make_persistent_id("message_list_touch");
-    let mut touch = ui.data(|data| data.get_temp::<ListTouch>(touch_id));
-    let (delta, released) = ui.input(|input| ListTouch::read(input, &mut touch, cfg!(target_arch = "wasm32")));
+    let (mut touch, moved) = ListTouch::begin(ui, touch_id);
     let out = area.show_viewport(ui, |ui, viewport| {
         // The bar's looks are the bar's alone.
         ui.set_style(plain);
@@ -1349,27 +1383,9 @@ fn list_body(app: &mut MailApp, ui: &mut Ui, in_columns: bool, show_all_placed: 
             let at = origin.y + rows_end + archive_h;
             server_rows::show(app, ui, &local, origin.x, at, width, server_h, viewport.translate(origin.to_vec2()), in_columns);
         }
-        // The row may scroll out of the rendered range while it still owns the drag.
-        let active_delta = if touch.and_then(|touch| touch.row).is_some_and(|row| ui.ctx().dragged_id() == Some(row)) { delta } else { 0.0 };
-        // egui clears its pending drag on release before assigning a drag ID. If the
-        // pointer moved far enough in that batch, use the row that received the press.
-        let released_delta = released
-            .filter(|(row, _)| match ui.ctx().drag_stopped_id() {
-                Some(stopped) => stopped == *row,
-                None => ui.input(|input| input.pointer.is_decidedly_dragging()),
-            })
-            .map_or(0.0, |(_, delta)| delta);
-        let scroll = active_delta + released_delta;
-        if scroll != 0.0 {
-            ui.scroll_with_delta_animation(vec2(0.0, scroll), egui::style::ScrollAnimation::none());
-        }
+        ListTouch::scroll(touch, moved, ui);
     });
-    ui.data_mut(|data| match touch {
-        Some(touch) => {
-            data.insert_temp(touch_id, touch);
-        }
-        None => data.remove::<ListTouch>(touch_id),
-    });
+    ListTouch::keep(touch, ui, touch_id);
     if take_out {
         app.session.load_archive(&format!("the end of a list of {} rows in view", rows.len()));
         ui.ctx().request_repaint();

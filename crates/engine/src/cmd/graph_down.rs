@@ -401,6 +401,7 @@ pub fn take_page(mb: &mut Mailbox, index: &mut ServerIndex, account: Id, page: &
                                         read: there.server.read,
                                         left: false,
                                         listing: false,
+                                        archive: false,
                                     });
                                     moving_out.insert(there.server.id.clone());
                                     index.note(mb, account, &there.server.id, moved);
