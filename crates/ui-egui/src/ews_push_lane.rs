@@ -70,9 +70,9 @@ pub(crate) enum ExtraKind {
 
 /// A piece of a run beside the first, of its kind.
 enum Piece {
-    Ews(EwsMailResult),
-    Jmap(JmapMailResult),
-    Imap(SyncResult),
+    Ews(Box<EwsMailResult>),
+    Jmap(Box<JmapMailResult>),
+    Imap(Box<SyncResult>),
 }
 
 impl Piece {
@@ -601,9 +601,9 @@ impl MailApp {
                 return false;
             }
             let got = match &self.extra_runs[at].kind {
-                ExtraKind::Ews { pieces } => pieces.try_recv().map(Piece::Ews),
-                ExtraKind::Jmap { pieces } => pieces.try_recv().map(Piece::Jmap),
-                ExtraKind::Imap { pieces } => pieces.try_recv().map(Piece::Imap),
+                ExtraKind::Ews { pieces } => pieces.try_recv().map(|piece| Piece::Ews(Box::new(piece))),
+                ExtraKind::Jmap { pieces } => pieces.try_recv().map(|piece| Piece::Jmap(Box::new(piece))),
+                ExtraKind::Imap { pieces } => pieces.try_recv().map(|piece| Piece::Imap(Box::new(piece))),
                 // (Its pieces, then the job's answer.)
                 ExtraKind::Graph { .. } => return self.poll_graph_extra(at),
             };
@@ -624,9 +624,9 @@ impl MailApp {
                 self.extra_runs[at].cancel();
             } else {
                 match piece {
-                    Piece::Ews(piece) => self.take_in_extra(at, piece),
-                    Piece::Jmap(piece) => self.take_in_jmap_extra(at, piece),
-                    Piece::Imap(piece) => self.take_in_imap_extra(at, piece),
+                    Piece::Ews(piece) => self.take_in_extra(at, *piece),
+                    Piece::Jmap(piece) => self.take_in_jmap_extra(at, *piece),
+                    Piece::Imap(piece) => self.take_in_imap_extra(at, *piece),
                 }
             }
             if last {
