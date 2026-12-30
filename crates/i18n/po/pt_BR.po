@@ -36225,6 +36225,11 @@ msgid "this message was Encrypted when it was sent, and can't be sent again from
 msgstr "esta mensagem estava criptografada quando foi enviada e não pode ser enviada de novo daqui até que o MailCraft possa descriptografar"
 
 #. what a command says
+#: crates/engine/src/cmd/search_server.rs
+msgid "this message was sent moments ago and is still being matched with its copy here: try again in a few minutes"
+msgstr ""
+
+#. what a command says
 #: crates/engine/src/cmd/dav_sync.rs
 #, fuzzy
 msgid "this read was made under the calendar server's earlier settings"
