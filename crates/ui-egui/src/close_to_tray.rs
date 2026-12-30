@@ -20,6 +20,12 @@ pub fn confirm_hide(ctx: &Context, app: &MailApp) -> bool {
     false
 }
 
+/// (The fork: whether [`take_hide_request`] has one to give, for the host to look for its tray
+/// icon first.)
+pub fn hide_requested(ctx: &Context) -> bool {
+    ctx.data(|d| d.get_temp::<bool>(Id::unique("mailcraft.hideAfterTrayNotice"))).unwrap_or(false)
+}
+
 /// The host rechecks tray availability after the first-close notice has been accepted.
 pub fn take_hide_request(ctx: &Context) -> bool {
     ctx.data_mut(|d| d.remove_temp::<bool>(Id::unique("mailcraft.hideAfterTrayNotice"))).unwrap_or(false)

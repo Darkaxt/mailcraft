@@ -11346,6 +11346,11 @@ msgstr "将邮件保持在此设备的限额内"
 msgid "Keep MailCraft running for mail and reminders when you close its window. Click its icon beside the clock to show it again, or choose Quit from the icon's menu. If no system tray is available, closing exits MailCraft."
 msgstr "关闭窗口后，MailCraft 会继续运行以收取邮件和提醒。点击时钟旁边的图标可再次显示，或从图标菜单中选择“退出”。如果没有系统托盘，关闭窗口将退出 MailCraft。"
 
+#. interface
+#: crates/ui-egui/src/backstage.rs
+msgid "Keep MailCraft running for mail and reminders when you close its window. Click its icon beside the clock to show it again, or choose Quit from the icon's menu. While Windows doesn't show the icon, closing minimizes MailCraft to the taskbar."
+msgstr ""
+
 #. command label
 #: crates/engine/src/cmd/archive.rs
 msgid "Keep Old Mail on This Computer"

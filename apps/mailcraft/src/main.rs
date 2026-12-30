@@ -297,11 +297,20 @@ impl eframe::App for App {
         // Leaving (the close button, Quit, the Dock): a message being written asks first, then
         // the platform's own way out (`quit`). Last in `logic`, which runs while minimized too.
         self.6.pump(ctx, &mut self.0);
+        // (The fork: hidden, and its tray icon is gone for good: back on the taskbar, #128.)
+        #[cfg(target_os = "windows")]
+        if let Some(window) = frame.winit_window()
+            && self.6.take_back_minimized()
+        {
+            use winit::platform::windows::WindowExtWindows as _;
+            window.show_minimized_inactive();
+        }
         // The unread count on the Dock icon (#2859), while the option is on; AppKit only hears
         // of a change. Here in `logic`, so it follows the mail while the window is minimized.
         #[cfg(target_os = "macos")]
         self.9.update(self.0.ui.dock_badge.then(|| tray::unread_inbox_count(&mut self.0.session)));
-        quit::on_frame(ctx, &mut self.0, self.6.available());
+        let tray_available = self.6.available_for_close(ctx, &self.0);
+        quit::on_frame(ctx, &mut self.0, tray_available);
         self.6.after_frame(ctx);
     }
     fn raw_input_hook(&mut self, ctx: &egui::Context, raw: &mut egui::RawInput) {

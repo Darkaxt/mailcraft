@@ -9612,6 +9612,11 @@ msgstr ""
 msgid "Keep MailCraft running for mail and reminders when you close its window. Click its icon beside the clock to show it again, or choose Quit from the icon's menu. If no system tray is available, closing exits MailCraft."
 msgstr ""
 
+#. interface
+#: crates/ui-egui/src/backstage.rs
+msgid "Keep MailCraft running for mail and reminders when you close its window. Click its icon beside the clock to show it again, or choose Quit from the icon's menu. While Windows doesn't show the icon, closing minimizes MailCraft to the taskbar."
+msgstr ""
+
 #. command label
 #: crates/engine/src/cmd/archive.rs
 msgid "Keep Old Mail on This Computer"

@@ -58,7 +58,8 @@ fn hidden_windows_remain_reachable_and_quit_keeps_using_the_apps_save_path() {
     for action in ["click", "quit", "trayLost", "optionOff", "notification", "idle"] {
         let ctx = Context::default();
         let signals = Arc::new(Signals { pending: AtomicU8::new(0), online: AtomicBool::new(true), ctx: ctx.clone() });
-        let mut tray = Tray { backend: Some(backend::Backend::stand_in()), signals, hidden: true, can_hide: true };
+        let mut tray =
+            Tray { backend: Some(backend::Backend::stand_in()), signals, hidden: true, can_hide: true, checked: None, back_minimized: false };
         let mut app = MailApp::new(mailcraft_engine::Session::new(mailcraft_model::Mailbox::default()), mailcraft_ui_egui::Services::default());
         app.ui.close_to_tray = true;
         match action {
@@ -80,5 +81,106 @@ fn hidden_windows_remain_reachable_and_quit_keeps_using_the_apps_save_path() {
         assert_eq!(tray.hidden, action == "idle", "{action}");
         assert_eq!(app.quit_requested, action == "quit", "{action}");
         assert!(!commands.contains(&ViewportCommand::Close), "Quit must pass through the app's save and unsaved-work checks");
+    }
+}
+
+/// Close to system tray on, with an icon that is a stand-in: `found` is what each look at it finds
+/// (a missing one is put back between two looks). None is made.
+#[cfg(target_os = "windows")]
+fn windows_tray(ctx: &Context, online: bool, hidden: bool, found: &[bool]) -> (Tray, MailApp) {
+    let signals = Arc::new(Signals { pending: AtomicU8::new(0), online: AtomicBool::new(online), ctx: ctx.clone() });
+    let backend = Some(backend::Backend::stand_in(found));
+    let tray = Tray { backend, signals, hidden, can_hide: true, checked: None, back_minimized: false };
+    let mut app = MailApp::new(mailcraft_engine::Session::new(mailcraft_model::Mailbox::default()), mailcraft_ui_egui::Services::default());
+    app.ui.close_to_tray = true;
+    app.ui.close_to_tray_notice_seen = true;
+    (tray, app)
+}
+
+/// One logic frame as `App::logic` has it: the window's commands.
+#[cfg(target_os = "windows")]
+fn windows_frame(ctx: &Context, tray: &mut Tray, app: &mut MailApp, close: bool) -> Vec<ViewportCommand> {
+    let mut input = egui::RawInput::default();
+    if close {
+        input.viewports.entry(egui::ViewportId::ROOT).or_default().events.push(egui::ViewportEvent::Close);
+    }
+    app.in_tray = tray.hidden();
+    let mut out = ctx.run_logic(&input, |ctx| {
+        tray.pump(ctx, app);
+        let available = tray.available_for_close(ctx, app);
+        crate::quit::on_frame(ctx, app, available);
+        tray.after_frame(ctx);
+    });
+    out.viewport_commands.remove(&egui::ViewportId::ROOT).unwrap_or_default()
+}
+
+#[test]
+fn the_icon_is_looked_for_often_while_hidden_and_now_and_then_while_missing() {
+    let secs = |s| Some(Duration::from_secs(s));
+    assert!(!check_due(true, true, secs(14)) && check_due(true, true, secs(15)));
+    assert!(!check_due(false, false, secs(59)) && check_due(false, false, secs(60)));
+    assert!(!check_due(false, true, secs(3600)), "an icon that is there is left alone while the window is on screen");
+}
+
+#[cfg(target_os = "windows")]
+#[test]
+fn an_icon_missing_at_the_start_is_put_back_at_once() {
+    let ctx = Context::default();
+    let (mut tray, _) = windows_tray(&ctx, false, false, &[]);
+    tray.backend = None;
+    tray.configure(true, |signals| {
+        // What the library says of an icon Windows refused.
+        signals.online(true);
+        backend::Backend::stand_in(&[false, true])
+    });
+    assert!(tray.available());
+}
+
+#[cfg(target_os = "windows")]
+#[test]
+fn a_hidden_window_stays_hidden_when_its_lost_icon_is_put_back() {
+    let ctx = Context::default();
+    let (mut tray, mut app) = windows_tray(&ctx, true, true, &[false, true]);
+    let commands = windows_frame(&ctx, &mut tray, &mut app, false);
+    assert!(commands.is_empty(), "{commands:?}");
+    assert!(tray.hidden() && tray.available() && !tray.take_back_minimized());
+}
+
+/// Also a start in the tray at sign-in without an icon: the window is hidden from the first frame.
+#[cfg(target_os = "windows")]
+#[test]
+fn a_hidden_window_whose_icon_stays_lost_comes_back_minimized_without_the_keyboard() {
+    let ctx = Context::default();
+    let (mut tray, mut app) = windows_tray(&ctx, true, false, &[false, false, false, true]);
+    tray.checked = Some(Instant::now());
+    // Hidden after the frame's `Visible(false)`, as `start_hidden` sends it.
+    let _ = ctx.run_logic(&egui::RawInput::default(), |ctx| {
+        hide(ctx);
+        tray.after_frame(ctx);
+    });
+    assert!(tray.hidden());
+    tray.checked = None;
+    let commands = windows_frame(&ctx, &mut tray, &mut app, false);
+    assert!(commands.is_empty(), "nothing that shows it with the keyboard: {commands:?}");
+    assert!(!tray.hidden() && !tray.available());
+    assert!(tray.take_back_minimized() && !tray.take_back_minimized(), "asked for once");
+    // The icon is tried again later, and the window stays where it is.
+    tray.checked = None;
+    let commands = windows_frame(&ctx, &mut tray, &mut app, false);
+    assert!(commands.is_empty(), "{commands:?}");
+    assert!(tray.available() && !tray.hidden() && !tray.take_back_minimized());
+}
+
+#[cfg(target_os = "windows")]
+#[test]
+fn a_close_looks_for_the_icon_and_minimizes_without_one() {
+    for (found, there) in [(&[true][..], true), (&[false, true], true), (&[false, false], false)] {
+        let ctx = Context::default();
+        let (mut tray, mut app) = windows_tray(&ctx, true, false, found);
+        let commands = windows_frame(&ctx, &mut tray, &mut app, true);
+        assert!(commands.contains(&ViewportCommand::CancelClose), "MailCraft keeps running: {found:?}");
+        assert_eq!(commands.contains(&ViewportCommand::Visible(false)), there, "{found:?}");
+        assert_eq!(commands.contains(&ViewportCommand::Minimized(true)), !there, "{found:?}");
+        assert_eq!(tray.hidden(), there, "{found:?}");
     }
 }

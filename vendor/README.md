@@ -8,7 +8,9 @@ desktop controller, process or system service is involved.
 
 The narrow patch publishes client rectangles through a safe Windows extension.
 The existing native window procedure owns resize/caption hit testing and Windows
-Snap Layout behavior. MailCraft never manufactures HWNDs or installs a subclass.
+Snap Layout behavior. A second safe method, `show_minimized_inactive`, brings a hidden
+window back minimized without activating it (one more `ShowWindow` flag in the
+existing `apply_diff`), for a window whose tray icon is gone. MailCraft never manufactures HWNDs or installs a subclass.
 Original native interop remains inside the dependency's existing implementation;
 new application and caption-layout code uses safe Rust. Other platforms preserve
 their existing paths. Upstream tests are retained as dependency source; new patch

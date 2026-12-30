@@ -3,7 +3,8 @@
 //! Start in the tray when the owner signs in to Windows (fork): File › Options › General › Start
 //! in the tray when I sign in. A per-user `Run` value starts this program with what this run was
 //! started with that matters (the mailbox, the control port, agents-only) and `--hidden`, so the
-//! window stays out of sight and nothing comes in front at sign-in. Written again at each start
+//! window stays out of sight and nothing comes in front at sign-in (without a tray icon it is on
+//! the taskbar, minimized: `tray::Tray::pump`, #128). Written again at each start
 //! while the option is on, so it always names this copy; removed when it is turned off (only a
 //! value that names this copy: another copy's is left alone).
 

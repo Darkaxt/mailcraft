@@ -1,4 +1,4 @@
-**MailCraft 0.19.3** — Upstream through 30 December, and new version numbers
+**MailCraft 0.19.4** — Upstream through 30 December
 - Account Problems at the top right lists an account whose sign-in ran out, with Sign in again. It stays until the sign-in goes through.
 - The Rules window is laid out anew: a search by name, a switch and arrows on every rule, and each rule opens to show what it does.
 - A message forwarded as an attachment opens in a MailCraft window, and the files inside it can be opened and saved.
@@ -12,7 +12,16 @@
 - Gmail with a very large Inbox no longer takes minutes at every Send/Receive, and large mailboxes download faster.
 - Mail is safer when something goes wrong: a message whose text can't be read is never sent without it, a refused sign-in no longer forgets the password, and closing during a big move doesn't download the moved mail again.
 - Emptying or deleting a folder says how many messages and folders go for good, and those buttons are red.
-- From the next release on, version numbers are upstream's version plus our own number, such as 0.20.0.1. This release is the one that can read them, so install it before any later one.
+- Start in the tray gives Windows up to half a minute to get the taskbar ready. A window that came back to the taskbar without its icon returns to the tray with it, unless you used it meanwhile.
+- Everything from 0.19.3 stays.
+
+**MailCraft 0.19.3** — The tray icon stays, and new version numbers
+- Fixed: with Close to system tray on, closing could hide MailCraft without an icon beside the clock to bring it back. Windows can refuse or lose that icon without saying so. MailCraft now looks for it before it hides, and regularly while it is hidden, and puts it back.
+- While Windows doesn't show the icon, closing minimizes MailCraft to the taskbar and it keeps running. If the icon is lost while MailCraft is hidden, the window comes back to the taskbar without interrupting what you type.
+- From now on version numbers can be upstream's version plus our own number, such as 0.20.0.1. This release is the first that can read them, so install it before any later one.
+- Fixed: in Hebrew, File › Options and For you closed MailCraft.
+- The message list names Control D's label where it is public.
+- Audited by Fable at 148941f5a: AUTHORIZE (deferred #129, #130).
 - Everything from 0.19.2 stays.
 
 **MailCraft 0.19.2** — Search shows its first hits at once
