@@ -345,29 +345,67 @@ fn a_reply_saved_before_the_wait_ends_marks_the_original_whichever_way_it_ends()
     }
 }
 
-/// #179: a file of a message just sent isn't removed while the copy its server files is still to come in
-/// its place; once that is here it is, and stays so.
-#[test]
-fn a_file_is_removed_only_once_the_copy_of_the_message_sent_is_here() {
-    let refused = |s: &mut Session, id: Id, why: &str| {
-        let before = s.mailbox.clone();
-        assert!(s.run("mail.removeAttachment", &json!({"id": id, "index": 0})).is_err() && s.mailbox == before, "{why}");
-    };
-    let with_file = || {
-        let (mut s, account, id) = just_sent(Way::Now);
-        let m = s.mailbox.message_mut(id).unwrap();
-        m.attachments = vec![mailcraft_model::Attachment { name: "a.pdf".into(), data: std::sync::Arc::new(vec![1, 2, 3]), ..Default::default() }];
-        m.original = mailcraft_model::Original::new(b"As it was sent, with a.pdf".to_vec());
-        (s, account, id)
-    };
-    let (mut s, account, id) = with_file();
-    act(&mut s, account, id, "away");
-    refused(&mut s, id, "moved away, it may come back");
+/// A message just sent with a file, whole here with the bytes it was.
+fn with_file() -> (Session, Id, Id) {
+    let (mut s, account, id) = just_sent(Way::Now);
+    let m = s.mailbox.message_mut(id).unwrap();
+    m.attachments = vec![mailcraft_model::Attachment { name: "a.pdf".into(), data: std::sync::Arc::new(vec![1, 2, 3]), ..Default::default() }];
+    m.original = mailcraft_model::Original::new(b"As it was sent, with a.pdf".to_vec());
+    (s, account, id)
+}
 
+fn remove_file(s: &mut Session, id: Id) {
+    s.run("mail.removeAttachment", &json!({"id": id, "index": 0})).unwrap();
+}
+
+/// The file is gone from `id`, for good: nothing is to be fetched that would bring it back.
+fn without_file(s: &Session, id: Id, why: &str) {
+    let m = s.mailbox.message(id).unwrap();
+    assert_eq!((m.attachments.len(), m.has_original(), m.parts_removed, m.unfetched, m.stale), (0, false, true, false, false), "{why}");
+}
+
+/// #179, #182: a file removed from a message just sent stays removed when its server files the message under
+/// another id, whatever became of it meanwhile; and it can be, though no server is to list the message any more.
+#[test]
+fn a_file_removed_from_a_message_just_sent_stays_removed() {
+    for case in ["at once", "moved away", "local", "local, of a shared mailbox"] {
+        let (mut s, account, id) = with_file();
+        match case {
+            "at once" => remove_file(&mut s, id),
+            "moved away" => {
+                act(&mut s, account, id, "away");
+                remove_file(&mut s, id);
+                act(&mut s, account, id, "move");
+            }
+            _ => {
+                let mut leaves = account;
+                if case != "local" {
+                    let owner = mailcraft_model::Account { email: "kim@mail.example".into(), kind: AccountKind::Microsoft, ..Default::default() };
+                    leaves = s.mailbox.add_account(owner);
+                    s.mailbox.account_mut(account).unwrap().shared_of = Some(leaves);
+                }
+                s.run("account.edit", &json!({"id": leaves, "kind": "local"})).unwrap();
+                remove_file(&mut s, id);
+                without_file(&s, id, case);
+                // Read from its server again.
+                s.mailbox.account_mut(leaves).unwrap().kind = AccountKind::Microsoft;
+            }
+        }
+        saved_and_read(&mut s);
+        run(&mut s, account, 60, &[left("AAkD1"), listed("FS", "AAkS9", false)], true);
+        without_file(&s, id, case);
+        assert_eq!(s.mailbox.message(id).unwrap().server.as_ref().unwrap().id, "AAkS9", "{case}");
+    }
+}
+
+/// #179: listed under another id with its file, it is fetched whole first; then the file is removed, and
+/// stays so.
+#[test]
+fn a_file_of_a_message_sent_is_removed_once_its_new_copy_was_fetched() {
     let (mut s, account, id) = with_file();
-    refused(&mut s, id, "just sent");
     run(&mut s, account, 60, &[left("AAkD1"), listed("FS", "AAkS9", false)], true);
-    refused(&mut s, id, "listed, and not fetched yet");
+    let before = s.mailbox.clone();
+    assert!(s.run("mail.removeAttachment", &json!({"id": id, "index": 0})).is_err() && s.mailbox == before);
     let mime = format!(
         "Message-ID: <{MID}>\r\nSubject: Figures\r\nMIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary=\"b\"\r\n\r\n\
          --b\r\nContent-Type: text/plain\r\n\r\nAs it was sent.\r\n\
@@ -375,10 +413,9 @@ fn a_file_is_removed_only_once_the_copy_of_the_message_sent_is_here() {
     );
     assert_eq!(take_fetched_as(&mut s.mailbox, &mut ServerIndex::default(), account, "AAkS9", mime.as_bytes()), Some(id));
     assert_eq!(s.mailbox.message(id).unwrap().attachments.len(), 1);
-    s.run("mail.removeAttachment", &json!({"id": id, "index": 0})).unwrap();
+    remove_file(&mut s, id);
     run(&mut s, account, 120, &[listed("FS", "AAkS9", false)], true);
-    let m = s.mailbox.message(id).unwrap();
-    assert_eq!((m.attachments.len(), m.has_original(), m.parts_removed, m.unfetched), (0, false, true, false));
+    without_file(&s, id, "listed again");
 }
 
 const BLUE: &str = "Blue category";

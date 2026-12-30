@@ -779,8 +779,9 @@ pub(super) fn update(mb: &mut Mailbox, account: Id, id: Id, folder: Id, server_f
     if drafted {
         m.draft = true;
     }
-    // (So is the copy of a draft sent here that got another id: the server says what it is.)
-    let afresh = changed_there || sent || drafted || last.id != now.id;
+    // (So is the copy of a draft sent here that got another id: the server says what it is. The fork,
+    // #179, #182: not one with a file removed here since, which would come back with it.)
+    let afresh = changed_there || sent || drafted || (last.id != now.id && !m.parts_removed);
     if afresh {
         // Changed elsewhere only: the server's version, fetched afresh.
         // (Its recipients and subject are the listing's now, and so is whether it left some out.
