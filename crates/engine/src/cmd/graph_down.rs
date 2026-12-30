@@ -675,8 +675,9 @@ fn update(mb: &mut Mailbox, account: Id, id: Id, folder: Id, server_folder: &str
         && Some(m.folder) == mb.folder_of_kind(account, FolderKind::Sent);
     let sent_on = returned || (went && (recorded || in_outbox));
     let follows = !unfiled && !queued && (sent_on || was_here.is_none_or(|was| m.folder == was));
-    // (The fork, #144: known to have gone, it is held no more, nor to be sent again. One that stays in
-    // the Outbox stays held there.)
+    // (The fork, #144: known to have gone, it is held no more, nor to be sent again: nor is it a draft
+    // of this computer's any more, whose marker would have it sent from the Outbox, #149. One that stays
+    // in the Outbox stays held there, and is held from now if no answer came yet.)
     let hold_over = went && (follows || !in_outbox);
     let in_drafts = mb.folder(folder).is_some_and(|f| f.kind == FolderKind::Drafts);
     // Only of a JMAP account: a Microsoft server keeps a follow-up's dates and "complete" itself.
@@ -685,7 +686,10 @@ fn update(mb: &mut Mailbox, account: Id, id: Id, folder: Id, server_folder: &str
     let now = &there.server;
     if hold_over {
         m.clear_held();
+        m.no_longer_draft();
         m.sending = false;
+    } else if went && in_outbox && m.held.is_empty() {
+        m.set_held(super::graph_send::MAY_HAVE_GONE.to_string(), false);
     }
     // (Listed at last: known as new mail would be, by the Message-ID others answer it by, #1175.)
     if let Some((Some(id), _)) = awaited(m) {

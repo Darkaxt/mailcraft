@@ -374,6 +374,18 @@ fn one_whose_answer_was_lost_leaves_the_outbox_once_it_went() {
             let m = s.mailbox.message(id).unwrap();
             assert_eq!(Some(m.folder), s.mailbox.folder_of_kind(account, kind), "{why}");
             assert_eq!(m.held.is_empty(), went, "{why}");
+            assert_eq!(m.server_draft.is_some(), saved_here && !went, "{why}");
+            assert!(state(&s, account).0.is_empty(), "{why}");
+            if !went {
+                continue;
+            }
+            // (#149) Put in the Outbox then, it isn't sent, nor once Sent Items has it no more.
+            act(&mut s, account, id, "outbox");
+            assert!(state(&s, account).0.is_empty(), "{why}");
+            saved_and_read(&mut s);
+            assert!(state(&s, account).0.is_empty(), "{why}");
+            run(&mut s, account, 120, &[MessagePage { folder: "FS".into(), removed: vec!["AAkP1".into()], ..Default::default() }], true);
+            assert!(state(&s, account).0.is_empty(), "{why}");
         }
     }
 }
@@ -668,5 +680,30 @@ fn one_sent_whose_delete_was_refused_keeps_the_record_while_it_is_in_drafts() {
                 assert_eq!(in_sent(&s, account), [(id, "AAkD1".to_string())], "{why}");
             }
         }
+    }
+}
+
+/// (The fork, #149.) An Exchange server account's stays in the Outbox though the server has its draft
+/// elsewhere, no draft any more: held, also when no answer came yet, and not sent when it is moved out
+/// of there and back.
+#[test]
+fn one_that_may_have_gone_and_stays_in_the_outbox_is_held() {
+    for held in [false, true] {
+        let (mut s, account) = start();
+        s.mailbox.accounts[0].kind = AccountKind::Exchange;
+        let outbox = s.mailbox.folder_of_kind(account, FolderKind::Outbox).unwrap();
+        let id = plain(&mut s, account);
+        let m = s.mailbox.message_mut(id).unwrap();
+        (m.folder, m.sending) = (outbox, !held);
+        if held {
+            m.set_held("It may have been sent".into(), false);
+        }
+        m.server_draft = Some(ServerDraft { marker: "mc-1".into(), ..Default::default() });
+        run(&mut s, account, 60, &[listed("FS", "AAkP1", false)], true);
+        let m = s.mailbox.message(id).unwrap();
+        assert_eq!((m.folder, m.held.is_empty(), m.held_unsent), (outbox, false, false), "held {held}");
+        act(&mut s, account, id, "move");
+        act(&mut s, account, id, "outbox");
+        assert!(state(&s, account).0.is_empty(), "held {held}");
     }
 }
