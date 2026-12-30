@@ -88,25 +88,25 @@ fn renaming_or_deleting_reaches_only_the_items_that_use_that_list() {
     let of_here = message_of(&mut mb, here, &["Red"]);
     let local = mb.add_contact(Contact { categories: vec!["Red".into()], ..Default::default() });
 
-    mb.rename_category(a, "Red", "Urgent").unwrap();
+    mb.rename_category(a, "Red", "Urgent", 0).unwrap();
     assert_eq!(names(&mb, of_a), [["Urgent"], ["Urgent"], ["Urgent"], ["Urgent"]]);
     assert_eq!(names(&mb, of_b), [["Red"], ["Red"], ["Red"], ["Red"]]);
     assert_eq!((mb.category_of(a, "Urgent").map(|c| c.color), mb.category_of(b, "Red").map(|c| c.color)), (Some(RED), Some(WINE)));
     assert!(mb.category("Urgent").is_none() && mb.category("Red").is_some());
 
     // The shared list's reaches what uses it: this computer's, and no account with its own.
-    mb.rename_category(0, "Red", "Warm").unwrap();
+    mb.rename_category(0, "Red", "Warm", 0).unwrap();
     assert_eq!(mb.message(of_here).unwrap().categories, ["Warm"]);
     assert_eq!(mb.contact(local).unwrap().categories, ["Warm"]);
     assert_eq!(names(&mb, of_b), [["Red"], ["Red"], ["Red"], ["Red"]]);
 
-    mb.remove_category(b, "Red").unwrap();
+    mb.remove_category(b, "Red", 0).unwrap();
     assert_eq!(names(&mb, of_b), [[""; 0], [""; 0], [""; 0], [""; 0]]);
     assert_eq!(names(&mb, of_a), [["Urgent"], ["Urgent"], ["Urgent"], ["Urgent"]]);
-    assert!(mb.remove_category(b, "Red").is_err() && mb.rename_category(b, "Nope", "X").is_err());
+    assert!(mb.remove_category(b, "Red", 0).is_err() && mb.rename_category(b, "Nope", "X", 0).is_err());
     // A name another list has is free here.
     mb.set_category(b, "Urgent", WINE).unwrap();
-    assert!(mb.rename_category(b, "Urgent", "Calm").is_ok());
+    assert!(mb.rename_category(b, "Urgent", "Calm", 0).is_ok());
 }
 
 #[test]
@@ -230,9 +230,9 @@ fn a_rename_follows_into_the_rules_for_the_mail_that_uses_that_list() {
     };
     mb.rules = vec![rule(0), rule(a)];
     let named = |mb: &Mailbox| mb.rules.iter().map(|r| r.actions.clone()).collect::<Vec<_>>();
-    mb.rename_category(a, "Red", "Urgent").unwrap();
+    mb.rename_category(a, "Red", "Urgent", 0).unwrap();
     assert_eq!(named(&mb), [vec![Action::Categorize("Red".into())], vec![Action::Categorize("Urgent".into())]]);
     let shared = mb.accounts.iter().find(|x| mb.category_list_owner(x.id).is_none()).map(|x| x.id).unwrap();
-    mb.rename_category(shared, "Red", "Crimson").unwrap();
+    mb.rename_category(shared, "Red", "Crimson", 0).unwrap();
     assert_eq!(named(&mb), [vec![Action::Categorize("Crimson".into())], vec![Action::Categorize("Urgent".into())]]);
 }

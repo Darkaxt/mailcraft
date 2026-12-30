@@ -13,8 +13,7 @@ use mailcraft_model::sync::{GraphMessage, SentDraft, ServerMessage};
 use mailcraft_model::time::Timestamp;
 use mailcraft_model::{FolderKind, Id, Mailbox, Message};
 
-/// How long after a draft sent here left Drafts it stays without Sent Items listing it, in seconds.
-pub(super) const SENT_LISTED_WITHIN: i64 = 15 * 60;
+pub(super) use mailcraft_model::sync::SENT_LISTED_WITHIN;
 
 /// The Message-ID Sent Items is to list `m` by, a draft sent here, if the server gave it one, and
 /// when it left Drafts (#1175), or was first missing there (the fork, #143).

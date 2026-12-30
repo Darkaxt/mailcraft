@@ -5,8 +5,8 @@
 use mailcraft_time::Timestamp;
 use serde::{Deserialize, Serialize};
 
-use super::{GraphMessage, is_false, lenient, merge_categories, same_category};
-use crate::Id;
+use super::{GraphMessage, is_false, lenient, same_category};
+use crate::{Id, Mailbox, ModelError};
 
 /// (The fork, #134.) What is known here of the sending of a server's draft
 /// ([`super::ServerMessage::sent_draft`]).
@@ -62,32 +62,58 @@ pub struct SentListing {
     pub since: Timestamp,
     /// What was listed, its folder and its Message-ID as a message has them.
     pub listed: GraphMessage,
-    /// Its categories as they are here, when one of them was renamed or removed on the list since;
-    /// `None` when they are those listed, which stay what the server said.
-    #[serde(skip_serializing_if = "Option::is_none", deserialize_with = "lenient")]
-    pub categories: Option<Vec<String>>,
+    /// (#168.) A listing of its folder afresh hasn't had it yet: it may be in a page to come, and is
+    /// neither a message nor gone before that listing has ended.
+    #[serde(skip_serializing_if = "is_false")]
+    pub unseen: bool,
 }
 
+/// How long after a draft sent here left Drafts it stays without Sent Items listing it, and what Sent
+/// Items listed waits to be told apart, in seconds.
+pub const SENT_LISTED_WITHIN: i64 = 15 * 60;
+
 impl SentListing {
-    /// Apply `f`, a change of the list of categories, to those it has here.
-    pub(crate) fn change_categories(&mut self, f: impl Fn(&mut Vec<String>)) {
-        let listed = &self.listed.server.categories;
-        let mut here = self.categories.take().unwrap_or_else(|| listed.clone());
-        f(&mut here);
-        self.categories = (here != *listed).then_some(here);
+    /// Whether it still waits at `now`: past its time it is told apart by the next run, whenever that is.
+    pub fn waits(&self, now: Timestamp) -> bool {
+        (0..SENT_LISTED_WITHIN).contains(&now.saturating_sub(self.since))
+    }
+}
+
+/// (The fork, #168, #176.) What a change of a category says that such a listing keeps from being made.
+pub fn held_category_refusal() -> ModelError {
+    ModelError::Invalid("a message sent moments ago with this category is still being matched with its copy here: try again in a few minutes".into())
+}
+
+impl Mailbox {
+    /// Whether a change of the list of categories `account`'s items use changes them too: not a shared
+    /// mailbox's of an account with its own list (as for its messages, `each_category_list`).
+    fn follows_its_list(&self, account: Id) -> bool {
+        self.category_list_owner(account).is_none() || !self.account(account).is_some_and(|a| a.is_shared())
     }
 
-    /// `onto`, categories this listing or a later one gave, with what was changed of them here since:
-    /// what the server says newer of the others stays. `None` when nothing was.
-    pub fn categories_onto(&self, onto: &[String]) -> Option<Vec<String>> {
-        let here = self.categories.as_ref()?;
-        let mut out = merge_categories(&self.listed.server.categories, here, onto);
-        // (One respelled is the same category, in its new spelling.)
-        for name in &mut out {
-            if let Some(spelled) = here.iter().find(|c| same_category(c, name)) {
-                name.clone_from(spelled);
-            }
+    /// (The fork, #168, #176.) The categories, each with its account, of the listings that wait at `now`.
+    /// None of them is renamed or removed meanwhile: the change would miss the message it becomes, and
+    /// undoing it too.
+    pub fn held_categories(&self, now: Timestamp) -> impl Iterator<Item = (Id, &str)> {
+        let waiting = self.sent_listings.iter().filter(move |held| held.waits(now) && self.follows_its_list(held.account));
+        waiting.flat_map(|held| held.listed.server.categories.iter().map(move |name| (held.account, name.as_str())))
+    }
+
+    /// An error when `name`, of the list `account`'s items use, is one of [`Mailbox::held_categories`].
+    pub(crate) fn refuse_held(&self, account: Id, name: &str, now: Timestamp) -> Result<(), ModelError> {
+        let list = self.category_list_owner(account);
+        let held = self.held_categories(now).any(|(account, held)| self.category_list_owner(account) == list && same_category(held, name));
+        if held { Err(held_category_refusal()) } else { Ok(()) }
+    }
+
+    /// Apply `f`, by which the server of the list `account`'s items use writes its categories otherwise,
+    /// to what was listed and waits, as if it had been listed so.
+    pub(crate) fn respell_held(&mut self, account: Id, f: impl Fn(&mut Vec<String>)) {
+        let list = self.category_list_owner(account);
+        let follows = |account: &Id| self.category_list_owner(*account) == list && self.follows_its_list(*account);
+        let accounts: Vec<Id> = self.sent_listings.iter().map(|held| held.account).filter(follows).collect();
+        for held in self.sent_listings.iter_mut().filter(|held| accounts.contains(&held.account)) {
+            f(&mut held.listed.server.categories);
         }
-        Some(out)
     }
 }

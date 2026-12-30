@@ -6167,8 +6167,19 @@ impl Mailbox {
     /// on this computer alone stays so. Refused, changing nothing, when an exception would then
     /// name more categories than a rule looks for, when a rule for every account's mail names it
     /// while another list has a category of its own by the new name, and while a rule naming it
-    /// waits for its server's answer.
-    pub fn rename_category(&mut self, account: Id, from: &str, to: &str) -> Result<(), ModelError> {
+    /// waits for its server's answer. (The fork, #168: nor while a listing held back at `now` has it.)
+    pub fn rename_category(&mut self, account: Id, from: &str, to: &str, now: crate::time::Timestamp) -> Result<(), ModelError> {
+        self.rename_listed(account, from, to, Some(now))
+    }
+
+    /// The category `name` of the list `account`'s items use, written as its server writes it now: no
+    /// change of the owner's, and so not refused for a listing held back, which takes it too (#168).
+    pub fn respell_category(&mut self, account: Id, name: &str) -> Result<(), ModelError> {
+        let from = self.category_of(account, name).map(|c| c.name.clone()).unwrap_or_default();
+        self.rename_listed(account, &from, name, None)
+    }
+
+    fn rename_listed(&mut self, account: Id, from: &str, to: &str, now: Option<crate::time::Timestamp>) -> Result<(), ModelError> {
         let to = crate::remote::category_name(to).ok_or_else(|| invalid("a category needs a name"))?;
         let from = from.trim();
         // Taken by another category in any script's case, as the rules tell names apart: else a rule
@@ -6183,6 +6194,9 @@ impl Mailbox {
             return Ok(());
         }
         self.refuse_read_only(account)?;
+        if let Some(now) = now {
+            self.refuse_held(account, from, now)?;
+        }
         // The rules for the mail that uses this list follow it (#566): else an exception for the
         // category stops leaving that mail alone.
         let mut renamed: Vec<(usize, Rule)> = Vec::new();
@@ -6287,11 +6301,15 @@ impl Mailbox {
                 *name = to.clone();
             }
         }
-        self.each_category_list(account, |list| {
+        let rename = |list: &mut Vec<String>| {
             for c in list.iter_mut().filter(|c| same_category(c, from)) {
-                *c = to.clone();
+                c.clone_from(&to);
             }
-        });
+        };
+        self.each_category_list(account, rename);
+        if now.is_none() {
+            self.respell_held(account, rename);
+        }
         // One the sender wrote into a message is still the sender's, under its new name.
         if !same_category(from, &to) {
             let senders = |m: &Message| !m.keywords.came_with.is_empty() && m.has_category(&to) && !m.has_category(from);
@@ -6354,13 +6372,14 @@ impl Mailbox {
     }
 
     /// Remove a category from the list `account`'s items use, and from the items that use it
-    /// (as [`Mailbox::rename_category`] says which).
-    pub fn remove_category(&mut self, account: Id, name: &str) -> Result<(), ModelError> {
+    /// (as [`Mailbox::rename_category`] says which, and when not).
+    pub fn remove_category(&mut self, account: Id, name: &str, now: crate::time::Timestamp) -> Result<(), ModelError> {
         let name = name.trim();
         if self.category_of(account, name).is_none() {
             return Err(invalid(format!("no category named \"{name}\"")));
         }
         self.refuse_read_only(account)?;
+        self.refuse_held(account, name, now)?;
         self.categories_of_mut(account).retain(|c| !same_category(&c.name, name));
         if let Some(names) = self.synced_list_owner(account).and_then(|owner| self.local_categories.get_mut(&owner)) {
             names.retain(|n| !same_category(n, name));
@@ -6413,10 +6432,6 @@ impl Mailbox {
         // Mail set aside with a folder its server no longer lists comes back as it is now (#2400).
         for m in self.gone_with_folders.values_mut().filter(|m| !m.categories.is_empty() && uses(m.account)) {
             f(&mut Arc::make_mut(m).categories);
-        }
-        // (The fork, #168: and what Sent Items listed that waits to be told apart.)
-        for held in self.sent_listings.iter_mut().filter(|held| uses(held.account)) {
-            held.change_categories(&f);
         }
         for c in self.contacts.values_mut().filter(|c| !c.categories.is_empty() && uses(c.origin.account)) {
             f(&mut Arc::make_mut(c).categories);
@@ -6926,7 +6941,7 @@ impl Mailbox {
         // spellings of one name, the later, as the list takes it.)
         if !respelled.is_empty() {
             let by_key: HashMap<String, &String> = respelled.iter().map(|n| (category_key(n), n)).collect();
-            self.each_category_list(owner, |list| {
+            let respell = |list: &mut Vec<String>| {
                 for c in list.iter_mut() {
                     // (One an item has with a control character in it is the server's spelling of
                     // it, which the server knows it by; it stays, #454.)
@@ -6937,7 +6952,9 @@ impl Mailbox {
                         c.clone_from(name);
                     }
                 }
-            });
+            };
+            self.each_category_list(owner, respell);
+            self.respell_held(owner, respell);
         }
         self.tidy_renames(owner);
         changed + usize::from(lists_changed)

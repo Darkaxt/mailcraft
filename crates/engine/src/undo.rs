@@ -406,6 +406,19 @@ pub(crate) fn touched(before: &Mailbox, after: &Mailbox) -> Touched {
     t
 }
 
+/// (The fork, #168, #176.) Whether the step that did `touched`, undone to `target`, takes a category off
+/// its list, or renames it there, that a listing held back at `at` has ([`Mailbox::held_categories`]).
+pub(crate) fn takes_held_category(target: &Mailbox, touched: &Touched, now: &Mailbox, at: mailcraft_model::time::Timestamp) -> bool {
+    now.held_categories(at).any(|(account, name)| {
+        let key = category_key(name);
+        let changed = match now.category_list_owner(account) {
+            Some(owner) => touched.categories.get(&owner).is_some_and(|step| step.left.contains_key(&key)),
+            None => touched.shared_categories.contains(&key),
+        };
+        changed && now.category_of(account, name).is_some() && target.category_of(account, name).is_none()
+    })
+}
+
 /// The categories of each account's own list that differ between `before` and `after`: made,
 /// taken away, recoloured, written otherwise, or put on or off this computer alone.
 fn touched_categories(before: &Mailbox, after: &Mailbox) -> BTreeMap<Id, CategoryStep> {
@@ -691,21 +704,8 @@ pub(crate) fn keep_in_step(mut out: Mailbox, touched: &Touched, now: &Mailbox, l
     let mut left = now.sent_drafts_left.clone();
     left.retain(|(account, ..)| out.account(*account).is_some());
     out.sent_drafts_left = left;
-    // (The fork, #153: so is what Sent Items listed that waits to be told apart. #168: but for the
-    // categories the change renamed or removed on it, as above.)
-    let mut held = now.sent_listings.clone();
-    held.retain(|held| out.account(held.account).is_some());
-    for held in &mut held {
-        let same = |was: &&mailcraft_model::sync::SentListing| {
-            was.account == held.account
-                && was.listed.server.id == held.listed.server.id
-                && was.listed.server.categories == held.listed.server.categories
-        };
-        if let Some(was) = out.sent_listings.iter().find(same) {
-            held.categories.clone_from(&was.categories);
-        }
-    }
-    out.sent_listings = held;
+    // (The fork, #153: so is what Sent Items listed that waits to be told apart.)
+    out.sent_listings = now.sent_listings.iter().filter(|held| out.account(held.account).is_some()).cloned().collect();
     // (Whether an account has to be signed in again, #1556, is its server's word too: the steps
     // are told it as it comes, [`crate::Session::sign_in_word_in_steps`].)
     returned(&mut out, now);

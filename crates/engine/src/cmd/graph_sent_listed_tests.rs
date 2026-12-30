@@ -105,7 +105,7 @@ fn what_was_held_back_and_is_not_the_drafts_is_a_message_of_its_own() {
                 nothing()
             }
             "removed" => MessagePage { folder: "FS".into(), removed: vec!["AAkS9".into()], ..Default::default() },
-            "listed afresh" => MessagePage { folder: "FS".into(), afresh: true, ..Default::default() },
+            "listed afresh" => MessagePage { folder: "FS".into(), afresh: true, caught_up: true, ..Default::default() },
             _ => listed("FI", "AAkS9", false),
         };
         run(&mut s, account, after, &[page], false);
@@ -246,49 +246,155 @@ fn a_reply_to_the_settled_message_names_the_one_the_server_has() {
     assert!(s.mailbox.message(id).unwrap().answered);
 }
 
-/// #168: a category renamed or removed on the list meanwhile is so on the message it becomes, the draft or
-/// one of its own, and that goes up; listed again with the old name or not, and not once it is undone.
-#[test]
-fn a_category_renamed_or_removed_meanwhile_is_so_on_what_was_held_back() {
-    let blue = "Blue category".to_string();
-    for (command, params, left) in [
-        ("category.rename", json!({"from": "Blue category", "to": "Sky"}), Some("Sky")),
-        ("category.rename", json!({"from": "Blue category", "to": "BLUE category"}), Some("BLUE category")),
-        ("category.remove", json!({"name": "Blue category"}), None),
-    ] {
-        for (takes_over, again, undone) in (0..8).map(|n| (n & 1 == 0, n & 2 == 0, n & 4 == 0)) {
-            let why = format!("{command} {left:?} takes over {takes_over} again {again} undone {undone}");
-            let (mut s, account, id) = moved_and_marked(Way::Now);
-            let mut copy = listed("FS", "AAkS9", false);
-            copy.messages[0].server.categories = vec![blue.clone()];
-            run(&mut s, account, 60, &[drafts_go_on(takes_over), copy.clone()], false);
-            s.run(command, &params).unwrap();
-            if undone {
-                s.run("edit.undo", &json!({})).unwrap();
-            }
-            saved_and_read(&mut s);
-            if again {
-                copy.messages[0].server.importance = Importance::High;
-                run(&mut s, account, 120, &[copy], false);
-            }
-            assert_eq!(s.mailbox.sent_listings.len(), 1, "{why}");
-            run(&mut s, account, 180, &[drafts_end()], false);
+const BLUE: &str = "Blue category";
 
-            let [(of, _)] = in_sent(&s, account)[..] else { panic!("{why}") };
-            assert_eq!(of == id, takes_over, "{why}");
+/// The copy in Sent Items, with a category the draft hasn't.
+fn blue_copy() -> MessagePage {
+    let mut copy = listed("FS", "AAkS9", false);
+    copy.messages[0].server.categories = vec![BLUE.into()];
+    copy
+}
+
+/// [`held`] just now, as the commands have it, and the copy has a category.
+fn held_with_blue(afresh: bool) -> (Session, Id, Id) {
+    let (mut s, account, id) = moved_and_marked(Way::Now);
+    run(&mut s, account, 0, &[drafts_go_on(afresh), blue_copy()], false);
+    assert_eq!(s.mailbox.sent_listings.len(), 1);
+    (s, account, id)
+}
+
+/// `command` is refused, for now, and changes nothing.
+fn not_now(s: &mut Session, command: &str, params: &serde_json::Value, why: &str) {
+    let before = s.mailbox.clone();
+    let said = s.run(command, params).unwrap_err().to_string();
+    assert!(said.contains("try again in a few minutes") && s.mailbox == before, "{why}: {command}: {said}");
+}
+
+fn remove_blue() -> serde_json::Value {
+    json!({"name": BLUE})
+}
+
+/// #168, #176: a category what is held back has is neither renamed nor removed meanwhile, by an Undo or a
+/// Redo neither; any other is, one of another list too, and so is that one once its time is over, though
+/// no run came.
+#[test]
+fn a_category_of_what_is_held_back_is_not_renamed_or_removed_meanwhile() {
+    let (mut s, account, _) = held_with_blue(true);
+    saved_and_read(&mut s);
+    not_now(&mut s, "category.remove", &remove_blue(), "held");
+    not_now(&mut s, "category.rename", &json!({"from": "blue CATEGORY", "to": "Sky"}), "held");
+    s.run("category.set", &json!({"name": BLUE, "color": "#102030"})).unwrap();
+    s.run("category.remove", &json!({"name": "Green category"})).unwrap();
+    s.run("category.rename", &json!({"from": "Red category", "to": "Rose"})).unwrap();
+
+    // The account has a list of its own from here on: the one the others share is another.
+    let mut own = s.mailbox.clone();
+    own.start_account_categories(account, &[]);
+    assert!(own.remove_category(account, BLUE, T).unwrap_err().to_string().contains("try again"));
+    own.remove_category(0, BLUE, T).unwrap();
+
+    s.mailbox.sent_listings[0].since = T - SENT_LISTED_WITHIN;
+    s.run("category.remove", &remove_blue()).unwrap();
+
+    // Removed or renamed, and that undone, before it was listed.
+    for (command, params) in [("category.remove", remove_blue()), ("category.rename", json!({"from": BLUE, "to": "Sky"}))] {
+        let (mut s, account, _) = moved_and_marked(Way::Now);
+        s.run(command, &params).unwrap();
+        s.run("edit.undo", &json!({})).unwrap();
+        run(&mut s, account, 0, &[drafts_go_on(true), blue_copy()], false);
+        not_now(&mut s, "edit.redo", &json!({}), command);
+    }
+}
+
+/// #176: once it is the draft's, or a message of its own, the category is removed from it as from any,
+/// which goes up, and Undo and Redo give it back and take it again.
+#[test]
+fn a_category_removed_after_it_is_told_apart_is_given_back_by_undo() {
+    for takes_over in [false, true] {
+        let (mut s, account, id) = held_with_blue(takes_over);
+        not_now(&mut s, "category.remove", &remove_blue(), "held");
+        run(&mut s, account, 120, &[drafts_end()], false);
+        let of = in_sent(&s, account)[0].0;
+        assert_eq!(of == id, takes_over);
+        for (command, params, has) in [("category.remove", remove_blue(), false), ("edit.undo", json!({}), true), ("edit.redo", json!({}), false)] {
+            s.run(command, &params).unwrap();
             let m = s.mailbox.message(of).unwrap();
-            // (The draft has one of its own beside it.)
-            let here: Vec<&str> = m.categories.iter().map(String::as_str).filter(|c| *c != "Red category").collect();
-            assert_eq!(here, if undone { Some(blue.as_str()) } else { left }.into_iter().collect::<Vec<_>>(), "{why}");
-            assert_eq!(m.server.as_ref().unwrap().categories, std::slice::from_ref(&blue), "{why}: as the server said");
+            assert_eq!(m.categories.iter().any(|c| c == BLUE), has, "{command}, takes over {takes_over}");
+            assert_eq!(m.server.as_ref().unwrap().categories, [BLUE], "as the server said");
+            assert_eq!(s.mailbox.category(BLUE).is_some(), has, "{command}");
             let ups = super::super::super::super::graph_up::message_changes(&s, account, 100).0;
             let up = ups.into_iter().find_map(|c| match c {
-                MessageChange::Update { message, categories: Some(up), .. } if message == of => Some((up.synced, up.here)),
+                MessageChange::Update { message, categories: Some(up), .. } if message == of => Some(up.here),
                 _ => None,
             });
-            // (Another spelling alone is no change to its server.)
-            let same = !takes_over && (undone || left == Some("BLUE category"));
-            assert_eq!(up, (!same).then(|| (vec![blue.clone()], m.categories.clone())), "{why}");
+            // (The draft has a category of its own to go up beside it.)
+            let goes_up = takes_over || !has;
+            assert_eq!(up, goes_up.then(|| m.categories.clone()), "{command}, takes over {takes_over}");
+        }
+    }
+}
+
+/// Another spelling of it by its server is what was listed.
+#[test]
+fn what_is_held_back_takes_the_spelling_of_its_server() {
+    let spelled = |s: &Session| s.mailbox.sent_listings[0].listed.server.categories.clone();
+    let (mut s, account, _) = held_with_blue(true);
+    s.mailbox.respell_category(0, "BLUE category").unwrap();
+    assert_eq!(spelled(&s), ["BLUE category"]);
+
+    let list = |name: &str| [mailcraft_model::Category { name: name.into(), color: mailcraft_model::Rgb(0, 0, 0xFF) }];
+    s.mailbox.start_account_categories(account, &["BLUE category".into()]);
+    s.mailbox.take_server_categories(account, &list("BLUE category"), true);
+    s.mailbox.take_server_categories(account, &list("blue category"), true);
+    assert_eq!(spelled(&s), ["blue category"]);
+}
+
+/// #168: a listing of Sent Items afresh that hasn't had it yet, begun once or twice, makes nothing of what
+/// is held back, whatever Drafts says meanwhile; it goes when that listing ends without it.
+#[test]
+fn what_is_held_back_stays_until_a_listing_afresh_has_ended() {
+    let page = |id: &str, afresh, caught_up| {
+        let mut page = MessagePage { afresh, caught_up, link: "https://graph.example/s".into(), ..listed("FS", id, false) };
+        page.messages[0].message_id = format!("<{id}@mail.example>");
+        page
+    };
+    let listed_as =
+        |s: &Session, account| in_sent(s, account).into_iter().filter(|(_, server)| server == "AAkS9").map(|(id, _)| id).collect::<Vec<_>>();
+    for takes_over in [false, true] {
+        for begun in [1, 2] {
+            for ends in ["with it", "without it", "too late"] {
+                let why = format!("takes over {takes_over}, begun {begun}, ends {ends}");
+                let (mut s, account, id) = held_with_blue(takes_over);
+                for _ in 0..begun {
+                    run(&mut s, account, 120, &[page("AAkS7", true, false)], false);
+                    saved_and_read(&mut s);
+                }
+                run(&mut s, account, 180, &[drafts_end()], false);
+                assert_eq!(s.mailbox.sent_listings.iter().map(|held| (held.since, held.unseen)).collect::<Vec<_>>(), [(T, true)], "{why}");
+                assert!(listed_as(&s, account).is_empty(), "{why}");
+                not_now(&mut s, "category.remove", &remove_blue(), &why);
+                if ends == "without it" {
+                    run(&mut s, account, 240, &[page("AAkS6", false, true)], false);
+                    assert!(s.mailbox.sent_listings.is_empty() && listed_as(&s, account).is_empty(), "{why}");
+                    continue;
+                }
+                let after = if ends == "too late" { SENT_LISTED_WITHIN } else { 240 };
+                if ends == "too late" {
+                    run(&mut s, account, after, &[nothing()], false);
+                    assert!(s.mailbox.sent_listings.is_empty() && listed_as(&s, account).is_empty(), "{why}");
+                }
+                let rest = MessagePage { link: "https://graph.example/s".into(), caught_up: true, ..blue_copy() };
+                run(&mut s, account, after, &[rest], false);
+                if !takes_over {
+                    let since = if ends == "too late" { T + after } else { T };
+                    assert_eq!(s.mailbox.sent_listings.iter().map(|held| (held.since, held.unseen)).collect::<Vec<_>>(), [(since, false)], "{why}");
+                    run(&mut s, account, after + 60, &[drafts_end()], false);
+                }
+                let there = listed_as(&s, account);
+                assert_eq!((there.len(), there.contains(&id)), (1, takes_over), "{why}");
+                assert!(s.mailbox.sent_listings.is_empty(), "{why}");
+                assert!(s.mailbox.message(there[0]).unwrap().categories.iter().any(|c| c == BLUE), "{why}");
+            }
         }
     }
 }

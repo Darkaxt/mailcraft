@@ -228,19 +228,19 @@ fn categories_rename_and_remove_everywhere() {
     let inbox = mb.inbox().unwrap();
     let m = mb.add_message(Message { categories: vec!["Red category".into()], ..mail(inbox, "x", 1) }).unwrap();
     let c = mb.add_contact(Contact { first: "Bob".into(), categories: vec!["red CATEGORY".into(), "Other".into()], ..Default::default() });
-    mb.rename_category(0, "red category", "Urgent").unwrap();
+    mb.rename_category(0, "red category", "Urgent", 0).unwrap();
     assert_eq!(mb.message(m).unwrap().categories, ["Urgent"]);
     assert_eq!(mb.contact(c).unwrap().categories, ["Urgent", "Other"]);
-    assert!(mb.rename_category(0, "Urgent", "Blue category").is_err());
-    assert!(mb.rename_category(0, "Nope", "X").is_err());
+    assert!(mb.rename_category(0, "Urgent", "Blue category", 0).is_err());
+    assert!(mb.rename_category(0, "Nope", "X", 0).is_err());
     mb.set_category(0, "urgent", Rgb(1, 2, 3)).unwrap();
     assert_eq!(mb.category_color("Urgent"), Rgb(1, 2, 3));
     assert_eq!(mb.categories.len(), 6);
-    mb.remove_category(0, "URGENT").unwrap();
+    mb.remove_category(0, "URGENT", 0).unwrap();
     assert!(mb.message(m).unwrap().categories.is_empty());
     assert_eq!(mb.contact(c).unwrap().categories, ["Other"]);
     assert_eq!(mb.category_color("Urgent"), Rgb(0x8A, 0x8A, 0x8A));
-    assert!(mb.remove_category(0, "Urgent").is_err());
+    assert!(mb.remove_category(0, "Urgent", 0).is_err());
 }
 
 #[test]

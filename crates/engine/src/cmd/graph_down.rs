@@ -534,7 +534,7 @@ pub fn take_page(mb: &mut Mailbox, index: &mut ServerIndex, account: Id, page: &
         // The counts the link was got with, or none (#276): a new link never keeps the old one's.
         s.counts = page.counts;
     }
-    graph_sent_listed::settle(mb, index, account, &held, down, drafts && page.caught_up);
+    graph_sent_listed::settle(mb, index, account, down, drafts && page.caught_up);
 }
 
 /// Whether `there` is the server's copy of a refused send that a held message of `account`'s
