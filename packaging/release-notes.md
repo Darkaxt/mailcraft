@@ -4,6 +4,7 @@
 - From now on version numbers can be upstream's version plus our own number, such as 0.20.0.1. This release is the first that can read them, so install it before any later one.
 - Fixed: in Hebrew, File › Options and For you closed MailCraft.
 - The message list names Control D's label where it is public.
+- Audited by Fable at 148941f5a: AUTHORIZE (deferred #129, #130).
 - Everything from 0.19.2 stays.
 
 **MailCraft 0.19.2** — Search shows its first hits at once
