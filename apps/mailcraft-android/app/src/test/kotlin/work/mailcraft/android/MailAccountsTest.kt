@@ -240,6 +240,99 @@ class MailAccountsTest {
         assertEquals(AddAccountState.Mail(), ui.add)
     }
 
+    /** The user name, a host, a port and a TLS choice changed by hand on the servers page. */
+    private fun byHand() {
+        actions.mail.onSetup { it.copy(username = "ada.login") }
+        actions.mail.onSetup {
+            it.copy(incoming = it.incoming.copy(host = "mail.example.org", port = "143", startTls = true))
+        }
+        actions.mail.onPassword("a secret")
+    }
+
+    private val changed = servers.copy(
+        username = "ada.login",
+        incoming = ServerForm("mail.example.org", "143", startTls = true),
+    )
+
+    @Test
+    fun serversChangedByHandAreThereAgainForTheSameAddressAndAfterLeaving() {
+        toServers()
+        byHand()
+        actions.onAddBack()
+        assertEquals("", form.password.text)
+        actions.mail.onNext()
+        assertEquals(changed, form.setup)
+        assertTrue("what was changed is in sight", form.showServers)
+        assertEquals("", form.password.text)
+        actions.onLeaveAdd()
+        actions.mail.onStart()
+        assertNull(form.setup)
+        actions.mail.onNext()
+        assertEquals(changed, form.setup)
+        assertEquals("", form.password.text)
+    }
+
+    @Test
+    fun aTypoBeforeTheAtKeepsWhatWasChangedAndRefreshesTheRest() {
+        api.found = LookupResult.Servers(servers.copy(username = "aad@example.org"))
+        actions.mail.onStart()
+        actions.mail.onEmail("aad@example.org")
+        actions.mail.onNext()
+        actions.mail.onSetup { it.copy(outgoing = it.outgoing.copy(port = "2525")) }
+        actions.onAddBack()
+        actions.mail.onEmail("ada@example.org")
+        val moved = servers.incoming.copy(host = "new.example.org")
+        api.found = LookupResult.Servers(servers.copy(incoming = moved))
+        actions.mail.onNext()
+        val expected = servers.copy(incoming = moved, outgoing = servers.outgoing.copy(port = "2525"))
+        assertEquals("the untouched user name follows the address", expected, form.setup)
+        actions.mail.onSetup { it.copy(username = "ada.login") }
+        actions.onAddBack()
+        actions.mail.onEmail("adam@example.org")
+        api.found = LookupResult.Servers(servers.copy(username = "adam@example.org"))
+        actions.mail.onNext()
+        assertEquals("a typed one stays", "ada.login", form.setup?.username)
+        assertEquals("2525", form.setup?.outgoing?.port)
+        assertEquals("imap.example.org", form.setup?.incoming?.host)
+        assertEquals("", form.password.text)
+    }
+
+    @Test
+    fun anotherDomainTakesNothingOfTheOldServers() {
+        toServers()
+        byHand()
+        actions.onAddBack()
+        actions.mail.onEmail("ada@lumen.example")
+        val other = SetupForm(
+            username = "ada@lumen.example",
+            incoming = ServerForm("imap.lumen.example", "993", startTls = false),
+            outgoing = ServerForm("smtp.lumen.example", "465", startTls = false),
+        )
+        api.found = LookupResult.Servers(other)
+        actions.mail.onNext()
+        assertEquals(other, form.setup)
+        assertFalse(form.showServers)
+        assertEquals("", form.password.text)
+        actions.onAddBack()
+        actions.mail.onEmail("ada@example.org")
+        api.found = LookupResult.Servers(servers)
+        actions.mail.onNext()
+        assertEquals("nor does the first one again", servers, form.setup)
+    }
+
+    @Test
+    fun serversTypedWhereNoneWereFoundAreKeptToo() {
+        val guess = servers.copy(found = false)
+        api.found = LookupResult.Servers(guess)
+        toServers()
+        byHand()
+        actions.onAddBack()
+        actions.mail.onNext()
+        assertEquals(changed.copy(found = false), form.setup)
+        assertTrue(form.showServers)
+        assertEquals("", form.password.text)
+    }
+
     @Test
     fun onlyBackFromTheServersPutsTheCursorInTheAddress() {
         actions.mail.onStart()

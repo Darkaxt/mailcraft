@@ -41,7 +41,7 @@ internal class MailAccountSetup(
 
     /** The account of [email] is in: what was typed for it is done with. */
     fun forget(email: String) {
-        if (draft.email.trim().equals(email.trim(), ignoreCase = true)) draft = AddAccountState.Mail()
+        if (sameAddress(draft.email, email)) draft = AddAccountState.Mail()
     }
 
     /** The page before this one, or null when Add Account is left altogether. */
@@ -117,7 +117,7 @@ internal class MailAccountSetup(
         ui.update { state ->
             val add = state.add as? AddAccountState.Mail ?: return@update state
             val next = when (found) {
-                is LookupResult.Servers -> add.copy(setup = found.setup, showServers = !found.setup.found, busy = false)
+                is LookupResult.Servers -> add.withServers(found.setup)
                 LookupResult.Microsoft -> AddAccountState.Form(add.email, Notice.UseMicrosoft, add.keep)
                 is LookupResult.Refused -> {
                     val why = found.reason.ifBlank { texts.t("Type your whole e-mail address.") }

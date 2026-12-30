@@ -40,6 +40,41 @@ internal data class SetupForm(
     val note: String = "",
 )
 
+/**
+ * (The fork: issue #172.) The servers [found] for an address at [domain], and as the owner [typed] them: what
+ * differs is his, and is put over the servers found the next time for that domain.
+ */
+internal data class ServerEdits(val domain: String, val found: SetupForm, val typed: SetupForm) {
+    /** Whether the owner changed anything. */
+    val any: Boolean get() = typed != found
+
+    /** With the page's servers as they are now; null: that page isn't on show. */
+    fun with(setup: SetupForm?): ServerEdits = if (setup == null) this else copy(typed = setup)
+
+    /** The servers found now ([fresh]), with what the owner changed; the rest (a user name, say) is the new one's. */
+    fun over(fresh: SetupForm): SetupForm = fresh.copy(
+        username = if (typed.username == found.username) fresh.username else typed.username,
+        incoming = over(fresh.incoming, found.incoming, typed.incoming),
+        outgoing = over(fresh.outgoing, found.outgoing, typed.outgoing),
+    )
+
+    private fun over(fresh: ServerForm, was: ServerForm, now: ServerForm): ServerForm {
+        val host = if (now.host == was.host) fresh else now
+        return ServerForm(
+            host = host.host,
+            port = if (now.port == was.port) fresh.port else now.port,
+            startTls = if (now.startTls == was.startTls) fresh.startTls else now.startTls,
+            outside = host.outside,
+        )
+    }
+}
+
+/** The part of an address after the @. */
+internal fun domainOf(email: String): String = email.substringAfterLast('@').trim().lowercase()
+
+/** Whether two addresses, as typed, are one. */
+internal fun sameAddress(one: String, other: String): Boolean = one.trim().equals(other.trim(), ignoreCase = true)
+
 /** What looking for an address's servers came to. */
 internal sealed interface LookupResult {
     class Servers(val setup: SetupForm) : LookupResult
