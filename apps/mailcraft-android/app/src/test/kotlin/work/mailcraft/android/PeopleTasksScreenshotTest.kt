@@ -142,7 +142,9 @@ class TabletPeopleTasksScreenshotTest {
     }
 
     private val todayPage = page(Tab.Today)
+    private val peopleListPage = page(Tab.People)
     private val peoplePage = page(Tab.People, people = PeopleTasksShots.person)
+    private val tasksListPage = page(Tab.Tasks)
     private val tasksPage = page(Tab.Tasks, tasks = PeopleTasksShots.editor)
     private val newPersonPage = page(Tab.People, people = PeopleTasksShots.newPerson)
 
@@ -153,6 +155,8 @@ class TabletPeopleTasksScreenshotTest {
     @Test fun todayDark100() = shoot("tablet_today_dark_100", true, 1f, todayPage)
 
     @Test fun todayDark200() = shoot("tablet_today_dark_200", true, 2f, todayPage)
+
+    @Test fun peopleListLight100() = shoot("tablet_people_list_light_100", false, 1f, peopleListPage)
 
     @Test fun peopleLight100() = shoot("tablet_people_light_100", false, 1f, peoplePage)
 
@@ -165,6 +169,8 @@ class TabletPeopleTasksScreenshotTest {
     @Test fun newPersonLight100() = shoot("tablet_new_person_light_100", false, 1f, newPersonPage)
 
     @Test fun newPersonDark200() = shoot("tablet_new_person_dark_200", true, 2f, newPersonPage)
+
+    @Test fun tasksListLight100() = shoot("tablet_tasks_list_light_100", false, 1f, tasksListPage)
 
     @Test fun tasksLight100() = shoot("tablet_tasks_light_100", false, 1f, tasksPage)
 

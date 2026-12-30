@@ -6,7 +6,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -86,28 +85,29 @@ internal class FormActions(
  * list, or the person opened in its place; a wide window (a tablet) shows both side by side.
  */
 @Composable
-internal fun PeopleScreen(texts: Texts, data: PeopleData, actions: PeopleActions, modifier: Modifier = Modifier) {
-    BackWhile(data.editor != null || data.open != null) {
+internal fun PeopleScreen(
+    texts: Texts,
+    data: PeopleData,
+    actions: PeopleActions,
+    modifier: Modifier = Modifier,
+    hideEmptyPane: Boolean = true,
+) {
+    val hasOpen = data.editor != null || data.open != null
+    BackWhile(hasOpen) {
         when {
             data.editor != null -> actions.form.onCancel()
             data.move != null -> actions.move.onCancel()
             else -> actions.onClose()
         }
     }
-    BoxWithConstraints(modifier = modifier.fillMaxSize()) {
-        if (maxWidth >= TwoPaneWidth) {
-            Row(modifier = Modifier.fillMaxSize()) {
-                PeopleList(texts, data, actions, Modifier.width(ListPane))
-                VerticalRule()
-                PersonPane(texts, data, actions, showBack = false, Modifier.weight(1f))
-            }
-        } else if (data.editor != null) {
-            PersonPane(texts, data, actions, showBack = true, Modifier.fillMaxSize())
-        } else if (data.open != null) {
-            PersonPane(texts, data, actions, showBack = true, Modifier.fillMaxSize())
-        } else {
-            PeopleList(texts, data, actions, Modifier.fillMaxSize())
-        }
+    TwoPaneBox(
+        listWidth = ListPane,
+        hasOpen = hasOpen,
+        hideEmptyPane = hideEmptyPane,
+        modifier = modifier,
+        list = { PeopleList(texts, data, actions, Modifier.fillMaxSize()) },
+    ) { beside ->
+        PersonPane(texts, data, actions, showBack = !beside || hideEmptyPane, Modifier.fillMaxSize())
     }
 }
 

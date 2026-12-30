@@ -456,8 +456,10 @@ private fun TabBody(
         Tab.Calendar -> calendar?.let { CalendarScreen(texts, it.state, it.actions, modifier) }
             ?: Centered(texts.t("Pending development"), modifier)
         Tab.Today -> TodayTab(texts, data, actions.organiser.tasks, modifier) { onNav(nav.select(it)) }
-        Tab.People -> PeopleScreen(texts, data.people, actions.organiser.people, modifier)
-        Tab.Tasks -> TasksScreen(texts, data.tasks, actions.organiser.tasks, modifier)
+        Tab.People -> {
+            PeopleScreen(texts, data.people, actions.organiser.people, modifier, data.readingPrefs.hideEmptyPane)
+        }
+        Tab.Tasks -> TasksScreen(texts, data.tasks, actions.organiser.tasks, modifier, data.readingPrefs.hideEmptyPane)
     }
 }
 

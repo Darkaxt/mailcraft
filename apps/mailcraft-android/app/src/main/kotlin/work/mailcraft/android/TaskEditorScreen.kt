@@ -44,12 +44,22 @@ private val Small = 8.dp
 private val Medium = 12.dp
 
 @Composable
-internal fun EditorPane(texts: Texts, data: TasksData, actions: EditorActions, showBack: Boolean, modifier: Modifier) {
+@Suppress("LongParameterList")
+internal fun EditorPane(
+    texts: Texts,
+    data: TasksData,
+    actions: EditorActions,
+    showBack: Boolean,
+    modifier: Modifier,
+    showNotice: Boolean = showBack,
+) {
     val model = (data.state as? TasksState.Ready)?.model
     Column(modifier = modifier) {
         if (showBack) {
             IconButton(onClick = actions.onClose) { Icon(AppIcons.Back, contentDescription = texts.t("Back")) }
-            // (Beside the lists the notice is drawn with them.)
+        }
+        // (Beside the lists the notice is drawn with them.)
+        if (showNotice) {
             data.notice?.let { Notice(it) }
         }
         when (val editor = data.editor) {

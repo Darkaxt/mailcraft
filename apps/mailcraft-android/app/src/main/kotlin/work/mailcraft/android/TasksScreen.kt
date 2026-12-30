@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.selection.selectable
@@ -30,16 +29,25 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 
 private val Gutter = 16.dp
 private val RowHeight = 56.dp
 private val ListPane = 380.dp
 private val Small = 8.dp
+private val Rule = 1.dp
 
 /** What the Tasks tab shows: the lists, the task being edited (if any), and a note on a failure. */
 internal class TasksData(
@@ -77,19 +85,80 @@ internal class EditorActions(
  * their place; a wide window shows both.
  */
 @Composable
-internal fun TasksScreen(texts: Texts, data: TasksData, actions: TasksActions, modifier: Modifier = Modifier) {
+internal fun TasksScreen(
+    texts: Texts,
+    data: TasksData,
+    actions: TasksActions,
+    modifier: Modifier = Modifier,
+    hideEmptyPane: Boolean = true,
+) {
     BackWhile(data.editor != null) { actions.editor.onClose() }
+    val hasOpen = data.editor != null
+    TwoPaneBox(
+        listWidth = ListPane,
+        hasOpen = hasOpen,
+        hideEmptyPane = hideEmptyPane,
+        modifier = modifier,
+        list = { TaskLists(texts, data, actions, Modifier.fillMaxSize()) },
+    ) { beside ->
+        EditorPane(
+            texts,
+            data,
+            actions.editor,
+            showBack = !beside || hideEmptyPane,
+            modifier = Modifier.fillMaxSize(),
+            showNotice = !beside,
+        )
+    }
+}
+
+/**
+ * (The fork: issues #124, #125.) Lays [list] and [content] out in one composition place each across
+ * [TwoPaneWidth] and pane open/close, so focus, cursor and scroll stay.
+ */
+@Composable
+@Suppress("LongParameterList")
+internal fun TwoPaneBox(
+    listWidth: Dp,
+    hasOpen: Boolean,
+    hideEmptyPane: Boolean,
+    modifier: Modifier,
+    list: @Composable () -> Unit,
+    content: @Composable (beside: Boolean) -> Unit,
+) {
+    val ruleColor = MaterialTheme.colorScheme.outlineVariant
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
         val wide = maxWidth >= TwoPaneWidth
-        when {
-            wide -> Row(modifier = Modifier.fillMaxSize()) {
-                TaskLists(texts, data, actions, Modifier.width(ListPane))
-                VerticalRule()
-                EditorPane(texts, data, actions.editor, showBack = false, Modifier.weight(1f))
+        val showDetail = hasOpen || (wide && !hideEmptyPane)
+        val beside = wide && showDetail
+        val pane = Modifier.clipToBounds()
+        Layout(
+            contents = listOf(
+                { Box(modifier = pane, propagateMinConstraints = true) { list() } },
+                { Box(modifier = pane, propagateMinConstraints = true) { if (showDetail) content(beside) } },
+            ),
+            modifier = Modifier.fillMaxSize().paneRule(beside, listWidth, ruleColor),
+        ) { slots, constraints ->
+            val rulePx = Rule.roundToPx()
+            val listPx = listWidth.roundToPx().coerceAtMost(constraints.maxWidth)
+            val detailPx = (constraints.maxWidth - listPx - rulePx).coerceAtLeast(0)
+            val listW = if (beside) listPx else constraints.maxWidth
+            val detailW = if (beside) detailPx else constraints.maxWidth
+            val listPlaceables = slots[0].map { it.measure(Constraints.fixed(listW, constraints.maxHeight)) }
+            val detailPlaceables = slots[1].map { it.measure(Constraints.fixed(detailW, constraints.maxHeight)) }
+            layout(constraints.maxWidth, constraints.maxHeight) {
+                if (wide || !hasOpen) listPlaceables.forEach { it.placeRelative(0, 0) }
+                if (showDetail) detailPlaceables.forEach { it.placeRelative(if (beside) listPx + rulePx else 0, 0) }
             }
-            data.editor != null -> EditorPane(texts, data, actions.editor, showBack = true, Modifier.fillMaxSize())
-            else -> TaskLists(texts, data, actions, Modifier.fillMaxSize())
         }
+    }
+}
+
+private fun Modifier.paneRule(show: Boolean, listWidth: Dp, color: Color): Modifier = drawBehind {
+    if (show) {
+        val along = (listWidth + Rule / 2).toPx()
+        val x = if (layoutDirection == LayoutDirection.Rtl) size.width - along else along
+        drawLine(color, Offset(x, 0f), Offset(x, size.height), Rule.toPx())
     }
 }
 
