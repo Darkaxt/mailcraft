@@ -44,37 +44,45 @@ fn sent_by(mb: &Mailbox, account: Id, message_id: &str) -> Option<Id> {
     drafts.next().is_none().then_some(draft)
 }
 
-/// The message here that `found`, which a search of the server has in Sent Items under an id not known
-/// here, is the copy of: opened, it is no second one beside the draft sent.
-pub(super) fn sent_as(mb: &Mailbox, account: Id, found: &GraphMessage) -> Option<Id> {
-    let folder = mb.folder_by_server(account, &found.server.folder)?;
-    mb.folder(folder).filter(|f| f.kind == FolderKind::Sent)?;
-    sent_by(mb, account, &new_message(folder, &found.server.folder, found).message_id)
+/// Whether `found`, which a search of the server has in Sent Items under an id not known here, may be the
+/// copy of the draft sent from here with its Message-ID, for as long as that is awaited: which message it
+/// is can't be said yet, so that it is neither opened as that draft nor put beside it (#165, #166, #167).
+/// The wait is that of the listing held back, or else of the draft that left Drafts, or else, with neither
+/// known here yet, counted from when the server has it sent (whose clock may be ahead).
+pub(super) fn awaits_match(mb: &Mailbox, account: Id, found: &GraphMessage, now: Timestamp) -> bool {
+    let sent = mb.folder_by_server(account, &found.server.folder).filter(|f| mb.folder(*f).is_some_and(|f| f.kind == FolderKind::Sent));
+    let Some(folder) = sent else { return false };
+    let message_id = new_message(folder, &found.server.folder, found).message_id;
+    let Some(draft) = sent_by(mb, account, &message_id).and_then(|id| mb.message(id)) else { return false };
+    let held = mb.sent_listings.iter().find(|held| held.account == account && held.listed.server.id == found.server.id).map(|held| held.since);
+    let since = held.or_else(|| awaited(draft).map(|(_, left)| left)).unwrap_or_else(|| found.sent.max(found.received));
+    (-SENT_LISTED_WITHIN..SENT_LISTED_WITHIN).contains(&now.saturating_sub(since))
 }
 
-/// What `page` says of the listings held back, but for those it lists itself: removed there they are
-/// gone, and listed afresh they are listed again if they are there. A read state alone is taken in.
-pub(super) fn before(mb: &mut Mailbox, account: Id, page: &MessagePage) {
-    mb.sent_listings.retain(|held| {
+/// What `page` says of the listings held back. Those it lists again are held no more, and answered: what
+/// it says of them counts now. Any other removed there is gone, and so is one not listed again by a
+/// listing afresh. A read state alone is taken in.
+pub(super) fn before(mb: &mut Mailbox, account: Id, page: &MessagePage) -> Vec<SentListing> {
+    let (again, mut held): (Vec<SentListing>, Vec<SentListing>) = std::mem::take(&mut mb.sent_listings)
+        .into_iter()
+        .partition(|held| held.account == account && page.messages.iter().any(|there| there.server.id == held.listed.server.id));
+    held.retain(|held| {
         let here = held.account == account && held.listed.server.folder == page.folder;
         !(here && (page.afresh || page.removed.contains(&held.listed.server.id)))
     });
-    for held in mb.sent_listings.iter_mut().filter(|held| held.account == account && held.listed.server.folder == page.folder) {
+    for held in held.iter_mut().filter(|held| held.account == account && held.listed.server.folder == page.folder) {
         if let Some(there) = page.read.iter().find(|there| there.id == held.listed.server.id) {
             held.listed.server.read = Some(there.read);
         }
     }
-}
-
-/// `id` is listed now: what was held back of it says no more. Since when it was.
-pub(super) fn let_go(mb: &mut Mailbox, account: Id, id: &str) -> Option<Timestamp> {
-    let at = mb.sent_listings.iter().position(|held| held.account == account && held.listed.server.id == id)?;
-    Some(mb.sent_listings.remove(at).since)
+    mb.sent_listings = held;
+    again
 }
 
 /// Hold back `there`, which Sent Items lists and which would be `message`, new here, if it may be the
-/// one draft sent from here with its Message-ID. Whether it was.
-pub(super) fn hold(mb: &mut Mailbox, account: Id, message: &Message, there: &GraphMessage, since: Option<Timestamp>, down: &mut Down) -> bool {
+/// one draft sent from here with its Message-ID. Whether it was. Held before (`again`), it waits no
+/// longer for that, and keeps what was changed of its categories here.
+pub(super) fn hold(mb: &mut Mailbox, account: Id, message: &Message, there: &GraphMessage, again: &[SentListing], down: &mut Down) -> bool {
     if down.as_rows || sent_by(mb, account, &message.message_id).is_none() {
         return false;
     }
@@ -82,9 +90,24 @@ pub(super) fn hold(mb: &mut Mailbox, account: Id, message: &Message, there: &Gra
     if let Some(server) = &message.server {
         listed.server.folder.clone_from(&server.folder);
     }
-    mb.sent_listings.push(SentListing { account, since: since.unwrap_or_else(|| down.rule_clock().now), listed });
+    let was = again.iter().find(|held| held.listed.server.id == there.server.id);
+    let categories = was.and_then(|was| was.categories_onto(&listed.server.categories)).filter(|here| *here != listed.server.categories);
+    let since = was.map_or_else(|| down.rule_clock().now, |was| was.since);
+    // (Listed twice in one page, it is held once.)
+    mb.sent_listings.retain(|held| !(held.account == account && held.listed.server.id == there.server.id));
+    mb.sent_listings.push(SentListing { account, since, listed, categories });
     down.changed += 1;
     true
+}
+
+/// (The fork, #168.) What was changed of the categories of `held` here, on the message it became: what its
+/// server said of them stays as it was said, so that the change goes up.
+fn categories_here(mb: &mut Mailbox, index: &mut ServerIndex, account: Id, held: &SentListing) {
+    let Some(id) = index.find(mb, account, &held.listed.server.id) else { return };
+    let Some(categories) = mb.message(id).and_then(|m| held.categories_onto(&m.categories)) else { return };
+    if let Ok(m) = mb.message_mut(id) {
+        m.categories = categories;
+    }
 }
 
 /// What becomes of the listings held back, after each page and at the end of a run. The draft left
@@ -92,8 +115,12 @@ pub(super) fn hold(mb: &mut Mailbox, account: Id, message: &Message, there: &Gra
 /// be in Drafts: the listing waits, but no longer than [`SENT_LISTED_WITHIN`]. And a message of its own,
 /// as one listed at any other time, when Drafts was read to its end since (`drafts_ended`) and still has
 /// the draft, when two listings or two drafts have the Message-ID, or when the draft isn't here any more
-/// (deleted, moved to another account, or listed elsewhere).
-pub(super) fn settle(mb: &mut Mailbox, index: &mut ServerIndex, account: Id, down: &mut Down, drafts_ended: bool) {
+/// (deleted, moved to another account, or listed elsewhere). `again`: those the page listed again
+/// ([`before`]), which may have become a message by that.
+pub(super) fn settle(mb: &mut Mailbox, index: &mut ServerIndex, account: Id, again: &[SentListing], down: &mut Down, drafts_ended: bool) {
+    for was in again {
+        categories_here(mb, index, account, was);
+    }
     if down.as_rows || !mb.sent_listings.iter().any(|held| held.account == account) {
         return;
     }
@@ -118,13 +145,17 @@ pub(super) fn settle(mb: &mut Mailbox, index: &mut ServerIndex, account: Id, dow
                 update(mb, account, draft, folder, &held.listed.server.folder, &held.listed, answers);
                 down.changed += 1;
             }
-            Some(_) if early && !drafts_ended => mb.sent_listings.push(held),
+            Some(_) if early && !drafts_ended => {
+                mb.sent_listings.push(held);
+                continue;
+            }
             _ => {
-                let page = MessagePage { folder: held.listed.server.folder.clone(), messages: vec![held.listed], ..Default::default() };
+                let page = MessagePage { folder: held.listed.server.folder.clone(), messages: vec![held.listed.clone()], ..Default::default() };
                 down.as_rows = true;
                 take_page(mb, index, account, &page, down);
                 down.as_rows = false;
             }
         }
+        categories_here(mb, index, account, &held);
     }
 }

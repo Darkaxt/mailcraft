@@ -594,7 +594,7 @@ fn apply_graph_news(s: &mut Session, result: GraphMailResult) -> CmdResult {
         graph_down::take_page(&mut s.mailbox, &mut index, account, page, &mut down);
     }
     // (The fork, #153: also when the run read nothing, for what the answers to its changes say.)
-    super::graph_sent_listed::settle(&mut s.mailbox, &mut index, account, &mut down, false);
+    super::graph_sent_listed::settle(&mut s.mailbox, &mut index, account, &[], &mut down, false);
     s.graph_index = index;
     // (The Inbox pass is a download of its own for what the account had.)
     down.end_piece(s, account, result.partial && !result.inbox_pass_end);

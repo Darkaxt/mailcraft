@@ -302,12 +302,11 @@ pub fn take_page(mb: &mut Mailbox, index: &mut ServerIndex, account: Id, page: &
     // whose answer is Outlook's (#575): a JMAP server may count an invitation's own calendar part
     // (RFC 8621 §4.1.4), and an Exchange server of another make may count as it likes.
     let answers = mb.account(account).is_some_and(|a| a.kind == mailcraft_model::AccountKind::Microsoft);
-    graph_sent_listed::before(mb, account, page);
+    let held = graph_sent_listed::before(mb, account, page);
     for there in &page.messages {
         if there.server.id.is_empty() {
             continue;
         }
-        let since = graph_sent_listed::let_go(mb, account, &there.server.id);
         let mut found = index.find(mb, account, &there.server.id);
         // The copy of a refused send that the owner changed in another program since it was taken
         // for a held message: no longer that message's. It is let go, and comes down as the draft
@@ -432,7 +431,7 @@ pub fn take_page(mb: &mut Mailbox, index: &mut ServerIndex, account: Id, page: &
                     continue;
                 }
                 // (The fork, #153: or of one not known to have left yet: held back until that is known.)
-                if sent_items && graph_sent_listed::hold(mb, account, &message, there, since, down) {
+                if sent_items && graph_sent_listed::hold(mb, account, &message, there, &held, down) {
                     continue;
                 }
                 // The server's copy of a message held in the Outbox, kept in Drafts when it refused
@@ -535,7 +534,7 @@ pub fn take_page(mb: &mut Mailbox, index: &mut ServerIndex, account: Id, page: &
         // The counts the link was got with, or none (#276): a new link never keeps the old one's.
         s.counts = page.counts;
     }
-    graph_sent_listed::settle(mb, index, account, down, drafts && page.caught_up);
+    graph_sent_listed::settle(mb, index, account, &held, down, drafts && page.caught_up);
 }
 
 /// Whether `there` is the server's copy of a refused send that a held message of `account`'s

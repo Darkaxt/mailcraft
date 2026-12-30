@@ -141,18 +141,155 @@ fn the_last_listing_of_what_is_held_back_counts() {
     assert_eq!((m.importance, m.read, in_sent(&s, account).len()), (Importance::High, false, 1));
 }
 
-/// Opened from a search of the server, held back or not listed yet, it is the draft sent.
+/// The hits of a search of the server, by their ids, all in Sent Items with the Message-ID of the draft.
+fn search_finds(s: &mut Session, account: Id, ids: &[&str]) {
+    use crate::cmd::search_server::{ServerResult, current};
+    let folder = s.mailbox.folder_of_kind(account, FolderKind::Sent).unwrap();
+    s.view.search = "Figures".into();
+    current(s);
+    s.server_search.results = ids.iter().map(|id| ServerResult { account, folder, found: there("FS", id, false), opened: None }).collect();
+}
+
+/// The hit at `at` isn't opened, and nothing changes by that.
+fn refused(s: &mut Session, at: usize, why: &str) {
+    let (mailbox, selected) = (s.mailbox.clone(), s.sel.messages.clone());
+    assert!(s.run("search.openServerResult", &json!({"index": at})).is_err(), "{why}");
+    assert!(s.mailbox == mailbox && s.sel.messages == selected && s.server_search.results[at].opened.is_none(), "{why}");
+}
+
+fn opened(s: &mut Session, at: usize) -> (Id, String) {
+    let id = s.run("search.openServerResult", &json!({"index": at})).unwrap()["id"].as_u64().unwrap();
+    assert_eq!(s.sel.messages, [id]);
+    (id, s.mailbox.message(id).unwrap().server.as_ref().unwrap().id.clone())
+}
+
+/// #167: a hit that may be the copy of the draft sent isn't opened while that is found out, listed yet or
+/// not. Then it opens as the message of its own id, and what is done to it is done to that one.
 #[test]
-fn a_search_of_the_server_opens_the_draft_sent_and_no_second_one() {
+fn a_hit_of_a_search_opens_only_as_the_message_of_its_own_id() {
     for listed_yet in [false, true] {
-        let (mut s, account, id) = if listed_yet { held(true) } else { moved_and_marked(Way::Now) };
-        let folder = s.mailbox.folder_of_kind(account, FolderKind::Sent).unwrap();
-        s.view.search = "Figures".into();
-        crate::cmd::search_server::current(&mut s);
-        let found = there("FS", "AAkS9", false);
-        s.server_search.results.push(crate::cmd::search_server::ServerResult { account, folder, found, opened: None });
-        assert_eq!(crate::cmd::search_server::open(&mut s, 0).unwrap(), id);
-        assert_eq!(s.mailbox.messages.len(), 1);
+        let (mut s, account, id) = if listed_yet { held(false) } else { moved_and_marked(Way::Now) };
+        search_finds(&mut s, account, &["AAkS9", "AAkS8"]);
+        s.sel.messages = vec![id];
+        for at in [0, 1] {
+            refused(&mut s, at, &format!("listed yet {listed_yet}, hit {at}"));
+        }
+        if !listed_yet {
+            run(&mut s, account, 60, &[drafts_go_on(false), listed("FS", "AAkS9", false)], false);
+            refused(&mut s, 0, "held back since");
+        }
+        // Drafts still has the original.
+        run(&mut s, account, 120, &[drafts_end()], false);
+        let (own, server) = opened(&mut s, 0);
+        assert!(own != id && server == "AAkS9");
+        s.run("mail.deletePermanently", &json!({"ids": [own]})).unwrap();
+        let ups = state(&s, account).1;
+        assert!(ups.contains(&"delete AAkS9".to_string()) && !ups.contains(&"delete AAkD1".to_string()), "{ups:?}");
+        assert!(s.mailbox.message(id).is_some());
+    }
+
+    // The draft's own after all: the hit is that message by the id it has now, and not before.
+    let (mut s, account, id) = held(true);
+    search_finds(&mut s, account, &["AAkS9"]);
+    refused(&mut s, 0, "held back");
+    run(&mut s, account, 120, &[drafts_end()], true);
+    assert_eq!(opened(&mut s, 0), (id, "AAkS9".to_string()));
+}
+
+/// #167: once the wait is over, two hits with one Message-ID each open as their own, a second time too.
+#[test]
+fn hits_of_a_search_open_once_the_wait_is_over() {
+    for listed_yet in [false, true] {
+        let (mut s, account, id) = if listed_yet { held(false) } else { moved_and_marked(Way::Now) };
+        search_finds(&mut s, account, &["AAkS9", "AAkS8"]);
+        for held in &mut s.mailbox.sent_listings {
+            held.since = T - SENT_LISTED_WITHIN;
+        }
+        for hit in &mut s.server_search.results {
+            hit.found.received = T - SENT_LISTED_WITHIN + 1;
+        }
+        refused(&mut s, 1, "not yet");
+        for hit in &mut s.server_search.results {
+            hit.found.received = T - SENT_LISTED_WITHIN;
+        }
+        for _ in 0..2 {
+            let (one, two) = (opened(&mut s, 0), opened(&mut s, 1));
+            assert_eq!((one.1.as_str(), two.1.as_str()), ("AAkS9", "AAkS8"), "listed yet {listed_yet}");
+            assert!(one.0 != id && two.0 != id && one.0 != two.0);
+        }
+        // (What was held back of the one opened makes no second one of it.)
+        run(&mut s, account, 60, &[nothing()], false);
+        assert_eq!((s.mailbox.messages.len(), s.mailbox.sent_listings.len()), (3, 0));
+    }
+}
+
+/// #165: a reply to the message settled names it as the server has it, and marks it once it is sent.
+#[test]
+fn a_reply_to_the_settled_message_names_the_one_the_server_has() {
+    let (mut s, account, id) = held(true);
+    run(&mut s, account, 120, &[drafts_end()], true);
+    let mime = format!("Message-ID: <{MID}>\r\nSubject: Figures\r\n\r\nAs it was sent.\r\n");
+    assert_eq!(take_fetched_as(&mut s.mailbox, &mut ServerIndex::default(), account, "AAkS9", mime.as_bytes()), Some(id));
+    s.run("mail.reply", &json!({"id": id})).unwrap();
+    s.run("compose.set", &json!({"to": "kit@example.org"})).unwrap();
+    let reply = s.run("compose.send", &json!({"confirmed": true})).unwrap()["id"].as_u64().unwrap();
+    let m = s.mailbox.message(reply).unwrap();
+    assert_eq!((m.in_reply_to.as_str(), m.references.last().map(String::as_str)), (MID, Some(MID)));
+    assert!(!s.mailbox.message(id).unwrap().answered);
+    super::super::super::super::graph_send::send_done(
+        &mut s.mailbox,
+        account,
+        &answer(reply, "AAkR1", Way::Before),
+        mailcraft_i18n::Lang::English,
+        &mut Vec::new(),
+    );
+    assert!(s.mailbox.message(id).unwrap().answered);
+}
+
+/// #168: a category renamed or removed on the list meanwhile is so on the message it becomes, the draft or
+/// one of its own, and that goes up; listed again with the old name or not, and not once it is undone.
+#[test]
+fn a_category_renamed_or_removed_meanwhile_is_so_on_what_was_held_back() {
+    let blue = "Blue category".to_string();
+    for (command, params, left) in [
+        ("category.rename", json!({"from": "Blue category", "to": "Sky"}), Some("Sky")),
+        ("category.rename", json!({"from": "Blue category", "to": "BLUE category"}), Some("BLUE category")),
+        ("category.remove", json!({"name": "Blue category"}), None),
+    ] {
+        for (takes_over, again, undone) in (0..8).map(|n| (n & 1 == 0, n & 2 == 0, n & 4 == 0)) {
+            let why = format!("{command} {left:?} takes over {takes_over} again {again} undone {undone}");
+            let (mut s, account, id) = moved_and_marked(Way::Now);
+            let mut copy = listed("FS", "AAkS9", false);
+            copy.messages[0].server.categories = vec![blue.clone()];
+            run(&mut s, account, 60, &[drafts_go_on(takes_over), copy.clone()], false);
+            s.run(command, &params).unwrap();
+            if undone {
+                s.run("edit.undo", &json!({})).unwrap();
+            }
+            saved_and_read(&mut s);
+            if again {
+                copy.messages[0].server.importance = Importance::High;
+                run(&mut s, account, 120, &[copy], false);
+            }
+            assert_eq!(s.mailbox.sent_listings.len(), 1, "{why}");
+            run(&mut s, account, 180, &[drafts_end()], false);
+
+            let [(of, _)] = in_sent(&s, account)[..] else { panic!("{why}") };
+            assert_eq!(of == id, takes_over, "{why}");
+            let m = s.mailbox.message(of).unwrap();
+            // (The draft has one of its own beside it.)
+            let here: Vec<&str> = m.categories.iter().map(String::as_str).filter(|c| *c != "Red category").collect();
+            assert_eq!(here, if undone { Some(blue.as_str()) } else { left }.into_iter().collect::<Vec<_>>(), "{why}");
+            assert_eq!(m.server.as_ref().unwrap().categories, [blue.clone()], "{why}: as the server said");
+            let ups = super::super::super::super::graph_up::message_changes(&s, account, 100).0;
+            let up = ups.into_iter().find_map(|c| match c {
+                MessageChange::Update { message, categories: Some(up), .. } if message == of => Some((up.synced, up.here)),
+                _ => None,
+            });
+            // (Another spelling alone is no change to its server.)
+            let same = !takes_over && (undone || left == Some("BLUE category"));
+            assert_eq!(up, (!same).then(|| (vec![blue.clone()], m.categories.clone())), "{why}");
+        }
     }
 }
 

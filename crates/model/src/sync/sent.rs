@@ -5,7 +5,7 @@
 use mailcraft_time::Timestamp;
 use serde::{Deserialize, Serialize};
 
-use super::{GraphMessage, is_false, lenient};
+use super::{GraphMessage, is_false, lenient, merge_categories, same_category};
 use crate::Id;
 
 /// (The fork, #134.) What is known here of the sending of a server's draft
@@ -62,4 +62,32 @@ pub struct SentListing {
     pub since: Timestamp,
     /// What was listed, its folder and its Message-ID as a message has them.
     pub listed: GraphMessage,
+    /// Its categories as they are here, when one of them was renamed or removed on the list since;
+    /// `None` when they are those listed, which stay what the server said.
+    #[serde(skip_serializing_if = "Option::is_none", deserialize_with = "lenient")]
+    pub categories: Option<Vec<String>>,
+}
+
+impl SentListing {
+    /// Apply `f`, a change of the list of categories, to those it has here.
+    pub(crate) fn change_categories(&mut self, f: impl Fn(&mut Vec<String>)) {
+        let listed = &self.listed.server.categories;
+        let mut here = self.categories.take().unwrap_or_else(|| listed.clone());
+        f(&mut here);
+        self.categories = (here != *listed).then_some(here);
+    }
+
+    /// `onto`, categories this listing or a later one gave, with what was changed of them here since:
+    /// what the server says newer of the others stays. `None` when nothing was.
+    pub fn categories_onto(&self, onto: &[String]) -> Option<Vec<String>> {
+        let here = self.categories.as_ref()?;
+        let mut out = merge_categories(&self.listed.server.categories, here, onto);
+        // (One respelled is the same category, in its new spelling.)
+        for name in &mut out {
+            if let Some(spelled) = here.iter().find(|c| same_category(c, name)) {
+                name.clone_from(spelled);
+            }
+        }
+        Some(out)
+    }
 }

@@ -6414,6 +6414,10 @@ impl Mailbox {
         for m in self.gone_with_folders.values_mut().filter(|m| !m.categories.is_empty() && uses(m.account)) {
             f(&mut Arc::make_mut(m).categories);
         }
+        // (The fork, #168: and what Sent Items listed that waits to be told apart.)
+        for held in self.sent_listings.iter_mut().filter(|held| uses(held.account)) {
+            held.change_categories(&f);
+        }
         for c in self.contacts.values_mut().filter(|c| !c.categories.is_empty() && uses(c.origin.account)) {
             f(&mut Arc::make_mut(c).categories);
         }

@@ -691,8 +691,21 @@ pub(crate) fn keep_in_step(mut out: Mailbox, touched: &Touched, now: &Mailbox, l
     let mut left = now.sent_drafts_left.clone();
     left.retain(|(account, ..)| out.account(*account).is_some());
     out.sent_drafts_left = left;
-    // (The fork, #153: so is what Sent Items listed that waits to be told apart.)
-    out.sent_listings = now.sent_listings.iter().filter(|held| out.account(held.account).is_some()).cloned().collect();
+    // (The fork, #153: so is what Sent Items listed that waits to be told apart. #168: but for the
+    // categories the change renamed or removed on it, as above.)
+    let mut held = now.sent_listings.clone();
+    held.retain(|held| out.account(held.account).is_some());
+    for held in &mut held {
+        let same = |was: &&mailcraft_model::sync::SentListing| {
+            was.account == held.account
+                && was.listed.server.id == held.listed.server.id
+                && was.listed.server.categories == held.listed.server.categories
+        };
+        if let Some(was) = out.sent_listings.iter().find(same) {
+            held.categories.clone_from(&was.categories);
+        }
+    }
+    out.sent_listings = held;
     // (Whether an account has to be signed in again, #1556, is its server's word too: the steps
     // are told it as it comes, [`crate::Session::sign_in_word_in_steps`].)
     returned(&mut out, now);
