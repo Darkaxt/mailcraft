@@ -256,10 +256,6 @@ fn book(s: &mut Session, account: Id) -> &mut mailcraft_model::contact_sync::Con
     s.mailbox.contact_folders.iter_mut().find(|f| f.account == account).unwrap()
 }
 
-fn states(states: &[EwsFolderState]) -> Vec<&str> {
-    states.iter().map(|kept| kept.state.as_str()).collect()
-}
-
 /// A later run that changed a contact of a book and stopped before it read that book: an older read
 /// of it doesn't take the change back. One that only listed the book, and one of an older request
 /// whose changes come late, leave the order as it was.

@@ -19,10 +19,6 @@ fn session(day: Date) -> Session {
     Session::at(crate::sample::mailbox(now, 0), now, 0)
 }
 
-fn on(s: &mut Session, day: Date) {
-    s.clock.now = Some(DateTime { hour: 12, ..DateTime::at_midnight(day) }.to_timestamp(0));
-}
-
 fn run(s: &mut Session, id: &str, params: Value) -> Value {
     s.run(id, &params).unwrap_or_else(|e| panic!("{id} {params}: {e}"))
 }

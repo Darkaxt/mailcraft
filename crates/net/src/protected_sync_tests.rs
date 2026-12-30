@@ -7,6 +7,7 @@
 use mailcraft_model::sync::ImapPlace;
 
 use super::*;
+use crate::sync::sync_within;
 
 /// An S/MIME-shaped message with a dummy `smime.p7s`, with its line ends as a server keeps them.
 const SIGNED: &[u8] = b"From: Bob <bob@example.org>\r\nTo: Ada <ada@example.org>\r\nSubject: Signed\r\n\

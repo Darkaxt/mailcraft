@@ -499,7 +499,7 @@ fn offset_text(seconds: i64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{DAY, Date};
+    use crate::Date;
 
     fn zone(name: &str) -> Zone {
         Zone::named(name).unwrap_or_else(|| panic!("no zone named {name}"))

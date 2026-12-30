@@ -264,13 +264,6 @@ fn a_folder_list_read_afresh_that_isnt_whole_removes_nothing() {
     }
 }
 
-/// What a list says of a folder made or changed: one of the element `kind`, with the id `id`, in `place`.
-fn made(kind: &str, id: &str, place: &str) -> String {
-    format!(
-        "<t:Create><t:{kind}><t:FolderId Id=\"{id}\"/><t:ParentFolderId Id=\"{place}\"/><t:DisplayName>Plans</t:DisplayName></t:{kind}></t:Create>"
-    )
-}
-
 /// A server that says `0` on every page is asked for at most `MAX_HIERARCHY_PAGES` of them: then
 /// the run says it couldn't read the folders, takes no list in, and reads no folder's mail, the
 /// Inbox's included, as for any folder list that goes on for ever (#3001).

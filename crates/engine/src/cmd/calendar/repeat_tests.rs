@@ -28,11 +28,6 @@ fn series(s: &mut Session, start: &str, rule: &str) -> Id {
     900_001
 }
 
-fn days(s: &Session, id: Id) -> Vec<String> {
-    let all = s.mailbox.event(id).unwrap().occurrences_in(d(2027, 1, 1), d(2027, 12, 31), &|_| 0);
-    all.into_iter().map(|o| o.start.date.iso()).collect()
-}
-
 /// A part of a series' days is one until the owner says other days: no server is given it as the
 /// series.
 #[test]

@@ -198,8 +198,3 @@ pub(crate) fn unchecked() -> ChangeOutcome {
 pub(crate) fn entry(id: &str) -> String {
     format!("<t:FolderId Id=\"{id}\"")
 }
-
-/// How many requests of the operation `op` the stand-in was asked.
-pub(crate) fn asked(standin: &StandIn, op: &str) -> usize {
-    standin.state().requests.iter().filter(|r| r.operation == op).count()
-}

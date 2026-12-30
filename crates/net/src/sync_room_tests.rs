@@ -98,13 +98,6 @@ impl Device {
         piece.new_count()
     }
 
-    /// The mail before the newest `keep` left the device, as a trim does it.
-    fn trim(&mut self, remote: &str, keep: usize) {
-        let known = &mut self.state(remote, FolderKind::Inbox).known_uids;
-        known.sort_unstable();
-        known.drain(..known.len() - keep);
-    }
-
     /// One run to its end: how many messages came.
     fn run(&mut self) -> usize {
         let result = crate::sync(&self.request);

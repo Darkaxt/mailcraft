@@ -9,7 +9,7 @@ use mailcraft_model::sync::{EwsMailResult, EwsMessagePage, GraphMessage, SendDon
 use mailcraft_model::{Address, FolderKind, Id};
 use serde_json::json;
 
-use super::up_tests::{outbox_left_out, piece, setup, took};
+use super::up_tests::{piece, setup, took};
 use super::{apply_ews_mail, ews_mail_request};
 use crate::Session;
 

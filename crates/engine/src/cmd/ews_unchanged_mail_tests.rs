@@ -11,7 +11,6 @@ use std::sync::atomic::AtomicBool;
 use mailcraft_ews::standin::{AUTHORIZATION, StandIn, block_on};
 use mailcraft_ews::{Client, Secret, sync_mail};
 use mailcraft_model::Mailbox;
-use mailcraft_model::sync::{EwsFolderDeltas, EwsMessagePage, GraphFolder, GraphMessage, ServerMessage};
 use serde_json::json;
 
 use super::*;
@@ -196,30 +195,4 @@ fn a_server_that_no_longer_knows_the_older_states_is_read_afresh_and_that_is_sav
     assert!(s.dirty);
     disk.save(&mut s);
     assert_eq!(states(&disk.open(), account), states(&s, account));
-}
-
-// Pieces made by hand, for what a stand-in's run doesn't come to.
-
-fn mail(id: &str) -> GraphMessage {
-    GraphMessage { server: ServerMessage { id: id.into(), ..Default::default() }, subject: id.into(), received: NOW, ..Default::default() }
-}
-
-fn piece(account: Id) -> EwsMailResult {
-    EwsMailResult { account, email: ME.into(), url: URL.into(), partial: true, ..Default::default() }
-}
-
-fn page(from: &str, state: &str, last: bool, messages: Vec<GraphMessage>) -> EwsMessagePage {
-    EwsMessagePage { folder: "F1".into(), afresh: from.is_empty(), from: from.into(), state: state.into(), last, messages, ..Default::default() }
-}
-
-fn pages(account: Id, pages: Vec<EwsMessagePage>) -> EwsMailResult {
-    EwsMailResult { pages, ..piece(account) }
-}
-
-fn list(account: Id, state: &str, deltas: EwsFolderDeltas) -> EwsMailResult {
-    EwsMailResult { folders: Some(deltas), hierarchy: state.into(), ..piece(account) }
-}
-
-fn inbox() -> GraphFolder {
-    GraphFolder { id: "F1".into(), name: "Inbox".into(), kind: FolderKind::Inbox, ..Default::default() }
 }

@@ -69,7 +69,7 @@ fn changes_before(s: &Session, account: Id, limit: usize) -> (Vec<MessageChange>
                 note(&|| Some(MessageChange::Copy { copy: *copy, id: id.clone(), to: to.clone(), to_folder, marker: marker.clone() }));
             }
             Queued::DeleteMessage { id, .. } => note(&|| Some(MessageChange::Delete { id: id.clone() })),
-            Queued::DeleteFolder { .. } | Queued::PlaceMessage { .. } => {}
+            Queued::DeleteFolder { .. } | Queued::PlaceMessage { .. } | Queued::MoveFolder { .. } | Queued::DeleteMailbox { .. } => {}
         }
     }
     let current = s.file_is_current();
@@ -77,7 +77,11 @@ fn changes_before(s: &Session, account: Id, limit: usize) -> (Vec<MessageChange>
         let Some(out) = m.moving_out.as_ref().filter(|out| out.account == account) else { continue };
         if super::super::graph_place::safe_here(s, m, current, false) {
             note(&|| {
-                super::super::graph_place::safe_here(s, m, current, true).then(|| MessageChange::MovedOut { message: m.id, id: out.id.clone() })
+                super::super::graph_place::safe_here(s, m, current, true).then(|| MessageChange::MovedOut {
+                    message: m.id,
+                    id: out.id.clone(),
+                    purge: out.archive,
+                })
             });
         }
     }

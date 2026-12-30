@@ -7,8 +7,8 @@
 //! `apps/mailcraft/src/ews_up_flow.rs`.)
 
 use mailcraft_model::sync::{
-    ChangeOutcome, DraftDone, EwsFolderDeltas, EwsMessagePage, FolderChange, FolderChangeDone, GraphFolder, GraphMessage, MessageChange,
-    MessageChangeDone, MessageOutcome, SendDone, SendOutcome, ServerMessage,
+    DraftDone, EwsFolderDeltas, EwsMessagePage, FolderChange, FolderChangeDone, GraphFolder, GraphMessage, MessageChange, MessageChangeDone,
+    MessageOutcome, SendDone, SendOutcome, ServerMessage,
 };
 use mailcraft_model::{Address, FolderKind, Id};
 use serde_json::{Value, json};
@@ -284,9 +284,4 @@ fn a_draft_saved_goes_up_is_taken_in_and_a_send_is_held_when_its_answer_was_lost
     // Send Again puts the held one back.
     s.run("mail.sendAgain", &json!({"id": lost})).unwrap();
     assert!(ews_mail_request(&s, account, false).unwrap().sends.iter().any(|send| send.message == lost));
-}
-
-pub(super) fn outbox_left_out() -> mailcraft_model::sync::EwsMailResult {
-    let left_out = EwsFolderDeltas { deleted: vec!["FO".into()], left_out: vec!["FO".into()], ..Default::default() };
-    mailcraft_model::sync::EwsMailResult { folders: Some(left_out), partial: true, ..Default::default() }
 }

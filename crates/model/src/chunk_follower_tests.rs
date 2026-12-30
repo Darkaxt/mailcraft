@@ -27,19 +27,6 @@ fn afresh(messages: &Messages) -> Read {
     messages.iter().map(|(id, m)| (*id, m.subject.clone())).collect()
 }
 
-/// `follower` brought up to date with `messages`: how many chunks were gone and how many read.
-fn step(follower: &mut ChunkFollower<Read>, messages: &Messages) -> (usize, usize) {
-    let step = follower.step(messages);
-    let counts = (step.gone.len(), step.changed.len());
-    for changed in step.changed {
-        follower.keep(changed.chunk, read(changed.chunk));
-    }
-    let kept: Read = follower.values().flatten().cloned().collect();
-    assert_eq!(kept, afresh(messages));
-    assert_eq!(follower.len(), messages.chunks().len());
-    counts
-}
-
 fn change(messages: &mut Messages, id: Id, subject: &str) {
     Arc::make_mut(messages.get_mut(&id).unwrap()).subject = subject.into();
 }

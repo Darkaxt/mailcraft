@@ -7,7 +7,7 @@
 
 use mailcraft_model::sync::{ChangeOutcome, EwsMailRequest, GraphFolder};
 
-use crate::delete_check_tests::{Heavy, Made, add, asked, delete, entry, on_each_server, request, run_of, standin_in, still_there, unchecked};
+use crate::delete_check_tests::{Heavy, Made, add, delete, entry, on_each_server, request, run_of, standin_in, still_there, unchecked};
 use crate::hierarchy::hierarchy_tests::{Flagged, UNSAID};
 use crate::items_tests::ItemFlags;
 use crate::standin::{StandIn, State, error_message};

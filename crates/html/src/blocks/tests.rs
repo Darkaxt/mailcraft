@@ -676,6 +676,11 @@ fn absurd_attributes_are_tamed() {
     }
 }
 
+/// How `span` looks, for telling two apart whatever their text (and whatever font they ask for).
+fn look(span: &Span) -> Span {
+    Span { text: String::new(), font: None, ..span.clone() }
+}
+
 /// What holds of every block, whatever the input.
 pub(crate) fn check_block(block: &Block, context: &str) {
     assert!(block.space <= MAX_SPACE, "{context}: {block:?}");

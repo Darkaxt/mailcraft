@@ -4,7 +4,7 @@
 //! with its own place and selection. (The windows are inside the main one here, as in a browser.)
 
 use egui::{Key, Modifiers};
-use mailcraft_engine::{Module, Session};
+use mailcraft_engine::Session;
 use mailcraft_model::Id;
 use serde_json::{Value, json};
 

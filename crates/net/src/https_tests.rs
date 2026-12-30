@@ -15,6 +15,7 @@ use rustls::pki_types::{CertificateDer, PrivatePkcs8KeyDer};
 
 use super::*;
 use crate::cert::cert_tests::make;
+use crate::cert::{CertificateFault, CertificateProblem};
 use crate::tls_test_support::{Authority, trusting};
 
 fn year() -> i32 {

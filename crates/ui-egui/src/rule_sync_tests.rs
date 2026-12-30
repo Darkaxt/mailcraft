@@ -8,6 +8,7 @@ use std::collections::VecDeque;
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
 
+use egui_kittest::kittest::Queryable as _;
 use mailcraft_engine::Session;
 use mailcraft_model::remote_rules::{RemoteRule, RuleOpKind, RuleOutcome, RuleResult, RulesDownload, RulesUploaded};
 use mailcraft_model::sync::Tokens;

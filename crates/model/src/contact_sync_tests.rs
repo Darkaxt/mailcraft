@@ -5,7 +5,7 @@ use std::collections::BTreeSet;
 use proptest::prelude::*;
 
 use crate::contact_sync::{ContactChange, ContactChangeKind, ContactField, ContactFolder, FolderOwner, MAX_CONTACT_FOLDERS};
-use crate::{Account, Contact, Id, Labeled, Mailbox, Origin};
+use crate::{Account, Contact, Labeled, Mailbox, Origin};
 
 fn ada() -> Contact {
     Contact { first: "Ada".into(), last: "Lovelace".into(), emails: vec![Labeled::new("work", "ada@example.org")], ..Default::default() }

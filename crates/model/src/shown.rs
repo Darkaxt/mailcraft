@@ -646,12 +646,6 @@ pub(crate) mod remembered_ids {
                 self.bytes = self.bytes.saturating_sub(size);
             }
         }
-
-        /// How many bytes it holds, with [`ENTRY`] and [`ID`].
-        #[cfg(test)]
-        pub fn bytes(&self) -> usize {
-            self.bytes
-        }
     }
 
     fn cost(ids: &ShownIds) -> usize {

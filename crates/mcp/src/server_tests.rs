@@ -6,7 +6,6 @@
 
 use std::io::{BufRead, Cursor};
 
-use proptest::prelude::*;
 use serde_json::{Value, json};
 
 use crate::{Headless, Server};

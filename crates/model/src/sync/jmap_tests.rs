@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 use super::*;
 use crate::sync::{GraphFolder, GraphMessage, SendOutcome, ServerMessage};
-use crate::{Address, FolderKind, Message, SenderAddress};
+use crate::{Address, FolderKind, Message};
 
 const ME: &str = "ada@example.org";
 const SESSION: &str = "https://mail.example.org/jmap/session?account=ada@example.org";
