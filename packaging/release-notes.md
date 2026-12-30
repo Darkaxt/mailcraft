@@ -1,3 +1,7 @@
+**MailCraft 0.19.7** — Marks survive a move away and back
+- Fixed: a flag, category or importance you changed on a Microsoft message right before moving it to another account and back reaches the server. Before, the change could be undone by the next sync.
+- Everything from 0.19.6 stays.
+
 **MailCraft 0.19.6** — Marks on a message you just sent hold
 - Fixed: flags and categories you gave a Microsoft message right after sending it could still be lost when the server, with Drafts already synced, said the message was gone before Sent Items listed it, or when you moved the message to another account and straight back.
 - Fixed: a message sent from an Exchange or personal Microsoft account could go out a second time when you moved its copy to the Outbox before the server listed it.
