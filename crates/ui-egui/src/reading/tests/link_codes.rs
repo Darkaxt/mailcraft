@@ -6,7 +6,7 @@
 //! The people and hosts are invented.
 
 use egui_kittest::kittest::Queryable;
-use mailcraft_engine::agent::{Class, Verdict};
+use mailcraft_engine::agent::Verdict;
 use mailcraft_model::Body;
 
 use super::*;
@@ -102,11 +102,12 @@ fn the_senders_unsubscribe_address_is_never_touched() {
     assert_eq!(urls(&harness.output().platform_output.commands), [LIST]);
 }
 
+/// (The fork: as any plain setting; the owner is asked about what deletes or can't be undone.)
 #[test]
-fn an_agent_changes_the_setting_only_with_the_owners_yes() {
+fn an_agent_changes_the_setting_without_a_question() {
     let (app, _) = app();
     let verdict = mailcraft_engine::agent::check(&app.session, "ui.removeTrackingCodes", &json!({"value": false}), &[]);
-    assert!(matches!(verdict, Verdict::Ask(Class::Settings, _)));
+    assert!(matches!(verdict, Verdict::Run));
 }
 
 /// What a reply, a forward and an exported file carry is the link as it was written.
