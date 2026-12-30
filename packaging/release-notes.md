@@ -1,3 +1,11 @@
+**MailCraft 0.19.8** — A message you just sent keeps what you did to it
+- Fixed: a flag, category, reminder or task link you gave a Microsoft message right after sending it is kept when Sent Items lists the message before MailCraft has finished reading Drafts. Undo and an open reply keep working on it too.
+- Fixed: a reply to a message you just sent stays in its conversation and marks the message as replied to, also when you save the reply and send it later.
+- Fixed: a file you remove from a message you just sent no longer comes back. MailCraft lets you remove it once the message has been downloaded from Sent Items.
+- Fixed: a message found by a server search right after you sent it opens as the right one.
+- Changed: a category on a message you just sent can be renamed or removed once Sent Items is up to date. MailCraft says so when it is too early.
+- Everything from 0.19.7 stays.
+
 **MailCraft 0.19.7** — Marks survive a move away and back
 - Fixed: a flag, category or importance you changed on a Microsoft message right before moving it to another account and back reaches the server. Before, the change could be undone by the next sync.
 - Audited by Astra 6.3 at 808bf1107: AUTHORIZE (1 finding fixed; deferred #153, #169, #177, #178, #179).

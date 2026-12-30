@@ -20740,6 +20740,11 @@ msgstr "« {subject} » a été envoyé sans accusé de réception : un compte J
 msgid "Sent Items"
 msgstr "Éléments envoyés"
 
+#. what a command says
+#: crates/model/src/sync/sent.rs
+msgid "Sent Items still has to be brought up to date for a message with this category: use Send/Receive, then try again"
+msgstr ""
+
 #. interface
 #: crates/ui-egui/src/signatures.rs
 #, fuzzy
@@ -30833,11 +30838,6 @@ msgstr "un message en cours de rédaction ou en attente d'envoi ne peut pas êtr
 #, fuzzy
 msgid "a message is saved in the background by the window's own timer alone"
 msgstr "un message est enregistré en arrière-plan uniquement par le minuteur propre à la fenêtre"
-
-#. what a command says
-#: crates/model/src/sync/sent.rs
-msgid "a message sent moments ago with this category is still being matched with its copy here: try again in a few minutes"
-msgstr ""
 
 #. why a mail server couldn't be used
 #: crates/proto/src/imap/mod.rs

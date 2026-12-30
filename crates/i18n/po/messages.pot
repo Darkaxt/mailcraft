@@ -18022,6 +18022,11 @@ msgstr ""
 msgid "Sent Items"
 msgstr ""
 
+#. what a command says
+#: crates/model/src/sync/sent.rs
+msgid "Sent Items still has to be brought up to date for a message with this category: use Send/Receive, then try again"
+msgstr ""
+
 #. interface
 #: crates/ui-egui/src/signatures.rs
 msgid "Sent as written, without anything that runs or tracks. Up to 32 embedded PNG, JPEG, GIF or WebP pictures are included; additional or unsupported pictures are omitted. Recipients' programs decide whether to load pictures from the web. Editing the signature as text sends a simpler copy instead."
@@ -26609,11 +26614,6 @@ msgstr ""
 #. what a command says
 #: crates/engine/src/session.rs
 msgid "a message is saved in the background by the window's own timer alone"
-msgstr ""
-
-#. what a command says
-#: crates/model/src/sync/sent.rs
-msgid "a message sent moments ago with this category is still being matched with its copy here: try again in a few minutes"
 msgstr ""
 
 #. why a mail server couldn't be used

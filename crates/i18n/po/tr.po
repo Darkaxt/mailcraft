@@ -21310,6 +21310,11 @@ msgstr "'{subject}' teslim bilgisi olmadan gönderildi: JMAP hesabı henüz bunu
 msgid "Sent Items"
 msgstr "Gönderilen Öğeler"
 
+#. what a command says
+#: crates/model/src/sync/sent.rs
+msgid "Sent Items still has to be brought up to date for a message with this category: use Send/Receive, then try again"
+msgstr ""
+
 #. interface
 #: crates/ui-egui/src/signatures.rs
 #, fuzzy
@@ -31483,11 +31488,6 @@ msgstr "yazılmakta olan veya gönderilmeyi bekleyen bir ileti ertelenemez"
 #, fuzzy
 msgid "a message is saved in the background by the window's own timer alone"
 msgstr "bir ileti arka planda yalnızca pencerenin kendi zamanlayıcısı tarafından kaydedilir"
-
-#. what a command says
-#: crates/model/src/sync/sent.rs
-msgid "a message sent moments ago with this category is still being matched with its copy here: try again in a few minutes"
-msgstr ""
 
 #. why a mail server couldn't be used
 #: crates/proto/src/imap/mod.rs

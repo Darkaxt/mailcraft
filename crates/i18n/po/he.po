@@ -21306,6 +21306,11 @@ msgstr "'{subject}' נשלח בלי אישור מסירה: חשבון JMAP עד�
 msgid "Sent Items"
 msgstr "פריטים שנשלחו"
 
+#. what a command says
+#: crates/model/src/sync/sent.rs
+msgid "Sent Items still has to be brought up to date for a message with this category: use Send/Receive, then try again"
+msgstr ""
+
 #. interface
 #: crates/ui-egui/src/signatures.rs
 #, fuzzy
@@ -31481,11 +31486,6 @@ msgstr "לא ניתן לדחות הודעה שנמצאת בכתיבה או ממ�
 #, fuzzy
 msgid "a message is saved in the background by the window's own timer alone"
 msgstr "הודעה נשמרת ברקע אך ורק באמצעות הטיימר של החלון עצמו"
-
-#. what a command says
-#: crates/model/src/sync/sent.rs
-msgid "a message sent moments ago with this category is still being matched with its copy here: try again in a few minutes"
-msgstr ""
 
 #. why a mail server couldn't be used
 #: crates/proto/src/imap/mod.rs

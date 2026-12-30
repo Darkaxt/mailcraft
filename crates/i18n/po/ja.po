@@ -21270,6 +21270,11 @@ msgstr "「{subject}」を配信確認なしで送信しました: JMAP アカ�
 msgid "Sent Items"
 msgstr "送信済みアイテム"
 
+#. what a command says
+#: crates/model/src/sync/sent.rs
+msgid "Sent Items still has to be brought up to date for a message with this category: use Send/Receive, then try again"
+msgstr ""
+
 #. interface
 #: crates/ui-egui/src/signatures.rs
 #, fuzzy
@@ -31407,11 +31412,6 @@ msgstr "作成中または送信待ちのメッセージは再通知できませ
 #, fuzzy
 msgid "a message is saved in the background by the window's own timer alone"
 msgstr "メッセージは、ウィンドウ自身のタイマーによってのみバックグラウンドで保存されます"
-
-#. what a command says
-#: crates/model/src/sync/sent.rs
-msgid "a message sent moments ago with this category is still being matched with its copy here: try again in a few minutes"
-msgstr ""
 
 #. why a mail server couldn't be used
 #: crates/proto/src/imap/mod.rs
