@@ -97,7 +97,7 @@ fn a_fetch_keeps_no_more_label_bytes_than_its_budget() {
     server += "A0001 OK done\r\n";
     let mut s = Script::new(server);
     let mut imap = Imap::resume(&mut s);
-    imap.selected = Selected { exists: u32::try_from(count).unwrap_or(u32::MAX), uid_validity: 1, uid_next: 0 };
+    imap.selected = Selected { exists: u32::try_from(count).unwrap_or(u32::MAX), uid_validity: 1, uid_next: 0, ..Default::default() };
     let got = imap.uid_fetch_flags_gmail("1:*").unwrap();
     assert_eq!(got.len(), count);
     let kept: usize = got.iter().filter_map(|f| f.gmail_labels.as_ref()).flatten().map(String::len).sum();
@@ -139,13 +139,13 @@ fn a_mailbox_claimed_huge_cant_fill_memory_with_flags() {
     server += "A0001 OK done\r\n";
     let mut s = Script::new(server);
     let mut imap = Imap::resume(&mut s);
-    imap.selected = Selected { exists: 10_000_000, uid_validity: 1, uid_next: 0 };
+    imap.selected = Selected { exists: 10_000_000, uid_validity: 1, uid_next: 0, ..Default::default() };
     let got = imap.uid_fetch_flags("1:*");
     assert!(matches!(&got, Err(ProtoError::Protocol(m)) if format!("{m:?}").contains("more flags")), "{:?}", got.as_ref().map(Vec::len));
     assert_eq!(imap.text_cap, MAX_COMMAND_TEXT);
     // And what it may send at all stays within the ceiling, however many messages are claimed.
     let mut s = Script::new(format!("* OK {}\r\n", "x".repeat(60_000)).repeat(MAX_FETCH_TEXT / 60_000 + 8));
     let mut imap = Imap::resume(&mut s);
-    imap.selected = Selected { exists: u32::MAX, uid_validity: 1, uid_next: 0 };
+    imap.selected = Selected { exists: u32::MAX, uid_validity: 1, uid_next: 0, ..Default::default() };
     assert!(matches!(imap.uid_fetch_flags("1:*"), Err(ProtoError::Protocol(_))));
 }

@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: MailCraft contributors
 // SPDX-License-Identifier: MIT OR Apache-2.0
-//! #651 in the window: a draft shown in the reading pane says it hasn't been sent and has a
-//! Continue editing button; Enter on a selected draft opens it in the composer; other mail has
-//! neither.
+//! #651 in the window: a draft shown in the reading pane is marked Draft and has Continue editing
+//! and Delete, not the ways to answer a received message; Enter on a selected draft opens it in the
+//! composer; other mail has neither.
 
 use egui::Key;
 use egui_kittest::Harness;
@@ -43,9 +43,9 @@ fn enter(h: &mut Harness<'static, MailApp>) {
 }
 
 #[test]
-fn a_draft_in_the_reading_pane_has_the_bar_and_its_button_opens_it() {
+fn a_draft_in_the_reading_pane_is_marked_and_its_button_opens_it() {
     let mut h = window(true);
-    assert!(h.state().hit.rect("draftBar", 0).is_some(), "the bar is drawn over a draft");
+    assert!(h.state().hit.rect("draftTag", 0).is_some(), "Draft stands before the subject");
     assert!(h.state().session.compose.is_none());
     h.get_by_label("Continue editing").click();
     h.run_steps(4);
@@ -90,7 +90,7 @@ fn enter_on_a_selected_draft_opens_it() {
 #[test]
 fn received_mail_has_no_bar_and_enter_does_not_compose() {
     let mut h = window(false);
-    assert!(h.state().hit.rect("draftBar", 0).is_none());
+    assert!(h.state().hit.rect("draftTag", 0).is_none());
     enter(&mut h);
     assert!(h.state().session.compose.is_none());
 }

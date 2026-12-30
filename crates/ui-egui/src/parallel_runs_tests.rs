@@ -109,9 +109,9 @@ fn two_jmap_accounts_are_read_together_when_it_is_on() {
     assert_eq!(jobs.len(), 2, "both handed before either ends");
     assert!(accounts.iter().all(|id| jobs.iter().any(|(job, _)| job.request.account == *id)));
     let (first, beside) = (&jobs[0].0, &jobs[1].0);
-    assert!(Arc::ptr_eq(&first.cancel, &a.services.sync_cancel), "the first run goes as it always did");
+    assert!(Arc::ptr_eq(&first.cancel, &a.services.sync_cancel.current()), "the first run goes as it always did");
     assert!(
-        !Arc::ptr_eq(&beside.cancel, &a.services.sync_cancel) && !Arc::ptr_eq(&beside.cancel, &first.cancel),
+        !Arc::ptr_eq(&beside.cancel, &a.services.sync_cancel.current()) && !Arc::ptr_eq(&beside.cancel, &first.cancel),
         "the one beside has a cancel of its own"
     );
     assert!(a.syncing() && a.extra_runs_syncing());
@@ -228,7 +228,7 @@ fn two_imap_accounts_are_read_together_when_it_is_on() {
     assert!(accounts.iter().all(|id| all.iter().any(|(whose, ..)| whose == id)));
     assert!(all[0].1.is_none(), "the first run goes as it always did");
     let beside = all[1].1.as_ref().expect("the second goes beside it");
-    assert!(!Arc::ptr_eq(beside, &a.services.sync_cancel), "with a cancel of its own");
+    assert!(!Arc::ptr_eq(beside, &a.services.sync_cancel.current()), "with a cancel of its own");
     assert!(a.syncing() && a.extra_runs_syncing());
     drop(all);
     a.call_off_ews_extras();
@@ -329,7 +329,7 @@ fn a_graph_and_a_jmap_account_are_read_together() {
     assert_eq!(graph_accounts(&graph), vec![ms], "and the Microsoft account's beside it");
     {
         let graph = graph.lock().unwrap();
-        assert!(!Arc::ptr_eq(&graph[0].1, &a.services.sync_cancel), "with a cancel of its own");
+        assert!(!Arc::ptr_eq(&graph[0].1, &a.services.sync_cancel.current()), "with a cancel of its own");
     }
     assert!(a.extra_runs.iter().any(|run| run.account == ms));
     {

@@ -323,21 +323,28 @@ fn check(laid: &Laid, t: &Tokens, what: &str) {
 }
 
 #[test]
-fn the_whole_corpus_lays_out_in_both_themes_at_every_width() {
+fn the_whole_corpus_lays_out_at_every_width() {
+    lay_out_the_corpus(false);
+}
+
+#[test]
+fn the_whole_corpus_lays_out_at_every_width_dark() {
+    lay_out_the_corpus(true);
+}
+
+fn lay_out_the_corpus(dark: bool) {
     let messages = corpus_messages();
-    for dark in [false, true] {
-        in_frame(dark, |ctx| {
-            let t = Tokens::get(ctx);
-            assert_eq!(t.dark, dark);
-            for (name, m) in &messages {
-                for width in [860.0, 420.0, 180.0, 1.0] {
-                    let laid = lay_out(ctx, m, width);
-                    check(&laid, &t, &format!("{name} at {width}"));
-                    assert!(laid.stats.texts > 0 && laid.size.y > 10.0, "{name} at {width}: nothing was laid out");
-                }
+    in_frame(dark, |ctx| {
+        let t = Tokens::get(ctx);
+        assert_eq!(t.dark, dark);
+        for (name, m) in &messages {
+            for width in [860.0, 420.0, 180.0, 1.0] {
+                let laid = lay_out(ctx, m, width);
+                check(&laid, &t, &format!("{name} at {width}"));
+                assert!(laid.stats.texts > 0 && laid.size.y > 10.0, "{name} at {width}: nothing was laid out");
             }
-        });
-    }
+        }
+    });
 }
 
 // ---- the corpus in a window ----
@@ -663,10 +670,10 @@ fn the_reading_pane_names_nothing_that_could_fetch() {
         }
         checked += 1;
     }
-    // (The fork: 29 since the test trim deleted twelve of the test files listed here.)
+    // (The fork: 30 since the test trim deleted twelve of the test files listed here.)
     assert_eq!(
-        checked, 29,
-        "reading.rs and its complete local inventory (fork files included): the attachment list tests, attachment pictures (and its tests), backdrop (and its tests), colors (and its tests), copy_html (and its tests), encrypted (and its tests), the font faces test, header tests, images (and its tests), picture_rgba tests, invitation, layout, remote, react (and its tests), scroll keys tests, select, sharing (and its tests), signature (and its tests), svg (and its tests), unsubscribe (and its tests), view (and its zoom tests) and warnings (and its tests)"
+        checked, 30,
+        "reading.rs and its complete local inventory (fork files included): the attachment list tests, attachment pictures (and its tests), backdrop (and its tests), colors (and its tests), copy_html (and its tests), encrypted (and its tests), the font faces test, gif, header tests, images (and its tests), picture_rgba tests, invitation, layout, remote, react (and its tests), scroll keys tests, select, sharing (and its tests), signature (and its tests), svg (and its tests), unsubscribe (and its tests), view (and its zoom tests) and warnings (and its tests)"
     );
 }
 
@@ -853,38 +860,45 @@ fn pictures_on_the_web_are_placeholders_until_the_owner_asks() {
 
 #[test]
 fn nothing_is_asked_for_without_the_owners_say_so() {
+    show_and_ask_for_nothing("light");
+}
+
+#[test]
+fn nothing_is_asked_for_without_the_owners_say_so_dark() {
+    show_and_ask_for_nothing("dark");
+}
+
+fn show_and_ask_for_nothing(theme: &str) {
     // Every message of the corpus, the hostile ones too, in the pane and in a window of its own,
-    // in both themes, scrolled: the host never hears a thing.
-    for theme in ["light", "dark"] {
-        let (mut app, ids) = corpus_app(false);
-        app.execute("ui.theme", json!({"value": theme})).unwrap();
-        let host = Host::answering(&mut app, |_| Ok(png(8, 8)));
-        let mut harness = window(app, (1100.0, 700.0));
-        for (name, id) in &ids {
-            select(&mut harness, *id);
-            harness.state_mut().execute("ui.openWindow", json!({"message": id})).unwrap();
-            harness.event(egui::Event::PointerMoved(egui::pos2(900.0, 500.0)));
-            harness.event(egui::Event::MouseWheel {
-                unit: egui::MouseWheelUnit::Point,
-                delta: egui::vec2(0.0, -400.0),
-                phase: egui::TouchPhase::Move,
-                modifiers: egui::Modifiers::NONE,
-                source: egui::MouseWheelSource::Unknown,
-            });
-            harness.run_steps(4);
-            harness.state_mut().execute("ui.closeWindow", json!({"all": true})).unwrap();
-            assert!(host.asked().is_empty(), "{theme} {name}: {:?}", host.asked());
-        }
-        // Commands that are about something else don't count as asking either.
-        let news = id_of(&ids, "newsletter");
-        select(&mut harness, news);
-        for (command, params) in [("mail.flag", json!({})), ("mail.reply", json!({})), ("compose.close", json!({})), ("mail.markUnread", json!({}))] {
-            harness.state_mut().execute(command, params).unwrap();
-            harness.run_steps(3);
-        }
-        assert!(host.asked().is_empty());
-        assert_eq!(harness.state().remote_pictures.flying(), 0);
+    // scrolled: the host never hears a thing.
+    let (mut app, ids) = corpus_app(false);
+    app.execute("ui.theme", json!({"value": theme})).unwrap();
+    let host = Host::answering(&mut app, |_| Ok(png(8, 8)));
+    let mut harness = window(app, (1100.0, 700.0));
+    for (name, id) in &ids {
+        select(&mut harness, *id);
+        harness.state_mut().execute("ui.openWindow", json!({"message": id})).unwrap();
+        harness.event(egui::Event::PointerMoved(egui::pos2(900.0, 500.0)));
+        harness.event(egui::Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Point,
+            delta: egui::vec2(0.0, -400.0),
+            phase: egui::TouchPhase::Move,
+            modifiers: egui::Modifiers::NONE,
+            source: egui::MouseWheelSource::Unknown,
+        });
+        harness.run_steps(4);
+        harness.state_mut().execute("ui.closeWindow", json!({"all": true})).unwrap();
+        assert!(host.asked().is_empty(), "{theme} {name}: {:?}", host.asked());
     }
+    // Commands that are about something else don't count as asking either.
+    let news = id_of(&ids, "newsletter");
+    select(&mut harness, news);
+    for (command, params) in [("mail.flag", json!({})), ("mail.reply", json!({})), ("compose.close", json!({})), ("mail.markUnread", json!({}))] {
+        harness.state_mut().execute(command, params).unwrap();
+        harness.run_steps(3);
+    }
+    assert!(host.asked().is_empty());
+    assert_eq!(harness.state().remote_pictures.flying(), 0);
 }
 
 /// File › Options folds a list of remembered senders and domains that is longer than a page
@@ -1687,6 +1701,9 @@ fn the_selection_commands_take_anything_and_never_panic() {
 // ---- meetings that arrive as mail ----
 
 mod bg_pictures;
+mod found_links;
+mod gif;
+mod link_codes;
 mod remote_server;
 mod shown_text;
 mod web_svg;

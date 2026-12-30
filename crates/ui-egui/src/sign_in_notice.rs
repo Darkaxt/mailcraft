@@ -137,6 +137,10 @@ impl MailApp {
         for account in self.sign_in_needed() {
             add(account, Trouble::SignIn, &mut out);
         }
+        // Those whose server turned the sign-in down, which the mailbox keeps over a restart (#1556).
+        for (account, _) in self.to_sign_in() {
+            add(account, Trouble::SignIn, &mut out);
+        }
         for (account, ..) in &self.sync_problems {
             add(*account, Trouble::Problems, &mut out);
         }

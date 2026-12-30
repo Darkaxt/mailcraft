@@ -2,10 +2,15 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 //! The calendars of Microsoft 365 groups in a calendar job (#2353), played against the stand-in
 //! for Microsoft Graph with renewals that ask nobody: a group's address is found to be one where a
-//! person's is asked, and only then is a token that may read groups asked for; the group's calendar
-//! comes with the list, read-only, with its id, and its events remind nobody; a known group is read
-//! at the group and never at its address; without the permission it waits, said as such. Nothing
-//! here leaves this machine; every address is invented.
+//! person's is asked, and only then is a token for groups asked for; the group's calendar comes
+//! with the list, with its id, and its events remind nobody; a known group is read at the group
+//! and never at its address; without the permission it waits, said as such. A member with a token
+//! that may change groups changes its events, which go up after the rest of the job's changes and
+//! before the group's calendar comes down (#2353); without that token (an administrator's
+//! consent, or a step of the sign-in the organisation asks for), not a member, or while that
+//! can't be asked, the calendar is read-only and its changes wait in the mailbox, as those of any
+//! calendar whose rights shrank do; one the group refuses is denied. Nothing here leaves this
+//! machine; every address is invented.
 
 use std::cell::Cell;
 
@@ -86,14 +91,17 @@ fn a_groups_address_opened_for_the_first_time_is_read_at_the_group_with_its_own_
     let id = server.state().add_group(TEAM, "Team", true);
     server.state().add_group_event(TEAM, "Sam: Off", mailcraft_time::now() + 3_600);
     let groups_asked = Cell::new(0);
-    let renew_groups = |_: &OAuth, _: &str| {
+    let renew_groups = |_: &OAuth, _: &str, write: bool| {
         groups_asked.set(groups_asked.get() + 1);
+        assert!(write, "with the list, one that may change groups is asked for first");
         granted()
     };
     let result = graph_in_with(request(vec![opened(TEAM, "")], true, Vec::new()), "UTC", mailcraft_time::now(), &|_, _| granted(), &renew_groups);
-    assert_eq!(groups_asked.get(), 1, "a token that may read groups is asked for once");
+    assert_eq!(groups_asked.get(), 1, "a token for groups is asked for once");
     let calendar = group_calendar(&result).expect("the group's calendar is in the list");
-    assert_eq!((calendar.rights, calendar.group_id.as_str(), calendar.name.as_str()), (Rights::Read, id.as_str(), "Team"));
+    // A member, with a token that may change groups: hers to change (#2353).
+    assert_eq!((calendar.rights, calendar.group_id.as_str(), calendar.name.as_str()), (Rights::Edit, id.as_str(), "Team"));
+    assert!(result.errors.is_empty(), "{:?}", result.errors);
     assert!(result.calendars.as_ref().unwrap().refused.is_empty(), "no refusal stays for it");
     let events: Vec<_> = result.more_events.iter().filter(|download| download.calendar == opened_id(TEAM)).flat_map(|d| d.events.iter()).collect();
     assert_eq!(events.iter().map(|e| e.title.as_str()).collect::<Vec<_>>(), ["Sam: Off"]);
@@ -109,7 +117,7 @@ fn without_the_permission_to_read_groups_the_groups_calendar_waits_and_nothing_o
     let _route = server.route();
     server.state().add_group(TEAM, "Team", true);
     let result =
-        graph_in_with(request(vec![opened(TEAM, "")], true, Vec::new()), "UTC", mailcraft_time::now(), &|_, _| granted(), &|_, _| not_consented());
+        graph_in_with(request(vec![opened(TEAM, "")], true, Vec::new()), "UTC", mailcraft_time::now(), &|_, _| granted(), &|_, _, _| not_consented());
     let refused = &result.calendars.as_ref().unwrap().refused;
     assert_eq!(refused.len(), 1);
     assert_eq!((refused[0].address.as_str(), refused[0].why), (TEAM, OpenedWhy::GroupPermission));
@@ -123,7 +131,8 @@ fn a_refused_token_for_groups_leaves_the_jobs_own_and_the_group_waits_unread() {
     let _route = server.route();
     server.state().add_group(TEAM, "Team", true);
     let other = || granted().map(|got| GraphTokens { tokens: Tokens { access: "not-the-stand-ins".into(), ..got.tokens }, ..got });
-    let result = graph_in_with(request(vec![opened(TEAM, "")], true, Vec::new()), "UTC", mailcraft_time::now(), &|_, _| granted(), &|_, _| other());
+    let result =
+        graph_in_with(request(vec![opened(TEAM, "")], true, Vec::new()), "UTC", mailcraft_time::now(), &|_, _| granted(), &|_, _, _| other());
     assert!(!result.token_refused, "the job's own token stands");
     let refused = &result.calendars.as_ref().unwrap().refused;
     assert_eq!(refused.iter().map(|r| r.why).collect::<Vec<_>>(), [OpenedWhy::Unreachable], "not said to be a group without a calendar");
@@ -138,14 +147,15 @@ fn the_groups_renewed_refresh_token_goes_back_without_their_access_token() {
     let renewed = || granted().map(|got| GraphTokens { tokens: Tokens { refresh: "ref-groups".into(), ..got.tokens }, ..got });
     // A job that used the token it was handed: the groups' refresh token alone comes back.
     let result =
-        graph_in_with(request(vec![opened(TEAM, &id)], false, asks.clone()), "UTC", mailcraft_time::now(), &|_, _| granted(), &|_, _| renewed());
+        graph_in_with(request(vec![opened(TEAM, &id)], false, asks.clone()), "UTC", mailcraft_time::now(), &|_, _| granted(), &|_, _, _| renewed());
     let tokens = result.tokens.expect("the newest refresh token comes back");
     assert_eq!((tokens.refresh.as_str(), tokens.access.as_str()), ("ref-groups", ""), "never the groups' access token as the job's");
     // A job that got tokens of its own keeps them, with the groups' newer refresh token.
     let own = || granted().map(|got| GraphTokens { tokens: Tokens { expires_at: 7, ..got.tokens }, ..got });
     let people = opened("lee@example.org", "");
     server.state().add_person("lee@example.org", "Lee", Access::Read);
-    let result = graph_in_with(request(vec![people, opened(TEAM, &id)], true, asks), "UTC", mailcraft_time::now(), &|_, _| own(), &|_, _| renewed());
+    let result =
+        graph_in_with(request(vec![people, opened(TEAM, &id)], true, asks), "UTC", mailcraft_time::now(), &|_, _| own(), &|_, _, _| renewed());
     let tokens = result.tokens.expect("the job's own tokens");
     assert_eq!((tokens.refresh.as_str(), tokens.expires_at), ("ref-groups", 7));
 }

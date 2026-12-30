@@ -232,6 +232,16 @@ impl WinitState {
         })
     }
 
+    /// The window entered or left an output: redraw it, so that what it shows can follow
+    /// `WindowExtWayland::current_monitors` at once.
+    fn outputs_changed(&mut self, surface: &WlSurface) {
+        let window_id = super::make_wid(surface);
+        if let Some(requests) = self.window_requests.get_mut().get(&window_id) {
+            requests.redraw_requested.store(true, Ordering::Relaxed);
+            self.dispatched_events = true;
+        }
+    }
+
     pub fn scale_factor_changed(
         &mut self,
         surface: &WlSurface,
@@ -386,18 +396,20 @@ impl CompositorHandler for WinitState {
         &mut self,
         _: &Connection,
         _: &QueueHandle<Self>,
-        _: &WlSurface,
+        surface: &WlSurface,
         _: &WlOutput,
     ) {
+        self.outputs_changed(surface)
     }
 
     fn surface_leave(
         &mut self,
         _: &Connection,
         _: &QueueHandle<Self>,
-        _: &WlSurface,
+        surface: &WlSurface,
         _: &WlOutput,
     ) {
+        self.outputs_changed(surface)
     }
 
     fn scale_factor_changed(

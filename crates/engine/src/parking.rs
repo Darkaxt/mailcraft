@@ -142,7 +142,7 @@ impl AtOpen {
     /// For mailbox `mb` as its file has it, before its messages are read: `None` when it has no
     /// archive.
     pub(crate) fn of(mb: &mailcraft_model::Mailbox) -> Option<AtOpen> {
-        let local = mb.accounts.iter().find(|a| a.kind == mailcraft_model::AccountKind::Local)?.id;
+        let local = mb.first_local_account()?;
         let folders: HashSet<Id> = mb.folders.iter().filter(|f| f.twin_of.is_some() && f.account == local).map(|f| f.id).collect();
         if folders.is_empty() {
             return None;
@@ -335,9 +335,7 @@ impl Session {
         #[cfg(not(target_arch = "wasm32"))]
         {
             let Some(path) = self.path.clone() else { return 0 };
-            let Some(local) = self.mailbox.accounts.iter().find(|a| a.kind == mailcraft_model::AccountKind::Local).map(|a| a.id) else {
-                return 0;
-            };
+            let Some(local) = self.mailbox.first_local_account() else { return 0 };
             let archive = archive_folders(self);
             if archive.is_empty() {
                 return 0;

@@ -1,20 +1,44 @@
 // SPDX-FileCopyrightText: MailCraft contributors
 // SPDX-License-Identifier: MIT OR Apache-2.0
-//! The stdio stream is read within bounds (AU3-R4): a line over 1 MiB is answered with an error,
-//! its rest is read past, and the next line is served; what an error gives back of the client's
-//! own words is short.
+//! The stdio stream is read within bounds (AU3-R4): a line over 1 MiB is answered with an error
+//! that carries the request's own `id` (#1436), its rest is read past, and the next line is
+//! served; what an error gives back of the client's own words is short.
 
-use std::io::Cursor;
+use std::io::{BufRead, BufReader, Cursor};
 
+use proptest::prelude::*;
 use serde_json::{Value, json};
 
 use crate::{Headless, Server};
 
-fn replies(input: Vec<u8>) -> Vec<Value> {
+fn replies_from(input: impl BufRead) -> Vec<Value> {
     let mut s = Server::new(Box::new(Headless::default()));
     let mut out = Vec::new();
-    s.serve(Cursor::new(input), &mut out).unwrap();
+    s.serve(input, &mut out).unwrap();
     String::from_utf8(out).unwrap().lines().map(|l| serde_json::from_str(l).unwrap()).collect()
+}
+
+fn replies(input: Vec<u8>) -> Vec<Value> {
+    replies_from(Cursor::new(input))
+}
+
+/// A request whose params take it past the bound: `{"jsonrpc":"2.0","method":"ping",<before>"params":{"pad":"x…"}<after>}`.
+fn padded(before: &str, after: &str) -> String {
+    format!(r#"{{"jsonrpc":"2.0","method":"ping",{before}"params":{{"pad":"{}"}}{after}}}"#, "x".repeat(MAX_LINE + 1000))
+}
+
+/// The `id` the refusal of `line` (over the bound) carries; the line after it is served as ever.
+/// Read whole and three bytes at a time, so that what is looked for falls across reads.
+fn id_of_refusal(line: &str) -> Value {
+    let mut input = line.as_bytes().to_vec();
+    input.extend_from_slice(b"\n{\"jsonrpc\":\"2.0\",\"id\":\"next\",\"method\":\"ping\"}\n");
+    let whole = replies(input.clone());
+    assert_eq!(whole.len(), 2, "{whole:?}");
+    assert_eq!(whole[0]["error"]["code"], -32600);
+    assert!(whole[0].to_string().len() < 400, "{}", whole[0]);
+    assert_eq!(whole[1], json!({"jsonrpc": "2.0", "id": "next", "result": {}}));
+    assert_eq!(replies_from(BufReader::with_capacity(3, Cursor::new(input))), whole);
+    whole[0]["id"].clone()
 }
 
 #[test]
@@ -27,6 +51,8 @@ fn an_overlong_line_is_answered_and_the_next_one_served() {
     let r = replies(input);
     assert_eq!(r.len(), 2, "{r:?}");
     assert_eq!(r[0]["error"]["code"], -32600);
+    // Its own id, so that the client can tell which request was refused (#1436).
+    assert_eq!(r[0]["id"], 1);
     assert!(r[0]["error"]["message"].as_str().unwrap().contains("line too long"));
     assert!(r[0].to_string().len() < 300);
     assert_eq!(r[1], json!({"jsonrpc": "2.0", "id": 2, "result": {}}));

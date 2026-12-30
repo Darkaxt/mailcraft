@@ -4,7 +4,7 @@
 //! server, what it made of it, and its rules merged. The server's side is written out by hand, as
 //! `mailcraft-net` brings it.
 
-use mailcraft_model::remote_rules::{RemoteRule, RuleOp, RuleOpKind, RuleOutcome, RulesDownload, RulesUploaded};
+use mailcraft_model::remote_rules::{RemoteRule, RuleOp, RuleOpKind, RuleOutcome, RuleResult, RulesDownload, RulesUploaded};
 use mailcraft_model::{Action, Address, Condition, FolderKind, Id, Keep, Message, Rule, ServerFolder};
 use serde_json::{Value, json};
 
@@ -380,7 +380,6 @@ fn a_value_of_the_wrong_kind_is_refused_and_changes_nothing() {
         asked.push(("rules.add", new(json!({"account": account, "server": j}))));
         asked.push(("rules.add", new(json!({"account": account, "stop": j}))));
         asked.push(("rules.keepOnServer", json!({"id": 900, "account": j})));
-        asked.push(("rules.move", json!({"id": 900, "direction": "down", "account": j})));
         asked.push(("rules.fromMessage", json!({"folder": news, "id": m, "server": j})));
         asked.push(("rules.run", json!({"id": j})));
         asked.push(("rules.list", json!({"account": j})));
@@ -1462,3 +1461,119 @@ fn a_junk_change_asked_as_a_send_needs_settings_too() {
 // #1177 review. Invariant: what counts as on the server is what went there and was taken (or what
 // a download said); a change made here after it went stays to be sent, and a refusal puts back
 // only what went.
+
+/// The rules of `account` in their order here, each with its place.
+fn places(s: &Session, account: Id) -> Vec<(String, i32)> {
+    let order = s.mailbox.rules_in_order(account);
+    order.iter().map(|i| &s.mailbox.rules[*i]).map(|r| (r.name.clone(), r.server.as_ref().map_or(0, |s| s.sequence))).collect()
+}
+
+/// Move Up or Move Down on the rule called `name`.
+fn step(s: &mut Session, name: &str, direction: &str) -> Value {
+    let id = s.mailbox.rules.iter().find(|r| r.name == name).unwrap().id;
+    run(s, "rules.move", json!({"id": id, "direction": direction}))
+}
+
+fn rule_id(s: &Session, name: &str) -> Id {
+    s.mailbox.rules.iter().find(|r| r.name == name).unwrap().id
+}
+
+#[test]
+fn a_rule_the_server_locks_moves_and_goes_back_if_the_server_wont_have_it() {
+    let pairs = |list: &[(&str, i32)]| list.iter().map(|(n, p)| (n.to_string(), *p)).collect::<Vec<_>>();
+    let start = || {
+        let (mut s, account, _, _) = session();
+        let rules =
+            vec![remote("i", "Invoices", 1), RemoteRule { read_only: true, ..remote("p", "Company policy", 2) }, remote("n", "Newsletters", 3)];
+        merge_rules(&mut s.mailbox, &download(account, rules)).unwrap();
+        (s, account)
+    };
+    // Down on the locked rule, or Up on the one under it: the two change places, as any two do.
+    for (name, direction) in [("Company policy", "down"), ("Newsletters", "up")] {
+        let (mut s, account) = start();
+        assert_eq!(step(&mut s, name, direction)["moved"], true);
+        assert_eq!(places(&s, account), pairs(&[("Invoices", 1), ("Newsletters", 2), ("Company policy", 3)]), "{name}");
+        // The locked rule's place goes first, said to be one the server may not have; the other's after.
+        let ops = rule_upload(&s.mailbox, account).unwrap().ops;
+        let told: Vec<(&str, Option<i32>, Option<bool>, bool)> = ops.iter().map(|op| (op.id.as_str(), op.sequence, op.enabled, op.locked)).collect();
+        assert_eq!(told, [("p", Some(3), None, true), ("n", Some(2), None, false)], "{name}");
+    }
+
+    // The server has it: both stand where they were put, and stay there when it is read again.
+    let (mut s, account) = start();
+    step(&mut s, "Company policy", "down");
+    all_taken(&mut s, account);
+    assert!(rule_upload(&s.mailbox, account).unwrap().ops.is_empty());
+    let back = vec![remote("i", "Invoices", 1), remote("n", "Newsletters", 2), RemoteRule { read_only: true, ..remote("p", "Company policy", 3) }];
+    merge_rules(&mut s.mailbox, &download(account, back)).unwrap();
+    assert_eq!(places(&s, account), pairs(&[("Invoices", 1), ("Newsletters", 2), ("Company policy", 3)]));
+
+    // It doesn't: the host stops there, and the rule goes back to where the server has it, the one
+    // it changed places with too (its place wasn't sent); it is said, and nothing is sent again.
+    let (mut s, account) = start();
+    step(&mut s, "Company policy", "down");
+    let refused = RuleOutcome {
+        kind: RuleOpKind::Update,
+        rule: rule_id(&s, "Company policy"),
+        id: "p".into(),
+        result: RuleResult::Refused,
+        sequence: Some(3),
+        status: 403,
+        error: "the server doesn't let this rule be moved".into(),
+        ..Default::default()
+    };
+    let merged = apply_rule_changes(&mut s, &answered(account, vec![refused])).unwrap();
+    assert_eq!(merged.messages.len(), 1);
+    assert!(merged.messages[0].contains("didn't let the rule \"Company policy\" be moved"), "{:?}", merged.messages);
+    assert_eq!(places(&s, account), pairs(&[("Invoices", 1), ("Company policy", 2), ("Newsletters", 3)]));
+    assert!(rule_upload(&s.mailbox, account).unwrap().ops.is_empty());
+    // It is still never switched on or off here.
+    let id = rule_id(&s, "Company policy");
+    assert!(s.run("rules.enable", &json!({"id": id, "value": false})).is_err());
+
+    // A refusal said of it when it wasn't moved (no host sends one) puts nobody else's place back.
+    let (mut s, account, _, _) = session();
+    let rules = vec![remote("i", "Invoices", 1), remote("n", "Newsletters", 2), RemoteRule { read_only: true, ..remote("p", "Company policy", 3) }];
+    merge_rules(&mut s.mailbox, &download(account, rules)).unwrap();
+    step(&mut s, "Newsletters", "up");
+    let odd = RuleOutcome {
+        kind: RuleOpKind::Update,
+        rule: rule_id(&s, "Company policy"),
+        id: "p".into(),
+        result: RuleResult::Refused,
+        ..Default::default()
+    };
+    let merged = apply_rule_changes(&mut s, &answered(account, vec![odd])).unwrap();
+    assert!(merged.messages.iter().all(|m| !m.contains("be moved")), "{:?}", merged.messages);
+    assert_eq!(places(&s, account), pairs(&[("Newsletters", 1), ("Invoices", 2), ("Company policy", 3)]));
+}
+
+/// A change to another rule, waiting behind a locked rule's move that the server refuses, isn't
+/// lost with the move: it goes at the next Send/Receive, the only change still to go.
+#[test]
+fn a_change_behind_a_refused_locked_move_goes_next_time() {
+    let (mut s, account, _, _) = session();
+    let rules = vec![remote("i", "Invoices", 1), RemoteRule { read_only: true, ..remote("p", "Company policy", 2) }, remote("n", "Newsletters", 3)];
+    merge_rules(&mut s.mailbox, &download(account, rules)).unwrap();
+    step(&mut s, "Company policy", "down");
+    let invoices = rule_id(&s, "Invoices");
+    run(&mut s, "rules.edit", json!({"id": invoices, "name": "Bills"}));
+    // The locked rule's place goes first; the host stops at its refusal, before the rest.
+    let ops = rule_upload(&s.mailbox, account).unwrap().ops;
+    assert_eq!(ops.first().map(|op| (op.id.as_str(), op.locked)), Some(("p", true)));
+    let refused = RuleOutcome {
+        kind: RuleOpKind::Update,
+        rule: rule_id(&s, "Company policy"),
+        id: "p".into(),
+        result: RuleResult::Refused,
+        sequence: Some(3),
+        status: 403,
+        error: "the server doesn't let this rule be moved".into(),
+        ..Default::default()
+    };
+    apply_rule_changes(&mut s, &answered(account, vec![refused])).unwrap();
+    let ops = rule_upload(&s.mailbox, account).unwrap().ops;
+    let told: Vec<(&str, Option<i32>, Option<&str>)> =
+        ops.iter().map(|op| (op.id.as_str(), op.sequence, op.body.as_ref().map(|b| b.name.as_str()))).collect();
+    assert_eq!(told, [("i", None, Some("Bills"))]);
+}

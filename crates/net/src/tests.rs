@@ -11,7 +11,7 @@ use mailcraft_model::{Account, AccountKind, Address, FlagStatus, FolderKind, Id,
 use mailcraft_proto::ProtoError;
 
 use crate::fake::{Fake, FakeImap, FakeMailbox, FakeMessage, FakeSmtp, ImapWorld, SmtpWorld};
-use crate::sync::{Host, Limits, sync_as, sync_within};
+use crate::sync::{Host, Limits, sync_as};
 use crate::transport::Patience;
 use crate::{NetError, send, sync, test_account};
 
@@ -33,11 +33,11 @@ fn eml(subject: &str) -> Vec<u8> {
 }
 
 fn message(uid: u32, flags: &str, subject: &str) -> FakeMessage {
-    FakeMessage { uid, flags: flags.into(), internal_date: " 1-Jul-2003 09:52:37 +0000".into(), body: eml(subject), claimed_size: None }
+    FakeMessage::new(uid, flags, eml(subject))
 }
 
 fn mailbox(raw: &str, flags: &str, uid_validity: u32, messages: Vec<FakeMessage>) -> FakeMailbox {
-    FakeMailbox { raw: raw.into(), flags: flags.into(), uid_validity, messages, refuse_open: false, next_uid: 0 }
+    FakeMailbox::new(raw, flags, uid_validity, messages)
 }
 
 /// A small account: an Inbox with a message on its way out, flagged and plainly named folders,
@@ -151,6 +151,8 @@ fn applied(before: &[FolderState], result: &SyncResult) -> Vec<FolderState> {
         if let Some(gaps) = &delta.uid_gaps {
             folder.uid_gaps.clone_from(gaps);
         }
+        // (For an hour, which no test here takes.)
+        folder.gmail_sorted = delta.gmail_sorted.unwrap_or(folder.gmail_sorted) && !anew;
         folder.known_uids.retain(|uid| !anew && !delta.removed.contains(uid));
         // (A message that came down to be matched with one already here has its UID now too.)
         folder.known_uids.extend(delta.new.iter().map(|m| m.uid));
@@ -696,7 +698,7 @@ fn deleting(from: &str, uid: u32) -> RemoteOp {
 }
 
 fn moved(message: Id, from: &str, uid: u32, to_folder: Id, new_uid: u32, uid_validity: u32) -> Moved {
-    Moved { message, from: from.into(), uid, to_folder, new_uid, uid_validity, gone: false }
+    Moved { message, from: from.into(), uid, to_folder, new_uid, uid_validity, ..Default::default() }
 }
 
 fn deleted(from: &str, uid: u32) -> Deleted {
@@ -800,7 +802,8 @@ fn without_move_a_message_is_copied_and_the_original_marked() {
     let folders = without(synced_folders(&imap), "INBOX", &[1]);
     let result = sync(&pushing(&imap, &folders, vec![moving(901, "INBOX", 1, "Projects", PROJECTS)]));
     assert_eq!(result.errors, Vec::<String>::new());
-    assert_eq!(result.moved, [moved(901, "INBOX", 1, PROJECTS, 0, 0)]);
+    assert_eq!(result.moved, [Moved { original_left: true, ..moved(901, "INBOX", 1, PROJECTS, 0, 0) }]);
+    assert_eq!(result.originals_gone, [deleted("INBOX", 1)]);
     assert_eq!(changes(&imap), ["UID COPY 1 \"Projects\"", "UID STORE 1 +FLAGS.SILENT (\\Deleted)"]);
     assert!(never_swept(&imap));
     let marked = |imap: &FakeImap| on_server(imap, "INBOX").iter().map(|(uid, flags)| (*uid, flags.contains("\\Deleted"))).collect::<Vec<_>>();
@@ -821,7 +824,9 @@ fn without_move_a_message_is_copied_and_the_original_marked() {
     let ops = vec![moving(901, "INBOX", 1, "Projects", PROJECTS), moving(902, "INBOX", 2, "Projects", PROJECTS)];
     let result = sync(&pushing(&imap, &folders, ops));
     assert_eq!(result.errors, Vec::<String>::new());
-    assert_eq!(result.moved, [moved(901, "INBOX", 1, PROJECTS, 2, 31), moved(902, "INBOX", 2, PROJECTS, 3, 31)]);
+    let copied = |message, uid, new_uid| Moved { original_left: true, ..moved(message, "INBOX", uid, PROJECTS, new_uid, 31) };
+    assert_eq!(result.moved, [copied(901, 1, 2), copied(902, 2, 3)]);
+    assert_eq!(result.originals_gone, [deleted("INBOX", 1), deleted("INBOX", 2)]);
     assert_eq!(changes(&imap), ["UID COPY 1:2 \"Projects\"", "UID STORE 1:2 +FLAGS.SILENT (\\Deleted)", "UID EXPUNGE 1:2"]);
     assert!(never_swept(&imap));
     assert_eq!(on_server(&imap, "INBOX"), [(5, "\\Draft $Forwarded".into()), (6, "\\Deleted".into())]);
@@ -1348,3 +1353,35 @@ mod sender_address_tests;
 // (What the client calls itself in EHLO, #1885: its own file, with these helpers.)
 #[path = "ehlo_tests.rs"]
 mod ehlo_tests;
+
+#[test]
+fn a_copied_original_the_server_wont_delete_is_said_to_be_left() {
+    let imap = two_way(false, true);
+    imap.world().refuse = vec!["UID STORE".into()];
+    let folders = without(synced_folders(&imap), "INBOX", &[1]);
+    let result = sync(&pushing(&imap, &folders, vec![moving(901, "INBOX", 1, "Projects", PROJECTS)]));
+    assert_eq!(result.errors.len(), 1, "{:?}", result.errors);
+    assert_eq!(result.moved, [Moved { original_left: true, ..moved(901, "INBOX", 1, PROJECTS, 2, 31) }]);
+    assert_eq!((&result.originals_gone[..], &result.delete_refused[..]), (&[][..], &[deleted("INBOX", 1)][..]));
+
+    // The connection lost there is no refusal, and the next run is asked to delete it. That may be
+    // refused then; else it does, and the message was copied once.
+    imap.world().refuse.clear();
+    let imap = two_way(false, true);
+    imap.world().hang_up_on = Some("UID STORE".into());
+    let folders = without(synced_folders(&imap), "INBOX", &[1]);
+    let result = sync(&pushing(&imap, &folders, vec![moving(901, "INBOX", 1, "Projects", PROJECTS)]));
+    assert_eq!((result.moved.len(), result.originals_gone.len(), result.delete_refused.len()), (1, 0, 0));
+    imap.world().hang_up_on = None;
+    imap.world().refuse = vec!["UID STORE".into()];
+    let again = sync(&pushing(&imap, &applied(&folders, &result), vec![deleting("INBOX", 1)]));
+    assert_eq!((again.errors.len(), again.deleted, again.delete_refused), (1, vec![], vec![deleted("INBOX", 1)]));
+    imap.world().refuse.clear();
+    let again = sync(&pushing(&imap, &applied(&folders, &result), vec![deleting("INBOX", 1)]));
+    assert_eq!((again.errors.len(), again.deleted), (0, vec![deleted("INBOX", 1)]));
+    assert_eq!((sent(&imap, "UID COPY"), server_uids(&imap, "Projects")), (1, vec![1, 2]));
+    assert!(!server_uids(&imap, "INBOX").contains(&1));
+}
+
+#[path = "big_move_tests.rs"]
+mod big_move;

@@ -33,6 +33,20 @@ fn pr(list: &[&str]) -> Plan {
     plan("pull_request", false, Some(&files(list)), &workspace())
 }
 
+const LINUX_ONLY: &str = r#"[{"os":"ubuntu-24.04","part":"all"}]"#;
+/// A pull request's: Windows in parts.
+const NO_MACOS: &str = concat!(
+    r#"[{"os":"ubuntu-24.04","part":"all"},"#,
+    r#"{"os":"windows-latest","part":"core"},{"os":"windows-latest","part":"ui"},{"os":"windows-latest","part":"rest"}]"#
+);
+/// A push to main's or a run's by hand: nothing in parts.
+const WHOLE: &str = r#"[{"os":"ubuntu-24.04","part":"all"},{"os":"windows-latest","part":"all"}]"#;
+const ALL_OS: &str = concat!(
+    r#"[{"os":"ubuntu-24.04","part":"all"},"#,
+    r#"{"os":"macos-latest","part":"core"},{"os":"macos-latest","part":"ui"},{"os":"macos-latest","part":"rest"},"#,
+    r#"{"os":"windows-latest","part":"core"},{"os":"windows-latest","part":"ui"},{"os":"windows-latest","part":"rest"}]"#
+);
+
 fn always() -> String {
     TREE_WIDE.iter().map(|(_, t)| *t).collect::<Vec<_>>().join(" | ")
 }

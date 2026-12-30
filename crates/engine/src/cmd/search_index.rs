@@ -78,7 +78,7 @@ fn gaps(s: &mut Session, v: &Value) -> CmdResult {
     #[cfg(not(target_arch = "wasm32"))]
     {
         let account = p::u64(v, "account");
-        if p::bool(v, "close") != Some(true) && account.is_some_and(|id| !s.mailbox.accounts.iter().any(|account| account.id == id)) {
+        if p::bool(v, "close") != Some(true) && account.is_some_and(|id| s.mailbox.account(id).is_none()) {
             return Err(bad("the requested account is no longer in this mailbox"));
         }
         let (offset, limit) = page(v)?;

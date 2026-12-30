@@ -123,7 +123,14 @@ fn a_rule_the_schema_cant_say_as_it_is_is_refused() {
         // first week, one from Monday not.
         rule(Freq::Weekly, 2, &[Weekday::Sun], None),
     ];
-    for rule in refused {
+    let counted_otherwise = [
+        // Every other week on Monday and Sunday, in weeks from Sunday: what comes back is read as
+        // weeks from Monday.
+        Recurrence { week_start: Weekday::Sun, ..rule(Freq::Weekly, 2, &[Weekday::Sun, Weekday::Mon], None) },
+        // From a Monday, which counts, every Tuesday: the server leaves the Monday out.
+        Recurrence { start_counts: true, ..rule(Freq::Weekly, 1, &[Weekday::Tue], None) },
+    ];
+    for rule in refused.into_iter().chain(counted_otherwise) {
         assert!(recurrence_element(&rule, Some(monday)).is_none(), "{rule:?}");
         assert!(!repeat_kept(&rule, Some(monday)), "{rule:?}");
         let event = RemoteEvent { recurrence: Some(rule.clone()), series_day: Some(monday), ..RemoteEvent::default() };

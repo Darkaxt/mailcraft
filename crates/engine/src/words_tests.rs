@@ -64,7 +64,7 @@ fn filled(file: Option<PathBuf>) -> Index {
 }
 
 /// The message ids `index` finds for `query` (its words) in `fields`.
-fn found(index: &Index, query: &str, fields: u8) -> Vec<Id> {
+pub(super) fn found(index: &Index, query: &str, fields: u8) -> Vec<Id> {
     let bits = index.matching(&words::words(query), fields);
     let mut ids: Vec<Id> = index.ids().filter(|id| index.slot_of(*id).is_some_and(|s| bits.has(s))).collect();
     ids.sort_unstable();
@@ -119,7 +119,7 @@ fn a_body_kept_on_disk_has_the_fingerprint_it_has_in_memory() {
     lean.body.text.clear();
     lean.kept = Some(Box::new(mailcraft_model::KeptBody { text: Some(r), ..Default::default() }));
     assert_eq!(fingerprint(&lean), fingerprint(&m));
-    assert!(body_in_memory(&lean).is_none() && body_in_memory(&m).is_some());
+    assert!(body_on_disk(&lean) && !body_on_disk(&m));
     // Its reading failed and its text says so: still the file it is kept in.
     lean.kept.as_mut().unwrap().failed = true;
     lean.body.text = crate::store_placeholder().into();
@@ -603,4 +603,77 @@ mod background {
         s.wait_for_word_index();
         assert_eq!((s.word_index(), count(&mut s, "note")), (WordIndex::Complete, 300), "{}", s.content_index_status());
     }
+}
+
+#[test]
+fn cancelling_an_index_read_leaves_the_file_for_the_next_open() {
+    let tmp = Temp::new("cancelled-index-read");
+    let file = tmp.0.join("words");
+    let mut index = Index::new(Some(file.clone()));
+    let original = message(1, "First message", "Ada", "original words");
+    index.insert(Doc::of(&original, &original.body.text), None);
+    index.flush();
+
+    let bytes = std::fs::read(&file).unwrap();
+    let mut input = std::io::Cursor::new(&bytes);
+    let mut partial = Index::new(None);
+    let checks = std::cell::Cell::new(0);
+    let active = || {
+        checks.set(checks.get() + 1);
+        checks.get() <= 2
+    };
+    assert!(!partial.read_from(&mut input, bytes.len() as u64, &active).unwrap());
+    assert!(input.position() < bytes.len() as u64, "the rest of the records were skipped");
+
+    let cancelled = AtomicBool::new(true);
+    assert!(open_or_new(&file, &cancelled).is_none());
+    assert_eq!(std::fs::read(&file).unwrap(), bytes);
+    assert_eq!(found(&Index::open(&file).unwrap(), "original", words::BODY), [1]);
+}
+
+/// #3101: a posting that can't be added leaves the message out, and uses its slot up, so that
+/// the postings which did go in are no later message's, here or in the file read back.
+#[test]
+fn a_posting_that_fails_leaves_the_message_out_and_its_slot_used() {
+    let temp = Temp::new("posting-fails");
+    let mut index = Index::new(Some(temp.file()));
+    let first = message(1, "Old subject", "Ada", "alpha");
+    assert!(index.try_insert(Doc::of(&first, &first.body.text), None));
+
+    // Its first word in order, "aardvark", goes in; the next one fails.
+    let updated = message(1, "New subject", "Ada", "aardvark");
+    index.fail_posting_after = Some(1);
+    assert!(!index.try_insert(Doc::of(&updated, &updated.body.text), None));
+    index.fail_posting_after = None;
+    assert!(index.slot_of(1).is_none());
+    assert!(!index.current(1, fingerprint(&updated)));
+    assert!(found(&index, "old", words::ALL).is_empty());
+    assert!(found(&index, "aardvark", words::ALL).is_empty());
+
+    let next = message(2, "Lunch", "Bram", "noodles");
+    assert!(index.try_insert(Doc::of(&next, &next.body.text), None));
+    assert!(found(&index, "aardvark", words::ALL).is_empty());
+    assert_eq!(found(&index, "noodles", words::ALL), [2]);
+
+    index.flush();
+    let mut reopened = Index::open(&temp.file()).unwrap();
+    assert_eq!(reopened.slot_of(2), index.slot_of(2));
+    assert!(reopened.slot_of(1).is_none());
+    assert!(found(&reopened, "aardvark", words::ALL).is_empty());
+    assert_eq!(found(&reopened, "noodles", words::ALL), [2]);
+
+    // Tried again, it goes in; the file, written whole and read back, holds both.
+    assert!(reopened.try_insert(Doc::of(&updated, &updated.body.text), None));
+    reopened.compact();
+    let compacted = Index::open(&temp.file()).unwrap();
+    assert_eq!(found(&compacted, "aardvark", words::ALL), [1]);
+    assert_eq!(found(&compacted, "noodles", words::ALL), [2]);
+
+    // So does the index that still holds what went in, packed and compacted.
+    index.pack_postings();
+    assert!(index.try_insert(Doc::of(&updated, &updated.body.text), None));
+    assert_eq!(found(&index, "aardvark", words::ALL), [1]);
+    index.compact();
+    assert_eq!(found(&index, "aardvark", words::ALL), [1]);
+    assert_eq!(found(&index, "noodles", words::ALL), [2]);
 }

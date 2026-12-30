@@ -34,6 +34,20 @@ fn whole(pieces: &[ZimbraMailResult]) -> ZimbraMailResult {
 }
 
 #[test]
+fn each_piece_binds_the_login_and_a_successful_finish_repeats_the_complete_listing() {
+    for username in [String::new(), USER.into(), format!(" {USER} ")] {
+        let server = StandIn::new();
+        let mut request = request("");
+        request.username = username;
+        let pieces = run(&server, &request, PASSWORD);
+        assert!(pieces.iter().all(|piece| piece.username == USER));
+        let last = pieces.last().unwrap();
+        assert!(last.whole);
+        assert!(last.listing.as_ref().is_some_and(|listing| listing.complete && !listing.folders.is_empty()));
+    }
+}
+
+#[test]
 fn a_first_read_lists_the_folders_of_mail_and_reads_each_from_its_start() {
     let server = StandIn::new();
     let projects = server.add_folder(2, "Projects");

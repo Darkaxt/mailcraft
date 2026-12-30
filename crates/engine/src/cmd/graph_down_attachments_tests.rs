@@ -88,7 +88,7 @@ fn arranged_by_attachments_a_message_stays_where_its_server_puts_it_fetched_or_n
     as_outlook_has_it(&mb, &mut index, account, "before it is fetched");
 
     for (id, mime, _) in MAIL {
-        assert!(take_fetched(&mut mb, &mut index, account, id, mime));
+        assert!(take_fetched_as(&mut mb, &mut index, account, id, mime).is_some());
     }
     // The parts as they come: the attached file and the invitation's own part look the same.
     let ics = |mb: &Mailbox, index: &mut ServerIndex, id| {
@@ -122,7 +122,7 @@ fn arranged_by_attachments_a_message_stays_where_its_server_puts_it_fetched_or_n
     take_page(&mut mb, &mut index, account, &page(true), &mut Down::default());
     as_outlook_has_it(&mb, &mut index, account, "thinned, described again");
     for (id, mime, _) in MAIL {
-        assert!(take_fetched(&mut mb, &mut index, account, id, mime));
+        assert!(take_fetched_as(&mut mb, &mut index, account, id, mime).is_some());
     }
     as_outlook_has_it(&mb, &mut index, account, "fetched again");
 }
@@ -135,7 +135,7 @@ fn a_message_from_before_goes_by_its_parts_until_its_server_says() {
     let mut index = ServerIndex::default();
     take_page(&mut mb, &mut index, account, &page(true), &mut Down::default());
     for (id, mime, _) in MAIL {
-        assert!(take_fetched(&mut mb, &mut index, account, id, mime));
+        assert!(take_fetched_as(&mut mb, &mut index, account, id, mime).is_some());
         let here = index.find(&mb, account, id).unwrap();
         mb.message_mut(here).unwrap().server_attachments = None;
     }
@@ -157,7 +157,7 @@ fn a_message_from_before_goes_by_its_parts_until_its_server_says() {
     assert_eq!(keys(&mb), before);
     // (Only the three let go of are fetched again: one already whole is not asked for.)
     for (id, mime, _) in MAIL.into_iter().filter(|(id, ..)| *id != "AAkI4") {
-        assert!(take_fetched(&mut mb, &mut index, account, id, mime));
+        assert!(take_fetched_as(&mut mb, &mut index, account, id, mime).is_some());
     }
     assert_eq!(keys(&mb), before);
     assert_eq!(mb.message(attached).unwrap().server_attachments, None);
@@ -171,7 +171,7 @@ fn a_message_from_before_goes_by_its_parts_until_its_server_says() {
     assert_eq!(keys(&mb), before);
     // (Only the three let go of are fetched again: one already whole is not asked for.)
     for (id, mime, _) in MAIL.into_iter().filter(|(id, ..)| *id != "AAkI4") {
-        assert!(take_fetched(&mut mb, &mut index, account, id, mime));
+        assert!(take_fetched_as(&mut mb, &mut index, account, id, mime).is_some());
     }
     assert_eq!(keys(&mb), before);
     assert_eq!(mb.message(pdf).unwrap().server_attachments, None);

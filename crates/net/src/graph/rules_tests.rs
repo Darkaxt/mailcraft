@@ -24,6 +24,9 @@ struct Server {
     write_status: Option<u16>,
     /// Answer every look-up of a folder with this status.
     folder_status: Option<u16>,
+    /// Answer a change to a rule it says is read-only with this status; with none, answer yes and
+    /// leave the rule as it was.
+    read_only_status: Option<u16>,
     /// Every request, as `METHOD target` with its `Prefer` header.
     asked: Vec<String>,
     next: u32,
@@ -74,6 +77,13 @@ fn serve(state: &Arc<Mutex<Server>>) -> FakeHttp {
                     // `null` or empty is refused, and a part given replaces the one there.
                     ("PATCH", Some(_)) if refused_part(&json) => raw("400 Bad Request"),
                     ("PATCH", Some(id)) => match server.rules.iter_mut().find(|r| r["id"] == *id) {
+                        Some(rule) if rule["isReadOnly"] == true => {
+                            let rule = rule.to_string();
+                            match server.read_only_status {
+                                Some(status) => raw(&format!("{status} Other")),
+                                None => json_answer("200 OK", &rule),
+                            }
+                        }
                         Some(rule) => {
                             for (k, v) in json.as_object().cloned().unwrap_or_default() {
                                 rule[k] = v;

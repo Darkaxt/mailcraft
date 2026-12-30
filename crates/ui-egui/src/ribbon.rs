@@ -180,6 +180,8 @@ pub(crate) enum Menu {
     ArrangeBy,
     Theme,
     RibbonLayout,
+    /// Open in New Window (#287): which module.
+    NewWindow,
     TimeScale,
     ChangeView,
     Zoom,
@@ -278,6 +280,7 @@ pub(crate) fn holds_a_field(menu: Menu) -> bool {
         | Menu::ArrangeBy
         | Menu::Theme
         | Menu::RibbonLayout
+        | Menu::NewWindow
         | Menu::TimeScale
         | Menu::ChangeView
         | Menu::Zoom
@@ -677,6 +680,7 @@ fn first_groups(app: &MailApp) -> Vec<Group> {
                 Item::big("forward", "Forward", "mail.forward", no()).at(2, 1).plain(),
                 Item::small("forwardAsAttachment", "Forward as Attachment", "", "mail.forwardAsAttachment", no()).under("mail.forward"),
                 Item::big("send", "Resend", "mail.resend", no()).at(2, 1).plain(),
+                Item::small("print", "Print", "Print", "file.print", no()).at(5, 6),
                 delete(),
                 permanently(),
             ],
@@ -723,6 +727,7 @@ fn respond() -> Group {
             Item::small("open", "View Source", "", "mail.viewSource", no()).under("mail.forward"),
             Item::small("meeting", "Meeting", "Reply with Meeting", "calendar.fromMessage", no()).at(5, 6),
             Item::small("newContact", "Add Sender", "Add to Contacts", "people.fromMessage", no()).at(5, 7),
+            Item::small("print", "Print", "Print", "file.print", no()).at(5, 6),
         ],
     )
 }
@@ -953,6 +958,7 @@ pub(crate) fn move_params(app: &MailApp) -> Value {
 fn home_tasks(app: &MailApp) -> Tab {
     let task = app.session.sel.task.and_then(|id| app.session.mailbox.task(id));
     let done = task.is_some_and(|x| x.is_complete());
+    let repeats = task.is_some_and(|x| x.repeat.is_some());
     let importance = task.map(|x| x.importance);
     let today = app.session.today();
     let to_friday = (4 - i64::from(today.weekday().index())).max(0);
@@ -975,6 +981,8 @@ fn home_tasks(app: &MailApp) -> Tab {
             vec![
                 Item::big("complete", "Mark\nComplete", "tasks.complete", no()).checked(done).at(2, 2),
                 Item::big("edit", "Edit\nTask", "tasks.edit", no()).at(2, 3),
+                // (It opens a dialog, so it is a button, though it looks on.)
+                Item { checked: repeats, ..Item::big("recurrence", "Recurrence", "tasks.recurrence", no()).at(2, 5) },
                 Item::big("mail", "Send Status\nReport", "tasks.statusReport", no()).at(2, 4),
             ],
         ),
@@ -1521,7 +1529,7 @@ fn view(app: &MailApp) -> Tab {
 fn view_of_any(app: &MailApp) -> Tab {
     let v = &app.session.view;
     let (tight, shade) = (app.session.prefs.tight_spacing, app.session.prefs.shade_rows);
-    let highlight_unread = app.session.prefs.highlight_unread;
+    let (highlight_unread, compact) = (app.session.prefs.highlight_unread, app.session.prefs.compact_rows);
     let mut layout = vec![
         Item::big("folderPane", "Folder\nPane", "view.folderPane", no()).checked(v.folder_pane || v.folder_list).at(0, 1),
         Item::big_menu("readingPane", "readingPane", "Reading\nPane", "Reading Pane", Menu::ReadingPane).at(0, 2),
@@ -1531,6 +1539,10 @@ fn view_of_any(app: &MailApp) -> Tab {
     // Gmail's categories as folders or as tabs (#911): only with a Gmail account that shows them.
     if mailcraft_engine::gmail::offered(&app.session).is_none() {
         layout.push(Item::big_menu("gmailCategories", "inbox", "Gmail\nCategories", "Gmail Categories", Menu::GmailCategories).at(0, 3));
+    }
+    // All Accounts (#625) at the top of the folder pane, with two mailboxes at least.
+    if mailcraft_engine::unified::offered(&app.session.mailbox) {
+        layout.push(Item::big("inbox", "All\nAccounts", "ui.showAllAccounts", no()).checked(app.ui.show_all_accounts).at(0, 3));
     }
     layout.push(Item::big_menu("ribbonLayout", "ribbon", "Ribbon\nLayout", "Ribbon Layout", Menu::RibbonLayout).at(3, 4));
     Tab::of(vec![
@@ -1551,6 +1563,7 @@ fn view_of_any(app: &MailApp) -> Tab {
             vec![
                 Item::big_menu("arrangeBy", "sort", "Arrange\nBy", "Arrange By", Menu::ArrangeBy).at(2, 2),
                 Item::big("reverseSort", "Reverse\nSort", "view.reverseSort", no()).at(2, 3),
+                Item::big("compactRows", "Compact\nRows", "view.compactRows", no()).checked(compact).at(2, 4),
             ],
         ),
         g(
@@ -1565,6 +1578,7 @@ fn view_of_any(app: &MailApp) -> Tab {
             vec![
                 Item::big_menu("theme", "theme", "Theme", "Interface Theme", Menu::Theme).at(3, 3),
                 Item::big_menu("zoom", "zoom", "Zoom", "Zoom the Message", Menu::Zoom).at(3, 4),
+                Item::big_menu("newWindow", "popOut", "New\nWindow", "Open in New Window", Menu::NewWindow).at(3, 4),
                 Item::big("bell", "Reminders\nWindow", "view.reminders", no()).at(3, 4),
                 Item::big("reset", "Reset\nView", "view.reset", no()).at(3, 5),
             ],
@@ -2383,6 +2397,11 @@ pub(crate) fn menu_contents(ui: &mut Ui, app: &mut MailApp, menu: Menu) {
                 mi_check(ui, app, m.label(), m == mode, "ui.ribbonMode", json!({"value": m.code()}));
             }
         }
+        Menu::NewWindow => {
+            for m in crate::module_window::MODULES {
+                mi(ui, app, m.label(), "view.newWindow", json!({"module": m}));
+            }
+        }
         Menu::TimeScale => crate::calendar_view::time_scale_menu(ui, app),
         Menu::ChangeView | Menu::Zoom | Menu::RecentSearches => view_menus::show(ui, app, menu),
         Menu::Font => font_menu(ui, app),
@@ -3162,7 +3181,7 @@ pub fn show(app: &mut MailApp, ui: &mut Ui) {
         return;
     }
     let tab = describe(app);
-    band(app, ui, &tab, egui::Id::unique("ribbon"), 0);
+    band(app, ui, &tab, egui::Id::unique("ribbon"));
 }
 
 pub(crate) fn show_attachment_window(app: &mut MailApp, ui: &mut Ui, window: u64, message: mailcraft_model::Id) -> bool {
@@ -3173,7 +3192,7 @@ pub(crate) fn show_attachment_window(app: &mut MailApp, ui: &mut Ui, window: u64
         let _ = app.run("ui.showAttachmentMessage", no());
         return true;
     }
-    band(app, ui, &attachments(message, index), egui::Id::unique(("attachment-ribbon", window)), 0);
+    band(app, ui, &attachments(message, index), egui::Id::unique(("attachment-ribbon", window)));
     true
 }
 
@@ -3199,7 +3218,38 @@ pub(crate) fn show_window(app: &mut MailApp, ui: &mut Ui, window: u64, tab: &mut
     }
     described.groups.retain(|group| !group.items.is_empty());
     // Leave the same gutter at both edges of the composer window.
-    band(app, ui, &described, egui::Id::unique(("ribbon", window)), 8);
+    band(app, ui, &described, egui::Id::unique(("ribbon", window)));
+}
+
+/// The ribbon of a window with a module of its own (#287), numbered `window`: its `tabs`, of which
+/// `tab` is in view, with what the main window's have for that module. Left out is what is about
+/// the main window alone: its message list, its reading pane, its switch between the modules.
+pub(crate) fn show_module(app: &mut MailApp, ui: &mut Ui, window: u64, module: Module, tabs: &[&'static str], tab: &mut &'static str) {
+    if let Some((chosen, _)) = strip(app, ui, tabs, tab, egui::Id::unique(("tabs", window))) {
+        *tab = chosen;
+    }
+    let described = module_tab(app, module, tab);
+    band(app, ui, &described, egui::Id::unique(("ribbon", window)));
+}
+
+/// What the tab `tab` of a window with `module` has ([`show_module`]).
+pub(crate) fn module_tab(app: &MailApp, module: Module, tab: &str) -> Tab {
+    let mut described = describe_tab(app, tab);
+    if tab == "View" {
+        described.groups.retain(|group| !matches!(group.title, "Current View" | "Messages" | "Search"));
+        for group in &mut described.groups {
+            group.items.retain(|item| match item.key {
+                "readingPane" => item.menu.is_none(),
+                "view.folderPane" => module == Module::Calendar,
+                // (The calendar has no order of its own: these would be the message list's.)
+                "arrangeBy" => module == Module::People,
+                "navigationBar" | "gmailCategories" | "zoom" | "view.reset" | "view.reverseSort" => false,
+                _ => true,
+            });
+        }
+        described.groups.retain(|group| !group.items.is_empty());
+    }
+    described
 }
 
 /// The row of tabs, `current` the one in view, with Search commands at its right end; `id` names
@@ -3284,7 +3334,7 @@ fn strip(app: &mut MailApp, ui: &mut Ui, tabs: &[&'static str], current: &str, i
 }
 
 /// The commands of `tab` under the row of tabs, in the layout chosen; `id` names its panel.
-fn band(app: &mut MailApp, ui: &mut Ui, tab: &Tab, id: egui::Id, left_inset: i8) {
+fn band(app: &mut MailApp, ui: &mut Ui, tab: &Tab, id: egui::Id) {
     let t = Tokens::get(ui.ctx());
     let mode = app.ui.ribbon_mode;
     let sizes = Sizes::of(&t);
@@ -3294,12 +3344,9 @@ fn band(app: &mut MailApp, ui: &mut Ui, tab: &Tab, id: egui::Id, left_inset: i8)
         Mode::Classic => (CONTENT_H + LABEL_H + 10.0, 4.0),
         Mode::Simplified => (sizes.band, (sizes.band - sizes.button) / 2.0),
     };
-    let margin = egui::Margin {
-        left: 8 + left_inset,
-        right: (16.0 + MODE_W) as i8,
-        top: (edge + sizes.top_gap) as i8,
-        bottom: (edge + sizes.sheet_gap) as i8,
-    };
+    // (The sheet keeps the same gap from the window's edge at the left as at the right: 8, in the
+    // main window as in a separate one.)
+    let margin = egui::Margin { left: 16, right: (16.0 + MODE_W) as i8, top: (edge + sizes.top_gap) as i8, bottom: (edge + sizes.sheet_gap) as i8 };
     egui::Panel::top(id)
         .exact_size(height + sizes.top_gap + sizes.sheet_gap)
         .show_separator_line(false)

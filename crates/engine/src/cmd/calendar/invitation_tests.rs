@@ -4,8 +4,8 @@
 //! (a local calendar) or from the account that keeps it (a server): what a message says of the
 //! organizer is the sender's word.
 
-use mailcraft_model::remote::{EventsDownload, RemoteEvent};
-use mailcraft_model::{Address, Attachment, Attendee, FolderKind, Id, Message};
+use mailcraft_model::remote::{CalendarsDownload, EventChangeKind, EventsDownload, RemoteCalendar, RemoteEvent};
+use mailcraft_model::{Address, Attachment, Attendee, CalendarOwner, FolderKind, Id, Message, Response, Rights};
 use mailcraft_time::{Date, DateTime, Timestamp};
 use serde_json::{Value, json};
 

@@ -125,6 +125,30 @@ fn a_synchronisation_sorts_the_inbox_as_gmail_says() {
     assert_eq!(filed.gmail_category, None);
 }
 
+/// #3404: a message with a change its server hasn't heard of stays when the Inbox is numbered anew,
+/// with the category it had. All are read at the next run, also when this one read them all.
+#[test]
+fn an_inbox_numbered_anew_has_every_category_read_again() {
+    let (mut s, account, inbox) = sorted_inbox();
+    let holds = |s: &Session| crate::cmd::account::sync_request(s, account).unwrap().folders.iter().any(|f| f.gmail_sorted);
+    let read_all = |validity: u32, new: Vec<Message>, gmail: Vec<GmailSorted>| FolderDelta {
+        uid_validity: validity,
+        gmail_sorted: Some(true),
+        ..inbox_delta(inbox, new, gmail)
+    };
+    apply(&mut s, account, vec![read_all(7, Vec::new(), Vec::new())]);
+    assert!(holds(&s));
+    let social = by_uid(&s, account, 2).id;
+    s.run("mail.markRead", &json!({"ids": [social], "value": true})).unwrap();
+    // The same message under its new number, put in another category meanwhile.
+    let copy = Message { uid: 12, gmail_category: Some(GmailCategory::Updates), ..message(2, "Party photos", None) };
+    apply(&mut s, account, vec![read_all(8, vec![copy], Vec::new())]);
+    assert_eq!((by_uid(&s, account, 12).id, by_uid(&s, account, 12).gmail_category), (social, Some(GmailCategory::Social)));
+    assert!(!holds(&s));
+    apply(&mut s, account, vec![read_all(8, Vec::new(), vec![GmailSorted { uid: 12, ..sorted(2, GmailCategory::Updates) }])]);
+    assert_eq!((by_uid(&s, account, 12).gmail_category, holds(&s)), (Some(GmailCategory::Updates), true));
+}
+
 #[test]
 fn each_category_lists_its_part_of_the_inbox() {
     let (mut s, _, inbox) = sorted_inbox();
@@ -137,6 +161,8 @@ fn each_category_lists_its_part_of_the_inbox() {
     }
     s.run("folder.select", &json!({"id": inbox, "gmail": "forums"})).unwrap();
     assert!(listed(&s).is_empty());
+    // Asked for by its folder, the list is the whole Inbox (#3413).
+    assert_eq!(s.run("mail.list", &json!({"folder": inbox})).unwrap()["total"], 4);
     // Going to the Inbox itself lists all of it again.
     s.run("folder.select", &json!({"kind": "inbox"})).unwrap();
     assert_eq!((s.view.gmail, listed(&s).len()), (None, 4));

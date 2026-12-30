@@ -5,19 +5,37 @@ use crate::write::file_name_params;
 use crate::{Attachment, Body, Message, WriteOptions, parse, write};
 use std::sync::Arc;
 
-/// The ASCII `filename="…"` stand-in of the parameters.
-fn stand_in(params: &str) -> &str {
-    let rest = params.strip_prefix("; filename=\"").unwrap_or("");
-    rest.split('"').next().unwrap_or("")
+/// The name a reader gets from the `filename*` parameters alone (RFC 2231), pieces joined.
+fn decoded(params: &str) -> String {
+    let mut bytes = Vec::new();
+    for part in params.split("; ").filter(|p| p.starts_with("filename*")) {
+        let value = part.split_once('=').map_or("", |(_, v)| v);
+        let value = value.strip_prefix("utf-8''").unwrap_or(value);
+        let raw = value.as_bytes();
+        let mut i = 0;
+        while let Some(&b) = raw.get(i) {
+            if b == b'%' {
+                let hex = value.get(i + 1..i + 3).unwrap_or("");
+                bytes.push(u8::from_str_radix(hex, 16).unwrap_or(b'?'));
+                i += 3;
+            } else {
+                bytes.push(b);
+                i += 1;
+            }
+        }
+    }
+    String::from_utf8_lossy(&bytes).into_owned()
 }
 
 #[test]
-fn stand_in_keeps_the_extension_of_a_long_name() {
-    let p = file_name_params(&format!("{}.pdf", "é".repeat(100)));
-    let s = stand_in(&p);
-    assert!(s.ends_with(".pdf") && s.is_ascii() && s.len() <= 52, "{p}");
-    let p = file_name_params(&format!("{}.docx", "Quarterly-report-".repeat(20)));
-    assert!(stand_in(&p).ends_with(".docx") && stand_in(&p).len() <= 52, "{p}");
+fn a_non_ascii_name_has_no_plain_stand_in() {
+    // #3333: a plain `filename="____.txt"` beside the extended one is what readers show.
+    for name in ["中文附件.txt", "日本語.pdf", "résumé €.txt", "ü.v1.2.pdf", &format!("{}.tar.gz", "ü".repeat(100))] {
+        let p = file_name_params(name);
+        assert!(p.is_ascii() && !p.contains("; filename="), "{p}");
+        assert!(p.starts_with("; filename*"), "{p}");
+        assert_eq!(decoded(&p), name, "{p}");
+    }
 }
 
 #[test]

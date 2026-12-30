@@ -7,7 +7,7 @@ exclude = ["apps/mailcraft-android", "vendor/winit", "vendor/winit/dpi", "vendor
 default-members = ["crates/*", "apps/mailcraft", "apps/mailcraft-cli", "xtask"]
 
 [workspace.package]
-version = "0.19.2"
+version = "0.19.3"
 edition = "2024"
 license = "MIT OR Apache-2.0"
 rust-version = "1.95"
@@ -71,8 +71,9 @@ encoding_rs = "0.8"
 # our own.
 jiff = { version = "1.0.3", default-features = false, features = ["std", "tz-system", "tzdb-bundle-always"] }
 
-# Unicode's word boundaries (UAX #29), for Review › Word Count (`mailcraft-engine`). MIT OR
-# Apache-2.0, Rust throughout, builds for the browser; already in the tree (egui runs on it).
+# Unicode's word boundaries (UAX #29), for Review › Word Count (`mailcraft-engine`), and where
+# a letter ends, so a name cut to be shown keeps its accents and emoji whole (`mailcraft-names`).
+# MIT OR Apache-2.0, Rust throughout, builds for the browser; already in the tree (egui runs on it).
 unicode-segmentation = "1.13"
 # Unicode general category, so whole-word Find keeps a combining mark (Mn, Mc, Me) with the
 # letter it follows (`mailcraft-engine`). Apache-2.0, Rust throughout, builds for the browser;
@@ -125,7 +126,7 @@ win32job = "2.0.3"
 cosca = { version = "=0.6.0", default-features = false }
 # NTLMv2 sign-in to Exchange servers (#252, E4), written from MS-NLMP: MD4 (the hash of the
 # password), MD5 and HMAC. RustCrypto, pure Rust, MIT OR Apache-2.0, and wasm-clean; `hmac` is
-# already in the tree. Used by `mailcraft-ews` only.
+# already in the tree. Used by `mailcraft-ews`, and MD5 by `mailcraft-dav` too (Digest sign-in, #3373).
 md4 = { version = "0.11", default-features = false }
 md-5 = { version = "0.11", default-features = false }
 hmac = { version = "0.13", default-features = false }
@@ -224,11 +225,11 @@ codegen-units = 16
 debug = 0
 
 [patch.crates-io]
-# winit 0.30.13 with two patches, each dropped when winit itself has it: an activation token that
-# names the latest click, which KWin needs before it brings the browser forward (#144); and
+# winit 0.30.13 with four patches, each dropped when winit itself has it: an activation token that
+# names the latest click, which KWin needs before it brings the browser forward (#144);
 # Wayland file drops plus the clipboard on winit's one data device (rust-windowing/winit#4729),
 # so that files dropped on a window are attached (#523); and reading HTML and pictures from it (#1217,
-# UCS-Care-Group/winit 1477b126, ported into the vendored copy).
+# UCS-Care-Group/winit 56160e82, ported into the vendored copy).
 # Retains that exact dependency source and both existing patches. The local safe
 # caption-region extension preserves Windows resize, drag, system menu and Snap.
 # Source hashes and original licence are retained in vendor/winit/sources.json.

@@ -42,8 +42,9 @@ impl Startup {
             session.mailbox_keys = crate::mailbox_keys().map(|keys| std::sync::Arc::new(keys) as _);
             // A draft that is to be Encrypted is kept Encrypted to the owner's own key (#30).
             session.sealer = Some(std::sync::Arc::new(crate::encrypting::DraftSealer::new()));
-            // Calendar servers (#209), a preview: read unless `MAILCRAFT_DAV=0`; changes go up
-            // only with `MAILCRAFT_DAV=1`, while that is being built.
+            // Calendar servers (#209), a preview: read unless `MAILCRAFT_DAV=0`; what is
+            // changed goes up for the accounts the owner said yes for, and never with
+            // `MAILCRAFT_DAV=read`.
             session.switch_dav(std::env::var("MAILCRAFT_DAV").ok().as_deref());
             let kept_pictures = if kept && !self.sample && !self.headless && prefs_enabled() { keep_pictures() } else { None };
             let mut services = services(file_dialog, ctx.clone(), kept_pictures, self.updates.as_ref(), self.headless);

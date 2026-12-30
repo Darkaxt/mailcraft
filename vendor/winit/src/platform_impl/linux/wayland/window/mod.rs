@@ -26,7 +26,7 @@ use crate::platform_impl::{
     Fullscreen, MonitorHandle as PlatformMonitorHandle, OsError, PlatformIcon,
 };
 use crate::window::{
-    Cursor, CursorGrabMode, ImePurpose, ResizeDirection, Theme, UserAttentionType,
+    ActivationToken, Cursor, CursorGrabMode, ImePurpose, ResizeDirection, Theme, UserAttentionType,
     WindowAttributes, WindowButtons, WindowLevel,
 };
 
@@ -178,7 +178,7 @@ impl Window {
         if let (Some(xdg_activation), Some(token)) =
             (xdg_activation.as_ref(), attributes.platform_specific.activation_token)
         {
-            xdg_activation.activate(token.token, &surface);
+            activate(xdg_activation, token, &surface);
         }
 
         // XXX Do initial commit.
@@ -565,6 +565,14 @@ impl Window {
         Ok(serial)
     }
 
+    pub fn activate_with_token(&self, token: ActivationToken) {
+        let Some(xdg_activation) = self.xdg_activation.as_ref() else {
+            warn!("`activate_with_token` isn't supported");
+            return;
+        };
+        activate(xdg_activation, token, self.surface());
+    }
+
     #[inline]
     pub fn set_cursor_grab(&self, mode: CursorGrabMode) -> Result<(), ExternalError> {
         self.window_state.lock().unwrap().set_cursor_grab(mode)
@@ -643,6 +651,12 @@ impl Window {
     pub fn current_monitor(&self) -> Option<MonitorHandle> {
         let data = self.window.wl_surface().data::<SurfaceData>()?;
         data.outputs().next().map(MonitorHandle::new)
+    }
+
+    /// Every output the window is on, in the order it entered them.
+    pub fn current_monitors(&self) -> Vec<MonitorHandle> {
+        let Some(data) = self.window.wl_surface().data::<SurfaceData>() else { return Vec::new() };
+        data.outputs().map(MonitorHandle::new).collect()
     }
 
     #[inline]
@@ -766,4 +780,14 @@ impl TryFrom<&str> for Theme {
             Err(())
         }
     }
+}
+
+/// Activate `surface` with `token`. A Wayland string can't hold a NUL, and the request would panic
+/// on one, so a token that has one is dropped; no token a compositor gives out has one.
+fn activate(xdg_activation: &XdgActivationV1, token: ActivationToken, surface: &WlSurface) {
+    if token.token.contains('\0') {
+        warn!("An activation token with a NUL in it is dropped");
+        return;
+    }
+    xdg_activation.activate(token.token, surface);
 }

@@ -441,6 +441,17 @@ impl Reader {
         }
     }
 
+    /// Take no more requests: the worker ends after the one it has.
+    pub(super) fn close(&mut self) {
+        self.cancel();
+        self.sender.take();
+    }
+
+    /// Whether the worker has not exited yet.
+    pub(super) fn running(&self) -> bool {
+        self.worker.as_ref().is_some_and(|worker| !worker.is_finished())
+    }
+
     pub fn detail(&mut self, token: u64, request: DetailRequest, generation: u64) -> Result<(), String> {
         if self.active {
             return Err("the original read-only content query is still running".into());

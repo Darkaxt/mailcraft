@@ -1,6 +1,9 @@
 // SPDX-FileCopyrightText: MailCraft contributors
 // SPDX-License-Identifier: MIT OR Apache-2.0
-//! Whole-message tests: what is written reads back, and nothing that is read can panic.
+//! Whole-message tests through the conversion: any message of the mailbox that is written reads
+//! back, and nothing that is read can panic. The format itself (names, encodings, boundaries, line
+//! lengths, message by message) is tested where it is written and read, in `mailcraft-mime`'s
+//! `tests.rs`: a case about the bytes belongs there, not here again.
 
 use std::sync::Arc;
 
@@ -278,6 +281,9 @@ fn message() -> impl Strategy<Value = Message> {
             read_header_cut: false,
             fresh_stamps: false,
             sent_clear: false,
+            sent_kept: false,
+            sent_kept_by: None,
+            sent_moved_from: None,
             hops_kept: false,
             results_ends_kept: false,
             results_asides_kept: false,
@@ -292,6 +298,7 @@ fn message() -> impl Strategy<Value = Message> {
             uid: 11,
             draft: true,
             draft_plain: true,
+            agent_started: true,
             pinned: true,
             snooze: Some(mailcraft_model::Snooze { until: 1_900_000_000, after_id: 5, from: 7, ..Default::default() }),
             warnings_dismissed: vec!["external".into()],
@@ -300,6 +307,7 @@ fn message() -> impl Strategy<Value = Message> {
             follow_up: None,
             link_opened: None,
             synced: Some(mailcraft_model::sync::RemoteFlags { uid: 11, read: true, ..Default::default() }),
+            keywords: mailcraft_model::keywords::ServerKeywords { words: vec!["not-carried".into()], ..Default::default() },
             not_downloaded: 62_914_560,
             gmail_category: Some(mailcraft_model::GmailCategory::Social),
             gmail_synced: Some(mailcraft_model::GmailCategory::Updates),
@@ -323,16 +331,19 @@ fn message() -> impl Strategy<Value = Message> {
             vanished: false,
             incomplete: false,
             headers_cut: false,
+            parts_cut: false,
             categories_cut: false,
             stale: false,
             rules_waiting: None,
             server_draft: None,
             held: String::new(),
+            held_unsent: false,
             send_at: None,
             sending: false,
             sign: None,
             sign_with: None,
             unsigned_at_send: false,
+            signature: Some(Box::new(mailcraft_model::KeptSignature { html: "<p>not carried</p>".into(), at: 3 })),
             encrypt: None,
             encrypt_with: None,
             blind_copies: Vec::new(),

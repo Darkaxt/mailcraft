@@ -135,16 +135,68 @@ fn a_password_the_imap_server_refused_is_not_tried_again_this_session() {
     refused.1.send(result).unwrap();
     app.drive_fetch();
     assert!(app.jmap_refused.contains(&account) && !app.passwords.contains_key(&account));
+    // And the window says it, as it does for a run turned down (#1556).
+    assert!(app.session.mailbox.account(account).unwrap().sign_in_needed);
     // Every round after it, the background and the opened message alike: no way to fetch, the
     // password the window still held or typed again before is no good either.
-    assert!(way(&app, account).is_none());
+    assert!(way(&app, account, SignInFor::Owner).is_none());
     app.passwords.insert(account, "hunter2".into());
-    assert!(way(&app, account).is_none());
+    assert!(way(&app, account, SignInFor::Owner).is_none());
     app.drive_fetch();
     assert!(jobs.lock().unwrap().is_empty());
     // The owner signs in again (a Send/Receive's password, or account setup's): it is asked anew.
     app.adopt_password(account, "hunter3".into());
-    assert!(matches!(way(&app, account), Some(Way::Imap(secret)) if secret == "hunter3"));
+    assert!(matches!(way(&app, account, SignInFor::Owner), Some(Way::Imap(secret)) if secret == "hunter3"));
+}
+
+/// The owner types another password while a message is fetched with the old one: its refusal costs the
+/// new one nothing.
+#[test]
+fn a_password_typed_during_a_download_outlives_the_old_one_s_refusal() {
+    let (mut app, waiting, jobs) = window(true);
+    let account = app.session.mailbox.message(waiting).unwrap().account;
+    app.session.sel.messages = vec![waiting];
+    app.drive_fetch();
+    app.adopt_password(account, "hunter3".into());
+    let (_, tx) = jobs.lock().unwrap().pop().unwrap();
+    tx.send(GraphFetchResult { account, email: "ada@mail.example".into(), auth_refused: true, ..Default::default() }).unwrap();
+    app.drive_fetch();
+    assert!(!app.jmap_refused.contains(&account));
+    assert_eq!(app.passwords.get(&account).map(|p| p.as_str()), Some("hunter3"));
+}
+
+/// A download is the sign-in it started with: one turned down by the server the account had before
+/// an edit, or with a password another has taken the place of since, forgets and marks nothing,
+/// whether the owner opened the message or the background fetched it (#1556).
+#[test]
+fn a_download_turned_down_for_another_server_or_password_forgets_and_marks_nothing() {
+    for (background, changed) in [false, true].into_iter().flat_map(|b| ["server", "address", "password"].map(|c| (b, c))) {
+        let label = format!("background: {background}, changed: {changed}");
+        let (mut app, waiting, jobs) = window(true);
+        let account = app.session.mailbox.message(waiting).unwrap().account;
+        if background {
+            app.execute("account.edit", json!({"id": account, "keepOffline": "all"})).unwrap();
+            app.resume_fetch();
+        } else {
+            app.session.sel.messages = vec![waiting];
+        }
+        app.drive_fetch();
+        let (job, tx) = jobs.lock().unwrap().pop().unwrap();
+        assert_eq!(job.request.background, background, "{label}");
+        // (An edit lets go of the password: the same one is typed for the new sign-in.)
+        let edit = match changed {
+            "server" => json!({"id": account, "incoming": {"host": "imap.mail.example", "port": 1993}}),
+            "address" => json!({"id": account, "email": "ada.new@mail.example"}),
+            _ => json!({"id": account}),
+        };
+        app.execute("account.edit", edit).unwrap();
+        let now = if changed == "password" { "hunter3" } else { "hunter2" };
+        app.passwords.insert(account, now.into());
+        tx.send(GraphFetchResult { account, email: "ada@mail.example".into(), auth_refused: true, ..Default::default() }).unwrap();
+        app.drive_fetch();
+        assert!(!app.session.mailbox.account(account).unwrap().sign_in_needed, "{label}");
+        assert!(!app.jmap_refused.contains(&account) && app.passwords.get(&account).is_some_and(|p| p == now), "{label}");
+    }
 }
 
 /// A server that cannot be reached, or fails some other way, is no refusal: it is asked again.
@@ -175,4 +227,89 @@ fn a_reply_the_control_channel_s_input_asked_for_opens_as_its_own_once_the_messa
     let window = app.windows.of_compose(compose).expect("in a window of its own");
     assert!(app.windows.is_agents(window), "the window is the control channel's, as the key that asked for it");
     assert!(!app.driven, "and the window is no longer driven afterwards");
+}
+
+// ---- fourth review ----
+
+fn r4_no() -> mailcraft_model::sync::SignInNo {
+    mailcraft_model::sync::SignInNo { said: "LOGIN failed.".into(), ask: true }
+}
+
+type R4Runs = Arc<Mutex<Vec<mpsc::Sender<mailcraft_model::sync::SyncResult>>>>;
+
+/// An account whose server said an unclear no to its password, a recent message still to download.
+fn r4_window() -> (MailApp, Id, Id, Jobs, R4Runs) {
+    let (mut app, waiting, jobs) = window(true);
+    let account = app.session.mailbox.message(waiting).unwrap().account;
+    app.session.mailbox.message_mut(waiting).unwrap().received = NOW - 86_400;
+    app.session.sync_progress.full_paused = false;
+    app.session.note_sign_in_no(account, false, &r4_no());
+    let runs: R4Runs = Default::default();
+    let kept = runs.clone();
+    app.services.sync = Some(Box::new(move |_| {
+        let (tx, rx) = mpsc::channel();
+        kept.lock().unwrap().push(tx);
+        rx
+    }));
+    (app, account, waiting, jobs, runs)
+}
+
+/// A slip typed in the box while mail still waits to be downloaded: the run and the download beside it
+/// both hear that it is wrong. Is the password no server called wrong still there after?
+#[test]
+fn r4_a_slip_refused_to_a_run_and_to_the_download_beside_it_does_not_cost_the_older_password() {
+    for run_first in [true, false] {
+        let (mut app, account, waiting, jobs, runs) = r4_window();
+        app.start_sync(&json!({"account": account, "password": "a slip"})).unwrap();
+        // (The background waits for the run now: the owner's own command is what goes beside it.)
+        app.run("mail.reply", json!({"id": waiting})).unwrap();
+        let (job, tx) = jobs.lock().unwrap().pop().expect("what the owner asks for goes beside the run");
+        assert_eq!(job.secret, "a slip");
+        tx.send(GraphFetchResult { account, email: "ada@mail.example".into(), auth_refused: true, ..Default::default() }).unwrap();
+        let answer = mailcraft_model::sync::SyncResult { account, auth_refused: Some(true), errors: vec!["wrong".into()], ..Default::default() };
+        runs.lock().unwrap().pop().unwrap().send(answer).unwrap();
+        app.session.sync_progress.full_paused = true;
+        if run_first {
+            app.poll_sync();
+            assert_eq!(app.passwords.get(&account).map(|p| p.as_str()), Some("hunter2"), "given back");
+            app.drive_fetch();
+        } else {
+            app.drive_fetch();
+            app.poll_sync();
+        }
+        assert_eq!(app.passwords.get(&account).map(|p| p.as_str()), Some("hunter2"), "run first: {run_first}");
+        assert!(app.session.sign_in_waits(account, false), "run first: {run_first}: its wait is gone");
+    }
+}
+
+// ---- fifth review ----
+
+/// The owner corrects the server while a download from the old one is under way, and gives the same
+/// password again: the old server's refusal is about nothing the account has now.
+#[test]
+fn r5_a_refusal_by_the_server_from_before_does_not_cost_the_password_for_the_new_one() {
+    let (mut app, waiting, jobs) = window(true);
+    let account = app.session.mailbox.message(waiting).unwrap().account;
+    app.run("mail.reply", json!({"id": waiting})).unwrap();
+    app.execute("account.edit", json!({"id": account, "incoming": {"host": "imap.right.example", "port": 993}})).unwrap();
+    app.adopt_password(account, "hunter2".into());
+    let (_, tx) = jobs.lock().unwrap().pop().unwrap();
+    tx.send(GraphFetchResult { account, email: "ada@mail.example".into(), auth_refused: true, ..Default::default() }).unwrap();
+    app.drive_fetch();
+    assert_eq!(app.passwords.get(&account).map(|p| p.as_str()), Some("hunter2"));
+    assert!(!app.jmap_refused.contains(&account));
+}
+
+/// The secret of a download is let go of once nobody can hear of it any more.
+#[test]
+fn r5_a_removed_account_leaves_no_password_with_its_downloads() {
+    let (mut app, waiting, jobs) = window(true);
+    let account = app.session.mailbox.message(waiting).unwrap().account;
+    app.run("mail.reply", json!({"id": waiting})).unwrap();
+    app.execute("account.remove", json!({"id": account, "confirmed": true})).unwrap();
+    assert!(app.session.mailbox.account(account).is_none());
+    answer(&jobs);
+    app.drive_fetch();
+    assert!(!app.fetching.busy());
+    assert!(app.fetching.with.is_empty(), "the removed account's password is still in memory");
 }

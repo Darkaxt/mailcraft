@@ -4,7 +4,7 @@
 
 use mailcraft_engine::{Scope, Session};
 use mailcraft_model::sync::{FolderListing, GraphFolder, GraphMailResult};
-use mailcraft_model::{Action, Address, Body, Condition, FolderKind, Id, Message};
+use mailcraft_model::{Action, Address, Body, Condition, FolderKind, Id, Message, SenderAddress, SenderKind};
 use serde_json::{Value, json};
 
 fn setup() -> (Session, [Id; 3], Id, Id) {
@@ -324,6 +324,26 @@ fn removed_receiving_account_cannot_silently_change_a_filed_messages_reply_sende
     assert!(s.mailbox.message(id).is_some(), "filed content belongs to the canonical account");
     assert!(s.run("mail.reply", &json!({"id":id})).is_err());
     assert!(s.compose.is_none());
+}
+
+/// The owner's own mail to an alias of the account it came to, filed into another account, is
+/// answered as from there: to its sender, from the alias (#2888, by the receiving account).
+#[test]
+fn mail_to_oneself_filed_into_another_account_is_judged_by_the_account_it_came_to() {
+    let (mut s, a, new, _) = setup();
+    s.mailbox.account_mut(a[1]).unwrap().sender_addresses =
+        vec![SenderAddress { email: "alias@example.org".into(), kind: SenderKind::Alias, ..Default::default() }];
+    let id = mail(&mut s, a[1], "first@example.org");
+    s.mailbox.message_mut(id).unwrap().to = vec![Address::new("", "alias@example.org")];
+    let report = review(&mut s, &[id], new);
+    apply(&mut s, &[id], new, &report, "once");
+    assert_eq!(s.mailbox.message(id).unwrap().account, a[0]);
+    for command in ["mail.reply", "mail.forwardAsAttachment"] {
+        s.run(command, &json!({"id":id})).unwrap();
+        let c = s.compose.as_ref().unwrap();
+        assert_eq!((c.account, c.from.as_str()), (a[1], "alias@example.org"), "{command}");
+        assert_eq!(c.to.contains("first@example.org"), command == "mail.reply", "{}", c.to);
+    }
 }
 
 #[test]

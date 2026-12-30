@@ -148,11 +148,10 @@ impl<'a> AccountRow<'a> {
             None if account.is_archive() => mailbox.archive_owner(account.id),
             None => Some(account),
         };
-        // (Each is worked out only for an account whose check asks, so that the row of any other
-        // account doesn't go through every calendar and address book.)
+        // (The calendars and the address books are gone through only for an account whose check asks
+        // about them, not for the row of any other account.)
         let has_ticked_calendar = account.is_shared() && mailbox.calendars.iter().any(|c| c.origin.account == account.id && c.visible);
-        let has_address_book =
-            (account.kind == AccountKind::Jmap || account.contacts_in_dav()) && mailbox.contact_folders.iter().any(|f| f.account == account.id);
+        let has_address_book = mailbox.has_address_book(account);
         let has_jmap_calendar = account.kind == AccountKind::Jmap
             && !account.is_shared()
             && mailbox.calendars.iter().any(|c| c.origin.account == account.id && !crate::remote::at_address(&c.origin.id));
@@ -560,6 +559,14 @@ impl Mailbox {
         self.account(id).map(|a| AccountRow::new(self, a))
     }
 
+    /// Whether the JMAP server or the contacts server (CardDAV) of `account` has listed an address
+    /// book of it; never of an account of another kind. [`AccountRow::can_sync_contacts`] says
+    /// whether an account's contacts can be kept in step; this is for leaving out, without making
+    /// their rows, the accounts of these servers that have none.
+    pub fn has_address_book(&self, account: &Account) -> bool {
+        (account.kind == AccountKind::Jmap || account.contacts_in_dav()) && self.contact_folders.iter().any(|f| f.account == account.id)
+    }
+
     /// The shared mailboxes opened through `account`, in the order they were added
     /// ([`Mailbox::shared_mailboxes`]), as rows. Those that name it, whether or not its sign-in
     /// reads them ([`AccountRow::sign_in_account`] says that): they go with it when it is removed.
@@ -586,6 +593,13 @@ impl Mailbox {
     /// gives them ids of their own, one of two accounts with one id.
     fn every_account(&self) -> impl Iterator<Item = &Account> {
         self.accounts_in_order().into_iter().chain(self.accounts.iter())
+    }
+
+    /// (The fork: the first local account in the order they were added, never an online archive: the
+    /// one [`Mailbox::local_account`] gives, whose folders hold the archived mail. Moving accounts
+    /// in the folder pane doesn't change which it is, so it isn't looked for among the rows.)
+    pub fn first_local_account(&self) -> Option<Id> {
+        self.accounts.iter().find(|a| a.kind == AccountKind::Local).map(|a| a.id)
     }
 
     /// The account whose own address is `email` ([`AccountRow::is_own_address`]), as a row: the

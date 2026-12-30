@@ -232,6 +232,7 @@ const ROWS: &[(&str, &str, Setup)] = &[
     ("file.saveAs", "{}", Setup::None),
     // Options, rules, junk, signatures.
     ("mail.dismissWarnings", r#"{"ids": [$message]}"#, Setup::None),
+    ("mail.setOrganisationDomains", r#"{"domains": ["corvid.example"]}"#, Setup::None),
     ("file.options", "{}", Setup::None),
     ("sync.offline", "{}", Setup::None),
     ("sync.waitBeforeSending", r#"{"seconds": 10}"#, Setup::None),
@@ -289,6 +290,7 @@ const ROWS: &[(&str, &str, Setup)] = &[
     ("ui.dockBadge", r#"{"value": false}"#, Setup::None),
     ("ui.repliesInWindow", "{}", Setup::None),
     ("ui.attachmentPictures", "{}", Setup::None),
+    ("ui.removeTrackingCodes", "{}", Setup::None),
     ("ui.swipeAction", r#"{"direction": "left", "action": "archive"}"#, Setup::None),
     ("ui.updateCheck", "{}", Setup::None),
     ("ui.dismissUpdateNotice", "{}", Setup::None),
@@ -306,6 +308,7 @@ const ROWS: &[(&str, &str, Setup)] = &[
     ("ui.dialog", r#"{"name": "accountSettings", "page": "certificate"}"#, Setup::None),
     // To Do that a Microsoft account keeps, and a list of it shared with other people.
     ("tasks.edit", r#"{"title": "x"}"#, Setup::Shared),
+    ("tasks.recurrence", r#"{"recurrence": null}"#, Setup::Shared),
     ("tasks.complete", "{}", Setup::Shared),
     ("tasks.categorize", r#"{"category": "Red category"}"#, Setup::Shared),
     ("tasks.new", r#"{"title": "x", "account": $account}"#, Setup::Shared),
@@ -580,6 +583,85 @@ fn deleted_items_emptied_as_shown_takes_everything_in_it() {
 }
 
 #[test]
+fn folder_delete_questions_match_the_move_and_permanent_delete() {
+    let mut a = app();
+    let i = ids(&a);
+    let folder = a.execute("folder.new", json!({"name": "Old", "parent": i.inbox})).unwrap()["id"].as_u64().unwrap();
+
+    let (now, rx) = agent(&mut a, "folder.delete", json!({"id": folder}));
+    assert!(now.is_none());
+    assert_eq!(a.asking.front().unwrap().what, "move the folder “Old” and the 0 messages in it to Deleted Items");
+    answer(&mut a, true);
+    assert_eq!(rx.try_recv().unwrap()["ok"], true);
+    assert_eq!(a.session.mailbox.folder(folder).unwrap().parent, Some(i.deleted));
+
+    a.run("ui.language", json!({"language": "de"})).unwrap();
+    let (now, rx) = agent(&mut a, "folder.delete", json!({"id": folder}));
+    assert!(now.is_none());
+    assert_eq!(a.asking.front().unwrap().what, "den Ordner “Old” und die 0 darin enthaltenen Nachrichten endgültig löschen");
+    answer(&mut a, true);
+    assert_eq!(rx.try_recv().unwrap()["ok"], true);
+    assert!(a.session.mailbox.folder(folder).is_none());
+}
+
+#[test]
+fn exchange_folder_delete_warns_of_a_permanent_deletion_when_any_copy_is_missing() {
+    for case in ["local message", "local subfolder", "server copy outside the subtree"] {
+        let mut a = app();
+        let account = a
+            .execute(
+                "account.add",
+                json!({
+                    "email": "owner@exchange.example.org",
+                    "kind": "exchange",
+                    "ews": {"url": "https://exchange.example.org/EWS/Exchange.asmx"}
+                }),
+            )
+            .unwrap()["id"]
+            .as_u64()
+            .unwrap();
+        let mb = &mut a.session.mailbox;
+        let deleted = mb.folder_of_kind(account, FolderKind::Deleted).unwrap();
+        let folder = mb.add_folder(account, Some(deleted), "Projects").unwrap();
+        let child = mb.add_folder(account, Some(folder), "Archive").unwrap();
+        mb.folder_mut(folder).unwrap().server = Some(mailcraft_model::ServerFolder { id: "projects".into(), ..Default::default() });
+        if case != "local subfolder" {
+            mb.folder_mut(child).unwrap().server = Some(mailcraft_model::ServerFolder { id: "archive".into(), ..Default::default() });
+        }
+        let count = if case == "local subfolder" {
+            "0 messages"
+        } else {
+            let server = (case == "server copy outside the subtree").then(|| mailcraft_model::sync::ServerMessage {
+                id: "copy".into(),
+                folder: "elsewhere".into(),
+                ..Default::default()
+            });
+            mb.add_message(mailcraft_model::Message { account, folder: child, server, subject: "Example".into(), ..Default::default() }).unwrap();
+            "1 message"
+        };
+
+        let (now, _) = agent(&mut a, "folder.delete", json!({"id": folder}));
+        assert!(now.is_none(), "{case}: {now:?}");
+        assert_eq!(a.asking.front().unwrap().what, format!("permanently delete the folder “Projects” and the {count} in it"), "{case}");
+    }
+}
+
+#[test]
+fn consent_to_move_a_folder_to_deleted_items_cannot_delete_it_permanently() {
+    let mut a = app();
+    let i = ids(&a);
+    let folder = a.execute("folder.new", json!({"name": "Old", "parent": i.inbox})).unwrap()["id"].as_u64().unwrap();
+
+    let (now, rx) = agent(&mut a, "folder.delete", json!({"id": folder}));
+    assert!(now.is_none());
+    assert!(a.asking.front().unwrap().what.ends_with("to Deleted Items"));
+    assert!(!a.session.mailbox.delete_folder(folder).unwrap());
+    answer(&mut a, true);
+    assert_eq!(rx.try_recv().unwrap()["ok"], false);
+    assert_eq!(a.session.mailbox.folder(folder).unwrap().parent, Some(i.deleted));
+}
+
+#[test]
 fn a_folder_deleted_with_messages_moved_into_it_meanwhile_isnt_deleted() {
     let mut a = app();
     let i = ids(&a);
@@ -812,4 +894,50 @@ fn a_yes_that_clears_the_user_name_does_not_reach_another_address() {
     let r = rx.try_recv().unwrap();
     assert!(r["ok"] == false && r["error"].as_str().is_some_and(|e| e.contains("changed since the owner was asked")), "{r}");
     assert_eq!(a.session.mailbox.account(account).unwrap().dav.as_ref().unwrap().username, "bo");
+}
+
+/// A synthetic Exchange message whose server copy is inside the folder being deleted.
+fn exchange_delete_fixture(draft: bool) -> (MailApp, Id, Id, Id) {
+    let mut a = app();
+    let account = a
+        .execute(
+            "account.add",
+            json!({
+                "email": "owner@exchange.example.org",
+                "kind": "exchange",
+                "ews": {"url": "https://exchange.example.org/EWS/Exchange.asmx"}
+            }),
+        )
+        .unwrap()["id"]
+        .as_u64()
+        .unwrap();
+    let mb = &mut a.session.mailbox;
+    let deleted = mb.folder_of_kind(account, FolderKind::Deleted).unwrap();
+    let folder = mb.add_folder(account, Some(deleted), "Projects").unwrap();
+    mb.folder_mut(folder).unwrap().server = Some(mailcraft_model::ServerFolder { id: "projects".into(), ..Default::default() });
+    let message = mb
+        .add_message(mailcraft_model::Message {
+            account,
+            folder,
+            draft,
+            server: Some(mailcraft_model::sync::ServerMessage { id: "copy".into(), folder: "projects".into(), ..Default::default() }),
+            subject: "Example".into(),
+            body: mailcraft_model::Body { text: "Server version".into(), html: None },
+            ..Default::default()
+        })
+        .unwrap();
+    (a, account, folder, message)
+}
+
+#[test]
+fn a_recoverable_folder_delete_approval_expires_when_an_exchange_copy_goes_missing() {
+    let (mut a, _, folder, message) = exchange_delete_fixture(false);
+    let (now, rx) = agent(&mut a, "folder.delete", json!({"id": folder}));
+    assert!(now.is_none());
+    assert!(a.asking.front().unwrap().what.contains("request a recoverable deletion"));
+    a.session.mailbox.message_mut(message).unwrap().server.as_mut().unwrap().gone = true;
+    answer(&mut a, true);
+    assert_eq!(rx.try_recv().unwrap()["ok"], false, "the old approval cannot authorize permanent loss");
+    assert!(a.session.mailbox.folder(folder).is_some());
+    assert!(a.session.mailbox.message(message).is_some());
 }

@@ -440,7 +440,7 @@ fn a_rule_that_reads_the_body_reads_one_kept_on_disk() {
 /// A command that brings a whole message in, changes it, and fails.
 fn load_then_fail(s: &mut Session, v: &Value) -> crate::CmdResult {
     let id = v["id"].as_u64().unwrap_or(0);
-    s.load_message(id)?;
+    s.load_where(id, |_| true)?;
     if let Ok(m) = s.mailbox.message_mut(id) {
         m.read = true;
     }
@@ -495,7 +495,7 @@ fn a_body_brought_in_before_a_file_that_fails_is_counted() {
     let was = mb.message(id).unwrap();
     fs::remove_file(blob_file(&path, &was.attachments[file_index(was)].data)).unwrap();
     let before = held(s.mailbox.message(id).unwrap());
-    assert!(s.load_message(id).is_err());
+    assert!(s.load_where(id, |_| true).is_err());
     let m = s.mailbox.message(id).unwrap();
     assert!(!m.body_is_kept() && m.body.text == was.body.text);
     assert_eq!(s.resident_bytes(), held(m) - before);

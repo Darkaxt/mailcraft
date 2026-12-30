@@ -335,7 +335,7 @@ fn scan_now(app: &mut MailApp, p: &Value) -> Result<Value, String> {
         return Err(tl!("Attachments can't be scanned here: Microsoft Defender's scanner isn't available.").to_string());
     }
     ensure_loaded(app);
-    let (message, index, _) = crate::attachment_open::target(app, p)?;
+    let (message, index, ..) = crate::attachment_open::target(app, p)?;
     let a = app
         .session
         .mailbox
@@ -367,7 +367,7 @@ fn flagged_files(app: &MailApp, id: Id, index: Option<usize>) -> Vec<(String, St
 /// The message and the attachment a save names (`index` only for Save As).
 fn save_target(app: &MailApp, id: &str, params: &Value) -> Option<(Id, Option<usize>)> {
     match id {
-        "mail.saveAttachment" => crate::attachment_open::target(app, params).ok().map(|(m, i, _)| (m, Some(i))),
+        "mail.saveAttachment" => crate::attachment_open::target(app, params).ok().map(|(m, i, ..)| (m, Some(i))),
         "mail.saveAllAttachments" => {
             let m = mailcraft_engine::p::message_strict(params).ok()?.or(app.session.sel.focus())?;
             Some((m, None))

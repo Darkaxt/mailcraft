@@ -1,31 +1,127 @@
 // SPDX-FileCopyrightText: MailCraft contributors
 // SPDX-License-Identifier: MIT OR Apache-2.0
-//! Exact destination scoping and lossless local rule editor state.
+//! The fork's part of the Rules dialog: the rules of one destination in their complete order, the
+//! conditions only this computer's rules have, and what Preview and Check conflicts found.
 
 use super::*;
-use mailcraft_model::{Condition, RuleField};
+use mailcraft_model::{RuleField, RuleText};
 
-/// Observe the complete native order for the incoming account, including rules
-/// hidden by a destination filter. Moving still uses the existing rules.move.
+/// The place of `rule` in the complete order for the mail of `account`, rules hidden by a
+/// destination filter included, and the rules it changes places with when it moves up or down
+/// (`rules.move`: those for the same mail, kept in the same place).
 pub(super) fn rule_order<'a>(mailbox: &'a Mailbox, rule: &Rule, account: Id) -> (usize, Option<&'a Rule>, Option<&'a Rule>) {
     let ordered: Vec<_> = mailbox.rules_in_order(account).into_iter().filter_map(|i| mailbox.rules.get(i)).collect();
     let Some(position) = ordered.iter().position(|r| r.id == rule.id) else { return (0, None, None) };
-    let server = rule.account == account && rule.keep == Keep::Server;
-    let same_list = |r: &&Rule| (r.account == account && r.keep == Keep::Server) == server;
+    let on_server = |r: &Rule| r.account != 0 && r.keep == Keep::Server;
+    let same_list = |r: &&Rule| r.account == rule.account && on_server(r) == on_server(rule);
     let previous = ordered.iter().take(position).rev().copied().find(same_list);
     let next = ordered.iter().skip(position + 1).copied().find(same_list);
     (position + 1, previous, next)
 }
 
-pub(super) fn rule_button(ui: &mut Ui, icon: &str, label: &str, enabled: bool) -> egui::Response {
-    let response = ui.add_enabled(enabled, egui::Button::new("").min_size(vec2(22.0, 20.0)).frame(false));
-    let tokens = crate::theme::Tokens::get(ui.ctx());
-    crate::icons::paint(ui.painter(), response.rect.shrink(4.0), icon, if enabled { tokens.icon } else { tokens.text_disabled }, tokens.accent);
-    if response.has_focus() {
-        ui.painter().rect_stroke(response.rect, 3.0, egui::Stroke::new(1.5, tokens.focus_ring), egui::StrokeKind::Inside);
+/// Whether `rule` can go up or down past the rules [`rule_order`] names, as [`steps`] says it of
+/// a list shown whole. `account` is the one shown, for a rule for every account's mail.
+pub(super) fn steps_among_all(mailbox: &Mailbox, rule: &Rule, account: Id) -> (Step, Step) {
+    let (_, previous, next) = rule_order(mailbox, rule, if rule.account == 0 { account } else { rule.account });
+    let step = |other: Option<&Rule>| -> Step {
+        let around: Vec<Rule> = std::iter::once(rule).chain(other).cloned().collect();
+        steps(&around, 0, rule.keep == Keep::Server).1
+    };
+    (step(previous), step(next))
+}
+
+/// Whether an exception of `rule` has exceptions of its own, which the editor can't show.
+pub(super) fn nested(rule: &Rule) -> bool {
+    rule.conditions.iter().any(|c| matches!(c, Condition::Unless(inner) if inner.iter().any(|c| matches!(c, Condition::Unless(_)))))
+}
+
+/// The builder's row for a literal or regular expression of a field.
+pub(super) fn of_pattern(text: &RuleText) -> Cond {
+    let kind = match text.field {
+        RuleField::From => When::From,
+        RuleField::To => When::To,
+        RuleField::Subject => When::Subject,
+        RuleField::Body => When::Body,
+        RuleField::OriginalFrom => When::OriginalFrom,
+        RuleField::ReceivingAlias => When::ReceivingAlias,
+    };
+    Cond { kind, text: text.pattern.clone(), advanced: true, regex: text.regex, case_sensitive: text.case_sensitive, ..Default::default() }
+}
+
+/// What Check conflicts found of a rule, or Preview (`dry_run`) or a run of what it matches and
+/// what went wrong.
+pub(super) fn report(ui: &mut Ui, t: Tokens, preview: &Value, dry_run: bool) {
+    if preview.get("conflicts").is_some() {
+        let confirmed = preview.get("confirmed").and_then(Value::as_u64).unwrap_or(0);
+        let potential = preview.get("potential").and_then(Value::as_u64).unwrap_or(0);
+        ui.label(
+            egui::RichText::new(crate::i18n::fmt(
+                tl!("Conflicting destinations: {confirmed} confirmed; {potential} potential."),
+                &[("confirmed", &confirmed.to_string()), ("potential", &potential.to_string())],
+            ))
+            .color(t.orange),
+        );
+        ui.label(tl!("Includes rules for other destination folders. Priority and Stop do not resolve competing destinations. Potential overlaps still require review; matching conflicts leave the message unmoved."));
+        if preview.get("competingActions").and_then(Value::as_bool) == Some(true) {
+            ui.label(egui::RichText::new(tl!("This rule contains competing Move actions. Use explicit copies if intended.")).color(t.orange));
+        }
+        if preview.get("unknownServerRules").and_then(Value::as_u64).unwrap_or(0) > 0 {
+            ui.label(tl!("Some server rules have unsupported parts; their overlap cannot be checked here."));
+        }
+        if let Some(conflicts) = preview.get("conflicts").and_then(Value::as_array) {
+            for conflict in conflicts {
+                let name = conflict.get("name").and_then(Value::as_str).unwrap_or("");
+                let id = conflict.get("id").and_then(Value::as_u64).unwrap_or(0);
+                let confirmed = conflict.get("certainty").and_then(Value::as_str) == Some("confirmed");
+                let certainty = if confirmed { tl!("Confirmed") } else { tl!("Potential") };
+                ui.label(format!("{certainty}: {name} (#{id})"));
+                if let Some(destinations) = conflict.get("destinations").and_then(Value::as_array) {
+                    for destination in destinations {
+                        let path = destination.get("path").and_then(Value::as_str).unwrap_or("");
+                        let email = destination.get("email").and_then(Value::as_str).unwrap_or("");
+                        ui.label(format!("{path} — {email}"));
+                    }
+                }
+            }
+        }
+        return;
     }
-    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, label));
-    response.on_hover_text(label)
+    // (What a run changed is said beside Run Rules Now.)
+    if dry_run {
+        let count = preview.get("matched").and_then(Value::as_u64).unwrap_or(0);
+        ui.label(tln!(count, "{n} message would match. No mail was changed.", "{n} messages would match. No mail was changed."));
+    }
+    let failed = preview.get("failed").and_then(Value::as_u64).unwrap_or(0);
+    if failed > 0 {
+        ui.label(egui::RichText::new(tln!(failed, "{n} rule processing problem.", "{n} rule processing problems.")).color(t.orange));
+        let conflicting = preview.get("conflictingMessages").and_then(Value::as_u64).unwrap_or(0);
+        if conflicting > 0 {
+            ui.label(
+                egui::RichText::new(tln!(
+                    conflicting,
+                    "{n} message has competing destinations and was left unmoved.",
+                    "{n} messages have competing destinations and were left unmoved."
+                ))
+                .color(t.orange),
+            );
+        }
+        egui::ScrollArea::vertical().id_salt("rule_failures").max_height(120.0).show(ui, |ui| {
+            if let Some(failures) = preview.get("failures").and_then(Value::as_array) {
+                for failure in failures {
+                    let message = failure.get("message").and_then(Value::as_u64).unwrap_or(0);
+                    let completed = failure.get("completedActions").and_then(Value::as_u64).unwrap_or(0);
+                    let why = failure.get("error").and_then(Value::as_str).unwrap_or("");
+                    ui.label(crate::i18n::fmt(
+                        tl!("Message {message}, after {completed} actions: {why}"),
+                        &[("message", &message.to_string()), ("completed", &completed.to_string()), ("why", why)],
+                    ));
+                }
+            }
+            if preview.get("failureDetailsTruncated").and_then(Value::as_bool) == Some(true) {
+                ui.label(tl!("Only the first 100 failure details are shown; the total includes every failure."));
+            }
+        });
+    }
 }
 
 impl Cond {
@@ -49,159 +145,20 @@ impl Cond {
             json!({"type": kind.code(), "value": self.text})
         }
     }
-
-    pub(super) fn from_condition(condition: &Condition, exception: bool) -> Cond {
-        let mut row = Cond { exception, ..Default::default() };
-        let words = |row: &mut Cond, kind: When, words: &[String]| {
-            row.kind = kind;
-            row.text = words.join("; ");
-        };
-        match condition {
-            Condition::FromContains(t) => words(&mut row, When::From, t),
-            Condition::ToContains(t) => words(&mut row, When::To, t),
-            Condition::SubjectContains(t) => words(&mut row, When::Subject, t),
-            Condition::BodyContains(t) => words(&mut row, When::Body, t),
-            Condition::SubjectOrBodyContains(t) => words(&mut row, When::SubjectOrBody, t),
-            Condition::HeaderContains(t) => words(&mut row, When::Header, t),
-            Condition::From(p) => words(&mut row, When::Person, p),
-            Condition::SentTo(p) => words(&mut row, When::SentTo, p),
-            Condition::FromAny(senders) => {
-                row.kind = When::FromAny;
-                row.text = senders.join("\n");
-            }
-            Condition::FromAddresses(addresses) | Condition::ToAddresses(addresses) => {
-                row.kind = if matches!(condition, Condition::FromAddresses(_)) { When::FromAddresses } else { When::ToAddresses };
-                row.text = addresses.join("\n");
-            }
-            Condition::HasAttachment => row.kind = When::Attachment,
-            Condition::Importance(importance) => {
-                row.kind = When::Importance;
-                row.importance = *importance;
-            }
-            Condition::Sensitivity(sensitivity) => {
-                row.kind = When::Sensitivity;
-                row.sensitivity = *sensitivity;
-            }
-            Condition::SizeBetween { min, max } => {
-                row.kind = When::Size;
-                row.min = min.to_string();
-                row.max = max.to_string();
-            }
-            Condition::ReceivedBetween { from, to } => {
-                row.kind = When::Received;
-                row.from = from.as_ref().map(|d| d.iso()).unwrap_or_default();
-                row.to = to.as_ref().map(|d| d.iso()).unwrap_or_default();
-            }
-            Condition::Category(names) => {
-                row.kind = When::Category;
-                row.category = names.first().cloned().unwrap_or_default();
-            }
-            Condition::SentOnlyToMe => row.kind = When::SentOnlyToMe,
-            Condition::ToMe => row.kind = When::ToMe,
-            Condition::CcMe => row.kind = When::CcMe,
-            Condition::ToOrCcMe => row.kind = When::ToOrCcMe,
-            Condition::NotToMe => row.kind = When::NotToMe,
-            Condition::MeetingRequest => row.kind = When::Meeting,
-            Condition::AutomaticReply => row.kind = When::AutomaticReply,
-            Condition::Flagged => row.kind = When::Flagged,
-            Condition::Text(text) => {
-                row.advanced = true;
-                row.kind = match text.field {
-                    RuleField::From => When::From,
-                    RuleField::To => When::To,
-                    RuleField::Subject => When::Subject,
-                    RuleField::Body => When::Body,
-                    RuleField::OriginalFrom => When::OriginalFrom,
-                    RuleField::ReceivingAlias => When::ReceivingAlias,
-                };
-                row.text.clone_from(&text.pattern);
-                row.regex = text.regex;
-                row.case_sensitive = text.case_sensitive;
-            }
-            Condition::Unless(_) => {}
-        }
-        row
-    }
 }
 
 impl RulesForm {
     pub(super) fn listed_rules(&self, mailbox: &Mailbox) -> Vec<Rule> {
         match self.destination {
             Some(folder) => mailbox.rules.iter().filter(|rule| rule.targets(folder)).cloned().collect(),
-            None => mailbox.rules_in_order(self.account).into_iter().filter_map(|i| mailbox.rules.get(i).cloned()).collect(),
+            // (The rules for every account are listed apart, under All accounts.)
+            None => mailbox
+                .rules_in_order(self.account)
+                .into_iter()
+                .filter_map(|i| mailbox.rules.get(i))
+                .filter(|r| r.account == self.account)
+                .cloned()
+                .collect(),
         }
-    }
-
-    pub(super) fn edit_rule(&mut self, mailbox: &Mailbox, id: Id) {
-        let Some(rule) = mailbox.rules.iter().find(|r| r.id == id) else { return };
-        if rule.on_server() || rule.unanswered || !rule.known() || rule.read_only() {
-            return;
-        }
-        if rule.conditions.iter().any(|condition| {
-            matches!(condition, Condition::Unless(exceptions)
-            if exceptions.iter().any(|condition| matches!(condition, Condition::Unless(_))))
-        }) {
-            self.error = tl!("Nested exceptions cannot be edited here. The original rule was preserved.").into();
-            return;
-        }
-        self.choose(mailbox, rule.account);
-        self.name.clone_from(&rule.name);
-        self.conds = rule
-            .conditions
-            .iter()
-            .flat_map(|condition| match condition {
-                Condition::Unless(exceptions) => exceptions.iter().map(|c| Cond::from_condition(c, true)).collect::<Vec<_>>(),
-                other => vec![Cond::from_condition(other, false)],
-            })
-            .collect();
-        self.unless = rule.exceptions.iter().map(|c| Cond::from_condition(c, false)).collect();
-        self.alert = rule.alert;
-        self.acts = rule
-            .actions
-            .iter()
-            .map(|action| {
-                let mut row = self.fresh_action();
-                match action {
-                    Action::MoveTo(folder) => {
-                        row.kind = Do::Move;
-                        row.folder = *folder;
-                    }
-                    Action::CopyTo(folder) => {
-                        row.kind = Do::Copy;
-                        row.folder = *folder;
-                    }
-                    Action::Categorize(category) => {
-                        row.kind = Do::Categorize;
-                        row.category.clone_from(category);
-                    }
-                    Action::Flag => {
-                        row.kind = Do::Flag;
-                        row.due = None;
-                    }
-                    Action::MarkRead => row.kind = Do::MarkRead,
-                    Action::SetImportance(importance) => {
-                        row.kind = Do::SetImportance;
-                        row.importance = *importance;
-                    }
-                    Action::Delete => row.kind = Do::Delete,
-                    Action::FlagFor(due) => {
-                        row.kind = Do::Flag;
-                        row.due = Some(*due);
-                    }
-                    Action::ClearFlag => row.kind = Do::ClearFlag,
-                    Action::ClearCategories => row.kind = Do::ClearCategories,
-                }
-                row
-            })
-            .collect();
-        self.stop = rule.stop;
-        self.server = false;
-        self.editing = Some(id);
-        self.run_in = None;
-        self.then_run = false;
-        self.preview = None;
-        self.error.clear();
-        self.open = true;
-        self.focus = true;
     }
 }

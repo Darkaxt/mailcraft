@@ -9,7 +9,6 @@ use std::sync::atomic::AtomicBool;
 use mailcraft_model::FolderKind;
 use mailcraft_model::sync::{EwsMailRequest, EwsMailResult};
 
-use crate::run::sync_store;
 use crate::standin::{AUTHORIZATION, Hostile, StandIn, block_on};
 use crate::*;
 
@@ -25,7 +24,8 @@ fn request() -> EwsMailRequest {
 
 fn run(standin: &StandIn, store: Store, request: &EwsMailRequest) -> EwsMailResult {
     let mut all = EwsMailResult::default();
-    block_on(sync_store(store, &client(), standin, request, &AtomicBool::new(false), &mut |_| true, &mut |piece| all.absorb(piece))).unwrap();
+    let request = EwsMailRequest { archive: store == Store::Archive, ..request.clone() };
+    block_on(sync_mail(&client(), standin, &request, &AtomicBool::new(false), &mut |_| true, &mut |piece| all.absorb(piece))).unwrap();
     all
 }
 

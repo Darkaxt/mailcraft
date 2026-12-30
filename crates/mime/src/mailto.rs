@@ -24,11 +24,6 @@ const MAX_ADDRESSES: usize = 200;
 /// The longest subject taken (a header line's limit in RFC 5322).
 const MAX_SUBJECT: usize = 998;
 
-/// Whether `text` is a `mailto:` link (by its scheme, whatever its case).
-pub fn is_mailto(text: &str) -> bool {
-    rest_of(text).is_some()
-}
-
 /// What follows the scheme, when `text` is a `mailto:` link.
 fn rest_of(text: &str) -> Option<&str> {
     let text = text.trim();

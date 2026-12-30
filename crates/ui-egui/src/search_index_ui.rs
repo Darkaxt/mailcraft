@@ -284,7 +284,7 @@ fn overview(app: &MailApp, ui: &mut Ui, status: &Value) {
         for account in accounts {
             ui.separator();
             let id = count(account, "account");
-            let name = app.session.mailbox.accounts.iter().find(|account| account.id == id).map(|account| account.name.as_str()).unwrap_or("");
+            let name = app.session.mailbox.account(id).map(|account| account.name.as_str()).unwrap_or("");
             ui.strong(name);
             ui.horizontal_wrapped(|ui| {
                 ui.label(crate::i18n::fmt(

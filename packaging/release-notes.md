@@ -1,3 +1,20 @@
+**MailCraft 0.19.3** — Upstream through 30 December, and new version numbers
+- Account Problems at the top right lists an account whose sign-in ran out, with Sign in again. It stays until the sign-in goes through.
+- The Rules window is laid out anew: a search by name, a switch and arrows on every rule, and each rule opens to show what it does.
+- A message forwarded as an attachment opens in a MailCraft window, and the files inside it can be opened and saved.
+- Calendar and People can open in windows of their own (right-click them in the bar on the left).
+- Tracking codes such as `utm_source` and `fbclid` come off the links you open or copy from a message. The original stays in the right-click menu.
+- People show contact pictures, a click on a phone number calls it, and numbers and addresses can be put in another order.
+- New settings, all off until you turn them on: View › Compact Rows, the pin on the Favorites heading, whole dates in the message list, and editing the original as part of your reply.
+- Tasks on this computer can repeat. A flagged message in the To-Do List shows its details beside the list.
+- Changes to CalDAV and CardDAV calendars and contacts, and to a Microsoft 365 group's calendar, can be sent to the server. For CalDAV and CardDAV this is a preview, so keep a backup.
+- Reminders you dismiss or snooze in your Microsoft 365 calendars no longer come up again in Outlook on other devices.
+- Gmail with a very large Inbox no longer takes minutes at every Send/Receive, and large mailboxes download faster.
+- Mail is safer when something goes wrong: a message whose text can't be read is never sent without it, a refused sign-in no longer forgets the password, and closing during a big move doesn't download the moved mail again.
+- Emptying or deleting a folder says how many messages and folders go for good, and those buttons are red.
+- From the next release on, version numbers are upstream's version plus our own number, such as 0.20.0.1. This release is the one that can read them, so install it before any later one.
+- Everything from 0.19.2 stays.
+
 **MailCraft 0.19.2** — Search shows its first hits at once
 - A search lists the messages it finds as it finds them. Words that start with what you type come first, and words that contain it elsewhere follow. Before, a large mailbox showed nothing until millions of indexed words had been read, again after every new mail.
 - That reading is now shared between processor cores and takes about 3 seconds instead of 10 to 20 on a mailbox of 97,000 messages.

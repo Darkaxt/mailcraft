@@ -7,8 +7,8 @@
 //! `apps/mailcraft/src/ews_up_flow.rs`.)
 
 use mailcraft_model::sync::{
-    DraftDone, EwsFolderDeltas, EwsMessagePage, FolderChange, FolderChangeDone, GraphFolder, GraphMessage, MessageChange, MessageChangeDone,
-    MessageOutcome, SendDone, SendOutcome, ServerMessage,
+    ChangeOutcome, DraftDone, EwsFolderDeltas, EwsMessagePage, FolderChange, FolderChangeDone, GraphFolder, GraphMessage, MessageChange,
+    MessageChangeDone, MessageOutcome, SendDone, SendOutcome, ServerMessage,
 };
 use mailcraft_model::{Address, FolderKind, Id};
 use serde_json::{Value, json};
@@ -259,6 +259,7 @@ fn a_draft_saved_goes_up_is_taken_in_and_a_send_is_held_when_its_answer_was_lost
         draft: None,
         draft_left: String::new(),
         blind_sent: Vec::new(),
+        filed_as: String::new(),
     };
     let said = took(&mut s, account, mailcraft_model::sync::EwsMailResult { sent: vec![sent], partial: true, ..piece(account) });
     let held = &s.mailbox.message(lost).unwrap().held;
@@ -269,11 +270,31 @@ fn a_draft_saved_goes_up_is_taken_in_and_a_send_is_held_when_its_answer_was_lost
     // The other went: it leaves the Outbox for Sent Items here, where the server's copy is taken
     // for it when it comes down.
     let went = request.sends[0].message;
-    let sent = SendDone { message: went, outcome: SendOutcome::Sent, draft: None, draft_left: String::new(), blind_sent: Vec::new() };
+    let sent = SendDone {
+        message: went,
+        outcome: SendOutcome::Sent,
+        draft: None,
+        draft_left: String::new(),
+        blind_sent: Vec::new(),
+        filed_as: String::new(),
+    };
     let said = took(&mut s, account, mailcraft_model::sync::EwsMailResult { sent: vec![sent], ..piece(account) });
     let sent_items = s.mailbox.folder_of_kind(account, FolderKind::Sent).unwrap();
     assert!(s.mailbox.message(went).is_some_and(|m| m.folder == sent_items) && said["errors"].as_array().is_some());
     // Send Again puts the held one back.
     s.run("mail.sendAgain", &json!({"id": lost})).unwrap();
     assert!(ews_mail_request(&s, account, false).unwrap().sends.iter().any(|send| send.message == lost));
+}
+
+/// The server's Outbox is listed (as a folder of its own) while mail is in it, and 0.10.0 listed it
+/// always: put into `s` as the folder `FO`, with its local copy returned.
+pub(super) fn with_listed_outbox(s: &mut Session, account: Id) -> Id {
+    let listed = EwsFolderDeltas { changed: vec![folder("FO", "Outbox", FolderKind::Custom)], ..Default::default() };
+    took(s, account, mailcraft_model::sync::EwsMailResult { folders: Some(listed), partial: true, ..piece(account) });
+    s.mailbox.folder_by_server(account, "FO").unwrap()
+}
+
+pub(super) fn outbox_left_out() -> mailcraft_model::sync::EwsMailResult {
+    let left_out = EwsFolderDeltas { deleted: vec!["FO".into()], left_out: vec!["FO".into()], ..Default::default() };
+    mailcraft_model::sync::EwsMailResult { folders: Some(left_out), partial: true, ..Default::default() }
 }

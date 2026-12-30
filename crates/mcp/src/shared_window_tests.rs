@@ -84,6 +84,31 @@ fn in_bin(s: &Session, folder: u64) -> bool {
     s.mailbox.folder(folder).is_some_and(|f| f.kind == FolderKind::Deleted)
 }
 
+/// The owner's filter and order are for the owner's list: an agent gets the folder whole, newest
+/// first, and the window keeps them (#3413).
+#[test]
+fn listing_messages_isnt_narrowed_or_reordered_by_the_window() {
+    let mut h = Headless::new(sample(), Vec::new());
+    let pol = Policy { files: None, allow: Vec::new() };
+    let listed = |h: &mut Headless, args: serde_json::Value| {
+        let r = call_tool(h, &pol, "list_messages", &args);
+        assert!(!r.is_error, "{:?}", r.content);
+        r.content[0]["text"].as_str().unwrap_or("").to_string()
+    };
+    let asked = [json!({"folder": "inbox"}), json!({"folder": "inbox", "query": "is:read"}), json!({"folder": "inbox", "limit": 3}), json!({})];
+    let before: Vec<String> = asked.iter().map(|a| listed(&mut h, a.clone())).collect();
+    h.session.run("view.filter", &json!({"value": "unread"})).unwrap();
+    h.session.run("view.sort", &json!({"by": "subject", "then": [{"by": "from"}]})).unwrap();
+    let view = h.session.view.clone();
+    for (args, before) in asked.iter().zip(&before) {
+        assert_eq!(&listed(&mut h, args.clone()), before, "{args}");
+    }
+    assert_eq!(h.session.view, view);
+    // The list in view is still the owner's, filter and all.
+    let in_view = h.session.run("mail.list", &json!({})).unwrap();
+    assert!(in_view["messages"].as_array().unwrap().iter().all(|m| m["read"] == false), "{in_view}");
+}
+
 #[test]
 fn the_owners_delete_still_uses_the_selection() {
     let mut s = sample();
@@ -151,4 +176,20 @@ fn omitted_query_uses_the_selected_saved_search_and_explicit_folder_does_not() {
     assert_eq!(ids(&actual), ids(&expected));
     assert_eq!(h.session.view, view);
     assert_eq!(h.session.sel, selection);
+}
+
+/// A conversation open in the window lists its messages again under its row: an agent's list of
+/// that folder had them twice, and out of their order.
+#[test]
+fn a_conversation_open_in_the_window_is_listed_to_an_agent_as_closed() {
+    let mut h = Headless::new(sample(), Vec::new());
+    h.session.run("folder.select", &json!({"kind": "inbox"})).unwrap();
+    h.session.run("view.conversations", &json!({"value": true})).unwrap();
+    let inbox = json!({"folder": "inbox"});
+    let closed = h.session.run("mail.list", &inbox).unwrap();
+    let row = closed["messages"].as_array().unwrap().iter().find(|m| m.get("conversation").is_some()).unwrap()["id"].clone();
+    assert_eq!(h.session.run("mail.expandConversation", &json!({"id": row})).unwrap()["open"], true);
+    let view = h.session.view.clone();
+    assert_eq!(h.session.run("mail.list", &inbox).unwrap(), closed);
+    assert_eq!(h.session.view, view);
 }

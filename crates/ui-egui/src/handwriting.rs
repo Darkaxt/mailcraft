@@ -156,8 +156,8 @@ pub fn keep_drawn_with(app: &mut MailApp, ctx: &egui::Context, drawer: Drawer, t
     let wants: Vec<(Id, String, String, Option<String>)> = app
         .session
         .mailbox
-        .accounts
-        .iter()
+        .account_rows()
+        .into_iter()
         .filter(|a| a.kind != AccountKind::Unknown && (!a.writing.new_mail.is_empty() || a.writing.picture.is_some() || styled == Some(a.id)))
         .map(|a| (a.id, a.writing.font.clone(), a.display_name.trim().to_string(), a.writing.picture.as_ref().map(|p| p.drawn.clone())))
         .collect();

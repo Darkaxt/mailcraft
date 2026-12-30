@@ -65,7 +65,7 @@ fn microsoft(mut mb: Mailbox) -> Mailbox {
 /// Message `id`'s text rewritten to `text`, as a change of its own.
 fn rewrite(s: &mut Session, v: &Value) -> crate::CmdResult {
     let id = v["id"].as_u64().unwrap_or(0);
-    s.load_message(id)?;
+    s.load_where(id, |_| true)?;
     if let Ok(m) = s.mailbox.message_mut(id) {
         m.body.text = v["text"].as_str().unwrap_or_default().into();
         m.body.html = None;
@@ -93,7 +93,7 @@ fn opened_and_changed(path: &Path, mb: &Mailbox) -> (Session, Vec<Id>, Vec<Id>, 
     let mut moved = Vec::new();
     for (n, id) in kept.iter().enumerate() {
         s.sel.messages = vec![*id];
-        s.load_message(*id).unwrap();
+        s.load_where(*id, |_| true).unwrap();
         s.run("mail.flag", &json!({"id": id})).unwrap();
         if n % 5 == 0 {
             s.run("mail.move", &json!({"ids": [id], "folder": other})).unwrap();

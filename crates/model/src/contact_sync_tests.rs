@@ -5,7 +5,7 @@ use std::collections::BTreeSet;
 use proptest::prelude::*;
 
 use crate::contact_sync::{ContactChange, ContactChangeKind, ContactField, ContactFolder, FolderOwner, MAX_CONTACT_FOLDERS};
-use crate::{Account, Contact, Labeled, Mailbox, Origin};
+use crate::{Account, Contact, Id, Labeled, Mailbox, Origin};
 
 fn ada() -> Contact {
     Contact { first: "Ada".into(), last: "Lovelace".into(), emails: vec![Labeled::new("work", "ada@example.org")], ..Default::default() }
@@ -218,12 +218,10 @@ fn ews_places_fill_the_servers_fixed_keys() {
         ],
         ..ada()
     };
-    let base = keep_ews_overflow(&mut fresh, &old);
+    keep_ews_overflow(&mut fresh, &old, true);
     assert_eq!(fresh.phones.len(), 10, "what the server can't hold stays on this computer");
     assert_eq!((fresh.phones[8].value.as_str(), fresh.phones[9].value.as_str()), ("4", "8"));
-    // The server's copy holds those two as well: entries that still have no place there must
-    // not read as a change, or every download would note the same one again.
-    assert_eq!(base.phones.len(), 10, "the server's copy holds every kept entry, and none twice");
-    assert_eq!((base.phones[8].value.as_str(), base.phones[9].value.as_str()), ("4", "8"));
-    assert_eq!(&base.phones[..8], &fresh.phones[..8], "what the server sent is its own, unchanged");
+    // Entries that still have no place there must not read as a change, or every download would
+    // note the same one again.
+    assert!(fresh.waiting.is_empty(), "{:?}", fresh.waiting);
 }

@@ -170,7 +170,7 @@ pub fn whole(m: &Message) -> bool {
 
 /// Archive the next batch of old mail of every account with archiving on. How many moved.
 pub fn step(mb: &mut Mailbox, now: i64) -> usize {
-    let on: Vec<(Id, u32)> = mb.accounts.iter().filter(|a| a.archive_after > 0).map(|a| (a.id, a.archive_after)).collect();
+    let on: Vec<(Id, u32)> = mb.account_rows().iter().filter(|a| a.archive_after > 0).map(|a| (a.id, a.archive_after)).collect();
     let mut moved = 0;
     for (account, years) in on {
         if !archivable(mb, account) {
@@ -240,7 +240,7 @@ fn set(s: &mut Session, v: &Value) -> CmdResult {
     p::only(v, &["account", "years"])?;
     let account = account_param(s, v)?;
     let years = years_param(v)?;
-    let a = s.mailbox.accounts.iter_mut().find(|a| a.id == account).ok_or_else(|| fail("account not found"))?;
+    let a = s.mailbox.account_mut(account).map_err(|_| fail("account not found"))?;
     a.archive_after = years.unwrap_or(0);
     Ok(json!({"account": account, "years": years}))
 }
@@ -250,8 +250,8 @@ fn status(s: &mut Session, v: &Value) -> CmdResult {
     let mb = &s.mailbox;
     let now = s.now();
     let rows: Vec<Value> = mb
-        .accounts
-        .iter()
+        .account_rows()
+        .into_iter()
         .filter(|a| archivable(mb, a.id))
         .map(|a| {
             let out: Vec<&Message> =

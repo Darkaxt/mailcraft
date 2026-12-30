@@ -115,7 +115,7 @@ fn flag_then_load(s: &mut Session, v: &Value) -> crate::CmdResult {
     if let Ok(m) = s.mailbox.message_mut(id) {
         m.flag = FlagStatus::Flagged;
     }
-    s.load_message(id)?;
+    s.load_where(id, |_| true)?;
     Ok(Value::Null)
 }
 

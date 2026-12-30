@@ -706,3 +706,64 @@ fn the_account_heading_menu_offers_add_shared_mailbox_only_where_it_can_open_one
     assert!(matches!(&harness.state().dialog, Some(crate::dialogs::Dialog::Confirm { .. })), "asked first");
     assert!(harness.state().session.mailbox.account(shared).is_some());
 }
+
+/// #3173: a gap is offered only where `folder.move` takes the folder.
+#[test]
+fn a_gap_the_mailbox_would_refuse_is_not_offered() {
+    let mut harness = window();
+    let (account, [alpha, beta, _]) = three_folders(&mut harness);
+    let new = |h: &mut egui_kittest::Harness<'static, MailApp>, name: &str, parent: Id| -> Id {
+        h.state_mut().session.run("folder.new", &serde_json::json!({"name": name, "parent": parent})).unwrap()["id"].as_u64().unwrap()
+    };
+    let to = |h: &egui_kittest::Harness<'static, MailApp>, id: Id, parent: Id| {
+        let mb = &h.state().session.mailbox;
+        let offered = moves_to(mb, mb.folder(id).unwrap(), account, Some(parent));
+        assert_eq!(offered, mb.clone().move_folder(id, Some(parent)).is_ok(), "{id} into {parent}");
+        offered
+    };
+    let sub = new(&mut harness, "Sub", alpha);
+    let under = new(&mut harness, "Under", sub);
+    assert!(to(&harness, sub, beta) && !to(&harness, sub, under), "not into itself");
+    // Its name is taken there.
+    let same = new(&mut harness, "sub", beta);
+    assert!(!to(&harness, sub, beta));
+    harness.state_mut().session.mailbox.folder_mut(same).unwrap().name = "Other".into();
+    assert!(to(&harness, sub, beta));
+    // A place that only holds others' folders.
+    harness.state_mut().session.mailbox.folder_mut(beta).unwrap().holds_only = true;
+    assert!(!to(&harness, sub, beta));
+    harness.state_mut().session.mailbox.folder_mut(beta).unwrap().holds_only = false;
+    // Too deep for it with what it holds, while a folder alone still fits.
+    let mut deepest = beta;
+    while let Ok(made) = harness.state_mut().session.run("folder.new", &serde_json::json!({"name": "Deep", "parent": deepest})) {
+        deepest = made["id"].as_u64().unwrap();
+    }
+    let above = harness.state().session.mailbox.folder(deepest).unwrap().parent.unwrap();
+    assert!(!to(&harness, sub, above) && to(&harness, under, above));
+}
+
+/// #3173: a subfolder an IMAP server has isn't dragged to another level, as the server wouldn't be
+/// told (#2664); one that is only here is.
+#[test]
+fn an_imap_servers_subfolder_isnt_dragged_to_another_level() {
+    let mut harness = window();
+    let (account, [alpha, beta, _]) = three_folders(&mut harness);
+    let mb = &mut harness.state_mut().session.mailbox;
+    mb.accounts.iter_mut().find(|a| a.id == account).unwrap().kind = mailcraft_model::AccountKind::Imap;
+    let sub = harness.state_mut().session.run("folder.new", &serde_json::json!({"name": "Sub", "parent": alpha})).unwrap()["id"].as_u64().unwrap();
+    let to = |h: &egui_kittest::Harness<'static, MailApp>, parent: Option<Id>| {
+        let mb = &h.state().session.mailbox;
+        moves_to(mb, mb.folder(sub).unwrap(), account, parent)
+    };
+    assert!(to(&harness, None) && to(&harness, Some(beta)));
+    harness.state_mut().session.mailbox.folder_mut(sub).unwrap().remote = "Zz Alpha/Sub".into();
+    assert!(!to(&harness, None) && !to(&harness, Some(beta)));
+    // Nor by letting go of it on the account's heading.
+    harness.run_steps(3);
+    let from = harness.state().hit.rect("folder", sub).unwrap().center();
+    let heading = harness.state().hit.rect("folderHeading", account).unwrap().center();
+    press_and_move(&mut harness, from, heading);
+    assert!(harness.state().hit.rect("folderHeadingDrop", account).is_none());
+    let_go(&mut harness, heading);
+    assert_eq!(harness.state().session.mailbox.folder(sub).unwrap().parent, Some(alpha));
+}

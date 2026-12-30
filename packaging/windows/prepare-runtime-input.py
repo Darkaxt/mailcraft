@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: MailCraft contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
 """Prepare the selected native runtime ZIP for the existing release handoff.
 
 Attach the qualified ZIP to the matching draft before tagging the final release.

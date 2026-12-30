@@ -146,6 +146,8 @@ mod archive_tests;
 #[cfg(test)]
 mod big_page_tests;
 #[cfg(test)]
+mod delete_check_end_tests;
+#[cfg(test)]
 mod delete_check_tests;
 #[cfg(test)]
 mod exchange2010_tests;
@@ -154,7 +156,11 @@ mod hostile_tests;
 #[cfg(test)]
 mod items_tests;
 #[cfg(test)]
+mod large_message_tests;
+#[cfg(test)]
 mod mail_tests;
+#[cfg(test)]
+mod many_folders_tests;
 #[cfg(test)]
 mod oof_tests;
 #[cfg(test)]
@@ -189,7 +195,7 @@ pub use http::{EndpointError, HttpExchange, HttpRequest, HttpResponse, Method, S
 pub use items::{GetItemListed, GetItemMime, GetItemRecipients, ItemsPage, Listed, Recipients, Shape, SyncFolderItems};
 pub use ntlm::{Credentials as NtlmCredentials, NtlmError};
 pub use oof::{Audience, GetUserOofSettings, OofRun, OofSettings, OofState, SetUserOofSettings, automatic_replies};
-pub use reply::{Message, Reply};
+pub use reply::{Message, Reach, Reply};
 pub use resolve::{Candidate, RecipientKind, ResolveNames, Resolved};
 pub use run::{ArchiveProbe, failed_run, fetch_messages, probe_archive, sync_mail, sync_mail_following};
 pub use soap::{Element, Version};

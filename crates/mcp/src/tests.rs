@@ -67,6 +67,11 @@ fn agent_triages_mail_and_books_a_meeting() {
     assert!(events["events"].as_array().unwrap().iter().any(|e| plain(&e["title"]) == "Prepare the Atlas estimate"));
     let tasks = tool(&mut s, "list_tasks", json!({"filter": "active"}));
     assert!(tasks["tasks"].as_array().unwrap().iter().any(|t| t["message"] == id));
+    // The To-Do List lists the to-do made from it, not the message a second time (#2369).
+    let todo = tool(&mut s, "list_tasks", json!({"filter": "active", "flagged": true}));
+    let items = todo["items"].as_array().unwrap();
+    assert!(items.iter().any(|t| t["kind"] == "task" && t["message"] == id), "{todo}");
+    assert!(!items.iter().any(|t| t["kind"] == "message" && t["id"] == id), "{todo}");
     // Reply through the commands a person would use.
     tool(&mut s, "execute", json!({"command": "mail.reply", "params": {"id": id}}));
     tool(&mut s, "execute", json!({"command": "compose.set", "params": {"body": "Thursday works. I'll bring a range."}}));

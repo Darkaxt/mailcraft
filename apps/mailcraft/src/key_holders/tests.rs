@@ -305,6 +305,7 @@ fn a_pin_and_an_unwrapped_key_are_never_shown_in_errors() {
         KeyHolderError::PinLocked,
         KeyHolderError::PinExpired,
         KeyHolderError::Cancelled,
+        KeyHolderError::NotAnswered,
         KeyHolderError::System("x".into()),
     ];
     for error in errors {

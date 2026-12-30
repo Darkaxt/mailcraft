@@ -43,7 +43,7 @@ fn size(mb: &Mailbox, id: Id) -> u64 {
 fn the_size_fetched_whole_outlasts_the_preview_and_the_delta() {
     let (mut mb, account, id) = mailbox(false);
     let mut index = ServerIndex::default();
-    assert!(take_fetched(&mut mb, &mut index, account, "AAkA1", MIME));
+    assert!(take_fetched_as(&mut mb, &mut index, account, "AAkA1", MIME).is_some());
     assert_eq!(size(&mb, id), MIME.len() as u64);
     // Outside the mail to keep offline: back to its preview, and its size is still the whole's.
     thin_message(mb.message_mut(id).unwrap(), "All of the text".into());
@@ -72,6 +72,6 @@ fn a_size_the_server_gives_is_taken_and_one_it_doesnt_keeps_the_last() {
     take_page(&mut mb, &mut index, account, &delta("AAkA1", "CK1"), &mut Down::default());
     assert_eq!(size(&mb, id), 30 << 20);
     // Fetched whole, it is the size of what was fetched, measured here.
-    assert!(take_fetched(&mut mb, &mut index, account, "AAkA1", MIME));
+    assert!(take_fetched_as(&mut mb, &mut index, account, "AAkA1", MIME).is_some());
     assert_eq!(size(&mb, id), MIME.len() as u64);
 }

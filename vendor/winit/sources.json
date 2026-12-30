@@ -1,7 +1,7 @@
 {
   "upstream": "https://github.com/UCS-Care-Group/winit",
-  "revision": "1477b126a8c3d3d2add446c93492454ba833074d",
-  "baseline": "existing locked MailCraft dependency, including activation-token and shared Wayland data-device patches; advanced to the revision upstream MailCraft pins for #1217 (Wayland Clipboard::load_mime and Clipboard::offers: reading HTML and pictures from dropped or pasted data), applied as the exact upstream diff 951b6c13..1477b126",
+  "revision": "56160e8212de82ed4e30a4418235f786d75c27a7",
+  "baseline": "existing locked MailCraft dependency, including activation-token and shared Wayland data-device patches; advanced to the revision upstream MailCraft pins for #1217 (Wayland Clipboard::load_mime and Clipboard::offers: reading HTML and pictures from dropped or pasted data), applied as the exact upstream diff 951b6c13..1477b126; then to 56160e82 for #2918 and #959 (Wayland monitors of a window, an existing window activated with a token), the exact upstream diff 1477b126..56160e82",
   "import_transform": "Preserve source bytes and add accurate Apache-2.0 SPDX attribution to Rust files. Native-caption patch is reviewed separately in Git.",
   "files": [
     {
@@ -16,8 +16,8 @@
     },
     {
       "path": "src/changelog/unreleased.md",
-      "upstream_sha256": "46de1653c7f5deaca7fd46db31f44a3e7f4607593fb92e8abc70eb0c9dcbafc2",
-      "imported_sha256": "46de1653c7f5deaca7fd46db31f44a3e7f4607593fb92e8abc70eb0c9dcbafc2"
+      "upstream_sha256": "4521f48aeb2412e94fd154f7ff71cdb9b883903603263f4cf6d5c993bbcbe37e",
+      "imported_sha256": "4521f48aeb2412e94fd154f7ff71cdb9b883903603263f4cf6d5c993bbcbe37e"
     },
     {
       "path": "src/changelog/v0.10.md",
@@ -221,13 +221,13 @@
     },
     {
       "path": "src/platform/startup_notify.rs",
-      "upstream_sha256": "a5d3f6a1fec13e91344f2e77b1bc43a41bbf42566c7e6ffba95bfe93fcbc12cc",
-      "imported_sha256": "77bc579db220f1dfc158c6a88085800c0a3e69421f03a5eaad8dd318279536bf"
+      "upstream_sha256": "c841c7d356c825c7fd053b3d975b01480c5e0ef4f38350ca1f381acece4329c4",
+      "imported_sha256": "745382b2a0d3c96a2b9aa2e363d12008a5885b3277ed22703b72f054f9db0540"
     },
     {
       "path": "src/platform/wayland.rs",
-      "upstream_sha256": "5cc95d10528b0488181650ecae73347bf58096c92ba983383dd55effb39a0098",
-      "imported_sha256": "3e724688af45b77c2f1be7d8d79f97483f1d829916f82f7b959c4d9c420a00a1"
+      "upstream_sha256": "342bb42d7ab80958cd9d7d6a570f49ced1c05baa49fb11a826ef345c7f6d0f15",
+      "imported_sha256": "289646a9c63c26058105605ea9fdfdbbb7761c3f7343864c96e657dab6824d66"
     },
     {
       "path": "src/platform/web.rs",
@@ -321,8 +321,8 @@
     },
     {
       "path": "src/platform_impl/linux/mod.rs",
-      "upstream_sha256": "c9b9fe5a5cabb9ab2d46cd219d42c78c25755199c775075f7c6bf828874974d8",
-      "imported_sha256": "a40578402e966d5cecb075fc226ef960d898ffca7f1dad93db8faaece24c79d7"
+      "upstream_sha256": "434fd96e73d0c499285f8f26336b1c8ec30751447b68c61010623f885907b49b",
+      "imported_sha256": "760e985aeeed613e9823a8aa0bdbe486d9260a2576eb52b2aa90c2c272bb762a"
     },
     {
       "path": "src/platform_impl/linux/wayland/clipboard.rs",
@@ -391,8 +391,8 @@
     },
     {
       "path": "src/platform_impl/linux/wayland/state.rs",
-      "upstream_sha256": "741535b09befa585747740c671947b86dac148a87f8fc49a9a0725b2d0ef083c",
-      "imported_sha256": "f7a5800920a445e2c9a67c2f013530acccf1fcf5ceca5992a9dd4fd456db349f"
+      "upstream_sha256": "5442011a1e510e68b7a0f56e4b7a444e02c5603bc518c10f65ed62ffbc4a03b5",
+      "imported_sha256": "2542b229ea1a1a27b5d168200f7c8daea83d29af6ffa6a0d7240c350e508b337"
     },
     {
       "path": "src/platform_impl/linux/wayland/types/cursor.rs",
@@ -426,8 +426,8 @@
     },
     {
       "path": "src/platform_impl/linux/wayland/window/mod.rs",
-      "upstream_sha256": "08c708c7095530625ea14da07a670232499ac0ee27912af7317f8d6592d9a101",
-      "imported_sha256": "e198ed5ec9d6f20c70e84d95568888ffb04fb74ddb884b67fcfe56c71dcfb877"
+      "upstream_sha256": "dd11f9982af0dae5464c2806ed5b5081545797cf1e70534fb9051f64f24b9a69",
+      "imported_sha256": "929f03b844ba182dec9cc95aeb2d9bd43e508db6e9c0bbbb490238e6573b5b23"
     },
     {
       "path": "src/platform_impl/linux/wayland/window/state.rs",
@@ -581,8 +581,8 @@
     },
     {
       "path": "src/platform_impl/linux/x11/window.rs",
-      "upstream_sha256": "a16ffe52b403b3285066a8962b5238524923d82a47d0f89716b9db853825e196",
-      "imported_sha256": "686d705e6a94d2eea94da92cfbb0ca158f650b80accd05d58a77be9f88e6213a"
+      "upstream_sha256": "98c89614cdb78d1932d38f7ff1e758ce7cdf52a66d440b74b76632ea8de4e9b2",
+      "imported_sha256": "14231fa2a0af404d069bc1951ccb3488df8f257c43085a41a6947afefed474ac"
     },
     {
       "path": "src/platform_impl/linux/x11/xdisplay.rs",

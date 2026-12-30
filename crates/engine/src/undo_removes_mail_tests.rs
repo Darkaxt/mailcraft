@@ -125,7 +125,7 @@ fn a_step_that_takes_mail_and_reverts_account_metadata_needs_delete() {
     if let Some(step) = s.history.last_mut() {
         step.mailbox.accounts.pop();
     }
-    assert!(s.undo_takes_mail(false));
+    assert!(!s.undo_taken(false).is_empty());
     assert!(matches!(check(&s, "edit.undo", &json!({}), &[]), Verdict::Ask(Class::Delete, _)));
     let d = describe(&s, "edit.undo", &json!({}));
     assert!(d.contains("takes away"), "{d}");

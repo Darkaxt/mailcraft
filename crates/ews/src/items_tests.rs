@@ -86,3 +86,18 @@ impl<E: HttpExchange> HttpExchange for StartsOver<'_, E> {
 }
 
 const URL: &str = "https://mail.example.org/EWS/Exchange.asmx";
+
+/// The server `.0`, with the last-page flag of a folder's items written otherwise, as a server that
+/// speaks EWS other than Exchange may write it: `.1` for `false` and `.2` for `true` (`None`: the
+/// answer has no such element).
+pub(crate) struct ItemFlags<'a, E>(pub(crate) &'a E, pub(crate) Option<&'a str>, pub(crate) Option<&'a str>);
+
+impl<E: HttpExchange> HttpExchange for ItemFlags<'_, E> {
+    async fn exchange(&self, request: &HttpRequest) -> Result<HttpResponse, TransportError> {
+        let reply = self.0.exchange(request).await?;
+        let text = String::from_utf8_lossy(reply.body()).into_owned();
+        let (from, to) = if text.contains(&last_item("false")) { ("false", self.1) } else { ("true", self.2) };
+        let text = text.replace(&last_item(from), &to.map(last_item).unwrap_or_default());
+        Ok(HttpResponse::new(reply.status(), text.into_bytes()))
+    }
+}

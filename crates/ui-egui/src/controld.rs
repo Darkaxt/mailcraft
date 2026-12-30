@@ -185,10 +185,10 @@ impl ControlD {
 /// The domain `m` is from, when it may be asked about: its server vouches for its sender. Never
 /// one of the owner's own addresses.
 fn sender_site(app: &MailApp, m: &Message) -> Option<String> {
-    if !crate::reading::remote::vouched(app.session.mailbox.account(m.account), m) {
+    if !crate::reading::remote::vouched(app.session.mailbox.receiver(m.account), m) {
         return None;
     }
-    let own: HashSet<String> = app.session.mailbox.accounts.iter().map(|a| a.email.trim().to_lowercase()).filter(|a| !a.is_empty()).collect();
+    let own: HashSet<String> = app.session.mailbox.owners_addresses().map(str::to_lowercase).collect();
     mailcraft_model::folder_sites::sender_site(m, &own)
 }
 

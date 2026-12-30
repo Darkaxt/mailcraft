@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 //! The To-Do List: the tasks and the flagged messages in one list (#2369).
 
+use mailcraft_model::sync::ServerMessage;
 use mailcraft_model::{FlagStatus, FolderKind, Id};
 use serde_json::{Value, json};
 

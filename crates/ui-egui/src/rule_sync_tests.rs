@@ -309,8 +309,8 @@ fn a_server_that_refuses_changes_is_said_and_the_rules_stay_here() {
     assert!(app.rules_line(local).is_none());
 }
 
-/// A held Space or Enter on a rule's Delete button deletes that rule alone: its repeats don't
-/// reach the button that takes its place, the next rule's.
+/// A held Space or Enter on Delete Rule, in a rule's menu, asks about that rule alone: its repeats
+/// don't answer the question it opened, nor reach what takes the rule's place, the next rule's.
 #[test]
 fn a_held_key_deletes_one_rule() {
     for held in [egui::Key::Space, egui::Key::Enter] {
@@ -334,10 +334,10 @@ fn a_held_key_deletes_one_rule() {
                 app,
             );
         h.run_steps(6);
-        // Focus the actual action; adding editor controls must not turn this
-        // regression check into a dependency on an old tab count.
-        use egui_kittest::kittest::Queryable as _;
-        h.query_all_by_label("Delete this rule").next().unwrap().focus();
+        // The first rule's menu, and its Delete Rule.
+        h.get_by_label("More for the rule One").click();
+        h.run_steps(3);
+        h.get_by_label("Delete Rule").focus();
         h.run_steps(2);
         let key = |pressed, repeat| egui::Event::Key { key: held, physical_key: None, pressed, repeat, modifiers: egui::Modifiers::NONE };
         h.event(key(true, false));
@@ -348,8 +348,12 @@ fn a_held_key_deletes_one_rule() {
         }
         h.event(key(false, false));
         h.run_steps(3);
-        let names: Vec<&str> = h.state().session.mailbox.rules.iter().map(|r| r.name.as_str()).collect();
-        assert_eq!(names, ["Two", "Three"], "{held:?}");
+        let names = |h: &egui_kittest::Harness<'_, MailApp>| h.state().session.mailbox.rules.iter().map(|r| r.name.clone()).collect::<Vec<_>>();
+        assert_eq!(names(&h), ["One", "Two", "Three"], "{held:?}");
+        assert!(h.query_by_label("The rule \"One\" will be deleted.").is_some(), "{held:?}");
+        h.get_by_label("Delete").click();
+        h.run_steps(3);
+        assert_eq!(names(&h), ["Two", "Three"], "{held:?}");
     }
 }
 
@@ -377,12 +381,8 @@ fn a_held_key_moves_one_rule_one_place() {
                 app,
             );
         h.run_steps(6);
-        // The first rule's Down button. (In the fork each row has more controls, an editor's
-        // among them, so it is focused by its name, not by a count of Tabs.)
-        use egui_kittest::kittest::Queryable as _;
-        let down =
-            h.query_all_by_label_contains("Move this rule down").next().or_else(|| h.query_all_by_label_contains("Move after").next()).unwrap();
-        down.focus();
+        // The first rule's Move Down.
+        h.get_by_label("Move the rule One down: it runs later").focus();
         h.run_steps(2);
         let key = |pressed, repeat| egui::Event::Key { key: held, physical_key: None, pressed, repeat, modifiers: egui::Modifiers::NONE };
         h.event(key(true, false));

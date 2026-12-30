@@ -68,7 +68,7 @@ fn a_microsoft_message_is_fetched_whole_again_keeping_what_it_has_meanwhile() {
         let account = m.account;
         assert!(graph_down::fetch_queue(&s.mailbox, account, 10, m.received).contains(&"AAkA1".to_string()), "{kind:?}");
         let mut index = Default::default();
-        assert!(graph_down::take_fetched(&mut s.mailbox, &mut index, account, "AAkA1", SIGNED), "{kind:?}");
+        assert!(graph_down::take_fetched_as(&mut s.mailbox, &mut index, account, "AAkA1", SIGNED).is_some(), "{kind:?}");
         let m = s.mailbox.message(id).unwrap();
         assert_eq!(m.original_bytes(), Some(SIGNED), "{kind:?}");
         assert!(!m.unfetched);

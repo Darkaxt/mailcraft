@@ -51,6 +51,13 @@ impl Form {
             "editContact" => Form::Contact(Box::new(contact::ContactForm::edit(s, params)?)),
             "task" => Form::Task(Box::new(task::TaskForm::new(s, params))),
             "editTask" => Form::Task(Box::new(task::TaskForm::edit(s, params)?)),
+            "taskRecurrence" => {
+                // (An id named wrongly is refused, as by the command.)
+                mailcraft_engine::p::id_strict(params, "id").ok()?;
+                let mut form = task::TaskForm::edit(s, params)?;
+                form.open_recurrence();
+                Form::Task(Box::new(form))
+            }
             "account" => Form::Account(Box::new(account::AccountForm::open(app, params)?)),
             "gnomeAccounts" => Form::GnomeAccounts(Box::new(crate::gnome_accounts::Import::open(app)?)),
             "categories" => Form::Categories(Box::new(categories::CategoriesForm::new(s, params)?)),
@@ -87,7 +94,13 @@ impl Form {
             Form::Account(f) => f.title(),
             Form::GnomeAccounts(_) => tl!("Import accounts from GNOME…").to_string(),
             Form::Categories(_) => tl!("Categories").to_string(),
-            Form::Rules(_) => tl!("Rules").to_string(),
+            Form::Rules(f) => {
+                if f.is_editing() {
+                    tl!("Edit Rule").to_string()
+                } else {
+                    tl!("Rules").to_string()
+                }
+            }
             Form::Filing(_) => tl!("Where Should This Mail Go?").to_string(),
             Form::SearchFolder(_) => tl!("Search folder").to_string(),
             Form::Junk(_) => tl!("Junk E-mail Options").to_string(),
@@ -215,10 +228,15 @@ impl Form {
     }
 
     /// What an agent or a command that waited may not take away (#494, #513): changes that aren't
-    /// saved, or the Appointment Recurrence dialog with something changed in it (what it holds
+    /// saved, or the recurrence editor with something changed in it (what it holds
     /// reaches the form only on its OK).
     pub(crate) fn changed(&self) -> bool {
-        self.dirty() || self.event().is_some_and(event::EventForm::recurrence_touched)
+        self.dirty()
+            || match self {
+                Form::Event(f) => f.recurrence_touched(),
+                Form::Task(f) => f.recurrence_touched(),
+                _ => false,
+            }
     }
 
     /// What an agent's question names of the form when it has changes that aren't saved (#494):
@@ -237,7 +255,7 @@ impl Form {
     /// Whether the keys are for something of the form's own that is open over it (a dialog), or
     /// the form waits for a question to be answered: its window leaves the keys alone.
     pub(crate) fn engaged(&self) -> bool {
-        self.event().is_some_and(|f| f.modal() || f.waiting())
+        self.modal() || self.waiting()
     }
 
     /// Whether a command of the form waits for the answer to a question the main window asks.
@@ -245,9 +263,14 @@ impl Form {
         self.event().is_some_and(event::EventForm::waiting)
     }
 
-    /// Whether the form has a dialog of its own open over it (the recurrence editor).
+    /// Whether the form has a dialog of its own open over it (the recurrence editor, Delete
+    /// Rule's question).
     pub(crate) fn modal(&self) -> bool {
-        self.event().is_some_and(event::EventForm::modal)
+        match self {
+            Form::Rules(f) => f.asking(),
+            Form::Task(f) => f.modal(),
+            _ => self.event().is_some_and(event::EventForm::modal),
+        }
     }
 }
 
@@ -548,17 +571,36 @@ pub(crate) mod kit {
             resp
         }
 
-        /// A date typed as `YYYY-MM-DD`, outlined in red while the text isn't a date. An empty
-        /// field is wrong only when `required`.
+        /// A date typed in the order the window writes numeric dates in (`30.12.2026`, `12/30/2026`,
+        /// #2517), or as `YYYY-MM-DD`, outlined in red while the text isn't a date. `text` is the
+        /// form's date at once: `YYYY-MM-DD` while what is typed is a day, what was typed otherwise.
+        /// What the field shows while it has the keyboard is what was typed (kept for the typing
+        /// only: another way of changing `text`, the day buttons or the calendar, shows its own day
+        /// in the regional order again). A recurrence follows a start only once the typing is over
+        /// ([`date_typing`]).
         pub fn date_text(&mut self, ui: &mut Ui, key: impl Hash + Debug, text: &mut String, required: bool) -> Response {
+            let id = field_id(key);
+            let memory = id.with("typed");
+            let typed = ui.data_mut(|d| d.get_temp::<(String, String)>(memory)).filter(|(_, made)| made == text).map(|(typed, _)| typed);
+            let mut shown = typed.unwrap_or_else(|| Date::parse_iso(text.trim()).map_or_else(|| text.clone(), crate::dates::editable));
             let resp = ui.add(
-                egui::TextEdit::singleline(text)
-                    .id(field_id(key))
+                egui::TextEdit::singleline(&mut shown)
+                    .id(id)
                     .desired_width(100.0)
-                    .char_limit(10)
-                    .hint_text(egui::RichText::new(tl!("YYYY-MM-DD")).size(10.5)),
+                    .char_limit(32)
+                    .hint_text(egui::RichText::new(crate::dates::numeric_hint()).size(10.5)),
             );
+            if resp.changed() {
+                *text = crate::dates::parse_numeric(&shown).map_or_else(|| shown.clone(), |d| d.iso());
+                ui.data_mut(|d| d.insert_temp(memory, (shown, text.clone())));
+            }
             let resp = crate::text_menu::field(resp);
+            // The typing ends when the field is left for good: not while its own menu has the
+            // keyboard (a screen reader moves there), as `text_menu::left` says (#2621 review). Asked
+            // after the menu is drawn: in the pass the keyboard moves to an item, only then is it known.
+            if crate::text_menu::left(&resp) {
+                ui.data_mut(|d| d.remove_temp::<(String, String)>(memory));
+            }
             self.field(&resp);
             if !date_ok(text, required) {
                 mark_wrong(ui, &resp, &self.t);
@@ -572,12 +614,18 @@ pub(crate) mod kit {
             let before = text.clone();
             let gap = std::mem::replace(&mut ui.spacing_mut().item_spacing.x, 2.0);
             self.date_text(ui, key, text, required);
+            let typed = text.clone();
             for (icon, step, tip) in [("previous", -1, tl!("The day before")), ("next", 1, tl!("The day after"))] {
                 if icon_button(ui, icon, tip, 12.0, true).clicked() {
                     *text = Date::parse_iso(text).map_or(self.today, |d| d.add_days(step)).iso();
                 }
             }
             self.calendar(ui, key, text, required);
+            // A day set by a button or the calendar ends what was typed, also when the field was
+            // closed while typed and so never saw itself left.
+            if *text != typed {
+                ui.data_mut(|d| d.remove_temp::<(String, String)>(field_id(key).with("typed")));
+            }
             ui.spacing_mut().item_spacing.x = gap;
             *text != before
         }
@@ -656,6 +704,15 @@ pub(crate) mod kit {
         ui.painter().rect_stroke(resp.rect, 4.0, Stroke::new(1.0, t.red), StrokeKind::Inside);
     }
 
+    /// Whether a typing of its own is in progress in the date field `key`, which holds `text`:
+    /// from its first change until it is left for good ([`crate::text_menu::left`], so not while
+    /// its menu has the keyboard), as long as nothing else has set the day. The recurrence of a
+    /// start waits until then. Each window has its own field ([`field_id`]).
+    pub fn date_typing(ctx: &egui::Context, key: impl Hash + Debug, text: &str) -> bool {
+        let memory = field_id(key).with("typed");
+        ctx.data_mut(|d| d.get_temp::<(String, String)>(memory)).is_some_and(|(_, made)| made == text)
+    }
+
     /// What a date field says after itself: the weekday, or how to write a date when the text
     /// isn't one.
     pub fn date_note(ui: &mut Ui, text: &str, required: bool) {
@@ -672,7 +729,7 @@ pub(crate) mod kit {
     pub fn date_hint(ui: &mut Ui, text: &str, required: bool) {
         if !date_ok(text, required) {
             let t = Tokens::get(ui.ctx());
-            ui.label(egui::RichText::new(tl!("Use YYYY-MM-DD")).color(t.red));
+            ui.label(egui::RichText::new(crate::i18n::fmt(tl!("Use {format}"), &[("format", &crate::dates::numeric_hint())])).color(t.red));
         }
     }
 
@@ -804,7 +861,9 @@ pub(crate) mod kit {
         let t = Tokens::get(ui.ctx());
         let gap = std::mem::replace(&mut ui.spacing_mut().item_spacing.x, 0.0);
         for (i, (option, label)) in options.iter().enumerate() {
-            let (r, resp) = ui.allocate_exact_size(vec2(78.0, ROW_H), Sense::click());
+            // As wide as its word needs: "Hebdomadaire" is longer than "Weekly".
+            let word = crate::theme::text_width(ui.painter(), label, &regular(12.0), 0.0, t.text);
+            let (r, resp) = ui.allocate_exact_size(vec2((word + 12.0).max(78.0), ROW_H), Sense::click());
             let on = *value == *option;
             let (left, right) = (if i == 0 { 4 } else { 0 }, if i + 1 == options.len() { 4 } else { 0 });
             let corners = CornerRadius { nw: left, sw: left, ne: right, se: right };
@@ -838,8 +897,10 @@ pub(crate) mod kit {
     /// that the list doesn't have (no colour), each once whatever the case of its letters.
     pub fn chips_of(all: &[Category], chosen: &[String]) -> Vec<(String, Option<Color32>)> {
         let mut chips: Vec<(String, Option<Color32>)> = all.iter().map(|c| (c.name.clone(), Some(c32(c.color)))).collect();
+        // (By the key of each name, made once: comparing each pair of names spells both out again.)
+        let mut seen: std::collections::HashSet<String> = all.iter().map(|c| mailcraft_model::category_key(&c.name)).collect();
         for name in chosen {
-            if !chips.iter().any(|(n, _)| mailcraft_model::sync::same_category(n, name)) {
+            if seen.insert(mailcraft_model::category_key(name)) {
                 chips.push((name.clone(), None));
             }
         }
@@ -857,8 +918,10 @@ pub(crate) mod kit {
         }
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
+            // (What is chosen as the frame begins, by key, as in [`chips_of`].)
+            let on: std::collections::HashSet<String> = chosen.iter().map(|c| mailcraft_model::category_key(c)).collect();
             for (name, color) in chips {
-                let on = chosen.iter().any(|c| mailcraft_model::sync::same_category(c, &name));
+                let on = on.contains(&mailcraft_model::category_key(&name));
                 if chip(ui, &name, on, color) {
                     toggle_chip(chosen, &name);
                 }
@@ -1314,12 +1377,12 @@ mod event {
 
     fn ordinal(nth: i8) -> &'static str {
         match nth {
-            1 => "first",
-            2 => "second",
-            3 => "third",
-            4 => "fourth",
-            5 => "fifth",
-            _ => "last",
+            1 => tl_later!("first"),
+            2 => tl_later!("second"),
+            3 => tl_later!("third"),
+            4 => tl_later!("fourth"),
+            5 => tl_later!("fifth"),
+            _ => tl_later!("last"),
         }
     }
 
@@ -1344,15 +1407,19 @@ mod event {
         /// The fields for an event's rule; the series starts on `start`.
         pub fn of(rule: Option<&Recurrence>, start: Date) -> Repeat {
             let Some(r) = rule else { return Repeat::default() };
+            // (A series from a calendar document may start on a day that isn't its rule's.)
+            let own = r.nth.is_some() && !r.by_day.is_empty() && !r.names(start);
             Repeat {
                 freq: Some(r.freq),
                 interval: r.interval.clamp(1, 999),
                 days: match r.freq {
                     Freq::Weekly if r.by_day.is_empty() => vec![start.weekday()],
                     Freq::Daily | Freq::Weekly => r.by_day.clone(),
+                    Freq::Monthly | Freq::Yearly if own => r.by_day.clone(),
                     Freq::Monthly | Freq::Yearly => Vec::new(),
                 },
                 nth: match r.freq {
+                    Freq::Monthly | Freq::Yearly if own => r.nth,
                     Freq::Monthly | Freq::Yearly => r.nth.filter(|n| *n != 0).map(|n| fit_nth(start, n)),
                     Freq::Daily | Freq::Weekly => None,
                 },
@@ -1376,7 +1443,8 @@ mod event {
                 Freq::Daily => self.days.clone(),
                 Freq::Weekly if self.days.is_empty() => vec![start.weekday()],
                 Freq::Weekly => self.days.clone(),
-                Freq::Monthly | Freq::Yearly if self.nth.is_some() => vec![start.weekday()],
+                Freq::Monthly | Freq::Yearly if self.nth.is_some() && self.days.is_empty() => vec![start.weekday()],
+                Freq::Monthly | Freq::Yearly if self.nth.is_some() => self.days.clone(),
                 Freq::Monthly | Freq::Yearly => Vec::new(),
             };
             by_day.sort();
@@ -1386,11 +1454,15 @@ mod event {
                 interval: self.interval.clamp(1, 999),
                 by_day,
                 nth: match freq {
+                    // (A weekday of its own isn't counted by the start.)
+                    Freq::Monthly | Freq::Yearly if !self.days.is_empty() => self.nth,
                     Freq::Monthly | Freq::Yearly => self.nth.map(|n| fit_nth(start, n)),
                     Freq::Daily | Freq::Weekly => None,
                 },
                 count: (self.ends == Ends::After).then_some(self.count.clamp(1, 9999)),
                 until: if self.ends == Ends::Until { Date::parse_iso(&self.until) } else { None },
+                // (How it counts its days otherwise isn't shown, and `calendar.edit` leaves it.)
+                ..Default::default()
             })
         }
 
@@ -1408,20 +1480,31 @@ mod event {
         }
 
         /// The start moved from one day to another: a weekly rule on the old day alone, and a
-        /// rule that counts weekdays of the month, follow it.
-        fn follow(&mut self, before: Option<Date>, now: Date) {
+        /// rule that counts weekdays of the month, follow it. So does the end of a series that is
+        /// there already (`ends`): its last occurrence stays the last.
+        pub(super) fn follow(&mut self, before: Option<Date>, now: Date, ends: bool) {
+            let was = before.and_then(|b| Some((b, self.rule(b)?)));
             if self.freq == Some(Freq::Weekly)
                 && let Some(b) = before
                 && self.days == [b.weekday()]
             {
                 self.days = vec![now.weekday()];
             }
-            self.nth = self.nth.map(|n| fit_nth(now, n));
+            // (A weekday of its own isn't counted by the start.)
+            if self.days.is_empty() {
+                self.nth = self.nth.map(|n| fit_nth(now, n));
+            }
+            // (Another time on the same day ends it no sooner.)
+            if let (true, Some((b, was)), Some(is)) = (ends && before != Some(now), was, self.rule(now))
+                && let Some(until) = was.until_moved(b, &is, now)
+            {
+                self.until = until.iso();
+            }
         }
     }
 
     /// A rule as `calendar.new` takes it.
-    fn rule_json(r: &Recurrence) -> Value {
+    pub(super) fn rule_json(r: &Recurrence) -> Value {
         let mut m = Map::new();
         m.insert("freq".into(), json!(r.freq.code()));
         m.insert("interval".into(), json!(r.interval));
@@ -1450,10 +1533,10 @@ mod event {
 
     fn freq_label(freq: Freq) -> &'static str {
         match freq {
-            Freq::Daily => "Daily",
-            Freq::Weekly => "Weekly",
-            Freq::Monthly => "Monthly",
-            Freq::Yearly => "Yearly",
+            Freq::Daily => tl_later!("Daily"),
+            Freq::Weekly => tl_later!("Weekly"),
+            Freq::Monthly => tl_later!("Monthly"),
+            Freq::Yearly => tl_later!("Yearly"),
         }
     }
 
@@ -1546,13 +1629,15 @@ mod event {
                 job.append("; ", 0.0, plain.clone());
             }
             let known = who.is_valid();
-            let name: String = if !who.name.is_empty() || !known || !look_up {
-                who.display().to_string()
-            } else {
-                let contact = s.mailbox.contacts.values().find(|c| c.has_email(&who.email)).map(|c| c.name()).filter(|name| !name.trim().is_empty());
-                contact.unwrap_or_else(|| who.email.clone())
-            };
-            let name: String = name.chars().map(|c| if c.is_control() { ' ' } else { c }).take(120).collect();
+            // As names are shown (#454): a name that shows nothing is none.
+            let shown = |text: &str| crate::forms::kit::shown(text, 120);
+            let mut name = shown(&who.name);
+            if name.is_empty() && known && look_up {
+                name = s.mailbox.contacts.values().find(|c| c.has_email(&who.email)).map(|c| c.shown_name(120)).unwrap_or_default();
+            }
+            if name.is_empty() {
+                name = shown(&who.email);
+            }
             let format = if known {
                 egui::TextFormat { underline: egui::Stroke::new(1.0, t.text_dim), ..plain.clone() }
             } else {
@@ -1689,7 +1774,7 @@ mod event {
 
     /// How the Appointment Recurrence dialog was left.
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-    enum Left {
+    pub(super) enum Left {
         Ok,
         Cancel,
         Remove,
@@ -1720,6 +1805,11 @@ mod event {
         pub month: u8,
         /// The item repeated when the dialog opened: there is a rule to remove.
         had_rule: bool,
+        /// It is a task's: it says nothing of the time of day.
+        task: bool,
+        /// The day a task's series has come to. Another pattern goes on from there, not from the
+        /// day the series once started on.
+        reached: Option<Date>,
         /// What it opened with: leaving it with OK untouched changes nothing.
         opened: Option<Box<RecurrenceDialog>>,
         focus: bool,
@@ -1746,6 +1836,8 @@ mod event {
                 weekday: start.weekday(),
                 month: start.month,
                 had_rule,
+                task: false,
+                reached: None,
                 opened: None,
                 focus: true,
             };
@@ -1753,12 +1845,39 @@ mod event {
             dialog
         }
 
+        /// The dialog for a task whose series starts on `start` and has come to `reached`, when
+        /// it has one that goes on.
+        pub(super) fn for_task(repeat: &Repeat, start: Date, reached: Option<Date>) -> RecurrenceDialog {
+            let mut dialog = RecurrenceDialog { task: true, reached, opened: None, ..RecurrenceDialog::open(repeat, start, "", "", 0, true) };
+            dialog.opened = Some(Box::new(dialog.clone()));
+            dialog
+        }
+
+        /// Whether a series that goes on only ends at another time: its days stay what they were.
+        pub(super) fn only_ends(&self) -> bool {
+            self.reached.is_some() && self.same_days()
+        }
+
+        /// How the dialog was left with OK: the day the series starts on, and the rule. `None`
+        /// when it was left as it opened.
+        pub(super) fn answer(&self) -> Option<(Date, Repeat)> {
+            if !self.touched() && self.had_rule {
+                return None;
+            }
+            let first = self.begins()?;
+            let mut repeat = self.as_repeat();
+            if repeat.days.is_empty() {
+                repeat.nth = repeat.nth.map(|n| fit_nth(first, n));
+            }
+            Some((first, repeat))
+        }
+
         fn freq(&self) -> Freq {
             self.repeat.freq.unwrap_or(Freq::Weekly)
         }
 
         /// Whether anything was changed since it opened.
-        fn touched(&self) -> bool {
+        pub(super) fn touched(&self) -> bool {
             let now = RecurrenceDialog { opened: None, focus: true, ..self.clone() };
             self.opened.as_deref().is_none_or(|opened| *opened != now)
         }
@@ -1786,11 +1905,38 @@ mod event {
             }
         }
 
+        /// Whether the series is on the days it was on when the dialog opened: only when it ends,
+        /// or its time of day, is another.
+        fn same_days(&self) -> bool {
+            let days = |d: &RecurrenceDialog| {
+                let r = &d.repeat;
+                // (Whatever order they were chosen in.)
+                let mut chosen = r.days.clone();
+                chosen.sort();
+                (d.start.clone(), r.freq, r.interval, chosen, r.nth, d.day, d.weekday, d.month)
+            };
+            self.had_rule && self.opened.as_deref().is_some_and(|opened| days(opened) == days(self))
+        }
+
+        /// The day the series starts on: [`first_day`](Self::first_day) from the range's start, or
+        /// that start itself while its days are as they were (a series from a calendar document may
+        /// start on a day that isn't its rule's). A task's series goes on from the day it has come
+        /// to when only its pattern is another.
+        fn begins(&self) -> Option<Date> {
+            let from = Date::parse_iso(&self.start)?;
+            if self.same_days() {
+                return Some(from);
+            }
+            let same_start = self.opened.as_deref().is_some_and(|opened| opened.start == self.start);
+            self.first_day(self.reached.filter(|_| same_start).map_or(from, |reached| from.max(reached)))
+        }
+
         /// The rule as the form keeps it.
         fn as_repeat(&self) -> Repeat {
             let freq = self.freq();
             let mut days = match freq {
                 Freq::Daily | Freq::Weekly => self.repeat.days.clone(),
+                Freq::Monthly | Freq::Yearly if self.same_days() => self.repeat.days.clone(),
                 Freq::Monthly | Freq::Yearly => Vec::new(),
             };
             days.sort();
@@ -1831,7 +1977,7 @@ mod event {
                 Some(tl_later!("The range needs a day to start on"))
             } else if self.repeat.ends == Ends::Until && !date_ok(&self.repeat.until, true) {
                 Some(tl_later!("The range needs a day to end by"))
-            } else if from.and_then(|from| self.first_day(from)).is_none() {
+            } else if self.begins().is_none() {
                 Some(tl_later!("No day fits this pattern"))
             } else {
                 None
@@ -1857,7 +2003,7 @@ mod event {
         }
 
         /// Lay the dialog out over the window that is being laid out. How it was left, once it was.
-        fn show(&mut self, ctx: &egui::Context, s: &Session) -> Option<Left> {
+        pub(super) fn show(&mut self, ctx: &egui::Context, s: &Session) -> Option<Left> {
             let t = Tokens::get(ctx);
             let mut left = None;
             let frame = egui::Frame::window(&ctx.global_style()).fill(t.surface).inner_margin(egui::Margin::same(16));
@@ -1867,16 +2013,22 @@ mod event {
             egui::Modal::new(kit::field_id("recurrence_dialog")).frame(frame).backdrop_color(t.scrim).show(ctx, |ui| {
                 ui.set_width(width);
                 ui.spacing_mut().item_spacing = vec2(8.0, 8.0);
-                ui.label(egui::RichText::new(tl!("Appointment Recurrence")).font(semibold(14.0)));
+                ui.label(egui::RichText::new(if self.task { tl!("Task Recurrence") } else { tl!("Appointment Recurrence") }).font(semibold(14.0)));
                 let mut pass = Pass::new(ui, s, &mut self.focus);
                 let twelve = pass.twelve;
                 let heading = |ui: &mut Ui, text: &str| {
                     ui.add_space(2.0);
                     ui.label(egui::RichText::new(text).font(semibold(12.0)).color(t.text_dim));
                 };
-                egui::ScrollArea::vertical().max_height((ui.ctx().content_rect().height() - 160.0).max(120.0)).show(ui, |ui| {
-                    heading(ui, tl!("Time"));
-                    if self.all_day {
+                // (As wide as the dialog, so that the bar is at its edge and not over a button.)
+                let most = (ui.ctx().content_rect().height() - 160.0).max(120.0);
+                egui::ScrollArea::vertical().auto_shrink([false, true]).max_height(most).show(ui, |ui| {
+                    if !self.task {
+                        heading(ui, tl!("Time"));
+                    }
+                    if self.task {
+                        // Its reminder is in the form.
+                    } else if self.all_day {
                         row(ui, tl!("Start"), |ui| {
                             ui.label(tl!("All day"));
                         });
@@ -1927,7 +2079,7 @@ mod event {
                             }
                             // A series that ends on a date starts with three months to run.
                             if self.repeat.ends == Ends::Until && self.repeat.until.trim().is_empty() {
-                                self.repeat.until = Date::parse_iso(&self.start).unwrap_or(pass.today).add_months(3).iso();
+                                self.repeat.until = self.reached.max(Date::parse_iso(&self.start)).unwrap_or(pass.today).add_months(3).iso();
                             }
                             if self.repeat.ends == Ends::Until {
                                 pass.date(ui, "recurrence_until", &mut self.repeat.until, true);
@@ -1938,7 +2090,7 @@ mod event {
                     // The rule in words, and the day the series starts on when that is not
                     // the day the range does.
                     let from = Date::parse_iso(&self.start);
-                    if let Some((from, first)) = from.and_then(|from| Some((from, self.first_day(from)?)))
+                    if let Some((from, first)) = from.and_then(|from| Some((from, self.begins()?)))
                         && let Some(rule) = self.as_repeat().rule(first)
                     {
                         let words = rule.describe(first);
@@ -2507,7 +2659,7 @@ mod event {
             (self.end_date, self.end_time) = (end.date.iso(), end.time_short(twelve));
             self.minutes = minutes;
             if self.apart == 0 {
-                self.repeat.follow(self.last_start, start.date);
+                self.repeat.follow(self.last_start, start.date, self.repeated());
             }
             self.last_start = Some(start.date);
         }
@@ -2563,6 +2715,11 @@ mod event {
             DateTime::new(date, h, m, 0)
         }
 
+        /// Whether the event repeated when the form opened.
+        fn repeated(&self) -> bool {
+            self.id.is_some() && self.baseline.get("recurrence").is_some_and(|rule| !rule.is_null())
+        }
+
         /// The start changed: the end follows, keeping the length, and so does a rule tied to
         /// the start's day.
         fn start_moved(&mut self, twelve: bool) {
@@ -2579,11 +2736,27 @@ mod event {
                 self.end_date = end.date.iso();
                 self.end_time = end.time_short(twelve);
             }
-            // (One occurrence that moves to another day leaves the rule of its series alone.)
-            if self.apart == 0 {
-                self.repeat.follow(self.last_start, start.date);
+        }
+
+        /// The rule of the series follows the start once the start is settled (not while a date
+        /// is typed, #2517 review): it is the start's own day, and an occurrence that moves to
+        /// another day leaves the rule of its series alone.
+        fn settle_repeat(&mut self) {
+            if let Some(start) = self.start() {
+                self.repeat = self.settled_repeat();
+                self.last_start = Some(start.date);
             }
-            self.last_start = Some(start.date);
+        }
+
+        /// The rule as it stands with the start as it is now: what is saved, whatever is typed.
+        fn settled_repeat(&self) -> Repeat {
+            let mut rule = self.repeat.clone();
+            if let Some(start) = self.start()
+                && self.apart == 0
+            {
+                rule.follow(self.last_start, start.date, self.repeated());
+            }
+            rule
         }
 
         /// The end changed: an end after the start is the length to keep from now on.
@@ -2709,7 +2882,7 @@ mod event {
                 "start": start,
                 "end": end,
                 "allDay": self.all_day,
-                "recurrence": self.repeat.rule(self.series_start()).as_ref().map(rule_json),
+                "recurrence": self.settled_repeat().rule(self.series_start()).as_ref().map(rule_json),
                 "reminder": self.reminder,
                 "showAs": self.show_as.code(),
                 "categories": self.categories,
@@ -2888,6 +3061,9 @@ mod event {
             if self.guest || self.apart != 0 || matches!(self.scope, Some(Scope::One(_))) || self.recurrence.is_some() {
                 return;
             }
+            // The dialog shows the series the start as typed makes, which is what a save stores
+            // (#2621 review).
+            self.settle_repeat();
             let dialog = RecurrenceDialog::open(&self.repeat, self.series_start(), &self.start_time, &self.end_time, self.minutes, self.all_day);
             self.recurrence = Some(dialog);
         }
@@ -2901,10 +3077,7 @@ mod event {
         /// series starts on (the first one on or after the range's start that fits the pattern)
         /// and the rule. A dialog that was left as it opened changes nothing.
         fn apply_recurrence(&mut self, dialog: &RecurrenceDialog, twelve: bool) {
-            if !dialog.touched() && dialog.had_rule {
-                return;
-            }
-            let Some(first) = Date::parse_iso(&dialog.start).and_then(|from| dialog.first_day(from)) else { return };
+            let Some((first, repeat)) = dialog.answer() else { return };
             if !self.all_day {
                 if let Some((h, m)) = parse_clock(&dialog.start_time) {
                     self.start_time = time_short(h, m, twelve);
@@ -2913,8 +3086,8 @@ mod event {
             }
             self.start_date = first.iso();
             self.start_moved(twelve);
-            self.repeat = dialog.as_repeat();
-            self.repeat.nth = self.repeat.nth.map(|n| fit_nth(first, n));
+            self.settle_repeat();
+            self.repeat = repeat;
         }
 
         /// The rule in a line: how it repeats, from when, and at what time of day.
@@ -3042,8 +3215,10 @@ mod event {
         /// grey what the event has off it, as its chips do.
         pub(crate) fn offered_categories(&self, s: &Session) -> Vec<(String, egui::Color32)> {
             let account = self.category_account(s);
-            let listed = s.mailbox.categories_of(account).iter().map(|c| (c.name.clone(), c32(c.color)));
-            let off_list = self.categories.iter().filter(|name| s.mailbox.category_of(account, name).is_none());
+            let list = s.mailbox.categories_of(account);
+            let known: std::collections::HashSet<String> = list.iter().map(|c| mailcraft_model::category_key(&c.name)).collect();
+            let listed = list.iter().map(|c| (c.name.clone(), c32(c.color)));
+            let off_list = self.categories.iter().filter(|name| !known.contains(&mailcraft_model::category_key(name.trim())));
             listed.chain(off_list.map(|name| (name.clone(), c32(mailcraft_model::GREY_CATEGORY)))).take(200).collect()
         }
 
@@ -3119,7 +3294,7 @@ mod event {
 
         /// The fields of the Appointment page. What was asked for beyond them: `recurrence`
         /// (the dialog), `invite` (attendees, or none after all).
-        fn page_fields(&mut self, ui: &mut Ui, pass: &mut Pass, s: &Session) -> Option<&'static str> {
+        fn page_fields(&mut self, ui: &mut Ui, pass: &mut Pass, s: &Session, tidy: bool) -> Option<&'static str> {
             let windowed = kit::windowed();
             let (t, twelve) = (pass.t, pass.twelve);
             let mut asked = None;
@@ -3182,10 +3357,15 @@ mod event {
             if !links.is_empty() {
                 row(ui, tl!("Links"), |ui| {
                     ui.vertical(|ui| {
+                        // The meeting's own link to join by is opened as its server gave it.
+                        let rules = crate::links::Rules { keep: vec![self.join_url.clone()], ..crate::links::Rules::new(tidy) };
                         for link in links.iter() {
-                            let shown = link.strip_prefix("https://").or_else(|| link.strip_prefix("http://")).unwrap_or(link);
-                            if ui.add(egui::Link::new(kit::shown(shown, 80))).on_hover_text(crate::reading::link_tip(link)).clicked() {
-                                ui.ctx().open_url(egui::OpenUrl::new_tab(link.clone()));
+                            let target = rules.clean(link).unwrap_or_else(|| link.clone());
+                            let shown = target.strip_prefix("https://").or_else(|| target.strip_prefix("http://")).unwrap_or(&target);
+                            let response = ui.add(egui::Link::new(kit::shown(shown, 80))).on_hover_text(rules.tip(link));
+                            crate::links::menu(&response, link, &rules);
+                            if response.clicked() {
+                                ui.ctx().open_url(egui::OpenUrl::new_tab(target.clone()));
                             }
                         }
                     });
@@ -3324,6 +3504,9 @@ mod event {
                 if changed {
                     self.start_moved(twelve);
                 }
+                if !kit::date_typing(ui.ctx(), "start_date", &self.start_date) {
+                    self.settle_repeat();
+                }
                 date_note(ui, &self.start_date, true);
                 ui.add_space(8.0);
                 let mut all_day = self.all_day;
@@ -3401,7 +3584,7 @@ mod event {
                     self.scheduling_page(app, ui, &mut pass, refused);
                 } else {
                     body_sized(ui, refused, !windowed, |ui| {
-                        if let Some(more) = self.page_fields(ui, &mut pass, &app.session) {
+                        if let Some(more) = self.page_fields(ui, &mut pass, &app.session, app.ui.remove_tracking_codes) {
                             asked = Some(more);
                         }
                     });
@@ -3605,15 +3788,18 @@ mod contact {
     use std::fmt::Debug;
     use std::hash::Hash;
 
-    use egui::Ui;
+    use egui::{Key, Modifiers, Rect, Sense, Stroke, Ui, pos2, vec2};
     use mailcraft_engine::Session;
     use mailcraft_model::{ContactKey, Id, Labeled, PostalAddress};
     use mailcraft_time::Date;
     use serde_json::{Map, Value, json};
 
-    use super::kit::{Pass, body, category_chips, changes, date_hint, date_ok, date_value, error, footer, multiline, object, row, shown, tall_row};
+    use super::kit::{
+        Pass, body, category_chips, changes, date_hint, date_ok, date_value, error, field_id, footer, multiline, object, row, shown, tall_row,
+    };
     use crate::MailApp;
     use crate::files::base64_lite::encode;
+    use crate::theme::Tokens;
     use crate::widgets::icon_button;
 
     const EMAIL_LABELS: [&str; 3] = ["work", "home", "other"];
@@ -3701,22 +3887,158 @@ mod contact {
         );
     }
 
-    /// The rows of e-mail addresses or phone numbers, with a button that adds one more.
+    /// The room the star and the button that adds a row take after a row of a list; every row leaves
+    /// it, so the fields line up.
+    fn buttons_room(ui: &Ui) -> f32 {
+        30.0 + STAR_W + ui.spacing().item_spacing.x
+    }
+
+    /// The width of the handle and of the star, each with the space after it.
+    const HANDLE_W: f32 = 20.0;
+    const STAR_W: f32 = 20.0;
+
+    /// A row of a list being dragged by its handle: which list, and the place the row was.
+    #[derive(Clone, Copy)]
+    struct RowDrag {
+        key: &'static str,
+        from: usize,
+    }
+
+    /// Row `from` of a list put at place `to`: what a drag, the arrow keys or a star ask.
+    type Move = (usize, usize);
+
+    /// The handle at the left of row `i` of the `count` rows of the list `key`: two short lines,
+    /// dragged, or moved with the Up and Down arrow keys, `moved` says where. A list of one row
+    /// has none, but leaves its room.
+    fn handle(ui: &mut Ui, key: &'static str, i: usize, count: usize, moved: &mut Option<Move>) {
+        if count < 2 {
+            ui.add_space(HANDLE_W + ui.spacing().item_spacing.x);
+            return;
+        }
+        let t = Tokens::get(ui.ctx());
+        let tip = tl!("Move: drag, or press Up or Down");
+        let (r, resp) = ui.allocate_exact_size(vec2(HANDLE_W, 20.0), Sense::click_and_drag());
+        let resp = resp.on_hover_text(tip);
+        resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, tip));
+        resp.dnd_set_drag_payload(RowDrag { key, from: i });
+        let follow = field_id("contact row moved");
+        if ui.data(|d| d.get_temp::<(&'static str, usize)>(follow)) == Some((key, i)) {
+            // The keyboard follows the row moved, so pressing again moves it on.
+            ui.data_mut(|d| d.remove::<(&'static str, usize)>(follow));
+            resp.request_focus();
+            resp.scroll_to_me(None);
+        }
+        if resp.has_focus() {
+            ui.memory_mut(|m| m.set_focus_lock_filter(resp.id, egui::EventFilter { vertical_arrows: true, ..Default::default() }));
+            let (up, down) = ui.input_mut(|i| (i.consume_key(Modifiers::NONE, Key::ArrowUp), i.consume_key(Modifiers::NONE, Key::ArrowDown)));
+            let to = if up {
+                i.checked_sub(1)
+            } else if down {
+                Some(i + 1).filter(|to| *to < count)
+            } else {
+                None
+            };
+            if let Some(to) = to {
+                *moved = Some((i, to));
+                ui.data_mut(|d| d.insert_temp(follow, (key, to)));
+            }
+        }
+        if resp.hovered() || resp.dragged() {
+            ui.painter().rect_filled(r, 4.0, if resp.dragged() { t.pressed } else { t.hover });
+            ui.ctx().set_cursor_icon(if resp.dragged() { egui::CursorIcon::Grabbing } else { egui::CursorIcon::Grab });
+        }
+        if resp.has_focus() {
+            ui.painter().rect_stroke(r, 4.0, Stroke::new(1.5, t.accent), egui::StrokeKind::Inside);
+        }
+        crate::icons::paint(ui.painter(), Rect::from_center_size(r.center(), vec2(14.0, 14.0)), "grip", t.icon, t.accent);
+    }
+
+    /// The star after row `i` of the `count` rows of the list `key`: filled on the first, the
+    /// primary one; on another it makes that row the first. A list of one row has none.
+    fn star(ui: &mut Ui, key: &'static str, i: usize, count: usize, moved: &mut Option<Move>) {
+        if count < 2 {
+            ui.add_space(STAR_W + ui.spacing().item_spacing.x);
+            return;
+        }
+        let tip = if i == 0 { tlc!("a contact's address or number", "Primary") } else { tl!("Make primary") };
+        let resp = icon_button(ui, if i == 0 { "starOn" } else { "star" }, tip, 12.0, true);
+        resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, tip));
+        // (The first is the primary: nothing to turn off.)
+        if i > 0 && resp.clicked() {
+            *moved = Some((i, 0));
+            if resp.has_focus() {
+                ui.data_mut(|d| d.insert_temp(field_id("contact row moved"), (key, 0usize)));
+            }
+        }
+    }
+
+    /// While a row of the list `key` is dragged: a line where it would land, among the rows
+    /// whose top and bottom are `spans`, and on letting go there, `moved`. Letting go outside the
+    /// list, or where it is, changes nothing; so does Escape (egui ends the drag).
+    fn drop_line(ui: &Ui, key: &'static str, spans: &[(f32, f32)], moved: &mut Option<Move>) {
+        let Some(drag) = egui::DragAndDrop::payload::<RowDrag>(ui.ctx()).filter(|d| d.key == key) else { return };
+        let (Some(first), Some(last), Some(pos)) = (spans.first(), spans.last(), ui.ctx().pointer_interact_pos()) else { return };
+        let area = ui.max_rect().intersect(ui.clip_rect());
+        if drag.from >= spans.len() || !Rect::from_x_y_ranges(area.x_range(), (first.0 - 8.0)..=(last.1 + 8.0)).contains(pos) {
+            return;
+        }
+        let gap = spans.iter().take_while(|s| (s.0 + s.1) / 2.0 < pos.y).count();
+        let to = if gap > drag.from { gap - 1 } else { gap };
+        if to == drag.from {
+            return;
+        }
+        let half = ui.spacing().item_spacing.y / 2.0;
+        let y = match (gap.checked_sub(1).and_then(|g| spans.get(g)), spans.get(gap)) {
+            (Some(above), Some(below)) => (above.1 + below.0) / 2.0,
+            (Some(above), None) => above.1 + half,
+            (None, _) => first.0 - half,
+        };
+        ui.painter().line_segment([pos2(area.min.x, y), pos2(area.max.x, y)], Stroke::new(2.0, Tokens::get(ui.ctx()).accent));
+        if ui.input(|i| i.pointer.any_released()) {
+            *moved = Some((drag.from, to));
+        }
+    }
+
+    /// Put row `a` of `rows` at place `b`, as `moved` says. Undo in the text fields (`fields` of each
+    /// row) of the rows it passes doesn't bring back what another one said.
+    fn move_row<T>(ui: &Ui, rows: &mut [T], moved: Option<Move>, fields: &[&'static str]) {
+        let Some((a, b)) = moved.filter(|(a, b)| a != b && a.max(b) < &rows.len()) else { return };
+        let (lo, hi) = (a.min(b), a.max(b));
+        match a < b {
+            true => rows[lo..=hi].rotate_left(1),
+            false => rows[lo..=hi].rotate_right(1),
+        }
+        for id in fields.iter().flat_map(|key| (lo..=hi).map(move |row| field_id((*key, row)))) {
+            if let Some(mut state) = egui::TextEdit::load_state(ui.ctx(), id) {
+                state.clear_undoer();
+                state.store(ui.ctx(), id);
+            }
+        }
+    }
+
+    /// The rows of e-mail addresses or phone numbers, each with a handle to drag it by and a star
+    /// that makes it the first, and one button that adds one more.
     fn labeled_rows(ui: &mut Ui, pass: &mut Pass, title: &str, key: &'static str, rows: &mut Vec<Labeled>, labels: &[&str], more: &str) {
         let count = rows.len();
-        let mut add = false;
+        let (mut add, mut moved, mut spans) = (false, None, Vec::with_capacity(count));
         for (i, entry) in rows.iter_mut().enumerate() {
+            let top = ui.cursor().min.y;
             row(ui, if i == 0 { title } else { "" }, |ui| {
+                handle(ui, key, i, count, &mut moved);
                 label_combo(ui, (key, "label", i), &mut entry.label, labels);
                 let last = i + 1 == count && count < MAX_ROWS;
-                // Every row leaves the room the button takes, so the fields line up.
-                let width = ui.available_width() - 30.0;
+                // Every row leaves the room the buttons take, so the fields line up.
+                let width = ui.available_width() - buttons_room(ui);
                 pass.text(ui, (key, i), &mut entry.value, width, "");
-                if last && icon_button(ui, "plus", more, 12.0, true).clicked() {
+                star(ui, key, i, count, &mut moved);
+                if last && icon_button(ui, "plusBold", more, 12.0, true).clicked() {
                     add = true;
                 }
             });
+            spans.push((top, ui.cursor().min.y - ui.spacing().item_spacing.y));
         }
+        drop_line(ui, key, &spans, &mut moved);
+        move_row(ui, rows, moved, &[key]);
         if add {
             let label = free_label(labels, rows.iter().map(|r| r.label.as_str()));
             rows.push(Labeled::new(label, ""));
@@ -3733,17 +4055,21 @@ mod contact {
         PostalAddress { label: label.into(), ..Default::default() }
     }
 
-    /// The postal addresses, each with its label and its fields, with a button that adds one more.
+    /// The postal addresses, each with its label and its fields, a handle to drag it by (as a
+    /// whole) and a star that makes it the first, and one button that adds one more.
     fn address_rows(ui: &mut Ui, pass: &mut Pass, list: &mut Vec<PostalAddress>) {
         let count = list.len();
-        let mut add = false;
+        let (mut add, mut moved, mut spans) = (false, None, Vec::with_capacity(count));
         for (i, a) in list.iter_mut().enumerate() {
+            let top = ui.cursor().min.y;
             row(ui, tl!("Address"), |ui| {
+                handle(ui, "address", i, count, &mut moved);
                 label_combo(ui, ("address", "label", i), &mut a.label, &ADDRESS_LABELS);
+                // Under the buttons of the rows above.
+                ui.add_space(ui.available_width() - buttons_room(ui) + ui.spacing().item_spacing.x);
+                star(ui, "address", i, count, &mut moved);
                 if i + 1 == count && count < MAX_ROWS {
-                    // Under the buttons of the rows above.
-                    ui.add_space(ui.available_width() - 30.0 + ui.spacing().item_spacing.x);
-                    add = icon_button(ui, "plus", tl!("Add another address"), 12.0, true).clicked();
+                    add = icon_button(ui, "plusBold", tl!("Add another address"), 12.0, true).clicked();
                 }
             });
             tall_row(ui, tl!("Street"), |ui| {
@@ -3761,7 +4087,10 @@ mod contact {
             row(ui, tl!("Country"), |ui| {
                 pass.text(ui, ("country", i), &mut a.country, f32::INFINITY, "");
             });
+            spans.push((top, ui.cursor().min.y - ui.spacing().item_spacing.y));
         }
+        drop_line(ui, "address", &spans, &mut moved);
+        move_row(ui, list, moved, &["street", "city", "region", "postal", "country"]);
         if add {
             let label = free_label(&ADDRESS_LABELS, list.iter().map(|a| a.label.as_str()));
             list.push(no_address(label));
@@ -4067,8 +4396,19 @@ mod contact {
             let categories = app.session.mailbox.categories_of(account).to_vec();
             body(ui, |ui| {
                 // Where a new contact goes, where there is more than one place (#1917).
-                if self.id.is_none() && !mailcraft_engine::cmd::people::contact_accounts(&app.session.mailbox).is_empty() {
+                if self.id.is_none() && mailcraft_engine::cmd::people::has_contact_accounts(&app.session.mailbox) {
                     row(ui, tl!("Kept in"), |ui| folder_combo(ui, app, &mut self.folder));
+                }
+                // The picture the contact's card carried, as it is: it is shown, not changed here.
+                if let Some(id) = self.id
+                    && let Some(texture) = crate::contact_pictures::of_contact(app, ui.ctx(), id)
+                {
+                    tall_row(ui, tl!("Picture"), |ui| {
+                        let (r, shown) = ui.allocate_exact_size(egui::vec2(64.0, 64.0), egui::Sense::hover());
+                        // (Named for a screen reader, as the row is.)
+                        shown.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Image, true, tl!("Picture")));
+                        crate::contact_pictures::paint(ui, r.center(), 32.0, &texture);
+                    });
                 }
                 row(ui, tl!("First name"), |ui| {
                     pass.text(ui, "first", &mut self.first, f32::INFINITY, "");
@@ -4174,13 +4514,14 @@ mod task {
     use egui::Ui;
     use mailcraft_engine::Session;
     use mailcraft_engine::cmd::{tasks, tasks_remote};
-    use mailcraft_model::{Id, Importance};
+    use mailcraft_model::{Id, Importance, Recurrence, TaskRepeat};
     use mailcraft_time::{Date, time_short};
     use serde_json::{Map, Value, json};
 
+    use super::event::{Left, RecurrenceDialog, Repeat, rule_json};
     use super::kit::{
-        Pass, body, category_chips, changes, date_note, date_ok, date_value, error, footer, multiline, object, row, segmented, stamp, tall_row,
-        time_ok,
+        Pass, body, category_chips, changes, date_note, date_ok, date_typing, date_value, error, footer, multiline, object, row, segmented, shown,
+        stamp, tall_row, time_ok,
     };
     use crate::MailApp;
 
@@ -4223,6 +4564,18 @@ mod task {
         completed: bool,
         /// The task was complete when the form opened.
         was_completed: bool,
+        /// How it repeats.
+        repeat: Repeat,
+        /// The first day of the series it is one of, while that goes on; `None` when the rule
+        /// starts on the due date.
+        first: Option<Date>,
+        /// The rule the task has.
+        own: Option<Recurrence>,
+        /// The due date the rule last went by.
+        followed: Option<Date>,
+        today: Date,
+        /// The Task Recurrence dialog, while it is open over the form.
+        recurrence: Option<RecurrenceDialog>,
         /// The hour a reminder gets when only its day is given (the start of the working day).
         day_start: u8,
         error: String,
@@ -4237,7 +4590,7 @@ mod task {
     impl TaskForm {
         /// A new task, prefilled from `p` (`title`, `due`, `start`, `notes`, `importance`).
         pub fn new(s: &Session, p: &Value) -> TaskForm {
-            let mut f = TaskForm { day_start: s.prefs.work_start.min(23), focus: true, ..Default::default() };
+            let mut f = TaskForm { day_start: s.prefs.work_start.min(23), today: s.today(), focus: true, ..Default::default() };
             // What OK sends is what differs from an empty form.
             f.baseline = f.fields();
             let text = |k: &str| p.get(k).and_then(Value::as_str).unwrap_or_default().to_string();
@@ -4245,6 +4598,7 @@ mod task {
             f.importance = p.get("importance").and_then(Value::as_str).and_then(Importance::parse).unwrap_or_default();
             f.place = p.get("account").and_then(Value::as_u64).or_else(|| tasks::new_task_place(s));
             f.opened_place = f.place;
+            f.followed = Date::parse_iso(&f.due);
             f.opened = f.fields();
             f
         }
@@ -4268,6 +4622,11 @@ mod task {
                 notes: t.notes.clone(),
                 completed: t.is_complete(),
                 was_completed: t.is_complete(),
+                repeat: t.repeat.as_ref().map(|r| Repeat::of(Some(&r.rule), r.first)).unwrap_or_default(),
+                first: t.repeat.as_ref().map(|r| r.first),
+                own: t.repeat.as_ref().map(|r| r.rule.clone()),
+                followed: t.due,
+                today: s.today(),
                 day_start: s.prefs.work_start.min(23),
                 focus: true,
                 ..Default::default()
@@ -4290,7 +4649,111 @@ mod task {
         /// Whether the fields differ from what the form opened with, Completed and the Account
         /// list too: there is something to save.
         pub fn dirty(&self) -> bool {
-            self.fields() != self.opened || self.completed != self.was_completed || self.place != self.opened_place
+            self.fields() != self.opened || self.restarted() || self.completed != self.was_completed || self.place != self.opened_place
+        }
+
+        /// The day the rule counts from.
+        fn rule_start(&self) -> Date {
+            self.first.or(Date::parse_iso(&self.due)).unwrap_or(self.today)
+        }
+
+        /// The rule. While the series goes on it is the task's own with the end the fields say: they
+        /// don't hold every pattern (a fifth Friday that is the last one, two days of a month).
+        fn rule(&self) -> Option<Recurrence> {
+            let made = self.repeat.rule(self.rule_start())?;
+            Some(match (self.first, &self.own) {
+                (Some(_), Some(own)) => Recurrence { count: made.count, until: made.until, ..own.clone() },
+                _ => made,
+            })
+        }
+
+        /// Whether the series it was one of was given up for one that starts on the due date.
+        fn restarted(&self) -> bool {
+            self.first.is_none() && self.baseline.get("recurrence").is_some_and(|rule| !rule.is_null())
+        }
+
+        /// Whether the rule is another than the task has, or there is a new series: it is sent.
+        fn rule_changed(&self) -> bool {
+            self.restarted() || self.fields().get("recurrence") != self.baseline.get("recurrence")
+        }
+
+        /// The due date is another. Alone, that moves this task of the series, its start and its
+        /// reminder with it; with a rule that is new too, the series starts there.
+        fn due_changed(&mut self) {
+            let Some(due) = Date::parse_iso(&self.due).filter(|due| self.followed != Some(*due)) else { return };
+            if self.rule_changed() {
+                self.repeat.follow(self.followed, due, false);
+                self.first = None;
+            }
+            if self.repeat.freq.is_some() {
+                self.bring_along(self.followed, due);
+            }
+            self.followed = Some(due);
+        }
+
+        /// The due date of a task that repeats moved: the start and the reminder stay as far
+        /// before it, for the ones that follow have them as this one does. Without a due date it
+        /// was due today, as the command has it.
+        fn bring_along(&mut self, before: Option<Date>, due: Date) {
+            let before = before.unwrap_or(self.today);
+            for text in [&mut self.start, &mut self.remind_date] {
+                if let Some(day) = Date::parse_iso(text) {
+                    *text = day.add_days(before.days_until(due)).iso();
+                }
+            }
+        }
+
+        /// Whether how it repeats can be set: only on this computer, and not of what is done.
+        fn can_repeat(&self) -> bool {
+            self.place.unwrap_or(0) == 0 && !self.was_completed
+        }
+
+        /// Open the Task Recurrence dialog on the task as its fields have it.
+        pub fn open_recurrence(&mut self) {
+            if !self.can_repeat() || self.recurrence.is_some() {
+                return;
+            }
+            self.due_changed();
+            let due = Date::parse_iso(&self.due);
+            let opened_due = self.baseline.get("due").and_then(Value::as_str).and_then(Date::parse_iso);
+            // (With another due date the series starts there, so the dialog does too.)
+            let goes_on = self.first.filter(|_| self.repeat.freq.is_some() && due == opened_due);
+            let start = goes_on.or(due).unwrap_or(self.today);
+            let mut repeat = self.repeat.clone();
+            if let (None, Some(due)) = (goes_on, due) {
+                repeat.follow(opened_due, due, false);
+            }
+            self.recurrence = Some(RecurrenceDialog::for_task(&repeat, start, goes_on.and(due)));
+        }
+
+        /// Whether the Task Recurrence dialog is open: the keys are that dialog's.
+        pub fn modal(&self) -> bool {
+            self.recurrence.is_some()
+        }
+
+        /// Whether it is open with something changed in it.
+        pub fn recurrence_touched(&self) -> bool {
+            self.recurrence.as_ref().is_some_and(RecurrenceDialog::touched)
+        }
+
+        /// Take what the Task Recurrence dialog says.
+        fn apply_recurrence(&mut self, dialog: &RecurrenceDialog) {
+            let Some((first, repeat)) = dialog.answer() else { return };
+            self.repeat = repeat;
+            if !dialog.only_ends() {
+                self.first = None;
+                self.bring_along(Date::parse_iso(&self.due), first);
+                self.due = first.iso();
+                self.followed = Some(first);
+            }
+        }
+
+        /// The rule in a line: how it repeats, and from when.
+        fn recurrence_line(&self) -> Option<String> {
+            let start = self.rule_start();
+            let rule = self.rule()?;
+            let first = self.first.or_else(|| TaskRepeat::starting(rule.clone(), start).map(|r| r.first))?;
+            Some(crate::i18n::fmt(tl!("{rule}, from {day}"), &[("rule", &rule.describe(first)), ("day", &crate::dates::medium(first))]))
         }
 
         /// The task it changes; `None` for a new one.
@@ -4324,6 +4787,8 @@ mod task {
                 "importance": self.importance.code(),
                 "categories": self.categories,
                 "reminder": self.reminder(),
+                // (Not of a new task that is to go to an account: it can't repeat there.)
+                "recurrence": self.rule().filter(|_| self.can_repeat()).as_ref().map(rule_json),
             }))
         }
 
@@ -4334,6 +4799,15 @@ mod task {
             match self.id {
                 Some(id) => {
                     m.insert("id".into(), json!(id));
+                    // A due date takes the start and the reminder of a task that repeated along,
+                    // unless they are said: they are what the form shows.
+                    if m.contains_key("due") && self.own.is_some() {
+                        m.extend(self.fields().into_iter().filter(|(k, v)| matches!(k.as_str(), "start" | "reminder") && !v.is_null()));
+                    }
+                    // The same rule with the due date starts the series again.
+                    if self.restarted() {
+                        m.extend(self.fields().into_iter().filter(|(k, _)| matches!(k.as_str(), "due" | "recurrence")));
+                    }
                     ("tasks.edit", Value::Object(m))
                 }
                 None => {
@@ -4420,6 +4894,10 @@ mod task {
                     date_note(ui, &self.due, false);
                     quick_dates(ui, &mut self.due, today);
                 });
+                // (Not for a day on the way to the one that is typed: the rule would be another.)
+                if !date_typing(ui.ctx(), "due", &self.due) {
+                    self.due_changed();
+                }
                 row(ui, tl!("Start date"), |ui| {
                     pass.date(ui, "start", &mut self.start, false);
                     date_note(ui, &self.start, false);
@@ -4445,6 +4923,18 @@ mod task {
                         self.remind_time.clear();
                     }
                 });
+                if self.can_repeat() {
+                    let line = self.recurrence_line();
+                    row(ui, tl!("Recurrence"), |ui| {
+                        // (The link first, so that a long rule can't push it out.)
+                        if ui.link(if line.is_some() { tl!("Change…") } else { tl!("Make it repeat…") }).clicked() {
+                            self.open_recurrence();
+                        }
+                        if let Some(line) = &line {
+                            ui.add(egui::Label::new(egui::RichText::new(shown(line, 200)).color(pass.t.text)).truncate());
+                        }
+                    });
+                }
                 tall_row(ui, tl!("Categories"), |ui| category_chips(ui, &categories, &mut self.categories));
                 if self.id.is_some() {
                     row(ui, "", |ui| {
@@ -4455,6 +4945,16 @@ mod task {
                     multiline(ui, "notes", &mut self.notes, 4);
                 });
             });
+            // The Task Recurrence dialog, over the form; while it is open the keys are its.
+            let modal = self.recurrence.is_some();
+            if let Some(mut dialog) = self.recurrence.take() {
+                match dialog.show(ui.ctx(), &app.session) {
+                    None => self.recurrence = Some(dialog),
+                    Some(Left::Cancel) => {}
+                    Some(Left::Ok) => self.apply_recurrence(&dialog),
+                    Some(Left::Remove) => self.repeat = Repeat::default(),
+                }
+            }
             error(ui, &self.error);
             let ready = self.ready();
             let clicked = footer(ui, tl!("Save"), ready, self.id.is_some());
@@ -4470,9 +4970,10 @@ mod task {
                     }
                 };
             }
-            if !(clicked.ok || (pass.submit && ready)) {
+            if !(clicked.ok || (pass.submit && ready && !modal)) {
                 return false;
             }
+            self.due_changed();
             let (command, params) = self.command();
             let done = app.execute(command, params).and_then(|_| match self.completion() {
                 Some((command, params)) => app.execute(command, params),
@@ -4765,17 +5266,17 @@ mod junk;
 /// The Rules dialog: the rules, Run Rules Now, and a builder for a new rule.
 pub(crate) mod rules {
     mod advanced;
-    use egui::{Align2, Rect, Sense, Ui, pos2, vec2};
+    use egui::{Sense, Ui, pos2, vec2};
     use mailcraft_engine::Session;
-    use mailcraft_engine::cmd::rules::{NotOnServer, by_address, server_cannot, server_cannot_draft};
+    use mailcraft_engine::cmd::rules::{NotOnServer, by_address, server_cannot, server_cannot_draft, server_cannot_edit_draft};
     use mailcraft_model::time::Date;
     use mailcraft_model::{Action, Condition, FlagDue, FolderKind, Id, Importance, Keep, MAX_WORD, MAX_WORDS_EACH, Mailbox, Rule, Sensitivity};
     use serde_json::{Value, json};
 
-    use super::kit::{Pass, body_over, error, error_room, row, shown, strip, tall_row};
+    use super::kit::{Pass, body_over, close_button, error, error_room, row, shown, strip, tall_row};
     use crate::MailApp;
-    use crate::theme::{paint_clipped, regular, semibold};
-    use crate::widgets::icon_button;
+    use crate::theme::{Tokens, paint_clipped, regular, semibold};
+    use crate::widgets::{icon_button, primary_button};
 
     /// Most conditions, and most actions, the builder takes.
     const MAX_PARTS: usize = 20;
@@ -4933,6 +5434,11 @@ pub(crate) mod rules {
             matches!(self, When::Person | When::From | When::SentTo | When::To | When::Subject | When::Body | When::SubjectOrBody | When::Header)
         }
 
+        /// (The fork: a literal or regular expression can look in it, on this computer alone.)
+        fn takes_pattern(self) -> bool {
+            matches!(self, When::From | When::To | When::Subject | When::Body | When::OriginalFrom | When::ReceivingAlias)
+        }
+
         /// It takes people's whole addresses.
         fn takes_people(self) -> bool {
             matches!(self, When::Person | When::SentTo)
@@ -5080,7 +5586,7 @@ pub(crate) mod rules {
                         && (from.is_some() || to.is_some())
                         && from.zip(to).is_none_or(|(f, t)| f <= t);
                     if !days {
-                        return Some(tl!("Received between takes one day or two (YYYY-MM-DD), the earlier first."));
+                        return Some(tl!("Received between takes one day or two, the earlier first."));
                     }
                     true
                 }
@@ -5093,7 +5599,8 @@ pub(crate) mod rules {
         /// Whether it is kept as a literal or regular expression of a field (`text`), which only
         /// this computer's rules have.
         fn is_pattern(&self) -> bool {
-            self.advanced || self.regex || self.case_sensitive || matches!(self.kind, When::OriginalFrom | When::ReceivingAlias)
+            self.kind.takes_pattern()
+                && (self.advanced || self.regex || self.case_sensitive || matches!(self.kind, When::OriginalFrom | When::ReceivingAlias))
         }
 
         /// It as `rules.add` takes it.
@@ -5118,6 +5625,56 @@ pub(crate) mod rules {
                 }
                 When::Category => json!({"type": kind, "value": self.category}),
                 _ => json!({"type": kind}),
+            }
+        }
+    }
+
+    impl Cond {
+        /// The condition as the builder shows it, for editing; `None` for one it can't show whole
+        /// (a word with a semicolon in it, the kind a field can't hold).
+        fn of(c: &mailcraft_model::Condition) -> Option<Cond> {
+            use mailcraft_model::Condition as C;
+            let text =
+                |kind: When, w: &[String]| (!w.iter().any(|w| w.contains(';'))).then(|| Cond { kind, text: w.join("; "), ..Default::default() });
+            let plain = |kind: When| Some(Cond { kind, ..Default::default() });
+            match c {
+                C::FromContains(w) => text(When::From, w),
+                C::ToContains(w) => text(When::To, w),
+                C::SubjectContains(w) => text(When::Subject, w),
+                C::BodyContains(w) => text(When::Body, w),
+                C::From(w) => text(When::Person, w),
+                C::SentTo(w) => text(When::SentTo, w),
+                C::SubjectOrBodyContains(w) => text(When::SubjectOrBody, w),
+                C::HeaderContains(w) => text(When::Header, w),
+                C::HasAttachment => plain(When::Attachment),
+                C::SentOnlyToMe => plain(When::SentOnlyToMe),
+                C::ToMe => plain(When::ToMe),
+                C::CcMe => plain(When::CcMe),
+                C::ToOrCcMe => plain(When::ToOrCcMe),
+                C::NotToMe => plain(When::NotToMe),
+                C::MeetingRequest => plain(When::Meeting),
+                C::AutomaticReply => plain(When::AutomaticReply),
+                C::Flagged => plain(When::Flagged),
+                C::Importance(importance) => Some(Cond { kind: When::Importance, importance: *importance, ..Default::default() }),
+                C::Sensitivity(sensitivity) => Some(Cond { kind: When::Sensitivity, sensitivity: *sensitivity, ..Default::default() }),
+                C::SizeBetween { min, max } => Some(Cond { kind: When::Size, min: min.to_string(), max: max.to_string(), ..Default::default() }),
+                C::Category(w) => match w.as_slice() {
+                    [one] => Some(Cond { kind: When::Category, category: one.clone(), ..Default::default() }),
+                    _ => None,
+                },
+                // (The fork: lists, one to a line, and patterns; an exception among the conditions
+                // is taken apart by `RulesForm::parts_of`, one within another isn't shown.)
+                C::FromAny(w) => Some(Cond { kind: When::FromAny, text: w.join("\n"), ..Default::default() }),
+                C::FromAddresses(w) => Some(Cond { kind: When::FromAddresses, text: w.join("\n"), ..Default::default() }),
+                C::ToAddresses(w) => Some(Cond { kind: When::ToAddresses, text: w.join("\n"), ..Default::default() }),
+                C::Text(pattern) => Some(advanced::of_pattern(pattern)),
+                C::Unless(_) => None,
+                C::ReceivedBetween { from, to } => Some(Cond {
+                    kind: When::Received,
+                    from: from.map(|d| d.iso()).unwrap_or_default(),
+                    to: to.map(|d| d.iso()).unwrap_or_default(),
+                    ..Default::default()
+                }),
             }
         }
     }
@@ -5211,6 +5768,26 @@ pub(crate) mod rules {
         });
     }
 
+    impl Act {
+        /// The action as the builder shows it, for editing.
+        fn of(a: &mailcraft_model::Action) -> Act {
+            use mailcraft_model::Action as A;
+            let base = Act { kind: Do::Move, folder: 0, category: String::new(), importance: Importance::High, due: None };
+            match a {
+                A::MoveTo(folder) => Act { folder: *folder, ..base },
+                A::CopyTo(folder) => Act { kind: Do::Copy, folder: *folder, ..base },
+                A::Categorize(name) => Act { kind: Do::Categorize, category: name.clone(), ..base },
+                A::ClearCategories => Act { kind: Do::ClearCategories, ..base },
+                A::Flag => Act { kind: Do::Flag, ..base },
+                A::FlagFor(due) => Act { kind: Do::Flag, due: Some(*due), ..base },
+                A::ClearFlag => Act { kind: Do::ClearFlag, ..base },
+                A::MarkRead => Act { kind: Do::MarkRead, ..base },
+                A::SetImportance(i) => Act { kind: Do::SetImportance, importance: *i, ..base },
+                A::Delete => Act { kind: Do::Delete, ..base },
+            }
+        }
+    }
+
     fn sensitivity_label(s: Sensitivity) -> &'static str {
         match s {
             Sensitivity::Normal => tlc!("sensitivity", "Normal"),
@@ -5274,6 +5851,9 @@ pub(crate) mod rules {
                     pass.calendar(ui, (part, key, i), day, false);
                     ui.spacing_mut().item_spacing.x = gap;
                 }
+                // The order is named where a day is wrong, also when both fields have text.
+                let wrong = if !super::kit::date_ok(&c.from, false) { &c.from } else { &c.to };
+                super::kit::date_hint(ui, wrong, false);
             }
             When::Category => {
                 let current = if c.category.is_empty() { tl!("Choose a category").to_string() } else { shown(&c.category, 200) };
@@ -5288,11 +5868,16 @@ pub(crate) mod rules {
                     }
                 });
             }
+            // (The fork: one to a line.)
+            kind if kind.is_list() => {
+                let hint = if kind == When::FromAny { tl!("One sender text per line") } else { tl!("One email address per line") };
+                pass.lines(ui, (part, "sources", i), &mut c.text, width, hint);
+            }
             kind if kind.takes_people() => {
                 pass.text(ui, (part, "text", i), &mut c.text, width, tl!("Addresses"))
                     .on_hover_text(tl!("Several addresses: set them apart with a semicolon (;). Any one of them is enough."));
             }
-            kind if kind.takes_text() => {
+            kind if kind.takes_text() || kind.takes_pattern() => {
                 pass.text(ui, (part, "text", i), &mut c.text, width, tl!("Text to look for"))
                     .on_hover_text(tl!("Several texts: set them apart with a semicolon (;). Any one of them is enough."));
             }
@@ -5332,7 +5917,7 @@ pub(crate) mod rules {
         mb.accounts_in_order()
             .into_iter()
             .filter(|a| has_rules(a))
-            .map(|a| (a.id, if a.email.trim().is_empty() { a.name.clone() } else { a.email.trim().to_string() }))
+            .map(|a| (a.id, if a.email.trim().is_empty() { a.shown_name(200) } else { a.email.trim().to_string() }))
             .collect()
     }
 
@@ -5342,6 +5927,13 @@ pub(crate) mod rules {
         !a.is_shared() && a.kind != mailcraft_model::AccountKind::Unknown
     }
 
+    /// Whether "Rules for" has All accounts: the rules for every account, from before rules had
+    /// accounts, listed apart from each account's own (#566). Only beside an account: with none
+    /// at all, every rule is listed as the mailbox's only list.
+    fn every_account_rules(mb: &Mailbox, accounts: &[(Id, String)]) -> bool {
+        accounts.iter().any(|(id, _)| *id != 0) && mb.rules.iter().any(|r| r.account == 0)
+    }
+
     /// The account the dialog falls back on when none is in view: the first added that has
     /// rules, whatever order the owner put the accounts in (#702).
     fn first_with_rules(mb: &Mailbox) -> Option<Id> {
@@ -5349,11 +5941,14 @@ pub(crate) mod rules {
     }
 
     /// The account the dialog opens on: the one in view, as Outlook's "Apply changes to this
-    /// folder" starts on the mailbox in view.
+    /// folder" starts on the mailbox in view; for a shared mailbox's folder or an online
+    /// archive's, its owner's, whose rules a new one there is for, as `rules.add` has it (#566).
     fn account_in_view(s: &Session) -> Id {
         let shown = rule_accounts(&s.mailbox);
-        // (An online archive's folder: its owner's rules, #2276.)
-        let in_view = s.mailbox.folder(s.view.folder).map(|f| s.mailbox.rules_owner(f.account)).or(s.mailbox.default_account().map(|a| a.id));
+        let mb = &s.mailbox;
+        // (A shared mailbox's folder: its owner's rules; an online archive's: its owner's, #2276.)
+        let owner = |account: Id| mb.owner_of(account).map_or_else(|| mb.rules_owner(account), |o| o.id);
+        let in_view = mb.folder(s.view.folder).map(|f| owner(f.account)).or(mb.default_account().map(|a| a.id));
         in_view.filter(|a| shown.iter().any(|(id, _)| id == a)).or_else(|| first_with_rules(&s.mailbox)).unwrap_or(0)
     }
 
@@ -5479,36 +6074,8 @@ pub(crate) mod rules {
     /// The rule in words, naming the folder a move goes to:
     /// `When from contains "x": move it to Inbox/Projects, flag it`.
     pub fn describe(mb: &Mailbox, r: &Rule) -> String {
-        let addresses = mb.rule_reads_addresses(r);
-        let when = r.conditions.iter().map(|c| condition_text(c, addresses)).collect::<Vec<_>>().join(&format!(" {} ", tl!("and")));
-        let except = r.exceptions.iter().map(|c| condition_text(c, addresses)).collect::<Vec<_>>().join(&format!(" {} ", tl!("or")));
-        // (A rule for every account's mail names the account too: it is shown under each.)
-        let into = |copy: bool, f: Id| {
-            let (here, there, gone) = if copy {
-                (tl!("copy it to {folder}"), tl!("copy it to {folder} - {who}"), tl!("copy it to a folder that is gone"))
-            } else {
-                (tl!("move it to {folder}"), tl!("move it to {folder} - {who}"), tl!("move it to a folder that is gone"))
-            };
-            match mb.folder(f) {
-                Some(folder) if folder.account == r.account || r.account == 0 => {
-                    crate::i18n::fmt(here, &[("folder", &crate::nav::folder_path(mb, f))])
-                }
-                Some(folder) if let Some(other) = mb.account(folder.account) => {
-                    let who = if other.email.trim().is_empty() { other.name.trim() } else { other.email.trim() };
-                    crate::i18n::fmt(there, &[("folder", &crate::nav::folder_path(mb, f)), ("who", who)])
-                }
-                _ => gone.to_string(),
-            }
-        };
-        let mut then: Vec<String> = r
-            .actions
-            .iter()
-            .map(|a| match a {
-                Action::MoveTo(f) => into(false, *f),
-                Action::CopyTo(f) => into(true, *f),
-                other => action_text(other),
-            })
-            .collect();
+        let (when, except) = looks_for(mb, r);
+        let mut then = actions_said(mb, r);
         if r.alert {
             then.push(tl!("show a desktop alert").to_string());
         }
@@ -5519,6 +6086,69 @@ pub(crate) mod rules {
         } else {
             f(tl!("When {when}, except if {except}: {then}"), &[("when", &when), ("except", &except), ("then", &then)])
         }
+    }
+
+    /// What a rule looks for, in words: its conditions, all of which must hold, and its
+    /// exceptions, any one of which leaves a message alone.
+    fn looks_for(mb: &Mailbox, r: &Rule) -> (String, String) {
+        let addresses = mb.rule_reads_addresses(r);
+        let joined = |list: &[Condition], by: &str| list.iter().map(|c| condition_text(c, addresses)).collect::<Vec<_>>().join(&format!(" {by} "));
+        (joined(&r.conditions, tl!("and")), joined(&r.exceptions, tl!("or")))
+    }
+
+    /// The rule as a rule opened in the list shows it: what it looks for, what it leaves alone,
+    /// what it does, and what else (a stop, an alert), each with its label. One with parts
+    /// MailCraft can't show says so.
+    pub(crate) fn describe_parts(mb: &Mailbox, r: &Rule) -> Vec<(&'static str, String)> {
+        if !r.known() {
+            return vec![("", tl!("Made in another program or on the web, with parts MailCraft can't show").to_string())];
+        }
+        let (when, except) = looks_for(mb, r);
+        let mut parts = vec![(tlc!("rule", "When"), when)];
+        if !except.is_empty() {
+            parts.push((tl!("Except if"), except));
+        }
+        let then = actions_said(mb, r).join(", ");
+        if !then.is_empty() {
+            parts.push((tl!("Then"), then));
+        }
+        let also: Vec<&str> = [(r.stop, tl!("stop processing more rules")), (r.alert, tl!("show a desktop alert"))]
+            .into_iter()
+            .filter_map(|(on, said)| on.then_some(said))
+            .collect();
+        if !also.is_empty() {
+            parts.push((tl!("Also"), also.join(", ")));
+        }
+        parts
+    }
+
+    /// What a rule does, each action in words, naming the folder a move or a copy goes to.
+    fn actions_said(mb: &Mailbox, r: &Rule) -> Vec<String> {
+        let into = |copy: bool, f: Id| {
+            let (here, there, gone) = if copy {
+                (tl!("copy it to {folder}"), tl!("copy it to {folder} - {who}"), tl!("copy it to a folder that is gone"))
+            } else {
+                (tl!("move it to {folder}"), tl!("move it to {folder} - {who}"), tl!("move it to a folder that is gone"))
+            };
+            match mb.folder(f) {
+                // (The fork: a rule for every account's mail names the folder alone, as its own.)
+                Some(folder) if folder.account == r.account || r.account == 0 => {
+                    crate::i18n::fmt(here, &[("folder", &crate::nav::folder_path(mb, f))])
+                }
+                Some(folder) if let Some(other) = mb.account(folder.account) => {
+                    crate::i18n::fmt(there, &[("folder", &crate::nav::folder_path(mb, f)), ("who", &mailbox_said(other))])
+                }
+                _ => gone.to_string(),
+            }
+        };
+        r.actions
+            .iter()
+            .map(|a| match a {
+                Action::MoveTo(f) => into(false, *f),
+                Action::CopyTo(f) => into(true, *f),
+                other => action_text(other),
+            })
+            .collect()
     }
 
     /// Where a rule is kept, and why, as the dialog says it under the rule (#566).
@@ -5565,112 +6195,302 @@ pub(crate) mod rules {
         }
     }
 
-    /// A list's heading, with what it means on hover.
-    fn heading(ui: &mut Ui, t: crate::theme::Tokens, title: &str, tip: &str) {
-        ui.label(egui::RichText::new(title).font(semibold(12.0)).color(t.text_dim)).on_hover_text(tip);
+    /// A list's heading, and what it means beside it.
+    fn heading(ui: &mut Ui, t: Tokens, title: &str, meaning: &str) {
+        ui.horizontal_wrapped(|ui| {
+            ui.label(egui::RichText::new(title).font(semibold(12.5)).color(t.text));
+            ui.label(egui::RichText::new(meaning).size(11.5).color(t.text_dim));
+        });
     }
 
-    /// One rule of a list: switched on or off, its name, what it does and where it is kept; to the
-    /// right, a place up or down, keeping it on the server, deleting it.
-    #[allow(clippy::too_many_arguments)]
+    /// The rules of one list in a box of their own, a thin line between one and the next.
+    fn list_box(ui: &mut Ui, t: Tokens, add: impl FnOnce(&mut Ui)) {
+        egui::Frame::NONE.stroke(egui::Stroke::new(1.0, t.border)).corner_radius(4.0).inner_margin(egui::Margin::symmetric(6, 2)).show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            add(ui);
+        });
+    }
+
+    /// The thin line between two rules of a list.
+    fn between(ui: &mut Ui, t: Tokens) {
+        let (line, _) = ui.allocate_exact_size(vec2(ui.available_width(), 1.0), Sense::hover());
+        ui.painter().hline(line.x_range(), line.center().y, egui::Stroke::new(1.0, t.border_faint));
+    }
+
+    /// A part of the new rule in a box of its own, under its heading and what it means.
+    fn group(ui: &mut Ui, t: Tokens, title: &str, meaning: &str, add: impl FnOnce(&mut Ui)) {
+        egui::Frame::NONE.stroke(egui::Stroke::new(1.0, t.border)).corner_radius(4.0).inner_margin(egui::Margin::symmetric(8, 6)).show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            heading(ui, t, title, meaning);
+            add(ui);
+        });
+    }
+
+    /// What every rule of the lists is laid out with.
+    struct Rows<'a> {
+        app: &'a MailApp,
+        /// The accounts whose servers keep rules: id and address.
+        servers: &'a [(Id, String)],
+        /// What Run Rule Now runs over ([`RulesForm::run_rules_now_over`]), and its name with whose it is; `None` with
+        /// no Inbox to run over.
+        folder: Option<(Id, &'a str)>,
+        /// The account whose rules are shown.
+        account: Id,
+        /// (The fork: only the rules that deliver to one folder are shown.)
+        scoped: bool,
+    }
+
+    /// A folder as the tips of Run Rules Now name it: its path and whose it is, so that one
+    /// account's Inbox isn't taken for another's (#786).
+    fn over_name(mb: &Mailbox, folder: Id) -> String {
+        let path = crate::nav::folder_path(mb, folder);
+        let account = mb.folder(folder).and_then(|f| mb.account(f.account));
+        match account.map(mailbox_said) {
+            Some(who) if !who.is_empty() => crate::i18n::fmt(tl!("{folder} - {mailbox}"), &[("folder", &path), ("mailbox", &who)]),
+            _ => path,
+        }
+    }
+
+    /// The mailbox a folder is in, as the rules' words name it: its address (its name while it
+    /// has none), and an online archive as the folder pane names it, so that the archive's folders
+    /// are never taken for its owner's (#1818).
+    fn mailbox_said(a: &mailcraft_model::Account) -> String {
+        if a.is_archive() {
+            crate::nav::account_label(a)
+        } else if a.email.trim().is_empty() {
+            a.shown_name(200)
+        } else {
+            a.email.trim().to_string()
+        }
+    }
+
+    /// Whether a rule can go one place up or down in its list: `Err` with why not, in words, or
+    /// with nothing for a rule at that end of it.
+    type Step = Result<(), &'static str>;
+
+    /// Whether rule `i` of `list` (the server's when `server`) can go past the one before it, and
+    /// the one after it. A rule still to go to the server stands after those it has. One the
+    /// server doesn't let be changed moves as any does: the server is told, and says whether it
+    /// has it.
+    fn steps(list: &[Rule], i: usize, server: bool) -> (Step, Step) {
+        let step = |other: Option<&Rule>| -> Step {
+            let (Some(other), Some(r)) = (other, list.get(i)) else { return Err("") };
+            if server && other.on_server() != r.on_server() {
+                Err(tl!("A rule still to go to the server stands after those there: it can be moved once it is there"))
+            } else {
+                Ok(())
+            }
+        };
+        (i.checked_sub(1).map_or(Err(""), |j| step(list.get(j))), step(list.get(i + 1)))
+    }
+
+    /// Show what a rule does under it, or stop showing it.
+    fn unfold(unfolded: &mut Vec<Id>, rule: Id) {
+        match unfolded.iter().position(|id| *id == rule) {
+            Some(i) => {
+                unfolded.remove(i);
+            }
+            None => unfolded.push(rule),
+        }
+    }
+
+    /// One rule of a list, as Outlook's list of rules has it: switched on or off, its name and
+    /// where it is kept; to the right, a place up or down, a menu (Edit Rule, Run Rule Now, Delete
+    /// Rule, and Keep Rule on Server for a rule a server can take) and the button that shows what
+    /// it does under it. Whether what it does was shown, for the space the list leaves under it.
     fn rule_row(
         ui: &mut Ui,
-        app: &MailApp,
+        rows: &Rows<'_>,
         r: &Rule,
-        mark: &str,
-        (up, down): (bool, bool),
-        account: Id,
-        servers: &[(Id, String)],
+        (mark, (up, down)): (&str, (Step, Step)),
+        (unfolded, edit): (&mut Vec<Id>, &mut Option<Id>),
         run: &mut Option<(&'static str, Value)>,
-        scoped: bool,
     ) -> bool {
-        let mut edit = false;
-        let t = crate::theme::Tokens::get(ui.ctx());
-        let mb = &app.session.mailbox;
+        let t = Tokens::get(ui.ctx());
+        let mb = &rows.app.session.mailbox;
         let fixed = r.read_only();
         // The servers that could keep it: its own account's, or for a rule for every account, any.
         let to: Vec<&(Id, String)> = if r.keep == Keep::Here && !r.on_server() {
-            servers.iter().filter(|(id, _)| (r.account == 0 || r.account == *id) && server_cannot(mb, r, *id).is_none()).collect()
+            rows.servers.iter().filter(|(id, _)| (r.account == 0 || r.account == *id) && server_cannot(mb, r, *id).is_none()).collect()
         } else {
             Vec::new()
         };
+        let open = unfolded.contains(&r.id);
+        let mut indent = 0.0;
         ui.horizontal(|ui| {
             let mut on = r.enabled;
             let tip = if fixed { tl!("The server doesn't let this rule be changed") } else { tl!("Run this rule on mail as it arrives") };
-            if ui.add_enabled(!fixed, egui::Checkbox::without_text(&mut on)).on_hover_text(tip).on_disabled_hover_text(tip).changed() {
+            let tick = ui.add_enabled(!fixed, egui::Checkbox::without_text(&mut on)).on_hover_text(tip).on_disabled_hover_text(tip);
+            // Named for a screen reader with the rule's name, which is painted beside it, not its own.
+            let said = crate::i18n::fmt(tl!("Run the rule {name} on mail as it arrives"), &[("name", &r.name)]);
+            tick.widget_info(|| egui::WidgetInfo::selected(egui::Role::CheckBox, !fixed, on, &said));
+            if tick.changed() {
                 *run = Some(("rules.enable", json!({"id": r.id, "value": on})));
             }
+            indent = tick.rect.width() + ui.spacing().item_spacing.x;
             // Four buttons to the right, the same in every row, so that they stand in a column.
-            let buttons = 6.0 * BUTTON + 6.0 * ui.spacing().item_spacing.x;
+            let buttons = 4.0 * BUTTON + 4.0 * ui.spacing().item_spacing.x;
             let width = (ui.available_width() - buttons).max(40.0);
-            let (rect, resp) = ui.allocate_exact_size(vec2(width, 54.0), Sense::hover());
+            let (rect, resp) = ui.allocate_exact_size(vec2(width, 38.0), Sense::click());
+            let shade = if r.enabled { t.text } else { t.text_disabled };
+            paint_clipped(ui.painter(), pos2(rect.min.x, rect.min.y + 11.0), width, &shown(&r.name, 200), semibold(12.5), shade);
+            let held = r.changed_here() && rows.app.rules_held(r.account);
+            let mark_colour = if r.waiting() || !r.refused.is_empty() || held { t.orange } else { t.text_dim };
+            paint_clipped(ui.painter(), pos2(rect.min.x, rect.min.y + 27.0), width, mark, regular(11.0), mark_colour);
+            // Named for a screen reader: the name by the rule's, the buttons, which have no text of
+            // their own, as their tips say.
+            let named = |resp: egui::Response, name: &str, enabled: bool| {
+                resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, name));
+                resp
+            };
+            // The name opens the rule too, as its button at the end of the row does; hovered, it
+            // says the whole rule.
             let words = if r.known() {
                 shown(&describe(mb, r), 600)
             } else {
                 tl!("Made in another program or on the web, with parts MailCraft can't show").to_string()
             };
-            let shade = if r.enabled { t.text } else { t.text_disabled };
-            paint_clipped(ui.painter(), pos2(rect.min.x, rect.min.y + 11.0), width, &shown(&r.name, 200), semibold(12.5), shade);
-            paint_clipped(ui.painter(), pos2(rect.min.x, rect.min.y + 27.0), width, &words, regular(11.5), t.text_dim);
-            let held = r.changed_here() && app.rules_held(r.account);
-            let mark_colour = if r.waiting() || !r.refused.is_empty() || held { t.orange } else { t.text_dim };
-            paint_clipped(ui.painter(), pos2(rect.min.x, rect.min.y + 43.0), width, mark, regular(11.0), mark_colour);
-            resp.on_hover_text(format!("{words}\n{mark}"));
-            edit = advanced::rule_button(ui, "edit", tl!("Edit this local rule"),
-                !r.on_server() && !r.unanswered && r.known() && !fixed).clicked();
-            if advanced::rule_button(ui, "search", tl!("Preview this rule without changing mail"), r.known()).clicked() {
-                let folder = mb.folder_of_kind(r.account, FolderKind::Inbox).unwrap_or(app.session.view.folder);
-                *run = Some(("rules.preview", json!({"id": r.id, "folder": folder})));
+            // Each opens what the rule does or closes it, and says which, as a folder in the folder
+            // pane does.
+            let opens = |resp: egui::Response| {
+                resp.ctx.accesskit_node_builder(resp.id, |node| node.set_expanded(open));
+                resp
+            };
+            if opens(named(resp, &r.name, true)).on_hover_text(format!("{words}\n{mark}")).clicked() {
+                unfold(unfolded, r.id);
             }
-            let place = |direction: &str| json!({"id": r.id, "direction": direction, "account": account});
-            let (_, previous, next) = advanced::rule_order(mb, r, account);
-            let movable = |neighbor: Option<&Rule>| neighbor.is_some_and(|other| !other.read_only() && r.on_server() == other.on_server());
-            let up = !fixed && if scoped { movable(previous) } else { up };
-            let down = !fixed && if scoped { movable(next) } else { down };
-            let up_tip = if scoped {
-                previous.map(|other| crate::i18n::fmt(tl!("Move before {rule} in this account's complete rule order"), &[("rule", &shown(&other.name, 200))]))
-            } else { None };
-            let down_tip = if scoped {
-                next.map(|other| crate::i18n::fmt(tl!("Move after {rule} in this account's complete rule order"), &[("rule", &shown(&other.name, 200))]))
-            } else { None };
-            if advanced::rule_button(ui, "moveUp", up_tip.as_deref().unwrap_or(tl!("Move this rule up: it runs earlier")), up).clicked() {
+            let place = |direction: &str| json!({"id": r.id, "direction": direction});
+            // A button's tip says "this rule", which is beside it on screen; for a screen reader,
+            // going from button to button, it names the rule.
+            let of_rule = |said: &str| crate::i18n::fmt(said, &[("name", &r.name)]);
+            // Greyed where it can't go, and the tip says why.
+            let arrow = |ui: &mut Ui, icon: &str, tip: &str, name: &str, step: Step| {
+                let can = step.is_ok();
+                let said = step.err().filter(|why| !why.is_empty()).unwrap_or(tip);
+                named(icon_button(ui, icon, said, 14.0, can), name, can).clicked() && can
+            };
+            // (The fork: with the rules of one folder shown, which rule it goes past, one for
+            // another folder too.)
+            let (before, after) = if rows.scoped {
+                let (_, previous, next) = advanced::rule_order(mb, r, if r.account == 0 { rows.account } else { r.account });
+                let past = |said: &str, other: &Rule| crate::i18n::fmt(said, &[("rule", &shown(&other.name, 200))]);
+                (
+                    previous.map(|other| past(tl!("Move before {rule} in this account's complete rule order"), other)),
+                    next.map(|other| past(tl!("Move after {rule} in this account's complete rule order"), other)),
+                )
+            } else {
+                (None, None)
+            };
+            let (tip, name) = match &before {
+                Some(said) => (said.as_str(), said.clone()),
+                None => (tl!("Move this rule up: it runs earlier"), of_rule(tl!("Move the rule {name} up: it runs earlier"))),
+            };
+            if arrow(ui, "moveUp", tip, &name, up) {
                 *run = Some(("rules.move", place("up")));
             }
-            if advanced::rule_button(ui, "moveDown", down_tip.as_deref().unwrap_or(tl!("Move this rule down: it runs later")), down).clicked() {
+            let (tip, name) = match &after {
+                Some(said) => (said.as_str(), said.clone()),
+                None => (tl!("Move this rule down: it runs later"), of_rule(tl!("Move the rule {name} down: it runs later"))),
+            };
+            if arrow(ui, "moveDown", tip, &name, down) {
                 *run = Some(("rules.move", place("down")));
             }
-            match to.as_slice() {
-                [] => {
-                    ui.add_space(BUTTON);
-                }
-                [(only, address)] => {
-                    let tip = crate::i18n::fmt(
-                        tl!("Keep this rule on the server of {address}: it then runs there whether MailCraft is open or not, for that account's mail"),
-                        &[("address", &shown(address, 80))],
-                    );
-                    if icon_button(ui, "server", &tip, 14.0, true).clicked() {
-                        *run = Some(("rules.keepOnServer", json!({"id": r.id, "account": only})));
-                    }
-                }
-                several => {
-                    let tip = tl!("Keep this rule on an account's server: choose which. It then runs there whether MailCraft is open or not, for that account's mail");
-                    let resp = icon_button(ui, "server", tip, 14.0, true);
-                    egui::Popup::menu(&resp).show(|ui| {
-                        for (id, address) in several {
-                            let label = crate::i18n::fmt(tl!("Keep on the server of {address}"), &[("address", &shown(address, 80))]);
-                            if ui.button(label).clicked() {
-                                *run = Some(("rules.keepOnServer", json!({"id": r.id, "account": id})));
-                                ui.close();
-                            }
-                        }
-                    });
-                }
-            }
-            if advanced::rule_button(ui, "delete", tl!("Delete this rule"), !fixed).clicked() {
-                *run = Some(("rules.remove", json!({"id": r.id})));
+            let more = named(icon_button(ui, "more", tl!("More for this rule"), 14.0, true), &of_rule(tl!("More for the rule {name}")), true);
+            egui::Popup::menu(&more).show(|ui| rule_menu(ui, rows, r, &to, edit, run));
+            let (icon, tip) = if open { ("expanded", tl!("Hide what this rule does")) } else { ("collapsed", tl!("Show what this rule does")) };
+            if opens(named(icon_button(ui, icon, tip, 14.0, true), &of_rule(tl!("What the rule {name} does")), true)).clicked() {
+                unfold(unfolded, r.id);
             }
         });
-        edit
+        if open {
+            // What it does, under its name, each part with its label.
+            for (label, said) in describe_parts(mb, r) {
+                ui.horizontal_top(|ui| {
+                    ui.add_space(indent);
+                    let (cell, _) = ui.allocate_exact_size(vec2(64.0, 15.0), Sense::hover());
+                    paint_clipped(ui.painter(), pos2(cell.min.x, cell.center().y), 60.0, label, regular(11.5), t.text_dim);
+                    ui.add(egui::Label::new(egui::RichText::new(shown(&said, 2000)).size(11.5).color(t.text)).wrap());
+                });
+            }
+        }
+        open
+    }
+
+    /// The menu of a rule's "⋯" button: change it on its page (`edit`), run it now over the folder
+    /// in view (or its account's Inbox), preview it, keep it on a server that can, delete it.
+    fn rule_menu(ui: &mut Ui, rows: &Rows<'_>, r: &Rule, to: &[&(Id, String)], edit: &mut Option<Id>, run: &mut Option<(&'static str, Value)>) {
+        let fixed = r.read_only();
+        // Greyed with why ([`RulesForm::can_edit`]): a rule the page can't show whole, or can't
+        // save yet.
+        let why_not_edit = if fixed {
+            Some(tl!("The server doesn't let this rule be changed"))
+        } else if !r.known() {
+            Some(tl!("Made in another program or on the web, with parts MailCraft can't show"))
+        } else if r.unanswered {
+            Some(tl!("The server hasn't said yet whether it made this rule: change it after the next Send/Receive"))
+        } else if RulesForm::can_edit(r) {
+            None
+        } else if advanced::nested(r) {
+            Some(tl!("Nested exceptions cannot be edited here. The original rule was preserved."))
+        } else if RulesForm::parts_of(r).is_none() {
+            Some(tl!("The rule's page can't show this rule whole: it looks for several categories at once, or for words with a semicolon in them"))
+        } else {
+            Some(tl!("MailCraft hasn't read this rule from the server yet: change it after the next Send/Receive"))
+        };
+        let button = ui.add_enabled(why_not_edit.is_none(), egui::Button::new(tl!("Edit Rule")));
+        if button.on_disabled_hover_text(why_not_edit.unwrap_or_default()).clicked() && why_not_edit.is_none() {
+            *edit = Some(r.id);
+            ui.close();
+        }
+        let over = rows.folder.map(|(_, name)| crate::i18n::fmt(tl!("Run this rule over {folder}"), &[("folder", &shown(name, 80))]));
+        let why_not = match rows.folder {
+            None => tl!("There is no Inbox to run the rules over"),
+            Some(_) if r.known() => tl!("Switch the rule on to run it"),
+            Some(_) => tl!("MailCraft can't run a rule with parts it can't show"),
+        };
+        let can_run = r.enabled && r.known() && rows.folder.is_some();
+        let button = ui.add_enabled(can_run, egui::Button::new(tl!("Run Rule Now"))).on_hover_text(over.unwrap_or_default());
+        if button.on_disabled_hover_text(why_not).clicked()
+            && let Some((folder, _)) = rows.folder
+        {
+            *run = Some(("rules.run", json!({"id": r.id, "folder": folder})));
+            ui.close();
+        }
+        // (The fork: what the rule would do, over its account's Inbox.)
+        let button = ui.add_enabled(r.known(), egui::Button::new(tl!("Preview"))).on_hover_text(tl!("Preview this rule without changing mail"));
+        if button.on_disabled_hover_text(tl!("MailCraft can't run a rule with parts it can't show")).clicked() {
+            let session = &rows.app.session;
+            let folder = session.mailbox.folder_of_kind(r.account, FolderKind::Inbox).unwrap_or(session.view.folder);
+            *run = Some(("rules.preview", json!({"id": r.id, "folder": folder})));
+            ui.close();
+        }
+        match to {
+            [] => {}
+            [(only, address)] => {
+                let tip = crate::i18n::fmt(
+                    tl!("Keep this rule on the server of {address}: it then runs there whether MailCraft is open or not, for that account's mail"),
+                    &[("address", &shown(address, 80))],
+                );
+                if ui.button(tl!("Keep Rule on Server")).on_hover_text(tip).clicked() {
+                    *run = Some(("rules.keepOnServer", json!({"id": r.id, "account": only})));
+                    ui.close();
+                }
+            }
+            several => {
+                for (id, address) in several {
+                    let label = crate::i18n::fmt(tl!("Keep on the server of {address}"), &[("address", &shown(address, 80))]);
+                    if ui.button(label).clicked() {
+                        *run = Some(("rules.keepOnServer", json!({"id": r.id, "account": id})));
+                        ui.close();
+                    }
+                }
+            }
+        }
+        let tip = tl!("The server doesn't let this rule be changed");
+        if ui.add_enabled(!fixed, egui::Button::new(tl!("Delete Rule"))).on_disabled_hover_text(tip).clicked() {
+            *run = Some(("rules.remove", json!({"id": r.id})));
+            ui.close();
+        }
     }
 
     /// The folder a move or a copy of the builder keeps when "Rules for" goes from the account
@@ -5699,14 +6519,22 @@ pub(crate) mod rules {
     pub struct RulesForm {
         /// The account whose rules are shown, and whose arriving mail a new rule is for.
         account: Id,
-        destination: Option<Id>,
+        /// The New rule page is shown in place of the lists.
+        open: bool,
+        /// What the list is searched for: the rules whose names have it are shown.
+        query: String,
+        /// The rules of the lists that show what they do under them.
+        unfolded: Vec<Id>,
+        /// The rule being edited; none while a new one is made.
         editing: Option<Id>,
+        /// (The fork: only the rules that deliver to this folder are shown, and a new one goes
+        /// there.)
+        destination: Option<Id>,
+        /// (The fork: what Preview, Check conflicts or a run found, whether it was a preview, and
+        /// the folder a rule's page tries its rule on.)
         preview: Option<Value>,
         preview_is_dry_run: bool,
-        preview_requested: bool,
         preview_folder: Id,
-        /// The New rule builder is unfolded.
-        open: bool,
         name: String,
         conds: Vec<Cond>,
         /// The exceptions: any one of them holding leaves the message alone.
@@ -5739,9 +6567,16 @@ pub(crate) mod rules {
         ran: Option<u64>,
         error: String,
         focus: bool,
-        /// The rules listed and their marks, as of [`ListedKey`] ([`RulesForm::show`]).
+        /// The edit's params as the editor opened: Save sends only the parts that differ, so a
+        /// part changed elsewhere meanwhile is kept.
+        opened: Value,
+        /// The rule whose Delete Rule was pressed: the question over the lists asks first, as
+        /// Outlook does, and its Delete deletes it.
+        deleting: Option<Id>,
+        /// (The fork: the rules listed and their marks, as of [`ListedKey`].)
         listed: Option<(ListedKey, std::sync::Arc<Listed>)>,
-        /// Whether the server could keep the rule being made, as of the revision and the draft.
+        /// (The fork: whether the server could keep the rule being made, as of the revision and
+        /// the draft.)
         cannot: Option<((u64, Value), Option<NotOnServer>)>,
     }
 
@@ -5764,10 +6599,11 @@ pub(crate) mod rules {
     }
 
     impl RulesForm {
-        /// The dialog, with the builder unfolded when there are no rules yet. With a `folder`, as
-        /// Always Move Messages From This Sender opens it, the builder is unfolded and filled in to
-        /// move the mail of the selected message's sender (or message `id`'s) there.
-        /// With `params["edit"]`, opens the builder with that rule's current values for editing.
+        /// The dialog, on the New rule page when there are no rules yet. With a `folder`, as
+        /// Always Move Messages From This Sender opens it, on that page filled in to move the mail
+        /// of the selected message's sender (or message `id`'s) there; with a `message`, as Create
+        /// Rule… opens it, on that page offering the message's values; with `edit`, on the page of
+        /// that rule, filled in to be changed.
         pub fn new(s: &Session, params: &Value) -> RulesForm {
             let first_category = s.mailbox.every_category().into_iter().next().map(|c| c.name).unwrap_or_default();
             let mut f = RulesForm { first_category, focus: true, ..Default::default() };
@@ -5787,27 +6623,99 @@ pub(crate) mod rules {
             } else if let Some(message) = params.get("message").and_then(Value::as_u64) {
                 f.offer_from_message(s, message);
             }
-            // (fork: Rules › Edit from elsewhere opens the fork's editor, for a rule kept here.)
             if let Some(edit_id) = params.get("edit").and_then(Value::as_u64) {
                 f.edit_rule(&s.mailbox, edit_id);
             }
             f
         }
 
-        /// What the Rules window's Run Rules Now runs the rules of `account` over: the folder in
-        /// view when they are its account's rules (an online archive's are its owner's, #2276),
-        /// else their account's Inbox: Outlook's Run in Folder, set to that account's Inbox.
-        fn run_rules_now_over(mb: &Mailbox, account: Id, in_view: Id) -> Option<Id> {
-            if mb.folder(in_view).is_some_and(|f| mb.rules_owner(f.account) == account) {
-                Some(in_view)
-            } else {
-                mb.folder_of_kind(account, FolderKind::Inbox)
+        /// The page of rule `id`, filled in to be changed, in the lists' place (Edit Rule); nothing
+        /// for a rule that isn't there or that Edit Rule is greyed for ([`RulesForm::can_edit`], or
+        /// the server doesn't let it be changed), as `ui.dialog` with `edit` can name one.
+        fn edit_rule(&mut self, mb: &Mailbox, id: Id) {
+            let Some(rule) = mb.rules.iter().find(|r| r.id == id) else { return };
+            if advanced::nested(rule) {
+                self.error = tl!("Nested exceptions cannot be edited here. The original rule was preserved.").into();
+                return;
+            }
+            if !Self::can_edit(rule) || rule.read_only() {
+                return;
+            }
+            let Some((conds, unless, acts)) = Self::parts_of(rule) else { return };
+            // Its account's list first: the folders it files into are kept as they are, a gone
+            // one shown so ([`RulesForm::lacks`]), never swapped.
+            self.choose(mb, rule.account);
+            self.reset();
+            self.editing = Some(rule.id);
+            self.name = rule.name.clone();
+            (self.conds, self.unless, self.acts) = (conds, unless, acts);
+            self.stop = rule.stop;
+            self.alert = rule.alert;
+            self.server = rule.keep == Keep::Server;
+            self.open = true;
+            self.focus = true;
+            self.error.clear();
+            self.opened = self.command().1;
+            // (The fork: exceptions kept among the conditions are saved as exceptions, so the two
+            // are always sent together, whatever was changed.)
+            if rule.conditions.iter().any(|c| matches!(c, Condition::Unless(_)))
+                && let Some(opened) = self.opened.as_object_mut()
+            {
+                opened.remove("conditions");
+                opened.remove("exceptions");
             }
         }
 
-        /// The name Always Move Messages From This Sender gives a rule.
+        /// The builder's conditions, exceptions and actions for `rule`, or `None` when it can't
+        /// show them all (a rule with parts MailCraft doesn't know, a word a field can't hold).
+        fn parts_of(rule: &Rule) -> Option<(Vec<Cond>, Vec<Cond>, Vec<Act>)> {
+            if !rule.known() {
+                return None;
+            }
+            // (The fork: an exception kept among the conditions is a row marked Exception.)
+            let mut conds = Vec::new();
+            for c in &rule.conditions {
+                match c {
+                    Condition::Unless(exceptions) => {
+                        for e in exceptions {
+                            conds.push(Cond { exception: true, ..Cond::of(e)? });
+                        }
+                    }
+                    other => conds.push(Cond::of(other)?),
+                }
+            }
+            let unless = rule.exceptions.iter().map(Cond::of).collect::<Option<Vec<_>>>()?;
+            Some((conds, unless, rule.actions.iter().map(Act::of).collect()))
+        }
+
+        /// Whether the Rules dialog can open `rule` for editing: not one the server has whose parts
+        /// aren't read yet, or one it hasn't said yet whether it made: `rules.edit` waits for the
+        /// next look. (The fork: one for every account's mail can be, and stays for every account.)
+        pub fn can_edit(rule: &Rule) -> bool {
+            let unread = rule.on_server() && rule.server.as_ref().is_some_and(|s| s.synced_conditions.is_empty());
+            !unread && !rule.unanswered && Self::parts_of(rule).is_some()
+        }
+
+        /// What the Rules window's Run Rules Now, and a rule's Run Rule Now, run the rules of
+        /// `account` over: the folder in view when they are its account's rules (an online
+        /// archive's are its owner's, #2276; with All accounts chosen, any account's but a shared
+        /// mailbox's, whose mail the rules leave alone), else their account's Inbox: Outlook's Run
+        /// in Folder, set to that account's Inbox, so that one account's rules never run over
+        /// another's mail (#786); All accounts' over the default account's Inbox. `None` with no
+        /// Inbox: never another folder in its place ([`Mailbox::inbox`] gives any folder when the
+        /// default account has none).
+        fn run_rules_now_over(mb: &Mailbox, account: Id, in_view: Id) -> Option<Id> {
+            match mb.folder(in_view) {
+                Some(f) if (account == 0 && mb.rules_reach(f.account)) || mb.rules_owner(f.account) == account => Some(in_view),
+                _ if account == 0 => mb.default_account().filter(|a| mb.rules_reach(a.id)).and_then(|a| mb.folder_of_kind(a.id, FolderKind::Inbox)),
+                _ => mb.folder_of_kind(account, FolderKind::Inbox),
+            }
+        }
+
+        /// The name Always Move Messages From This Sender gives a rule, as a rule's name is kept.
         fn always_move_name(sender: &str, folder: &str) -> String {
-            crate::i18n::fmt(tl!("{sender} to {folder}"), &[("sender", sender), ("folder", folder)]).chars().take(mailcraft_model::MAX_NAME).collect()
+            let name = crate::i18n::fmt(tl!("{sender} to {folder}"), &[("sender", sender), ("folder", folder)]);
+            mailcraft_model::clean_name(&name).unwrap_or_default()
         }
 
         /// Fill the builder in for the mail of message `id`'s sender to go to `folder`, for the
@@ -5826,8 +6734,10 @@ pub(crate) mod rules {
                 return;
             }
             self.choose(mb, account);
-            self.name = Self::always_move_name(m.from.display(), &target.name);
-            self.named_for = Some((m.from.display().to_string(), self.name.clone()));
+            // (The sender as names are shown, as `rules.fromMessage` names the rule, #454.)
+            let shown = m.from.shown_name(mailcraft_model::MAX_NAME);
+            self.name = Self::always_move_name(&shown, &target.name);
+            self.named_for = Some((shown, self.name.clone()));
             // By the whole address, as `rules.fromMessage` makes it; a sender's that isn't one is
             // looked for as words.
             // (The address whole: one cut short would be somebody else's.)
@@ -5865,9 +6775,11 @@ pub(crate) mod rules {
                 // a sender's that isn't one is looked for as one text.
                 let kind = if by_address(sender) { When::Person } else { When::From };
                 let cond = Cond { kind, text: sender.to_string(), whole: Some(sender.to_string()), ..Default::default() };
-                let who = if m.from.name.trim().is_empty() { sender.to_string() } else { format!("{} <{sender}>", m.from.display()) };
+                // (The name as names are shown, #454; the address alone when it shows nothing.)
+                let name = mailcraft_names::shown(&m.from.name, mailcraft_model::MAX_NAME);
+                let who = if name.is_empty() { sender.to_string() } else { format!("{name} <{sender}>") };
                 let shown = crate::i18n::fmt(tl!("From {sender}"), &[("sender", &who)]);
-                offers.push(Offer { ticked: false, cond, shown, named: m.from.display().to_string() });
+                offers.push(Offer { ticked: false, cond, shown, named: m.from.shown_name(mailcraft_model::MAX_NAME) });
             }
             // A longer subject is looked for by its start: the rule still finds it, where
             // `rules.add` would refuse it whole.
@@ -5931,6 +6843,10 @@ pub(crate) mod rules {
             let before = self.account;
             self.account = account;
             self.preview_folder = mb.folder_of_kind(account, FolderKind::Inbox).or_else(|| mb.inbox()).unwrap_or(0);
+            // A question about another account's rule isn't asked over this one's.
+            if account != before {
+                self.deleting = None;
+            }
             self.folders = move_choices(mb, account);
             self.first_folder =
                 self.destination.or_else(|| mb.folder_of_kind(account, FolderKind::Archive)).or(self.folders.first().map(|f| f.0)).unwrap_or(0);
@@ -5954,11 +6870,9 @@ pub(crate) mod rules {
             }
         }
 
-        /// Start the builder over: one empty condition, one action.
+        /// Start the builder over: one empty condition, one action, for a new rule.
         fn reset(&mut self) {
-            self.editing = None;
             self.preview = None;
-            self.preview_requested = false;
             self.name.clear();
             self.stop = false;
             self.alert = false;
@@ -5971,20 +6885,97 @@ pub(crate) mod rules {
             self.offers_name = false;
             self.conds = vec![Cond::default()];
             self.acts = vec![self.fresh_action()];
+            self.editing = None;
+            self.opened = Value::Null;
+            self.deleting = None;
+            // Back to the lists: a page is opened again by New Rule or Edit Rule.
+            self.open = false;
+        }
+
+        /// Whether Delete Rule's question is open over the lists: Escape is its.
+        pub fn asking(&self) -> bool {
+            self.deleting.is_some()
+        }
+
+        /// What Delete Rule's question says of rule `id`: its name, and for one its server has,
+        /// or may have (sent with no answer yet), that the server's goes too, and when. `None`
+        /// when it is gone or can't be deleted (a server's answer meanwhile): nothing is asked.
+        pub(crate) fn delete_said(app: &MailApp, id: Id) -> Option<String> {
+            let mb = &app.session.mailbox;
+            let r = mb.rules.iter().find(|r| r.id == id).filter(|r| !r.read_only())?;
+            let said = crate::i18n::fmt(tl!("The rule \"{name}\" will be deleted."), &[("name", &shown(&r.name, 200))]);
+            if !(r.on_server() || r.unanswered) {
+                return Some(said);
+            }
+            // (As the rules' words name a mailbox: an account with no address by its name.)
+            let address = mb.account(r.account).map(mailbox_said).unwrap_or_default();
+            let too = if app.rules_held(r.account) {
+                tl!("It is deleted on the server of {address} too, once MailCraft may change the server's rules (File › Info › Ask again).")
+            } else {
+                tl!("It is deleted on the server of {address} too.")
+            };
+            Some(format!("{said} {}", crate::i18n::fmt(too, &[("address", &shown(&address, 80))])))
+        }
+
+        /// Delete Rule's question, over the lists, about rule `id`: `Some(true)` for Delete,
+        /// `Some(false)` for Cancel or Escape, and for a rule gone meanwhile, so that what goes
+        /// is the rule it named or nothing. Delete is a deliberate click: no key presses it, a
+        /// held one that opened it included.
+        fn delete_question(app: &mut MailApp, ctx: &egui::Context, id: Id) -> Option<bool> {
+            let Some(said) = Self::delete_said(app, id) else { return Some(false) };
+            let t = Tokens::get(ctx);
+            let frame = egui::Frame::window(&ctx.global_style()).fill(t.surface).inner_margin(egui::Margin::same(16));
+            let width = (ctx.content_rect().width() - 48.0).clamp(120.0, 420.0);
+            let layer = crate::keys::modal_layer(egui::Id::unique("rule-delete-question"));
+            let escape = crate::keys::take_escape(ctx, layer);
+            let mut answer = None;
+            egui::Modal::new(layer.id).frame(frame).backdrop_color(t.scrim).show(ctx, |ui| {
+                ui.set_width(width);
+                ui.spacing_mut().item_spacing = vec2(8.0, 8.0);
+                ui.label(egui::RichText::new(tl!("Delete Rule")).font(semibold(14.0)));
+                ui.label(said);
+                ui.add_space(6.0);
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    let cancel = ui.add(egui::Button::new(tl!("Cancel")).min_size(vec2(72.0, 26.0)));
+                    // (Red as the maintainer asked, though Undo brings the rule back.)
+                    let delete = crate::widgets::danger_button(ui, tl!("Delete"), vec2(72.0, 26.0));
+                    app.hit.add("questionCancel", 0, cancel.rect);
+                    app.hit.add("questionAction", 0, delete.rect);
+                    if cancel.clicked() {
+                        answer = Some(false);
+                    } else if delete.clicked() {
+                        answer = Some(true);
+                    }
+                });
+            });
+            answer.or(escape.then_some(false))
         }
 
         fn fresh_action(&self) -> Act {
             Act { kind: Do::Move, folder: self.first_folder, category: self.first_category.clone(), importance: Importance::High, due: None }
         }
 
-        /// The command Add runs, with its params.
+        /// From the New rule page back to the lists, letting what was typed go, as Cancel does;
+        /// `false`, with nothing done, on the lists themselves.
+        pub fn back(&mut self) -> bool {
+            if !self.open {
+                return false;
+            }
+            self.reset();
+            self.open = false;
+            self.error.clear();
+            true
+        }
+
+        /// The command Add Rule runs, with its params.
         pub fn command(&self) -> (&'static str, Value) {
             let conditions: Vec<Value> = self.conditions().filter(|c| !c.exception).map(Cond::param).collect();
             let actions: Vec<Value> = self.acts.iter().map(Act::param).collect();
             let mut params = json!({"name": self.name, "conditions": conditions, "actions": actions, "stop": self.stop});
             // Exceptions: the Except rows and the conditions marked Exception.
             let exceptions: Vec<Value> = self.unless.iter().chain(self.conds.iter().filter(|c| c.exception)).map(Cond::param).collect();
-            if !exceptions.is_empty() {
+            // An edit says them whatever they are: no exceptions, no alert, is a change too.
+            if !exceptions.is_empty() || self.editing.is_some() {
                 params["exceptions"] = json!(exceptions);
             }
             if self.alert || self.editing.is_some() {
@@ -5993,12 +6984,13 @@ pub(crate) mod rules {
             // (0 is a rule for every account's mail: named outright, or a rule with no account
             // would be for the account of the folder in view.)
             params["account"] = json!(self.account);
-            if self.account != 0 && !self.server {
-                params["server"] = json!(false);
+            // An edit says where it is kept, either way: a rule kept here stays here unless the
+            // owner ticks the box.
+            if self.account != 0 && (!self.server || self.editing.is_some()) {
+                params["server"] = json!(self.server);
             }
             if let Some(id) = self.editing {
                 params["id"] = json!(id);
-                params["server"] = json!(false);
             }
             if self.editing.is_none()
                 && self.then_run
@@ -6007,6 +6999,40 @@ pub(crate) mod rules {
                 params["runIn"] = json!(folder);
             }
             (if self.editing.is_some() { "rules.edit" } else { "rules.add" }, params)
+        }
+
+        /// The command Save runs: for an edit, only the parts the owner changed since the editor
+        /// opened, and the rule kept where `place` (the builder's) says it will be.
+        pub fn saved(&self, place: Option<&(String, Option<NotOnServer>)>) -> (&'static str, Value) {
+            let (command, mut params) = self.command();
+            if self.editing.is_none() {
+                return (command, params);
+            }
+            if let Some(map) = params.as_object_mut() {
+                // Where it is kept too: a move made meanwhile stays.
+                for part in ["name", "conditions", "exceptions", "actions", "stop", "alert", "server"] {
+                    if map.get(part) == self.opened.get(part) {
+                        map.remove(part);
+                    }
+                }
+                // (One the server has stays there, and the edit is refused as `rules.edit` refuses
+                // it, unless the owner unticks the box: taking it off the server deletes it there,
+                // #2430.)
+                if place.is_some_and(|(_, cannot)| cannot.is_some()) && self.account != 0 && !self.was_on_server() {
+                    map.insert("server".into(), json!(false));
+                }
+            }
+            (command, params)
+        }
+
+        /// Whether editing an existing rule.
+        pub fn is_editing(&self) -> bool {
+            self.editing.is_some()
+        }
+
+        /// Whether the rule being edited was kept on its server when the editor opened.
+        fn was_on_server(&self) -> bool {
+            self.editing.is_some() && self.opened.get("server") == Some(&json!(true))
         }
 
         /// Whether Add can run: nothing is lacking (`lacks`).
@@ -6058,132 +7084,283 @@ pub(crate) mod rules {
             (!acts).then_some(tl!("Move to folder and Copy to folder need a folder; Categorize needs a category."))
         }
 
-        /// Lay out the form. Returns `true` when the dialog should close.
+        /// Lay out the form: the lists of rules, or the New rule page in their place. Returns
+        /// `true` when the dialog should close.
         pub fn show(&mut self, app: &mut MailApp, ui: &mut Ui) -> bool {
-            // A held Space on a rule's button is one press: its repeats would reach the button
-            // that takes its place, the next rule's, and delete or move that one too.
+            // A held Space on a rule's button is one press: its repeats would press it again, and
+            // move the rule more than one place.
             ui.input_mut(|i| crate::keys::drop_repeats(i, &[egui::Key::Space]));
-            let mut pass = Pass::new(ui, &app.session, &mut false);
-            let t = pass.t;
-            let accounts = rule_accounts(&app.session.mailbox);
-            if !(self.account == 0 && self.editing.is_some())
-                && !accounts.iter().any(|(id, _)| *id == self.account)
+            let mut accounts = rule_accounts(&app.session.mailbox);
+            // All accounts, last: the rules for every account, while there are any.
+            if every_account_rules(&app.session.mailbox, &accounts) {
+                accounts.push((0, tl!("All accounts").to_string()));
+            }
+            if !accounts.iter().any(|(id, _)| *id == self.account)
                 && let Some(first) = first_with_rules(&app.session.mailbox)
             {
                 self.choose(&app.session.mailbox, first);
             }
-            let account = self.account;
+            let mut run: Option<(&'static str, Value)> = None;
+            let mut chosen = None;
+            let paged = self.open;
+            // Add Rule or Save on a rule's page, which then goes back to the lists.
+            let mut add = false;
+            if paged {
+                run = self.rule_page(app, ui);
+                // (The fork: Preview and Check conflicts stay on the page.)
+                add = run.as_ref().is_some_and(|(command, _)| matches!(*command, "rules.add" | "rules.edit"));
+            } else {
+                self.lists(app, ui, &accounts, &mut chosen, &mut run);
+            }
+            if let Some(id) = chosen {
+                self.choose(&app.session.mailbox, id);
+                self.ran = None;
+                self.preview = None;
+                self.error.clear();
+            }
+            // Delete Rule asks first, over the lists: only the question's Delete deletes.
+            if let Some(("rules.remove", params)) = &run {
+                self.deleting = params.get("id").and_then(Value::as_u64);
+                run = None;
+            }
+            match self.deleting.filter(|_| !self.open).map(|id| (id, Self::delete_question(app, ui.ctx(), id))) {
+                Some((_, None)) => {}
+                Some((id, Some(true))) => {
+                    run = Some(("rules.remove", json!({"id": id})));
+                    self.deleting = None;
+                }
+                Some((_, Some(false))) | None => self.deleting = None,
+            }
+            if let Some((command, params)) = run {
+                match app.execute(command, params) {
+                    Ok(v) => {
+                        self.error.clear();
+                        // The count is of the last run; it goes when the rules change.
+                        self.ran = v.get("matched").and_then(Value::as_u64).filter(|_| command == "rules.run");
+                        self.preview_is_dry_run = command == "rules.preview";
+                        self.preview = matches!(command, "rules.preview" | "rules.run" | "rules.conflicts").then(|| v.clone());
+                        if add {
+                            // The new rule alone ran over the mail already in the folder, as the menu
+                            // that opened it says and Outlook offers. (The fork: `rules.add` runs it
+                            // itself, before it is made one with a rule like it.)
+                            let execution = v.get("execution").cloned();
+                            // Back to the lists, where the rule now is: with the search let go of,
+                            // which could hide it (Cancel keeps it).
+                            self.reset();
+                            self.query.clear();
+                            if let Some(execution) = execution {
+                                self.ran = execution.get("matched").and_then(Value::as_u64);
+                                self.preview = Some(execution);
+                            }
+                        }
+                    }
+                    Err(e) => {
+                        self.error = app.refusal_said(&e);
+                        self.preview = None;
+                        self.ran = None;
+                    }
+                }
+            }
+            // A rule's page has its own buttons at the bottom; the dialog's × closes it.
+            if paged {
+                return false;
+            }
+            self.refused(ui);
+            close_button(ui)
+        }
+
+        /// What a command refused, over the buttons. (The fork: hovered, all of it.)
+        fn refused(&self, ui: &mut Ui) {
+            if !self.error.is_empty() {
+                ui.scope(|ui| error(ui, &self.error)).response.on_hover_text(&self.error);
+            }
+        }
+
+        /// The rules shown and their marks. (The fork: worked out once per change to the mailbox,
+        /// the account shown or a permission, not at every frame, QA v0.11.3.)
+        fn listed(&mut self, app: &MailApp) -> std::sync::Arc<Listed> {
             let mb = &app.session.mailbox;
-            let on_server = mb.keeps_rules(account);
-            // The listed rules and their marks are worked out once per change to the mailbox, the
-            // account shown or a permission, not at every frame (QA v0.11.3).
+            let account = self.account;
             let mut perm: Vec<(Id, crate::rule_sync::Permission)> = app.session.driver.rules.perm.iter().map(|(id, p)| (*id, p.clone())).collect();
             perm.sort_by_key(|(id, _)| *id);
             let key = ListedKey { rev: app.session.rev(), rules: mb.rules.len(), account, destination: self.destination, perm };
-            let listed = match self.listed.as_ref().filter(|(at, _)| *at == key) {
-                Some((_, listed)) => listed.clone(),
-                None => {
-                    let rules = self.listed_rules(mb);
-                    let (there, here): (Vec<Rule>, Vec<Rule>) = rules.into_iter().partition(|r| r.account == account && r.keep == Keep::Server);
-                    let marks: Vec<(Id, String)> = there
-                        .iter()
-                        .chain(&here)
-                        .map(|r| {
-                            let mark = mark(app, r, if r.account == 0 { account } else { r.account });
-                            let source = app.session.mailbox.account(r.account).map(|a| a.email.as_str()).unwrap_or(tl!("All accounts"));
-                            let position = advanced::rule_order(mb, r, if r.account == 0 { account } else { r.account }).0;
-                            let order = crate::i18n::fmt(tl!("Order {position}"), &[("position", &position.to_string())]);
-                            (r.id, if self.destination.is_some() { format!("{source} — {order} — {mark}") } else { mark })
-                        })
-                        .collect();
-                    let listed = std::sync::Arc::new(Listed { there, here, marks });
-                    self.listed = Some((key, listed.clone()));
-                    listed
+            if let Some((_, listed)) = self.listed.as_ref().filter(|(at, _)| *at == key) {
+                return listed.clone();
+            }
+            let scoped = self.destination.is_some();
+            let (there, here): (Vec<Rule>, Vec<Rule>) =
+                self.listed_rules(mb).into_iter().partition(|r| !scoped && r.account == account && r.keep == Keep::Server);
+            let marks = there
+                .iter()
+                .chain(&here)
+                .map(|r| {
+                    let own = if r.account == 0 { account } else { r.account };
+                    let mark = mark(app, r, own);
+                    if !scoped {
+                        return (r.id, mark);
+                    }
+                    let source = mb.account(r.account).map(mailbox_said).unwrap_or_else(|| tl!("All accounts").to_string());
+                    let position = advanced::rule_order(mb, r, own).0;
+                    let order = crate::i18n::fmt(tl!("Order {position}"), &[("position", &position.to_string())]);
+                    (r.id, format!("{source} — {order} — {mark}"))
+                })
+                .collect();
+            let listed = std::sync::Arc::new(Listed { there, here, marks });
+            self.listed = Some((key, listed.clone()));
+            listed
+        }
+
+        /// Why the server can't keep the rule being made or changed (`draft`), if it can't. (The
+        /// fork: worked out once per change to the mailbox or the draft, not at every frame.)
+        fn server_says(&mut self, s: &Session, draft: &Value) -> Option<NotOnServer> {
+            let at = (s.rev(), draft.clone());
+            if let Some((_, cannot)) = self.cannot.as_ref().filter(|(key, _)| *key == at) {
+                return *cannot;
+            }
+            let cannot = if self.is_editing() { server_cannot_edit_draft(s, draft) } else { server_cannot_draft(s, draft) };
+            self.cannot = Some((at, cannot));
+            cannot
+        }
+
+        /// (The fork.) The rule on its page as Preview and Check conflicts take it: a rule not made
+        /// yet, kept where a new one would be.
+        fn draft(&self) -> Value {
+            let (_, mut draft) = self.command();
+            if let Some(values) = draft.as_object_mut() {
+                values.remove("id");
+                if self.server {
+                    values.remove("server");
                 }
-            };
+            }
+            draft
+        }
+
+        /// The lists of rules, as Outlook's list of rules has them: what rules are, whose rules
+        /// they are, a search by name and New Rule, then those of the server and those of this
+        /// computer, and Run Rules Now; with All accounts chosen, the rules for every account. A
+        /// rule is added, or changed, on its page.
+        fn lists(&mut self, app: &MailApp, ui: &mut Ui, accounts: &[(Id, String)], chosen: &mut Option<Id>, run: &mut Option<(&'static str, Value)>) {
+            let mut pass = Pass::new(ui, &app.session, &mut false);
+            let t = pass.t;
+            let account = self.account;
+            let mb = &app.session.mailbox;
+            let on_server = mb.keeps_rules(account);
+            // All accounts: the rules for every account, which aren't in an account's lists; a
+            // new rule is for one account.
+            let apart = account == 0 && accounts.iter().any(|(id, _)| *id != 0);
+            // (With no account at all, its rules are the only list, not All accounts'.)
+            let any_apart = accounts.iter().any(|(id, _)| *id != 0) && mb.rules.iter().any(|r| r.account == 0);
+            // (The fork: the rules that deliver to one folder, whatever account they are for, are
+            // one list.)
+            let destination = self.destination;
+            let on_server = on_server && destination.is_none();
+            let listed = self.listed(app);
             let (there, here, marks) = (&listed.there, &listed.here, &listed.marks);
             let servers = rule_accounts(mb).into_iter().filter(|(id, _)| mb.keeps_rules(*id)).collect::<Vec<_>>();
-            let categories: Vec<String> = mb.every_category().into_iter().map(|c| c.name).collect();
-            let over = Self::run_rules_now_over(mb, account, app.session.view.folder);
-            let folder_over = over.map(|f| crate::nav::folder_path(mb, f)).unwrap_or_default();
-            // (Never a shared mailbox's folder: the dialog shows the rules of the owner's own
-            // accounts, and the rules leave a shared mailbox's mail alone.)
-            let reach = over.is_some();
+            // What Run Rules Now runs over: the chosen account's mail, named with whose it is.
+            let run_in = Self::run_rules_now_over(mb, account, app.session.view.folder);
+            let over = run_in.map(|f| over_name(mb, f)).unwrap_or_default();
             let held = app.rules_held(account);
             let gone = if held { mb.rule_gone.iter().filter(|g| g.account == account && !g.id.is_empty()).count() } else { 0 };
-            // Whether the rule being made could be kept on the server, and why not (an account on
-            // this computer alone has none).
-            let draft_before = self.command().1;
-            let place = match mb.account(account).filter(|a| self.open && self.editing.is_none() && a.kind != mailcraft_model::AccountKind::Local) {
-                None => None,
-                Some(a) => {
-                    let at = (app.session.rev(), draft_before.clone());
-                    let cannot = match self.cannot.as_ref().filter(|(key, _)| *key == at) {
-                        Some((_, cannot)) => *cannot,
-                        None => {
-                            let cannot = server_cannot_draft(&app.session, &draft_before);
-                            self.cannot = Some((at, cannot));
-                            cannot
-                        }
-                    };
-                    Some((a.email.clone(), cannot))
-                }
-            };
-            let mut run: Option<(&'static str, Value)> = None;
-            let mut chosen = None;
-            let mut add = false;
+            let scoped = destination.is_some();
+            let rows = Rows { app, servers: &servers, folder: run_in.map(|f| (f, over.as_str())), account, scoped };
+            let mut new = false;
+            // Edit Rule, from a rule's menu.
             let mut edit = None;
-            let below = error_room(ui, &self.error);
-            body_over(ui, below, |ui| {
-                if let Some(destination) = self.destination {
-                    let account = app.session.mailbox.folder(destination).and_then(|folder| app.session.mailbox.account(folder.account));
-                    let who = account.map(|account| account.email.as_str()).unwrap_or("");
-                    let target = format!("{} — {who}", crate::nav::folder_path(&app.session.mailbox, destination));
+            let ran = self.ran;
+            let report = self.preview.as_ref().map(|preview| (preview, self.preview_is_dry_run));
+            let (query, unfolded) = (&mut self.query, &mut self.unfolded);
+            // What a command refused is said under the lists, over Close.
+            let room = error_room(ui, &self.error);
+            body_over(ui, room, |ui| {
+                let said = match (apart, any_apart, on_server) {
+                    (true, _, _) => tl!(
+                        "Rules from before a rule was for one account. They run on the mail of every account: after a server's rules, before an account's own on this computer."
+                    ),
+                    (false, true, true) => tl!(
+                        "A rule tells MailCraft what to do with mail as it arrives. Rules run from the top down: the server's first, then those of All accounts, then this computer's."
+                    ),
+                    (false, true, false) => tl!(
+                        "A rule tells MailCraft what to do with mail as it arrives. Rules run from the top down: those of All accounts first, then these."
+                    ),
+                    (false, false, true) => tl!(
+                        "A rule tells MailCraft what to do with mail as it arrives. Rules run from the top down: the server's first, then this computer's."
+                    ),
+                    (false, false, false) => tl!("A rule tells MailCraft what to do with mail as it arrives. Rules run from the top down."),
+                };
+                if let Some(destination) = destination {
+                    let target = over_name(mb, destination);
                     ui.label(egui::RichText::new(crate::i18n::fmt(tl!("Rules delivering to {folder}"), &[("folder", &target)])).strong());
                     ui.label(tl!("Only rules assigned to this destination are shown. Order includes rules for other destinations; a rule can have additional actions."));
+                } else {
+                    ui.label(egui::RichText::new(said).size(11.5).color(t.text_dim));
                 }
                 // Whose rules: Outlook's "Apply changes to this folder".
                 if accounts.len() > 1 {
-                    row(ui, if self.destination.is_some() { tl!("New mail from") } else { tl!("Rules for") }, |ui| {
+                    row(ui, if scoped { tl!("New mail from") } else { tl!("Rules for") }, |ui| {
                         let current = if account == 0 {
                             tl!("All accounts").to_string()
                         } else {
                             accounts.iter().find(|(id, _)| *id == account).map(|(_, name)| shown(name, 120)).unwrap_or_default()
                         };
                         egui::ComboBox::from_id_salt("rules_account").width(260.0).selected_text(current).truncate().show_ui(ui, |ui| {
-                            for (id, name) in &accounts {
+                            for (id, name) in accounts {
                                 if ui.selectable_label(*id == account, shown(name, 120)).clicked() {
-                                    chosen = Some(*id);
+                                    *chosen = Some(*id);
                                 }
                             }
                         });
                     });
-                    ui.add_space(4.0);
                 }
+                // New Rule at the right end, the search in the rest of the row.
+                ui.allocate_ui_with_layout(vec2(ui.available_width(), 26.0), egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    // Greyed with All accounts chosen, and its tip says why (the button greys
+                    // itself, so the tip is its hover text).
+                    let button = primary_button(ui, tl!("New Rule"), !apart);
+                    let button = if apart { button.on_hover_text(tl!("A new rule is for one account: choose it in Rules for")) } else { button };
+                    new = button.clicked() && !apart;
+                    pass.text(ui, "rules_search", query, ui.available_width(), tl!("Search rules by name"));
+                });
+                ui.add_space(4.0);
+                // (Any part of the name, ignoring case and accents, as the folder searches find a
+                // folder: `Café` by "cafe".)
+                let wanted = mailcraft_model::words::fold(query);
+                let wanted = |r: &Rule| wanted.is_empty() || mailcraft_model::words::fold(&r.name).contains(&wanted);
                 let mark_of = |id: Id| marks.iter().find(|(m, _)| *m == id).map(|(_, m)| m.as_str()).unwrap_or("");
+                let mut show_list = |ui: &mut Ui, list: &[Rule], server: bool, none: &str| {
+                    let shown_here: Vec<(usize, &Rule)> = list.iter().enumerate().filter(|(_, r)| wanted(r)).collect();
+                    if shown_here.is_empty() {
+                        let said = if list.is_empty() { none } else { tl!("No rule here has that name.") };
+                        ui.label(egui::RichText::new(said).color(t.text_dim).size(11.5));
+                        return;
+                    }
+                    list_box(ui, t, |ui| {
+                        for (n, (i, r)) in shown_here.into_iter().enumerate() {
+                            if n > 0 {
+                                between(ui, t);
+                            }
+                            // Its place up or down is among all the rules of its list, those the
+                            // search leaves out too: Move Up and Move Down move it there. Its row
+                            // is known by its rule, not by its place, so what stays from one frame
+                            // to the next goes with the rule when the list changes under it (its
+                            // own Move Up, a server's answer): the keyboard's focus, its menu left
+                            // open, never acting on the rule now in its place.
+                            let row = egui::UiBuilder::new().scope_id(ui.make_persistent_id(("rule row", r.id)));
+                            let open = ui.scope_builder(row, |ui| {
+                                let steps = if scoped { advanced::steps_among_all(mb, r, account) } else { steps(list, i, server) };
+                                rule_row(ui, &rows, r, (mark_of(r.id), steps), (&mut *unfolded, &mut edit), run)
+                            });
+                            // The space under a rule opened, in the list: in its row, the row would
+                            // take the spacing after its last line in too.
+                            if open.inner {
+                                ui.add_space(6.0);
+                            }
+                        }
+                    });
+                };
                 if on_server {
                     heading(ui, t, tl!("On the server"), tl!("Run by the server as mail arrives, whether MailCraft is open or not"));
-                    for (i, r) in there.iter().enumerate() {
-                        // A rule waiting to go stands after those the server has, and moves among them once it is there.
-                        let up = i > 0 && there.get(i - 1).is_some_and(|p| p.on_server() == r.on_server());
-                        let down = there.get(i + 1).is_some_and(|n| n.on_server() == r.on_server());
-                        if rule_row(
-                            ui,
-                            app,
-                            r,
-                            mark_of(r.id),
-                            (up, down),
-                            if r.account == 0 { account } else { r.account },
-                            &servers,
-                            &mut run,
-                            self.destination.is_some(),
-                        ) {
-                            edit = Some(r.id);
-                        }
-                    }
-                    if there.is_empty() {
-                        ui.label(egui::RichText::new(tl!("None yet.")).color(t.text_dim).size(11.5));
-                    }
+                    show_list(ui, there, true, tl!("None yet."));
                     // Deleted here, and still run by the server while it isn't told.
                     if gone > 0 {
                         let said = tln!(
@@ -6195,249 +7372,131 @@ pub(crate) mod rules {
                     }
                     ui.add_space(6.0);
                     heading(ui, t, tl!("On this computer"), tl!("Run by MailCraft as mail arrives, while it is open"));
+                    show_list(ui, here, false, tl!("None yet."));
+                } else {
+                    show_list(ui, here, false, tl!("No rules yet. A rule files, flags or deletes mail as it arrives."));
                 }
-                for (i, r) in here.iter().enumerate() {
-                    if rule_row(
-                        ui,
-                        app,
-                        r,
-                        mark_of(r.id),
-                        (i > 0, i + 1 < here.len()),
-                        if r.account == 0 { account } else { r.account },
-                        &servers,
-                        &mut run,
-                        self.destination.is_some(),
-                    ) {
-                        edit = Some(r.id);
-                    }
-                }
-                if there.is_empty() && here.is_empty() {
-                    ui.label(egui::RichText::new(tl!("No rules yet. A rule files, flags or deletes mail as it arrives.")).color(t.text_dim));
-                }
+                ui.add_space(4.0);
                 ui.horizontal(|ui| {
-                    let tip = crate::i18n::fmt(tl!("Run every rule that is switched on over {folder}"), &[("folder", &folder_over)]);
-                    let any = !(there.is_empty() && here.is_empty()) && reach;
-                    let button = self.destination.is_none().then(|| ui.add_enabled(any, egui::Button::new(tl!("Run Rules Now"))).on_hover_text(tip));
+                    // (With All accounts chosen, those alone, as the button runs them.)
+                    let tip = if apart {
+                        tl!("Run the rules of All accounts that are switched on over {folder}")
+                    } else {
+                        tl!("Run every rule that is switched on over {folder}")
+                    };
+                    let tip = crate::i18n::fmt(tip, &[("folder", &shown(&over, 80))]);
+                    // The rules of All accounts run over any account's mail too.
+                    let any = !(there.is_empty() && here.is_empty()) || any_apart;
+                    // (The fork: not with one folder's rules shown, which are not all it would run.)
+                    let button = (!scoped).then(|| {
+                        let button = ui.add_enabled(any && run_in.is_some(), egui::Button::new(tl!("Run Rules Now"))).on_hover_text(tip);
+                        if run_in.is_none() { button.on_disabled_hover_text(tl!("There is no Inbox to run the rules over")) } else { button }
+                    });
                     if button.is_some_and(|b| b.clicked())
-                        && let Some(folder) = over
+                        && let Some(folder) = run_in
                     {
-                        run = Some(("rules.run", json!({"folder": folder})));
+                        // With All accounts chosen, the rules listed: those for every account
+                        // alone, never the hidden own rules of the account whose mail it is.
+                        let params = if apart { json!({"folder": folder, "everyAccount": true}) } else { json!({"folder": folder}) };
+                        *run = Some(("rules.run", params));
                     }
-                    if let Some(n) = self.ran {
+                    if let Some(n) = ran {
                         // (What the rules changed, as the status bar says it.)
                         let found = tln!(n, "{n} message changed", "{n} messages changed");
                         ui.label(egui::RichText::new(found).color(t.text_dim));
                     }
                 });
-                ui.separator();
-                // The builder folds away under its heading.
-                let (head, head_resp) = ui.allocate_exact_size(vec2(ui.available_width().max(40.0), 24.0), Sense::click());
-                if head_resp.hovered() {
-                    ui.painter().rect_filled(head, 4.0, t.hover);
-                }
-                crate::icons::paint(
-                    ui.painter(),
-                    Rect::from_center_size(pos2(head.min.x + 10.0, head.center().y), vec2(12.0, 12.0)),
-                    if self.open { "expanded" } else { "collapsed" },
-                    t.icon,
-                    t.accent,
-                );
-                ui.painter().text(
-                    pos2(head.min.x + 24.0, head.center().y),
-                    Align2::LEFT_CENTER,
-                    if self.editing.is_some() { tl!("Edit rule") } else { tl!("New rule") },
-                    semibold(12.5),
-                    t.text,
-                );
-                if head_resp.clicked() {
-                    self.open = !self.open;
-                    self.focus = self.open;
-                }
-                // The builder.
-                if self.open {
-                    add = self.builder(ui, &mut pass, &categories, place.as_ref(), held);
-                }
-                if self.command().1 != draft_before {
-                    self.preview = None;
-                }
-                if let Some(preview) = &self.preview
-                    && preview.get("conflicts").is_some()
-                {
-                    let confirmed = preview.get("confirmed").and_then(Value::as_u64).unwrap_or(0);
-                    let potential = preview.get("potential").and_then(Value::as_u64).unwrap_or(0);
-                    ui.label(
-                        egui::RichText::new(crate::i18n::fmt(
-                            tl!("Conflicting destinations: {confirmed} confirmed; {potential} potential."),
-                            &[("confirmed", &confirmed.to_string()), ("potential", &potential.to_string())],
-                        ))
-                        .color(t.orange),
-                    );
-                    ui.label(tl!("Includes rules for other destination folders. Priority and Stop do not resolve competing destinations. Potential overlaps still require review; matching conflicts leave the message unmoved."));
-                    if preview.get("competingActions").and_then(Value::as_bool) == Some(true) {
-                        ui.label(
-                            egui::RichText::new(tl!("This rule contains competing Move actions. Use explicit copies if intended.")).color(t.orange),
-                        );
-                    }
-                    if preview.get("unknownServerRules").and_then(Value::as_u64).unwrap_or(0) > 0 {
-                        ui.label(tl!("Some server rules have unsupported parts; their overlap cannot be checked here."));
-                    }
-                    if let Some(conflicts) = preview.get("conflicts").and_then(Value::as_array) {
-                        for conflict in conflicts {
-                            let name = conflict.get("name").and_then(Value::as_str).unwrap_or("");
-                            let id = conflict.get("id").and_then(Value::as_u64).unwrap_or(0);
-                            let confirmed = conflict.get("certainty").and_then(Value::as_str) == Some("confirmed");
-                            let certainty = if confirmed { tl!("Confirmed") } else { tl!("Potential") };
-                            ui.label(format!("{certainty}: {name} (#{id})"));
-                            if let Some(destinations) = conflict.get("destinations").and_then(Value::as_array) {
-                                for destination in destinations {
-                                    let path = destination.get("path").and_then(Value::as_str).unwrap_or("");
-                                    let email = destination.get("email").and_then(Value::as_str).unwrap_or("");
-                                    ui.label(format!("{path} — {email}"));
-                                }
-                            }
-                        }
-                    }
-                }
-                if let Some(preview) = &self.preview
-                    && preview.get("conflicts").is_none()
-                {
-                    let count = preview.get("matched").and_then(Value::as_u64).unwrap_or(0);
-                    ui.label(if self.preview_is_dry_run {
-                        tln!(count, "{n} message would match. No mail was changed.", "{n} messages would match. No mail was changed.")
-                    } else {
-                        tln!(count, "{n} message matched.", "{n} messages matched.")
-                    });
-                    let failed = preview.get("failed").and_then(Value::as_u64).unwrap_or(0);
-                    if failed > 0 {
-                        ui.label(egui::RichText::new(tln!(failed, "{n} rule processing problem.", "{n} rule processing problems.")).color(t.orange));
-                        let conflicting = preview.get("conflictingMessages").and_then(Value::as_u64).unwrap_or(0);
-                        if conflicting > 0 {
-                            ui.label(
-                                egui::RichText::new(tln!(
-                                    conflicting,
-                                    "{n} message has competing destinations and was left unmoved.",
-                                    "{n} messages have competing destinations and were left unmoved."
-                                ))
-                                .color(t.orange),
-                            );
-                        }
-                        egui::ScrollArea::vertical().id_salt("rule_failures").max_height(120.0).show(ui, |ui| {
-                            if let Some(failures) = preview.get("failures").and_then(Value::as_array) {
-                                for failure in failures {
-                                    let message = failure.get("message").and_then(Value::as_u64).unwrap_or(0);
-                                    let completed = failure.get("completedActions").and_then(Value::as_u64).unwrap_or(0);
-                                    let why = failure.get("error").and_then(Value::as_str).unwrap_or("");
-                                    ui.label(crate::i18n::fmt(
-                                        tl!("Message {message}, after {completed} actions: {why}"),
-                                        &[("message", &message.to_string()), ("completed", &completed.to_string()), ("why", why)],
-                                    ));
-                                }
-                            }
-                            if preview.get("failureDetailsTruncated").and_then(Value::as_bool) == Some(true) {
-                                ui.label(tl!("Only the first 100 failure details are shown; the total includes every failure."));
-                            }
-                        });
-                    }
+                // (The fork: what Preview found, or what a run could not do.)
+                if let Some((preview, dry_run)) = report {
+                    advanced::report(ui, t, preview, dry_run);
                 }
             });
-            if let Some(id) = edit {
+            if new {
+                self.reset();
+                self.open = true;
+                self.focus = true;
+                self.error.clear();
+            } else if let Some(id) = edit {
                 self.edit_rule(&app.session.mailbox, id);
             }
-            if let Some(id) = chosen {
-                self.choose(&app.session.mailbox, id);
-                self.ran = None;
-                self.error.clear();
-            }
-            if !self.error.is_empty() {
-                ui.scope(|ui| error(ui, &self.error)).response.on_hover_text(&self.error);
-            }
-            let mut close = false;
-            strip(ui, |ui| {
-                close = crate::widgets::plain_button(ui, tl!("Close")).clicked();
-                if self.open {
-                    if self.editing.is_some() && ui.button(tl!("Cancel edit")).clicked() {
-                        self.reset();
-                    }
-                    let ready = self.ready();
-                    if ui.add_enabled(ready, egui::Button::new(tl!("Check conflicts"))).clicked() {
-                        let (_, draft) = self.command();
-                        let mut params = json!({"rule": draft});
-                        if let Some(id) = self.editing {
-                            params["id"] = json!(id);
-                        }
-                        run = Some(("rules.conflicts", params));
-                    }
-                    if ui.add_enabled(ready, egui::Button::new(tl!("Preview"))).clicked() {
-                        self.preview_requested = true;
-                    }
-                    add |= ui
-                        .add_enabled(
-                            ready,
-                            egui::Button::new(if self.editing.is_some() { tl!("Save Rule") } else { tl!("Add Rule") }).min_size(vec2(84.0, 24.0)),
-                        )
-                        .clicked();
-                }
-            });
-            if add {
-                run = Some(self.command());
-            }
-            if std::mem::take(&mut self.preview_requested) {
-                let (_, mut draft) = self.command();
-                if let Some(values) = draft.as_object_mut() {
-                    values.remove("id");
-                }
-                let mut params = json!({"rule": draft, "folder": self.preview_folder});
-                if let Some(id) = self.editing {
-                    params["editing"] = json!(id);
-                }
-                run = Some(("rules.preview", params));
-            }
-            if let Some((command, params)) = run {
-                let opened_dialog = command == "ui.dialog";
-                match app.execute(command, params) {
-                    Ok(v) => {
-                        self.error.clear();
-                        if matches!(command, "rules.preview" | "rules.run" | "rules.conflicts") {
-                            self.preview = Some(v.clone());
-                            self.preview_is_dry_run = command == "rules.preview";
-                        }
-                        // The count is of the last run; it goes when the rules change.
-                        self.ran = v.get("matched").and_then(Value::as_u64).filter(|_| command == "rules.run");
-                        if add {
-                            // Native add runs only the new predicate before automatic consolidation.
-                            let execution = v.get("execution").cloned();
-                            // Then the new rule alone over the mail already in the folder, as the
-                            // menu that opened it says and Outlook offers.
-                            let made = v.get("id").and_then(Value::as_u64);
-                            if let Some(((folder, _), rule)) = self.run_in.take().filter(|_| self.then_run).zip(made) {
-                                match app.execute("rules.run", json!({"folder": folder, "id": rule})) {
-                                    Ok(v) => self.ran = v.get("matched").and_then(Value::as_u64),
-                                    Err(e) => self.error = app.refusal_said(&e),
-                                }
-                            }
-                            self.reset();
-                            if let Some(execution) = execution {
-                                self.ran = execution.get("matched").and_then(Value::as_u64);
-                                self.preview = Some(execution);
-                                self.preview_is_dry_run = false;
-                            }
-                        }
-                    }
-                    Err(e) => {
-                        self.error = app.refusal_said(&e);
-                        self.preview = None;
-                        self.ran = None;
-                    }
-                }
-                // If a dialog was opened, close this form so the new dialog shows
-                if opened_dialog {
-                    return true;
-                }
-            }
-            close
         }
 
-        /// The New rule builder. Returns `true` when Add was asked for and can run.
+        /// A rule's page, in the lists' place: New rule, or Edit Rule for one being changed; whose
+        /// mail the rule is for, the rule, and Add Rule (Save) and Cancel at the bottom. Returns
+        /// the command to run when Add Rule or Save was asked for and can run; Cancel, or the
+        /// arrow back, goes back to the lists and lets what was typed go.
+        fn rule_page(&mut self, app: &MailApp, ui: &mut Ui) -> Option<(&'static str, Value)> {
+            let mut pass = Pass::new(ui, &app.session, &mut false);
+            let t = pass.t;
+            let mb = &app.session.mailbox;
+            let categories: Vec<String> = mb.every_category().into_iter().map(|c| c.name).collect();
+            let held = app.rules_held(self.account);
+            let editing = self.is_editing();
+            let whose = match self.account {
+                0 if editing => Some(tl!("All accounts").to_string()),
+                account => mb.account(account).map(mailbox_said).filter(|w| !w.is_empty()),
+            };
+            // Whether the rule could be kept on the server, and why not (an account on this
+            // computer alone has none); for an edit, whether the server can keep the change.
+            let before = self.command().1;
+            let place = mb
+                .account(self.account)
+                .filter(|a| a.kind != mailcraft_model::AccountKind::Local)
+                .map(|a| (a.email.clone(), self.server_says(&app.session, &before)));
+            let mut back = false;
+            let mut asked = false;
+            let room = error_room(ui, &self.error);
+            body_over(ui, room, |ui| {
+                ui.horizontal(|ui| {
+                    let tip = if editing { tl!("Back to the rules: the rule isn't changed") } else { tl!("Back to the rules: this rule isn't made") };
+                    back = icon_button(ui, "back", tip, 14.0, true).clicked();
+                    let title = if editing { tl!("Edit Rule") } else { tl!("New Rule") };
+                    ui.label(egui::RichText::new(title).font(semibold(13.0)).color(t.text));
+                    if let Some(whose) = &whose {
+                        let said = crate::i18n::fmt(tl!("for the mail of {account}"), &[("account", &shown(whose, 80))]);
+                        ui.label(egui::RichText::new(said).size(11.5).color(t.text_dim));
+                    }
+                });
+                asked = self.builder(ui, &mut pass, &categories, place.as_ref(), held);
+                // (The fork: what Preview or Check conflicts found, until the rule is changed.)
+                if self.command().1 != before {
+                    self.preview = None;
+                }
+                if let Some(preview) = &self.preview {
+                    advanced::report(ui, t, preview, self.preview_is_dry_run);
+                }
+            });
+            self.refused(ui);
+            let ready = self.ready();
+            let (mut save, mut cancel, mut check, mut preview) = (false, false, false, false);
+            strip(ui, |ui| {
+                cancel = ui.add(egui::Button::new(tl!("Cancel")).min_size(vec2(72.0, 26.0))).clicked();
+                save = primary_button(ui, if editing { tl!("Save") } else { tl!("Add Rule") }, ready).clicked();
+                ui.with_layout(crate::rtl::leading_layout(egui::Align::Center), |ui| {
+                    check = ui.add_enabled(ready, egui::Button::new(tl!("Check conflicts"))).clicked();
+                    preview = ui.add_enabled(ready, egui::Button::new(tl!("Preview"))).clicked();
+                });
+            });
+            if back || cancel {
+                self.back();
+                return None;
+            }
+            if check || preview {
+                let mut params = json!({"rule": self.draft()});
+                if preview {
+                    params["folder"] = json!(self.preview_folder);
+                }
+                if let Some(id) = self.editing {
+                    params[if preview { "editing" } else { "id" }] = json!(id);
+                }
+                return Some((if preview { "rules.preview" } else { "rules.conflicts" }, params));
+            }
+            (ready && (asked || save)).then(|| self.saved(place.as_ref()))
+        }
+
+        /// The rule being made: its name, then its conditions, exceptions and actions each in a
+        /// box of its own, as Outlook's new rule has them, then the rest. Returns `true` when Enter
+        /// asked for Add Rule (which runs only when the rule has all it needs).
         fn builder(
             &mut self,
             ui: &mut Ui,
@@ -6462,162 +7521,98 @@ pub(crate) mod rules {
             if named_by_hand {
                 self.offers_name = false;
             }
-            // Create Rule…: the message's values, each with a box to tick (#2257).
+            let offered = !self.offers.is_empty();
             let mut offers_changed = false;
-            for (i, o) in self.offers.iter_mut().enumerate() {
-                row(ui, if i == 0 { tl!("When") } else { "" }, |ui| {
-                    if o.cond.kind == When::Subject {
-                        offers_changed |= ui.checkbox(&mut o.ticked, tl!("Subject contains")).changed();
-                        let width = ui.available_width().max(60.0);
-                        // The subject edited names the rule as edited, when it is ticked.
-                        offers_changed |= pass.text(ui, ("offer_subject", i), &mut o.cond.text, width, "").changed() && o.ticked;
-                    } else {
-                        offers_changed |= ui.checkbox(&mut o.ticked, shown(&o.shown, 200)).changed();
+            let (offers, conds, unless) = (&mut self.offers, &mut self.conds, &mut self.unless);
+            group(ui, t, tl!("Conditions"), tl!("All of them must hold"), |ui| {
+                // Create Rule…: the message's values, each with a box to tick (#2257).
+                for (i, o) in offers.iter_mut().enumerate() {
+                    row(ui, if i == 0 { tlc!("rule", "When") } else { "" }, |ui| {
+                        if o.cond.kind == When::Subject {
+                            offers_changed |= ui.checkbox(&mut o.ticked, tl!("Subject contains")).changed();
+                            let width = ui.available_width().max(60.0);
+                            // The subject edited names the rule as edited, when it is ticked.
+                            offers_changed |= pass.text(ui, ("offer_subject", i), &mut o.cond.text, width, "").changed() && o.ticked;
+                        } else {
+                            offers_changed |= ui.checkbox(&mut o.ticked, shown(&o.shown, 200)).changed();
+                        }
+                    });
+                }
+                let mut drop_cond = None;
+                let many = conds.len() > 1 || offered;
+                for (i, c) in conds.iter_mut().enumerate() {
+                    let label = match (c.exception, i) {
+                        (true, _) => tl!("Except"),
+                        (false, 0) if !offered => tlc!("rule", "When"),
+                        _ => tl!("and"),
+                    };
+                    row(ui, label, |ui| {
+                        if cond_row(ui, pass, c, ("when", i), on_server, categories, many) {
+                            drop_cond = Some(i);
+                        }
+                    });
+                    // (The fork: a pattern, its case, and a condition that leaves the message alone.)
+                    row(ui, "", |ui| {
+                        // (The others are matched by their words alone.)
+                        if c.kind.takes_pattern() {
+                            ui.checkbox(&mut c.regex, tl!("Regex"));
+                            ui.checkbox(&mut c.case_sensitive, tl!("Case sensitive"));
+                        }
+                        ui.checkbox(&mut c.exception, tl!("Exception"));
+                    });
+                }
+                if let Some(i) = drop_cond.filter(|i| *i < conds.len()) {
+                    conds.remove(i);
+                }
+                row(ui, "", |ui| {
+                    if ui.add_enabled(conds.len() < MAX_PARTS, egui::Button::new(tl!("+ Add a condition"))).clicked() {
+                        conds.push(Cond::default());
                     }
                 });
-            }
+            });
+            // Outlook's "except if": any one of them holding leaves the message alone.
+            group(ui, t, tl!("Exceptions"), tl!("Any one of them leaves the message alone"), |ui| {
+                let mut drop_unless = None;
+                for (i, c) in unless.iter_mut().enumerate() {
+                    row(ui, if i == 0 { tl!("Except if") } else { tl!("or") }, |ui| {
+                        if cond_row(ui, pass, c, ("unless", i), on_server, categories, true) {
+                            drop_unless = Some(i);
+                        }
+                    });
+                }
+                if let Some(i) = drop_unless.filter(|i| *i < unless.len()) {
+                    unless.remove(i);
+                }
+                row(ui, "", |ui| {
+                    if ui.add_enabled(unless.len() < MAX_PARTS, egui::Button::new(tl!("+ Add an exception"))).clicked() {
+                        unless.push(Cond::default());
+                    }
+                });
+            });
             if offers_changed {
                 self.name_from_offers();
             }
-            let offered = !self.offers.is_empty();
-            let mut drop_cond = None;
-            let many = self.conds.len() > 1 || offered;
-            for (i, c) in self.conds.iter_mut().enumerate() {
-                row(
-                    ui,
-                    if c.exception {
-                        tl!("Except")
-                    } else if i == 0 && !offered {
-                        tl!("When")
-                    } else {
-                        tl!("and")
-                    },
-                    |ui| {
-                        if matches!(c.kind, When::FromAny | When::FromAddresses | When::ToAddresses) {
-                            egui::ComboBox::from_id_salt(("when", i)).width(190.0).selected_text(tl!(c.kind.label_as(on_server))).show_ui(ui, |ui| {
-                                for kind in When::ALL {
-                                    if ui.selectable_label(kind == c.kind, tl!(kind.label_as(on_server))).clicked() {
-                                        c.kind = kind;
-                                    }
-                                }
-                            });
-                            let width = (ui.available_width() - if many { 30.0 } else { 0.0 }).max(60.0);
-                            let hint = if c.kind == When::FromAny { tl!("One sender text per line") } else { tl!("One email address per line") };
-                            pass.lines(ui, ("when_sources", i), &mut c.text, width, hint);
-                            if many && remove_button(ui, tl!("Remove this condition")) {
-                                drop_cond = Some(i);
-                            }
-                        } else if cond_row(ui, pass, c, ("when", i), on_server, categories, many) {
-                            drop_cond = Some(i);
-                        }
-                    },
-                );
-                row(ui, "", |ui| {
-                    // A header is matched by its words alone: a pattern has no header field to look in.
-                    if c.kind.takes_text() && !c.kind.is_list() && c.kind != When::Header {
-                        ui.checkbox(&mut c.regex, tl!("Regex"));
-                        ui.checkbox(&mut c.case_sensitive, tl!("Case sensitive"));
-                    }
-                    ui.checkbox(&mut c.exception, tl!("Exception"));
-                });
-            }
-            if let Some(i) = drop_cond.filter(|i| *i < self.conds.len()) {
-                self.conds.remove(i);
-            }
-            row(ui, "", |ui| {
-                if ui
-                    .add_enabled(self.conds.len() < MAX_PARTS, egui::Button::new(tl!("+ condition")))
-                    .on_hover_text(tl!("All the conditions must hold"))
-                    .clicked()
-                {
-                    self.conds.push(Cond::default());
-                }
-            });
-            // Outlook's "except if": any one of them holding leaves the message alone.
-            let mut drop_unless = None;
-            for (i, c) in self.unless.iter_mut().enumerate() {
-                row(ui, if i == 0 { tl!("Except if") } else { tl!("or") }, |ui| {
-                    if cond_row(ui, pass, c, ("unless", i), on_server, categories, true) {
-                        drop_unless = Some(i);
-                    }
-                });
-            }
-            if let Some(i) = drop_unless.filter(|i| *i < self.unless.len()) {
-                self.unless.remove(i);
-            }
-            row(ui, "", |ui| {
-                if ui
-                    .add_enabled(self.unless.len() < MAX_PARTS, egui::Button::new(tl!("+ exception")))
-                    .on_hover_text(tl!("Mail that any one exception holds for is left alone"))
-                    .clicked()
-                {
-                    self.unless.push(Cond::default());
-                }
-            });
-            let mut drop_act = None;
+            let fresh = self.fresh_action();
             // The last action can go when the alert is all the rule does.
             let many = self.acts.len() > 1 || self.alert;
-            let folders = &self.folders;
-            for (i, a) in self.acts.iter_mut().enumerate() {
-                row(ui, if i == 0 { tl!("Do") } else { tl!("and") }, |ui| {
-                    egui::ComboBox::from_id_salt(("do", i)).width(150.0).selected_text(tl!(a.kind.label())).show_ui(ui, |ui| {
-                        for kind in Do::ALL {
-                            if ui.selectable_label(kind == a.kind, tl!(kind.label())).clicked() {
-                                a.kind = kind;
-                            }
+            let (acts, folders) = (&mut self.acts, &self.folders);
+            group(ui, t, tl!("Actions"), tl!("What the rule does to the message"), |ui| {
+                let mut drop_act = None;
+                for (i, a) in acts.iter_mut().enumerate() {
+                    row(ui, if i == 0 { tl!("Then") } else { tl!("and") }, |ui| {
+                        if act_row(ui, a, i, folders, categories, many) {
+                            drop_act = Some(i);
                         }
                     });
-                    let width = (ui.available_width() - if many { 30.0 } else { 0.0 }).max(60.0);
-                    match a.kind {
-                        Do::Move | Do::Copy => {
-                            let current = match folders.iter().find(|f| f.0 == a.folder) {
-                                Some(f) => shown(&f.1, 200),
-                                // An edited rule's folder that is gone since.
-                                None if a.folder != 0 => tl!("The folder is gone: choose another").to_string(),
-                                None => tl!("Choose a folder").to_string(),
-                            };
-                            egui::ComboBox::from_id_salt(("do_folder", i)).width(width).selected_text(current).truncate().show_ui(ui, |ui| {
-                                for (id, path) in folders {
-                                    if ui.selectable_label(*id == a.folder, shown(path, 200)).clicked() {
-                                        a.folder = *id;
-                                    }
-                                }
-                            });
-                        }
-                        Do::Categorize => {
-                            let current = if a.category.is_empty() { tl!("Choose a category").to_string() } else { shown(&a.category, 200) };
-                            egui::ComboBox::from_id_salt(("do_category", i)).width(width).selected_text(current).truncate().show_ui(ui, |ui| {
-                                for name in categories {
-                                    if ui.selectable_label(mailcraft_model::sync::same_category(name, &a.category), shown(name, 200)).clicked() {
-                                        a.category = name.clone();
-                                    }
-                                }
-                            });
-                        }
-                        Do::SetImportance => importance_combo(ui, ("do_importance", i), &mut a.importance),
-                        // When it falls due, as Follow Up's menu offers.
-                        Do::Flag => {
-                            ui.label(tl!("due"));
-                            let dues = [None, Some(FlagDue::Today), Some(FlagDue::Tomorrow), Some(FlagDue::ThisWeek), Some(FlagDue::NextWeek)];
-                            choice(ui, ("do_due", i), 110.0, &mut a.due, &dues, |d| due_label(d).to_string());
-                        }
-                        Do::ClearCategories | Do::ClearFlag | Do::MarkRead | Do::Delete => {}
-                    }
-                    if many && remove_button(ui, tl!("Remove this action")) {
-                        drop_act = Some(i);
+                }
+                if let Some(i) = drop_act.filter(|i| *i < acts.len()) {
+                    acts.remove(i);
+                }
+                row(ui, "", |ui| {
+                    if ui.add_enabled(acts.len() < MAX_PARTS, egui::Button::new(tl!("+ Add an action"))).clicked() {
+                        acts.push(fresh);
                     }
                 });
-            }
-            if let Some(i) = drop_act.filter(|i| *i < self.acts.len()) {
-                self.acts.remove(i);
-            }
-            let lacks = self.lacks();
-            let ready = lacks.is_none();
-            row(ui, "", |ui| {
-                if ui.add_enabled(self.acts.len() < MAX_PARTS, egui::Button::new(tl!("+ action"))).clicked() {
-                    let fresh = self.fresh_action();
-                    self.acts.push(fresh);
-                }
             });
             row(ui, "", |ui| {
                 ui.checkbox(&mut self.stop, tl!("Stop processing more rules"));
@@ -6625,8 +7620,8 @@ pub(crate) mod rules {
                     "A desktop alert for the mail this rule acts on as it arrives, while MailCraft isn't the window in front, even when the one for new mail is off in File › Options"
                 ));
             });
-            // Where it is kept: the owner says, while the server can do all of it; greyed, with why,
-            // when it can't.
+            // Where it is kept: the owner says, while the server can do all of it; greyed, with
+            // why, when it can't.
             if let Some((address, cannot)) = place {
                 let can = cannot.is_none();
                 let mut ticked = self.server && can;
@@ -6671,6 +7666,7 @@ pub(crate) mod rules {
                     ui.checkbox(&mut self.then_run, label);
                 });
             }
+            // (The fork: the folder Preview tries the rule on.)
             row(ui, "", |ui| {
                 ui.label(tl!("Preview folder"));
                 let current = self.folders.iter().find(|(id, _)| *id == self.preview_folder).map(|(_, name)| name.as_str()).unwrap_or("");
@@ -6680,20 +7676,73 @@ pub(crate) mod rules {
                     }
                 });
             });
-            // Under the form, wrapped within the dialog: what the rule still needs can be long.
-            if let Some(why) = lacks {
+            // Over the buttons, wrapped within the dialog: what the rule still needs can be long.
+            if let Some(why) = self.lacks() {
                 tall_row(ui, "", |ui| {
                     ui.label(egui::RichText::new(why).color(t.text_dim).size(11.5));
                 });
             }
-            ready && pass.submit
+            pass.submit
         }
+    }
+
+    /// One action of the rule being made: what it does, and the folder, category, importance or
+    /// due day it takes. Returns `true` when its button to take it out was clicked (it has one
+    /// when it isn't the only thing the rule does: `removable`).
+    fn act_row(ui: &mut Ui, a: &mut Act, i: usize, folders: &[(Id, String)], categories: &[String], removable: bool) -> bool {
+        egui::ComboBox::from_id_salt(("do", i)).width(150.0).selected_text(tl!(a.kind.label())).show_ui(ui, |ui| {
+            for kind in Do::ALL {
+                if ui.selectable_label(kind == a.kind, tl!(kind.label())).clicked() {
+                    a.kind = kind;
+                }
+            }
+        });
+        let width = (ui.available_width() - if removable { 30.0 } else { 0.0 }).max(60.0);
+        match a.kind {
+            Do::Move | Do::Copy => {
+                let current = match folders.iter().find(|f| f.0 == a.folder) {
+                    Some(f) => shown(&f.1, 200),
+                    // An edited rule's folder that is gone since.
+                    None if a.folder != 0 => tl!("The folder is gone: choose another").to_string(),
+                    None => tl!("Choose a folder").to_string(),
+                };
+                egui::ComboBox::from_id_salt(("do_folder", i)).width(width).selected_text(current).truncate().show_ui(ui, |ui| {
+                    for (id, path) in folders {
+                        if ui.selectable_label(*id == a.folder, shown(path, 200)).clicked() {
+                            a.folder = *id;
+                        }
+                    }
+                });
+            }
+            Do::Categorize => {
+                let current = if a.category.is_empty() { tl!("Choose a category").to_string() } else { shown(&a.category, 200) };
+                egui::ComboBox::from_id_salt(("do_category", i)).width(width).selected_text(current).truncate().show_ui(ui, |ui| {
+                    for name in categories {
+                        if ui.selectable_label(mailcraft_model::sync::same_category(name, &a.category), shown(name, 200)).clicked() {
+                            a.category = name.clone();
+                        }
+                    }
+                });
+            }
+            Do::SetImportance => importance_combo(ui, ("do_importance", i), &mut a.importance),
+            // When it falls due, as Follow Up's menu offers.
+            Do::Flag => {
+                ui.label(tl!("due"));
+                let dues = [None, Some(FlagDue::Today), Some(FlagDue::Tomorrow), Some(FlagDue::ThisWeek), Some(FlagDue::NextWeek)];
+                choice(ui, ("do_due", i), 110.0, &mut a.due, &dues, |d| due_label(d).to_string());
+            }
+            Do::ClearCategories | Do::ClearFlag | Do::MarkRead | Do::Delete => {}
+        }
+        removable && remove_button(ui, tl!("Remove this action"))
     }
 
     #[cfg(test)]
     mod keep_tests;
     #[cfg(test)]
     mod local_tests;
+
+    #[cfg(test)]
+    mod page_tests;
 
     #[cfg(test)]
     mod create_rule_tests;

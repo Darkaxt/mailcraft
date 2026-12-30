@@ -3,11 +3,13 @@
 //! The budget of textures for the pictures of the message on screen holds, however large the
 //! pictures are that the message declares small.
 
+use std::sync::Arc;
+
 use mailcraft_engine::Session;
 use mailcraft_model::{Address, Attachment, Body, Mailbox, Message};
 use serde_json::json;
 
-use super::images::{CACHE_BYTES, CACHE_PICTURES, Pictures};
+use super::images::{CACHE_BYTES, CACHE_PICTURES, Picture, Pictures};
 use crate::{MailApp, Services};
 
 const NOW: i64 = 1_791_993_600;
@@ -151,4 +153,57 @@ fn textures_are_let_go_when_no_picture_has_been_shown_for_a_while() {
     harness.state_mut().execute("mail.select", json!({"id": id})).unwrap();
     harness.run_steps(40);
     assert!(held(&harness).1 > 0);
+}
+
+/// Pictures shown by themselves, a frame (a tenth of a second) at a time.
+struct Shelf {
+    ctx: egui::Context,
+    pictures: Pictures,
+    time: f64,
+}
+
+/// What a picture was in a frame: its texture and how wide that is, on its way, or a stand-in.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Seen {
+    Ready(egui::TextureId, usize),
+    Pending,
+    Failed,
+}
+
+impl Seen {
+    fn width(self) -> usize {
+        if let Seen::Ready(_, width) = self { width } else { 0 }
+    }
+}
+
+impl Shelf {
+    fn new() -> Shelf {
+        Shelf { ctx: egui::Context::default(), pictures: Pictures::default(), time: 0.0 }
+    }
+
+    /// One frame with these pictures in it, drawn in this order, each in a rectangle of this size.
+    fn frame(&mut self, shown: &[(&Arc<Vec<u8>>, egui::Vec2)]) -> Vec<Seen> {
+        self.time += 0.1;
+        let input = egui::RawInput { max_texture_side: Some(8_192), time: Some(self.time), ..Default::default() };
+        let (pictures, mut seen) = (&mut self.pictures, Vec::new());
+        let mut drawn = self.ctx.run_ui(input, |ui| {
+            seen = shown
+                .iter()
+                .map(|(data, size)| match pictures.texture(ui.ctx(), data, *size) {
+                    Picture::Ready(texture) => Seen::Ready(texture.id(), texture.size()[0]),
+                    Picture::Pending => Seen::Pending,
+                    Picture::Failed => Seen::Failed,
+                })
+                .collect();
+        });
+        // (Nothing draws here: what was to go to the graphics card is let go of.)
+        drawn.textures_delta.clear();
+        assert!(self.pictures.texture_bytes() <= CACHE_BYTES, "{} bytes of textures", self.pictures.texture_bytes());
+        seen
+    }
+
+    /// The last of `frames` such frames.
+    fn frames(&mut self, frames: usize, shown: &[(&Arc<Vec<u8>>, egui::Vec2)]) -> Vec<Seen> {
+        (0..frames).map(|_| self.frame(shown)).last().unwrap()
+    }
 }
