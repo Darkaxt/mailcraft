@@ -16,6 +16,7 @@ mod drafts;
 mod ews;
 mod imap_fetch;
 mod jmap;
+mod moving_out;
 mod place;
 #[cfg(test)]
 mod problems_tests;
@@ -29,6 +30,7 @@ pub use drafts::*;
 pub use ews::*;
 pub use imap_fetch::*;
 pub use jmap::*;
+pub use moving_out::*;
 pub use place::*;
 pub use progress::*;
 pub use search::*;
@@ -675,80 +677,6 @@ impl ThreadOf {
     /// What a server refused to say of the message `id`.
     pub fn refused(id: &str) -> ThreadOf {
         ThreadOf { id: id.to_string(), thread: String::new(), refused: true }
-    }
-}
-
-/// The server's copy of a message that is **being moved** out of a Microsoft account
-/// ([`Message::moving_out`], R3 spec S19): the account and the copy's server id.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default, rename_all = "camelCase")]
-pub struct MovingOut {
-    pub account: Id,
-    pub id: String,
-    /// The server id of the folder the copy is in there, when it is known: where the message goes
-    /// back to when its move into another mailbox of the same owner's is refused (#70).
-    #[serde(skip_serializing_if = "String::is_empty")]
-    pub folder: String,
-    /// What the server had said of the copy's read state when the move went out: a copy coming
-    /// back is restored with this, not with the local mark — the server's opinion is what the
-    /// next comparison measures against, and a mark that never went up must still be seen as
-    /// waiting (review, #2406).
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub read: Option<bool>,
-    /// The server said the copy left that folder (deleted, or moved on by another program) and
-    /// hasn't shown it in another since: there may be nothing there to go back to (#451).
-    #[serde(skip_serializing_if = "is_false")]
-    pub left: bool,
-    /// `left` was said by a listing of that folder afresh that hasn't ended (#30): the copy may
-    /// still be there, in a page to come, and counts as one that may hold the bytes the message
-    /// came as until the listing ends without it.
-    #[serde(skip_serializing_if = "is_false")]
-    pub listing: bool,
-    /// Moved into the local archive (v0.12.10): the server's copy goes for good, and only once
-    /// the message is in a backup too.
-    #[serde(skip_serializing_if = "is_false")]
-    pub archive: bool,
-    /// (The fork, #155.) What was known of the sending of the copy, a draft sent from here
-    /// ([`ServerMessage::sent_draft`], [`ServerMessage::filing`]): the copy's alone, known again
-    /// when the message comes back to it.
-    #[serde(skip_serializing_if = "SentDraft::is_no", deserialize_with = "lenient_or_default")]
-    pub sent_draft: SentDraft,
-    #[serde(skip_serializing_if = "Option::is_none", deserialize_with = "lenient")]
-    pub filing: Option<Box<Filing>>,
-}
-
-impl MovingOut {
-    /// Out of `account`, whose server has it as `server` says.
-    pub fn of(account: Id, server: &ServerMessage) -> MovingOut {
-        MovingOut {
-            account,
-            id: server.id.clone(),
-            folder: server.folder.clone(),
-            read: server.read,
-            sent_draft: server.sent_draft,
-            filing: server.filing.clone(),
-            ..Default::default()
-        }
-    }
-
-    /// The server's copy, come back to: what was kept of it, with the marks `m` has, which the server
-    /// is taken to have too. (Of a draft sent from here it is taken to have none: those given it here
-    /// since are still to go up, and stay when its copy in Sent Items is listed without them.)
-    pub fn server_again(&self, m: &crate::Message) -> ServerMessage {
-        if !self.sent_draft.is_no() {
-            let (id, folder, read) = (self.id.clone(), self.folder.clone(), self.read);
-            return ServerMessage { id, folder, read, sent_draft: self.sent_draft, filing: self.filing.clone(), ..Default::default() };
-        }
-        ServerMessage {
-            id: self.id.clone(),
-            folder: self.folder.clone(),
-            read: self.read,
-            flag: m.flag,
-            flag_due: m.flag_due,
-            categories: m.categories.clone(),
-            importance: m.importance,
-            ..Default::default()
-        }
     }
 }
 

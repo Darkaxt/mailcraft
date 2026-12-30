@@ -5,7 +5,7 @@
 //! came down again, a listing under a new id in between, a move away and back, a lost answer.
 
 use mailcraft_model::sync::{MessageChangeDone, MessageOutcome, MovingOut};
-use mailcraft_model::{Answers, FollowUp};
+use mailcraft_model::{Answers, FollowUp, Importance};
 
 use super::super::super::graph_up::{Refusals, message_done};
 use super::*;
@@ -102,6 +102,49 @@ fn one_filed_under_a_new_id_between_the_pages_of_drafts_keeps_its_marks() {
     assert_eq!((m.read, m.flag, m.categories.len(), s.mailbox.messages.len()), (false, FlagStatus::Flagged, 2, 1), "{:?}", m.categories);
 }
 
+/// #159: what the owner put on the row listed in between, and only this computer knows, stays with the
+/// message: its reminder with the flag and its due date, the to-do made of it, a reply being written, a
+/// pin. With a reminder on both, the earlier time stays, whether or not somebody replies.
+#[test]
+fn one_filed_meanwhile_keeps_the_reminder_and_the_links_of_its_row() {
+    let soon = T + 3_600;
+    let own = [
+        ("none", None),
+        ("dismissed", Some(FollowUp { at: T - 5, raised: Some(T), dismissed: true, ..Default::default() })),
+        ("if nobody replies", Some(FollowUp { at: soon, if_no_reply: true, ..Default::default() })),
+        ("at a time", Some(FollowUp { at: soon, ..Default::default() })),
+    ];
+    for (why, own) in own {
+        let (mut s, account, id) = moved_and_marked(Way::Now);
+        let m = s.mailbox.message_mut(id).unwrap();
+        (m.follow_up, m.flag_due) = (own, own.filter(|f| !f.if_no_reply && !f.dismissed).map(|f| f.at));
+        let first = MessagePage { caught_up: false, ..unlisted() };
+        run(&mut s, account, 60, &[first, listed("FS", "AAkS9", false)], false);
+        let (copy, _) = in_sent(&s, account)[0];
+        assert_ne!(copy, id, "{why}");
+        let at = s.run("mail.reminder", &json!({"ids": [copy], "days": 1})).unwrap()["at"].as_i64().unwrap();
+        let task = s.run("tasks.fromMessage", &json!({"id": copy})).unwrap()["id"].as_u64().unwrap();
+        let drafts = s.mailbox.folder_of_kind(account, FolderKind::Drafts).unwrap();
+        let other = Answers { message: copy, ..Default::default() };
+        let answers = Some(Answers { message: copy, also: vec![other], ..Default::default() });
+        let reply = s.mailbox.add_message(Message { folder: drafts, draft: true, answers, ..Default::default() }).unwrap();
+        s.mailbox.message_mut(copy).unwrap().pinned = true;
+
+        run(&mut s, account, 120, &[drafts_end()], true);
+        saved_and_read(&mut s);
+        assert_eq!(in_sent(&s, account), [(id, "AAkS9".to_string())], "{why}");
+        let at = if own.is_some_and(|f| !f.dismissed) { soon } else { at };
+        let m = s.mailbox.message(id).unwrap();
+        let f = m.follow_up.unwrap();
+        assert_eq!((f.at, f.if_no_reply, f.raised, f.dismissed), (at, false, None, false), "{why}");
+        assert_eq!((m.flag, m.flag_due, m.pinned), (FlagStatus::Flagged, Some(at), true), "{why}");
+        assert_eq!(s.mailbox.tasks.values().find(|t| t.id == task).unwrap().message, Some(id), "{why}");
+        let answers = s.mailbox.message(reply).unwrap().answers.clone().unwrap();
+        assert_eq!((answers.message, answers.also[0].message), (id, id), "{why}");
+        assert_eq!(s.mailbox.settle_follow_ups(at).raised, [id], "{why}");
+    }
+}
+
 /// #153: with two copies in Sent Items by its Message-ID, or another draft that waits by it, it is
 /// taken for none; nor for the copy of another message.
 #[test]
@@ -131,11 +174,11 @@ fn one_filed_that_could_be_another_is_not_matched() {
 }
 
 /// #151: opened from a search of the server while its delete waited, which the server then refused: the
-/// message there now is the one sent, as it was changed since. But not one written in since, one no
+/// message there now is the one sent, as it was changed since, fetched whole or not. But not one written in since, one no
 /// more in Drafts there, nor one that never was sent.
 #[test]
 fn one_sent_that_came_down_again_before_its_delete_was_refused_is_known_as_sent() {
-    for case in ["same", "moved", "written in", "filed elsewhere", "never sent"] {
+    for case in ["same", "fetched", "moved", "written in", "filed elsewhere", "never sent"] {
         let (mut s, account, id) = just_sent(Way::Now);
         if case == "never sent" {
             s.mailbox.forget_message(id).unwrap();
@@ -152,6 +195,12 @@ fn one_sent_that_came_down_again_before_its_delete_was_refused_is_known_as_sent(
         assert!(s.mailbox.message(id).unwrap().draft, "{case}: what the server says alone");
         act(&mut s, account, id, "flag");
         match case {
+            "fetched" => {
+                let mime = format!("Message-ID: <{MID}>\r\nSubject: Figures\r\n\r\nAs it was sent.\r\n");
+                assert_eq!(take_fetched_as(&mut s.mailbox, &mut ServerIndex::default(), account, "AAkD1", mime.as_bytes()), Some(id));
+                let m = s.mailbox.message(id).unwrap();
+                assert!(m.draft && !m.unfetched && m.server_draft.as_ref().is_some_and(|d| d.synced.is_some()), "{case}");
+            }
             "moved" => act(&mut s, account, id, "move"),
             "written in" => s.mailbox.message_mut(id).unwrap().server_draft = Some(ServerDraft { pending: true, ..Default::default() }),
             _ => {}
@@ -164,7 +213,7 @@ fn one_sent_that_came_down_again_before_its_delete_was_refused_is_known_as_sent(
         let m = s.mailbox.message(id).unwrap();
         assert_eq!((m.folder, m.flag), (folder, FlagStatus::Flagged), "{case}");
         let server = m.server.as_ref().unwrap();
-        let known = matches!(case, "same" | "moved");
+        let known = matches!(case, "same" | "fetched" | "moved");
         assert_eq!((m.draft, server.sent_draft.is_no()), (!known, !known), "{case}");
         assert_eq!(server.filing.as_ref().map(|f| f.message_id.as_str()), known.then_some(MID), "{case}");
         if known {
@@ -184,15 +233,20 @@ fn away_and_back(back: &str) -> (Session, Id, Id) {
     let (mut s, account, id) = just_sent(Way::Now);
     act(&mut s, account, id, "flag");
     s.mailbox.message_mut(id).unwrap().categories = vec!["Red category".into()];
-    act(&mut s, account, id, "away");
+    go_away_and_back(&mut s, account, id, back);
+    (s, account, id)
+}
+
+fn go_away_and_back(s: &mut Session, account: Id, id: Id, back: &str) {
+    act(s, account, id, "away");
     let m = s.mailbox.message(id).unwrap();
     assert!(m.server.is_none(), "nothing of it goes to the copy where it went");
     let out = m.moving_out.as_ref().unwrap();
     assert_eq!((out.sent_draft, out.filing.as_ref().map(|f| f.message_id.as_str())), (SentDraft::Sent, Some(MID)));
     match back {
         "move" => {
-            saved_and_read(&mut s);
-            act(&mut s, account, id, "move");
+            saved_and_read(s);
+            act(s, account, id, "move");
         }
         "undo" => {
             s.run("edit.undo", &json!({})).unwrap();
@@ -201,7 +255,70 @@ fn away_and_back(back: &str) -> (Session, Id, Id) {
     }
     let server = s.mailbox.message(id).unwrap().server.as_ref().unwrap();
     assert_eq!((server.id.as_str(), server.sent_draft, server.filing.is_some()), ("AAkD1", SentDraft::Sent, true), "{back}");
+}
+
+/// A draft sent whose server said these marks of it, as `m` has them.
+fn sent_with_marks() -> (Session, Id, Id) {
+    let (mut s, account, id) = just_sent(Way::Now);
+    let m = s.mailbox.message_mut(id).unwrap();
+    (m.flag, m.flag_due, m.importance) = (FlagStatus::Flagged, Some(T + 86_400), Importance::High);
+    m.categories = vec!["Red category".into()];
+    marked(m.server.as_mut().unwrap());
     (s, account, id)
+}
+
+fn marked(server: &mut ServerMessage) {
+    (server.flag, server.flag_start, server.flag_due) = (FlagStatus::Flagged, Some(T), Some(T + 86_400));
+    (server.categories, server.importance) = (vec!["Red category".into()], Importance::High);
+}
+
+/// #160: a mark the server had, unchanged here, is no change made here once the message was moved away
+/// and back: removed on the server, it stays removed.
+#[test]
+fn a_synced_mark_removed_on_the_server_stays_removed_after_a_move_away_and_back() {
+    for back in BACK {
+        for filed in FILED {
+            let why = format!("{back} {filed}");
+            let (mut s, account, id) = sent_with_marks();
+            go_away_and_back(&mut s, account, id, back);
+            let server = s.mailbox.message(id).unwrap().server.as_ref().unwrap();
+            let mut said = server.clone();
+            marked(&mut said);
+            assert_eq!(server, &said, "{why}");
+            assert!(state(&s, account).1.iter().all(|up| up != "marks"), "{why}: {:?}", state(&s, account).1);
+
+            run(&mut s, account, 0, &[left("AAkD1")], true);
+            run(&mut s, account, 60, &[listed("FS", filed, false)], true);
+            assert_eq!(in_sent(&s, account), [(id, filed.to_string())], "{why}");
+            let m = s.mailbox.message(id).unwrap();
+            assert_eq!((m.flag, m.flag_due, m.importance, m.categories.len()), (FlagStatus::None, None, Importance::Normal, 0), "{why}");
+            assert_eq!(state(&s, account).1, Vec::<String>::new(), "{why}");
+        }
+    }
+}
+
+/// #160: a mark removed here before the message was moved away stays removed, though the server lists
+/// the message with it: that is what goes up.
+#[test]
+fn a_mark_removed_here_stays_removed_after_a_move_away_and_back() {
+    for back in BACK {
+        for filed in FILED {
+            let why = format!("{back} {filed}");
+            let (mut s, account, id) = sent_with_marks();
+            let m = s.mailbox.message_mut(id).unwrap();
+            (m.flag, m.flag_due, m.importance, m.categories) = (FlagStatus::None, None, Importance::Normal, Vec::new());
+            go_away_and_back(&mut s, account, id, back);
+
+            run(&mut s, account, 0, &[left("AAkD1")], true);
+            let mut page = listed("FS", filed, false);
+            marked(&mut page.messages[0].server);
+            run(&mut s, account, 60, &[page], true);
+            assert_eq!(in_sent(&s, account), [(id, filed.to_string())], "{why}");
+            let m = s.mailbox.message(id).unwrap();
+            assert_eq!((m.flag, m.flag_due, m.importance, m.categories.len()), (FlagStatus::None, None, Importance::Normal, 0), "{why}");
+            assert_eq!(state(&s, account).1, ["marks"], "{why}");
+        }
+    }
 }
 
 /// #155: back in its account as the message the server has, it is still known as sent: it waits, and is
@@ -264,15 +381,22 @@ fn one_moved_away_that_left_drafts_meanwhile_is_not_made_there_again() {
     assert_eq!((out.folder.as_str(), out.sent_draft, out.filing), ("FI", SentDraft::No, None));
 }
 
-/// #155: nothing is written for a message not sent so, and a mailbox from before, or with a word of a
-/// later version, opens.
+/// #155, #160: nothing is written for a message not sent so, and a mailbox from before, or with a word of
+/// a later version, opens. One not sent from here comes back with the marks it has here, as before.
 #[test]
 fn a_move_out_says_that_it_was_sent_only_when_it_was() {
     let out = MovingOut { account: 1, id: "AAkD1".into(), ..Default::default() };
     let written = serde_json::to_value(&out).unwrap();
-    assert!(written.get("sentDraft").is_none() && written.get("filing").is_none());
-    let later = json!({"account": 1, "id": "AAkD1", "sentDraft": "another", "filing": 7});
+    assert!(written.get("sentDraft").is_none() && written.get("filing").is_none() && written.get("marks").is_none());
+    let later = json!({"account": 1, "id": "AAkD1", "sentDraft": "another", "filing": 7, "marks": 7});
     assert_eq!(serde_json::from_value::<MovingOut>(later).unwrap(), out);
+
+    let mut server = ServerMessage { id: "AAkD1".into(), ..Default::default() };
+    marked(&mut server);
+    assert_eq!(MovingOut::of(1, &server), out);
+    let m = Message { flag: FlagStatus::Complete, categories: vec!["Blue category".into()], ..Default::default() };
+    let again = out.server_again(&m);
+    assert_eq!((again.flag, again.categories, again.importance), (m.flag, m.categories, Importance::Normal));
 }
 
 /// #156: sent without an answer, and listed in Sent Items since: what it answers is marked and its
