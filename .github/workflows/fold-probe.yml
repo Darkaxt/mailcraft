@@ -1,0 +1,236 @@
+name: Fold screens probe
+on:
+  push:
+    branches: [probe/fold-screens]
+permissions:
+  contents: read
+jobs:
+  android-app:
+    name: app ${{ matrix.part }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - part: pictures
+            tasks: recordPaparazziDebug
+          - part: detekt
+            tasks: detekt compileDebugAndroidTestKotlin
+          - part: lint
+            tasks: lintDebug
+          - part: units
+            tasks: testDebugUnitTest
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master (no releases; pinned by hash) # zizmor: ignore[ref-version-mismatch]
+        with:
+          toolchain: 1.98.1
+          targets: aarch64-linux-android,x86_64-linux-android
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: android-app
+          save-if: true
+          cache-on-failure: false
+      # Gradle's downloads (plugins, dependencies, the wrapper) are kept, so a flaky repository
+      # fetch only hurts a run that changes them. Only main saves (like rust-cache above), so pull
+      # requests don't churn the repository's cache space; no secret reaches this job.
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: gradle-cache
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ hashFiles('apps/mailcraft-android/**/*.gradle.kts', 'apps/mailcraft-android/gradle/libs.versions.toml', 'apps/mailcraft-android/gradle/wrapper/gradle-wrapper.properties', 'apps/mailcraft-android/gradle.properties') }}
+          restore-keys: gradle-${{ runner.os }}-
+      - name: Android SDK pieces the app is built with
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;36.0.0" "ndk;28.2.13676358" > /dev/null
+      - name: cargo-ndk
+        run: cargo install cargo-ndk --locked --version 4.1.2
+      - name: Record and check
+        env:
+          TASKS: ${{ matrix.tasks }}
+        run: |
+          export JAVA_HOME="$JAVA_HOME_21_X64"
+          cd apps/mailcraft-android
+          ./gradlew --no-daemon --console=plain --continue $TASKS || bad=1
+          git status --short | head -80
+          mkdir -p "$RUNNER_TEMP/out"
+          git add -A . && git diff --cached --name-only --diff-filter=AM | sed 's#^apps/mailcraft-android/##' | grep -E 'snapshots|verification-metadata' | tar cf "$RUNNER_TEMP/out/changed.tar" -T -
+          tar cf "$RUNNER_TEMP/out/reports.tar" app/build/reports app/build/test-results || true
+          exit ${bad:-0}
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: always() && matrix.part == 'pictures' && steps.gradle-cache.outputs.cache-hit != 'true'
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: ${{ steps.gradle-cache.outputs.cache-primary-key }}
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ matrix.part == 'pictures' && 'fold-shots' || format('app-{0}', matrix.part) }}
+          path: ${{ runner.temp }}/out/
+          retention-days: 3
+  emulator:
+    name: Emulator run against the stand-in
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    permissions:
+      contents: read
+    env:
+      # The emulator image: Android 15's test image (AOSP ATD, x86_64), without Google's apps.
+      IMAGE: system-images;android-35;aosp_atd;x86_64
+      ANDROID_SERIAL: emulator-5554
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master (no releases; pinned by hash) # zizmor: ignore[ref-version-mismatch]
+        with:
+          toolchain: 1.98.1
+          targets: x86_64-linux-android
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: android-e2e
+          save-if: true
+          cache-on-failure: false
+      - name: Android SDK pieces, the emulator and its image
+        run: |
+          sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$sdkmanager" --licenses > /dev/null
+          "$sdkmanager" "platforms;android-36" "build-tools;36.0.0" "ndk;28.2.13676358" "emulator" "platform-tools" "$IMAGE" > /dev/null
+      - name: cargo-ndk
+        run: cargo install cargo-ndk --locked --version 4.1.2
+      - name: The Graph stand-in
+        run: cargo build --locked -p mailcraft-net --features stand-in --example standin
+      # The runner's KVM, for the user the emulator runs as.
+      - name: KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules > /dev/null
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Start the emulator
+        run: |
+          # (The fork: avdmanager and the emulator each choose a folder for the devices, and don't
+          # always choose the same one: an emulator that doesn't find its device ends at once.)
+          echo "XDG_CONFIG_HOME=${XDG_CONFIG_HOME:-unset} ANDROID_USER_HOME=${ANDROID_USER_HOME:-unset}"
+          export ANDROID_AVD_HOME="$HOME/.android/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          echo no | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd -n e2e -k "$IMAGE" -d pixel_6 > /dev/null
+          echo "Devices the emulator finds here: $("$ANDROID_HOME/emulator/emulator" -list-avds | tr '\n' ' ')"
+          echo "Devices it finds by itself: $(env -u ANDROID_AVD_HOME "$ANDROID_HOME/emulator/emulator" -list-avds | tr '\n' ' ')"
+          nohup "$ANDROID_HOME/emulator/emulator" -avd e2e -port 5554 -no-window -no-audio -no-boot-anim -no-snapshot \
+            -gpu swiftshader_indirect > "$RUNNER_TEMP/emulator.log" 2>&1 &
+          adb="$ANDROID_HOME/platform-tools/adb"
+          # (No device in three minutes: say why, rather than wait the whole time out.)
+          timeout 180 "$adb" wait-for-device || { cat "$RUNNER_TEMP/emulator.log"; exit 1; }
+          timeout 600 "$adb" shell "while [ \"\$(getprop sys.boot_completed)\" != 1 ]; do sleep 2; done"
+          for scale in window_animation_scale transition_animation_scale animator_duration_scale; do
+            "$adb" shell settings put global "$scale" 0
+          done
+      - name: Start the stand-in and join the emulator's loopback port to it
+        run: |
+          nohup target/debug/examples/standin --port 8780 --e2e > "$RUNNER_TEMP/standin.log" 2>&1 &
+          for _ in $(seq 60); do
+            grep -q "Graph stand-in at" "$RUNNER_TEMP/standin.log" && break
+            sleep 1
+          done
+          grep -q "Graph stand-in at" "$RUNNER_TEMP/standin.log"
+          for port in 8780 8781 8782; do
+            "$ANDROID_HOME/platform-tools/adb" reverse "tcp:$port" "tcp:$port"
+          done
+      - name: The end-to-end test
+        working-directory: apps/mailcraft-android
+        run: |
+          export JAVA_HOME="$JAVA_HOME_21_X64"
+          ./gradlew --no-daemon --dependency-verification lenient -Pmailcraft.e2e=true connectedDebugAndroidTest
+      # (The fork: the run folds the phone while a message is open and while an answer is written and
+      # sent; Folds.kt marks the log. The answer goes out once, and nothing of a message that was
+      # read before the folds is asked for again by them.)
+      - name: What folding asked of the stand-in
+        run: |
+          log="$RUNNER_TEMP/standin.log"
+          sent=$(grep -cE '^POST .*/(send|sendMail) -> 20' "$log" || true)
+          echo "Messages sent: $sent"
+          [ "$sent" = 1 ]
+          awk '
+            /fold-mark-start/ { folding = 1; marks++; next }
+            /fold-mark-end/ { folding = 0; marks++; next }
+            /^GET .*\/messages\/[^\/ ]+/ && !/delta/ {
+              if (folding && ($2 in read)) { print "asked for again by a fold: " $2; again++ }
+              read[$2] = 1; count++
+            }
+            END { print count + 0 " reads of messages, " again + 0 " again"; exit (marks != 2 || again > 0) }
+          ' "$log"
+      - name: What the emulator said
+        if: failure()
+        run: |
+          tail -n 60 "$RUNNER_TEMP/emulator.log" || true
+          # (With no device adb waits for one for ever, and the logs were never kept.)
+          timeout 60 "$ANDROID_HOME/platform-tools/adb" logcat -d > "$RUNNER_TEMP/logcat.txt" 2>&1 || true
+      - if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: android-e2e
+          path: |
+            apps/mailcraft-android/app/build/reports/androidTests/
+            apps/mailcraft-android/app/build/outputs/androidTest-results/
+            ${{ runner.temp }}/emulator.log
+            ${{ runner.temp }}/standin.log
+            ${{ runner.temp }}/logcat.txt
+          if-no-files-found: ignore
+          # A day: release.yml calls this workflow, and what it calls keeps its artifacts a day on a
+          # release run (`cargo xtask workflows`). This workflow has no `kind` input to tell a test
+          # build from the weekly run, so a failure's reports are read within the day.
+          retention-days: 1
+  standin:
+    name: Stand-in app and server for the folding emulator
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    permissions:
+      contents: read
+    env:
+      # The emulator image: Android 15's test image (AOSP ATD, x86_64), without Google's apps.
+      IMAGE: system-images;android-35;aosp_atd;x86_64
+      ANDROID_SERIAL: emulator-5554
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master (no releases; pinned by hash) # zizmor: ignore[ref-version-mismatch]
+        with:
+          toolchain: 1.98.1
+          targets: x86_64-linux-android
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: android-e2e
+          save-if: true
+          cache-on-failure: false
+      - name: Android SDK pieces, the emulator and its image
+        run: |
+          sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$sdkmanager" --licenses > /dev/null
+          "$sdkmanager" "platforms;android-36" "build-tools;36.0.0" "ndk;28.2.13676358" > /dev/null
+      - name: cargo-ndk
+        run: cargo install cargo-ndk --locked --version 4.1.2
+      - name: The stand-in, to run on the emulator itself
+        run: |
+          export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/28.2.13676358"
+          cargo ndk -t x86_64 -P 28 build --locked -p mailcraft-net --features stand-in --example standin
+      - name: The app that talks to it
+        working-directory: apps/mailcraft-android
+        run: |
+          export JAVA_HOME="$JAVA_HOME_21_X64"
+          ./gradlew --no-daemon --dependency-verification lenient -Pmailcraft.e2e=true assembleDebug
+      - run: |
+          mkdir out; cp target/x86_64-linux-android/debug/examples/standin out/; find apps/mailcraft-android/app/build/outputs/apk -name '*.apk' -exec cp {} out/app-standin.apk ';'; ls -l out
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: standin
+          path: out/
+          retention-days: 3
