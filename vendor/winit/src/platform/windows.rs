@@ -257,6 +257,12 @@ impl<T> EventLoopBuilderExtWindows for EventLoopBuilder<T> {
     }
 }
 
+/// Whether the taskbar hangs: its window has not answered Windows for some seconds. Windows itself
+/// is asked, so this does not wait for the taskbar. `false` when there is no taskbar.
+pub fn taskbar_hangs() -> bool {
+    crate::platform_impl::taskbar_hangs()
+}
+
 /// Additional methods on `Window` that are specific to Windows.
 pub trait WindowExtWindows {
     /// Publish rendered client-area caption regions without replacing the native window procedure.
