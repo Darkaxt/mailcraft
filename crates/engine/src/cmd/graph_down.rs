@@ -211,12 +211,18 @@ pub fn take_page(mb: &mut Mailbox, index: &mut ServerIndex, account: Id, page: &
     };
     // What was sent from here as the server's draft and has left Drafts there (#1175). Not what this
     // page lists under the draft's own id: that is it, whatever else has its Message-ID. (The fork,
-    // #143: wherever in the account it was moved here meanwhile.)
+    // #143: wherever in the account it was moved here meanwhile. One that a listing of Drafts afresh
+    // merely hasn't had yet may be in a page to come, under its own id: not before that has ended.)
     let own = |m: &Message| page.messages.iter().any(|there| m.server.as_ref().is_some_and(|s| s.id == there.server.id));
+    let left_drafts = |m: &Message| {
+        let ended =
+            |s: &ServerMessage| mb.folder_by_server(account, &s.folder).and_then(|f| mb.folder(f)?.server.as_ref()).is_some_and(|f| f.caught_up);
+        m.server.as_ref().is_some_and(|s| s.sent_draft == SentDraft::Left || ended(s))
+    };
     let unlisted: Vec<Id> = mb
         .messages
         .values()
-        .filter(|m| sent_items && m.account == account && awaited(m).is_some_and(|(id, _)| id.is_some()) && !own(m))
+        .filter(|m| sent_items && m.account == account && awaited(m).is_some_and(|(id, _)| id.is_some()) && left_drafts(m) && !own(m))
         .map(|m| m.id)
         .collect();
     // What was sent from here as MIME and turned away (or is being sent): a server that refuses a
@@ -237,11 +243,17 @@ pub fn take_page(mb: &mut Mailbox, index: &mut ServerIndex, account: Id, page: &
     // The server's copies of messages being moved out of the account are not new mail.
     let mut moving_out: HashSet<String> = index.moving.of(mb, account);
     if page.afresh {
+        let now = down.rule_clock().now;
         for m in mb.messages.values_mut() {
             if m.account == account
                 && m.server.as_ref().is_some_and(|s| s.folder == page.folder && !s.gone)
                 && let Some(s) = std::sync::Arc::make_mut(m).server.as_mut()
             {
+                // (The fork, #143: of one sent from here, since when. Not again by the next listing:
+                // it is gone already.)
+                if s.sent_draft == SentDraft::Sent {
+                    s.filing.get_or_insert_default().missing = Some(now);
+                }
                 s.gone = true;
             }
             // Being moved out of the account: still in that folder only if the listing has it (#451).
@@ -280,7 +292,8 @@ pub fn take_page(mb: &mut Mailbox, index: &mut ServerIndex, account: Id, page: &
                 // Message-ID, which is known by its id alone.)
                 if s.sent_draft == SentDraft::Sent {
                     s.sent_draft = SentDraft::Left;
-                    s.filing.get_or_insert_default().left = Some(down.rule_clock().now);
+                    let filing = s.filing.get_or_insert_default();
+                    filing.left = Some(filing.missing.take().unwrap_or_else(|| down.rule_clock().now));
                 }
                 down.gone += usize::from(!s.gone);
                 s.gone = true;
@@ -771,7 +784,8 @@ fn update(mb: &mut Mailbox, account: Id, id: Id, folder: Id, server_folder: &str
     // with the server's id and its own draft state until the send clears, and the server may list
     // it in Drafts meanwhile (the send refused or its answer lost, a listing afresh, another
     // program touching the draft); it stays the message queued, not a [Draft] in the Outbox.
-    let drafted = !m.draft && in_drafts && follows && m.server_draft.is_none() && there.draft == Some(true);
+    // (The fork, #145: nor one sent from here that the server never said left Drafts.)
+    let drafted = !m.draft && in_drafts && follows && m.server_draft.is_none() && there.draft == Some(true) && last.sent_draft != SentDraft::Sent;
     if drafted {
         m.draft = true;
     }
@@ -825,7 +839,10 @@ fn update(mb: &mut Mailbox, account: Id, id: Id, folder: Id, server_folder: &str
     // (The fork, #134: that it was sent from here is known until it is listed outside Drafts, or is a
     // draft again.)
     let sent_draft = if in_drafts && !m.draft { last.sent_draft } else { SentDraft::No };
-    let filing = last.filing.filter(|_| !sent_draft.is_no());
+    let filing = last.filing.filter(|_| !sent_draft.is_no()).map(|mut filing| {
+        filing.missing = None;
+        filing
+    });
     m.server =
         Some(ServerMessage { folder, gone: false, size, thread, thread_asked, thread_tries, read, change_key, filing, sent_draft, ..now.clone() });
     *m != before
@@ -835,10 +852,10 @@ fn update(mb: &mut Mailbox, account: Id, id: Id, folder: Id, server_folder: &str
 pub(super) const SENT_LISTED_WITHIN: i64 = 15 * 60;
 
 /// The Message-ID Sent Items is to list `m` by, a draft sent here, if the server gave it one, and
-/// when it left Drafts (#1175).
+/// when it left Drafts (#1175), or was first missing there (the fork, #143).
 fn awaited(m: &Message) -> Option<(Option<&String>, Timestamp)> {
     let filing = m.server.as_ref()?.filing.as_deref()?;
-    Some((Some(&filing.message_id).filter(|id| !id.is_empty()), filing.left?))
+    Some((Some(&filing.message_id).filter(|id| !id.is_empty()), filing.left.or(filing.missing)?))
 }
 
 /// The drafts sent here that left Drafts there a short while ago and that Sent Items may be yet to
@@ -872,13 +889,18 @@ fn awaiting_sent_items(mb: &Mailbox, account: Id, now: Timestamp) -> HashSet<Id>
 pub fn sweep(mb: &mut Mailbox, account: Id, since: Option<Timestamp>, down: &mut Down) {
     // But for a draft saved here that waits to go up: it is made on the server anew (S26); and
     // for what waits in the Outbox, or is held there (R3.4.2): it stays, for the owner to see.
-    // (Never one that went and was put there while Sent Items had yet to list it: with no server
-    // record it would be sent a second time, #1175.)
+    // (Never one that went and was put there: with no server record it would be sent a second time,
+    // #1175. The fork, #146: known by the record of its sending, with a Message-ID or without, however
+    // long ago that was, or as mail the server has in Sent Items; it is removed as from any folder.)
     let outbox = mb.folder_of_kind(account, mailcraft_model::FolderKind::Outbox);
+    let sent_there = mb.folder_of_kind(account, FolderKind::Sent).and_then(|f| mb.folder(f)?.server.as_ref()).map(|f| f.id.clone());
+    let went = |m: &Message| {
+        super::graph_send::from_server(m)
+            && m.server.as_ref().is_some_and(|s| !s.sent_draft.is_no() || sent_there.as_ref().is_some_and(|sent| *sent == s.folder))
+    };
     let awaiting = awaiting_sent_items(mb, account, down.rule_clock().now);
     for m in mb.messages.values_mut() {
-        let keeps = (m.draft && m.server_draft.as_ref().is_some_and(|d| d.pending))
-            || (Some(m.folder) == outbox && !awaiting.contains(&m.id) && awaited(m).is_none_or(|(id, _)| id.is_none()));
+        let keeps = (m.draft && m.server_draft.as_ref().is_some_and(|d| d.pending)) || (Some(m.folder) == outbox && !went(m));
         let waits = m.account == account && keeps && m.server.as_ref().is_some_and(|s| s.gone);
         if waits {
             let m = std::sync::Arc::make_mut(m);

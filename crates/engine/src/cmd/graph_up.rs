@@ -695,6 +695,7 @@ pub(super) fn put_back(mb: &mut Mailbox, account: Id, id: &str, kept: Option<Box
     let there = there.filter(|t| t.server.id == id);
     let server = there.map(|t| t.server.clone()).or_else(|| kept.as_ref().and_then(|m| m.server.clone()).filter(|s| s.id == id));
     let folder = server.as_ref().and_then(|s| mb.folder_by_server(account, &s.folder));
+    let in_drafts = folder.and_then(|f| mb.folder(f)).is_some_and(|f| f.kind == FolderKind::Drafts);
     match (kept, server, folder) {
         (Some(kept), Some(server), Some(folder)) => {
             let mut m = *kept;
@@ -707,7 +708,13 @@ pub(super) fn put_back(mb: &mut Mailbox, account: Id, id: &str, kept: Option<Box
             // to go up, against a last saying the server never retracted.
             let size = if server.size > 0 { server.size } else { m.server.as_ref().map_or(0, |s| s.size) };
             let read = server.read.or_else(|| m.server.as_ref().and_then(|s| s.read));
-            m.server = Some(ServerMessage { id: id.to_string(), gone: false, size, read, ..server });
+            // (The fork, #145: what the server says of it now says nothing of its sending from here.
+            // That is known until it is outside Drafts, as in a listing.)
+            let (sent_draft, filing) = match m.server.as_ref().filter(|s| in_drafts && s.id == id) {
+                Some(s) => (s.sent_draft, s.filing.clone()),
+                None => (SentDraft::No, None),
+            };
+            m.server = Some(ServerMessage { id: id.to_string(), gone: false, size, read, sent_draft, filing, ..server });
             let _ = mb.add_message(m);
         }
         (None, Some(server), Some(folder)) => {

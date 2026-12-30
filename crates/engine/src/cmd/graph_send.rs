@@ -447,7 +447,7 @@ pub fn send_done_at(
                 }
                 // (What its copy in Sent Items is known by, should that be listed late, #1175.)
                 if let (Some(server), Some(id)) = (m.server.as_mut(), done.draft.as_ref().and_then(|d| filed_as(&d.message_id))) {
-                    server.filing = Some(Box::new(mailcraft_model::sync::Filing { message_id: id.to_string(), left: None }));
+                    server.filing = Some(Box::new(mailcraft_model::sync::Filing { message_id: id.to_string(), ..Default::default() }));
                 }
                 return true;
             }

@@ -633,6 +633,11 @@ pub struct Filing {
     /// When the server said it left Drafts, wherever it lay in the account here: gone since, but not
     /// removed for a while (`graph_down::sweep`).
     pub left: Option<Timestamp>,
+    /// (The fork, #143.) When a listing of Drafts afresh first didn't have it, while the server hasn't
+    /// said that it left: no word that it did, but it isn't removed for as long. Listed there again,
+    /// it is there.
+    #[serde(skip_serializing_if = "Option::is_none", deserialize_with = "lenient")]
+    pub missing: Option<Timestamp>,
 }
 
 /// Most runs a message's server may refuse to say its conversation before it isn't asked again.

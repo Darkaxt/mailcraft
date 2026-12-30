@@ -182,8 +182,7 @@ fn a_draft_sent_stays_until_sent_items_lists_it() {
 
 /// What is done while it waits: nothing is sent or deleted on the server, and once it is listed the
 /// server's copy is in Sent Items once. It ends as it did for a message marked gone in a run that
-/// was cut off before Sent Items was read, the one time there was such a message to do it with; but
-/// for one put in the Outbox, which was then sent again.
+/// was cut off before Sent Items was read, the one time there was such a message to do it with.
 #[test]
 fn what_is_done_while_it_waits_sends_and_deletes_nothing() {
     for what in ACTS {
@@ -214,12 +213,9 @@ fn what_is_done_while_it_waits_sends_and_deletes_nothing() {
                     // (That move can't be undone, which the undo says; nor can one into an Outbox.)
                     let own = usize::from(what == "away" || (what == "copy" && !undone));
                     assert_eq!(here.len(), 1 + own, "{why}: {here:?}");
+                    // (The fork, #146: one put in the Outbox is not sent again either.)
                     let ((sends, ups_then, here_then), _) = end(Way::Before);
-                    if what == "outbox" && filed != "AAkD1" {
-                        assert_eq!(sends.len(), 1, "{why}: sent again, as it was");
-                    } else {
-                        assert_eq!((sends.len(), &here_then), (0, &here), "{why}");
-                    }
+                    assert_eq!((sends.len(), &here_then), (0, &here), "{why}");
                     assert!(ups_then.iter().all(|up| up == "marks"), "{why}: {ups_then:?}");
                 }
             }
@@ -406,17 +402,17 @@ fn moved_and_marked(way: Way) -> (Session, Id, Id) {
     (s, account, id)
 }
 
-/// (The fork, #143.) Moved and marked here before it left Drafts, it stays through runs that end
-/// before Sent Items lists it, and is the one Sent Items then lists, with its marks; but for one
+/// (The fork, #143.) Moved and marked here before it left Drafts, or before a listing afresh hadn't it
+/// there any more, it stays through runs that end before Sent Items lists it, and is the one Sent Items then lists, with its marks; but for one
 /// without a Message-ID listed under a new id, which nothing tells it by.
 #[test]
 fn a_draft_sent_and_moved_early_keeps_its_marks_until_sent_items_lists_it() {
     for way in [Way::Before, Way::Now] {
-        for filed in FILED {
-            let why = format!("{way:?} {filed}");
+        for (filed, gone) in FILED.into_iter().flat_map(|filed| [(filed, left("AAkD1")), (filed, unlisted())]) {
+            let why = format!("{way:?} {filed} afresh {}", gone.afresh);
             let (mut s, account, id) = moved_and_marked(way);
             let inbox = s.mailbox.folder_of_kind(account, FolderKind::Inbox).unwrap();
-            run(&mut s, account, 0, &[left("AAkD1")], true);
+            run(&mut s, account, 0, &[gone], true);
             saved_and_read(&mut s);
             run(&mut s, account, 60, &[], true);
             let m = s.mailbox.message(id).unwrap();
@@ -515,5 +511,162 @@ fn one_whose_answer_was_lost_is_held_no_more_where_it_was_moved() {
         run(&mut s, account, 60, &[left("AAkP1"), listed("FS", "AAkP1", draft)], true);
         let m = s.mailbox.message(id).unwrap();
         assert_eq!((m.folder, m.held.is_empty()), (inbox, !draft));
+    }
+}
+
+/// (The fork, #143.) A listing of Drafts afresh, whole, that has nothing.
+fn unlisted() -> MessagePage {
+    MessagePage { folder: "FD".into(), afresh: true, link: "https://graph.example/d".into(), caught_up: true, ..Default::default() }
+}
+
+/// (The fork, #146.) Sent, and moved to the Outbox here: never sent again, with a Message-ID or
+/// without, whether the server said that it left Drafts or a listing merely hadn't it, over a save, and
+/// listed in Sent Items under its id, a new one or not at all.
+#[test]
+fn one_sent_that_is_put_in_the_outbox_is_never_sent_again() {
+    for way in [Way::Before, Way::Now] {
+        for gone in [left("AAkD1"), unlisted()] {
+            for filed in [Some("AAkD1"), Some("AAkS9"), None] {
+                let why = format!("{way:?} afresh {} {filed:?}", gone.afresh);
+                let (mut s, account, id) = just_sent(way);
+                act(&mut s, account, id, "outbox");
+                run(&mut s, account, 0, &[gone.clone()], true);
+                assert!(state(&s, account).0.is_empty(), "{why}");
+                saved_and_read(&mut s);
+                run(&mut s, account, 60, &[], true);
+                assert!(state(&s, account).0.is_empty(), "{why}");
+                let pages: Vec<MessagePage> = filed.iter().map(|filed| listed("FS", filed, false)).collect();
+                for after in [SENT_LISTED_WITHIN, 2_000] {
+                    run(&mut s, account, after, if after == 2_000 { &[] } else { &pages }, true);
+                    assert!(state(&s, account).0.is_empty(), "{why} {after}");
+                }
+                assert_eq!(in_sent(&s, account).into_iter().map(|(_, id)| id).collect::<Vec<_>>(), filed.into_iter().collect::<Vec<_>>(), "{why}");
+            }
+        }
+        // Listed in Sent Items before it is put there, and deleted on the server then.
+        let (mut s, account, id) = just_sent(way);
+        run(&mut s, account, 0, &[left("AAkD1"), listed("FS", "AAkD1", false)], true);
+        act(&mut s, account, id, "outbox");
+        run(&mut s, account, 60, &[MessagePage { folder: "FS".into(), removed: vec!["AAkD1".into()], ..Default::default() }], true);
+        assert!(state(&s, account).0.is_empty(), "{way:?}");
+    }
+}
+
+/// (The fork, #146.) One in the Outbox that no answer said was sent goes as ever, once, though its draft
+/// is gone from the server.
+#[test]
+fn one_never_sent_still_goes_from_the_outbox_once() {
+    for gone in [left("AAkP1"), unlisted()] {
+        let (mut s, account) = start();
+        let outbox = s.mailbox.folder_of_kind(account, FolderKind::Outbox).unwrap();
+        let id = plain(&mut s, account);
+        let m = s.mailbox.message_mut(id).unwrap();
+        m.folder = outbox;
+        m.to = vec![Address::new("Kit", "kit@example.org")];
+        m.server_draft = Some(ServerDraft { marker: "mc-1".into(), ..Default::default() });
+        for after in [0, 60] {
+            run(&mut s, account, after, &[gone.clone()], true);
+            saved_and_read(&mut s);
+            assert_eq!(state(&s, account).0, [id], "afresh {} {after}", gone.afresh);
+        }
+        super::super::graph_send::send_done(&mut s.mailbox, account, &answer(id, "AAkP1", Way::Now), mailcraft_i18n::Lang::English, &mut Vec::new());
+        assert!(state(&s, account).0.is_empty(), "afresh {}", gone.afresh);
+    }
+}
+
+/// (The fork, #143.) A listing of Drafts afresh that hasn't it is no word that it left: it waits from the
+/// first of them, no longer for the next, and is the message sent, where it was put, when it is
+/// listed there again.
+#[test]
+fn one_sent_that_a_listing_afresh_misses_waits_as_long_and_no_longer() {
+    for way in [Way::Before, Way::Now] {
+        for again in [false, true] {
+            let (mut s, account, id) = moved_and_marked(way);
+            let folder = s.mailbox.message(id).unwrap().folder;
+            for after in [0, 600, SENT_LISTED_WITHIN - 1] {
+                run(&mut s, account, after, &[unlisted()], true);
+                assert_eq!(s.mailbox.message(id).unwrap().server.as_ref().unwrap().sent_draft, SentDraft::Sent, "{way:?} {after}");
+            }
+            if again {
+                run(&mut s, account, SENT_LISTED_WITHIN - 1, &[MessagePage { afresh: true, ..listed("FD", "AAkD1", true) }], true);
+            }
+            run(&mut s, account, SENT_LISTED_WITHIN, &[], true);
+            assert_eq!(s.mailbox.message(id).map(|m| (m.folder, m.draft, m.flag)), again.then_some((folder, false, FlagStatus::Flagged)), "{way:?}");
+        }
+    }
+    // One in Sent Items here too, by its Message-ID.
+    let (mut s, account, id) = just_sent(Way::Now);
+    run(&mut s, account, 0, &[unlisted()], true);
+    assert_eq!(in_sent(&s, account), [(id, "AAkD1".to_string())]);
+    run(&mut s, account, 60, &[listed("FS", "AAkS9", false)], true);
+    assert_eq!(in_sent(&s, account), [(id, "AAkS9".to_string())]);
+}
+
+/// (The fork, #143.) While a listing of Drafts afresh goes on, one it hasn't had yet isn't taken for a
+/// message of its Message-ID in Sent Items: it is in a page to come.
+#[test]
+fn one_still_to_be_listed_in_drafts_is_not_matched_by_its_message_id() {
+    let (mut s, account, id) = moved_and_marked(Way::Now);
+    let first = MessagePage { caught_up: false, ..unlisted() };
+    run(&mut s, account, 60, &[first, listed("FS", "AAkS9", false), listed("FD", "AAkD1", true)], true);
+    let server = s.mailbox.message(id).unwrap().server.clone().unwrap();
+    assert_eq!((server.id.as_str(), server.gone, server.sent_draft), ("AAkD1", false, SentDraft::Sent));
+}
+
+/// (The fork, #143.) One never sent from here that a listing of Drafts afresh hasn't goes at once.
+#[test]
+fn one_never_sent_that_a_listing_afresh_misses_goes_at_once() {
+    for draft in [false, true] {
+        let (mut s, account) = start();
+        let id = plain(&mut s, account);
+        s.mailbox.message_mut(id).unwrap().draft = draft;
+        run(&mut s, account, 0, &[unlisted()], true);
+        assert!(s.mailbox.messages.is_empty(), "draft {draft}");
+    }
+}
+
+/// (The fork, #145.) Deleted for good here, which the server refused, and still in Drafts there: put back
+/// with the record of its sending, which lasts through a listing and a move here, and by which it is
+/// known in Sent Items. Outside Drafts by then, it has none.
+#[test]
+fn one_sent_whose_delete_was_refused_keeps_the_record_while_it_is_in_drafts() {
+    for way in [Way::Before, Way::Now] {
+        for moved in [false, true] {
+            for (folder, draft) in [("FD", true), ("FD", false), ("FI", false), ("FT", true)] {
+                let why = format!("{way:?} moved {moved} {folder} draft {draft}");
+                let (mut s, account, id) = just_sent(way);
+                if moved {
+                    act(&mut s, account, id, "move");
+                }
+                act(&mut s, account, id, "delete");
+                assert!(s.mailbox.messages.is_empty(), "{why}");
+                saved_and_read(&mut s);
+                let changes = super::super::graph_up::message_changes(&s, account, 100).0;
+                let change = changes.into_iter().find(|c| matches!(c, MessageChange::Delete { .. })).unwrap();
+                let there = listed(folder, "AAkD1", draft).messages.pop().map(Box::new);
+                let outcome = mailcraft_model::sync::MessageOutcome::Refused { status: 403 };
+                let done = mailcraft_model::sync::MessageChangeDone { change, outcome, there };
+                assert!(super::super::graph_up::message_done(&mut s.mailbox, account, &done, &mut Default::default()), "{why}");
+
+                let record = |s: &Session| {
+                    let m = s.mailbox.messages.values().next().unwrap();
+                    let server = m.server.as_ref().unwrap();
+                    (m.id, m.draft, server.sent_draft, server.filing.as_ref().map(|f| f.message_id.clone()))
+                };
+                let (id, _, sent_draft, filing) = record(&s);
+                if folder != "FD" {
+                    assert_eq!((sent_draft, filing), (SentDraft::No, None), "{why}");
+                    continue;
+                }
+                let named = (way == Way::Now).then(|| MID.to_string());
+                assert_eq!((sent_draft, filing), (SentDraft::Sent, named.clone()), "{why}");
+                run(&mut s, account, 30, &[listed("FD", "AAkD1", draft)], true);
+                assert_eq!(record(&s), (id, false, SentDraft::Sent, named), "{why}");
+                act(&mut s, account, id, "move");
+                run(&mut s, account, 60, &[left("AAkD1")], true);
+                run(&mut s, account, 120, &[listed("FS", "AAkD1", false)], true);
+                assert_eq!(in_sent(&s, account), [(id, "AAkD1".to_string())], "{why}");
+            }
+        }
     }
 }
