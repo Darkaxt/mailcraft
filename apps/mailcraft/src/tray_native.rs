@@ -22,9 +22,14 @@ pub struct Backend {
     lang: Lang,
     icons: Option<[tray_icon::Icon; 2]>,
     badged: bool,
+    /// (The fork: whether the last look found the icon, and no change to it was refused since.)
+    pub there: bool,
     /// What each look at the icon finds, in order, with no icon made (tests).
     #[cfg(all(test, target_os = "windows"))]
     stand_in: Option<std::collections::VecDeque<bool>>,
+    /// With a stand-in: whether Explorer hangs.
+    #[cfg(all(test, target_os = "windows"))]
+    pub hangs: bool,
 }
 
 type Failure = Box<dyn std::error::Error>;
@@ -69,16 +74,40 @@ impl Backend {
             lang: i18n::current(),
             icons,
             badged: false,
+            there: true,
             #[cfg(all(test, target_os = "windows"))]
             stand_in: None,
+            #[cfg(all(test, target_os = "windows"))]
+            hangs: false,
         }
     }
 
     /// (The fork: whether the icon really is in the notification area, put back when it is not
     /// (#128). The library says an icon was made even when Windows refused it, and isn't told when
-    /// it is lost later. `was`: what the last look found; the log hears of a change only.)
+    /// it is lost later. `was`: what the last look found; the log hears of a change only. `None`:
+    /// Explorer hangs, so nothing was looked for: each question to it would hold up the window, #130.)
     #[cfg(target_os = "windows")]
-    pub fn check(&mut self, was: bool) -> bool {
+    pub fn check(&mut self, was: bool) -> Option<bool> {
+        if self.taskbar_hangs() {
+            log::debug!("the taskbar doesn't answer; the system tray icon is looked for later");
+            return None;
+        }
+        self.there = self.look(was);
+        Some(self.there)
+    }
+
+    /// Asked of Windows, not of the taskbar, so it doesn't wait.
+    #[cfg(target_os = "windows")]
+    fn taskbar_hangs(&self) -> bool {
+        #[cfg(test)]
+        if self.stand_in.is_some() {
+            return self.hangs;
+        }
+        winit::platform::windows::taskbar_hangs()
+    }
+
+    #[cfg(target_os = "windows")]
+    fn look(&mut self, was: bool) -> bool {
         let Err(gone) = self.probe() else {
             if !was {
                 log::warn!("the system tray icon is there again");
@@ -139,12 +168,16 @@ impl Backend {
             lang: i18n::current(),
             icons: None,
             badged: false,
+            there: true,
             stand_in: Some(found.iter().copied().collect()),
+            hangs: false,
         }
     }
 
     pub fn poll(&mut self, badged: bool) {
+        // (The fork: not while the icon is gone: put back, it is the one that is due.)
         if self.badged != badged
+            && self.there
             && let (Some(icon), Some([plain, unread])) = (&self.icon, &self.icons)
         {
             let next = Some(if badged { unread } else { plain }.clone());
@@ -154,7 +187,12 @@ impl Backend {
             let updated = icon.set_icon(next);
             match updated {
                 Ok(()) => self.badged = badged,
-                Err(e) => log::debug!("tray icon couldn't be updated: {e}"),
+                Err(e) => {
+                    log::debug!("tray icon couldn't be updated: {e}");
+                    // (The fork: on Windows it may be gone: not tried again before the next look,
+                    // which `Tray::missing` asks for. Elsewhere nothing looks for it.)
+                    self.there = !cfg!(target_os = "windows");
+                }
             }
         }
         let lang = i18n::current();

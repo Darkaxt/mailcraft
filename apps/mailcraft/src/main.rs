@@ -2412,7 +2412,7 @@ fn main() -> eframe::Result {
                 dialogs,
                 guard,
                 updates,
-                tray::Tray::new(&cc.egui_ctx, tray::can_hide(cc)),
+                tray::Tray::new(&cc.egui_ctx, tray::can_hide(cc), hidden),
                 #[cfg(target_os = "macos")]
                 apple_events.connect(&cc.egui_ctx),
                 #[cfg(target_os = "macos")]

@@ -19,11 +19,11 @@ use windows_sys::Win32::UI::HiDpi::{
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::GetActiveWindow;
 use windows_sys::Win32::UI::Input::Pointer::{POINTER_INFO, POINTER_PEN_INFO, POINTER_TOUCH_INFO};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    ClipCursor, GetClientRect, GetClipCursor, GetCursorPos, GetSystemMetrics, GetWindowPlacement,
-    GetWindowRect, IsIconic, ShowCursor, IDC_APPSTARTING, IDC_ARROW, IDC_CROSS, IDC_HAND, IDC_HELP,
-    IDC_IBEAM, IDC_NO, IDC_SIZEALL, IDC_SIZENESW, IDC_SIZENS, IDC_SIZENWSE, IDC_SIZEWE, IDC_WAIT,
-    SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN, SW_MAXIMIZE,
-    WINDOWPLACEMENT,
+    ClipCursor, FindWindowW, GetClientRect, GetClipCursor, GetCursorPos, GetSystemMetrics,
+    GetWindowPlacement, GetWindowRect, IsHungAppWindow, IsIconic, ShowCursor, IDC_APPSTARTING,
+    IDC_ARROW, IDC_CROSS, IDC_HAND, IDC_HELP, IDC_IBEAM, IDC_NO, IDC_SIZEALL, IDC_SIZENESW,
+    IDC_SIZENS, IDC_SIZENWSE, IDC_SIZEWE, IDC_WAIT, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN,
+    SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN, SW_MAXIMIZE, WINDOWPLACEMENT,
 };
 
 use crate::window::CursorIcon;
@@ -144,6 +144,14 @@ pub fn is_focused(window: HWND) -> bool {
 
 pub fn is_minimized(window: HWND) -> bool {
     unsafe { IsIconic(window) != false.into() }
+}
+
+pub fn taskbar_hangs() -> bool {
+    let class = encode_wide("Shell_TrayWnd");
+    unsafe {
+        let taskbar = FindWindowW(class.as_ptr(), ptr::null());
+        taskbar != 0 && IsHungAppWindow(taskbar) != false.into()
+    }
 }
 
 pub fn get_instance_handle() -> HMODULE {

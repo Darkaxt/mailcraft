@@ -106,8 +106,10 @@ running when the main window is closed; Quit still saves and asks about unsaved 
 working tray or a window that can be hidden, closing exits normally; on Windows it minimizes
 MailCraft to the taskbar instead, and the program looks for its icon (when it is made, before the
 window is hidden, every 15 seconds while it is hidden and every minute while it is missing) and
-puts it back. Losing the tray restores a hidden window (on Windows minimized, without taking the
-keyboard, also after a start in the tray at sign-in), as do a notification click and another launch. Windows uses the notification area,
+puts it back. After a start in the tray at sign-in it looks every 3 seconds, and the window stays
+hidden for up to half a minute while Windows gets the taskbar ready. While Explorer hangs it
+doesn't look, and what the last look found counts. Losing the tray restores a hidden window (on Windows minimized, without taking the
+keyboard; it goes back to the tray with the icon unless it was restored or focused meanwhile), as do a notification click and another launch. Windows uses the notification area,
 macOS the menu bar, and Linux/BSD a StatusNotifierItem host (such as KDE Plasma, or a GNOME tray
 extension). The first close explains where to find the icon, including Windows' hidden-icons
 arrow, and can be cancelled. On macOS the app is hidden through AppKit, so clicking its Dock
@@ -146,6 +148,7 @@ people use Outlook's to be told of some mail alone, and for a Gmail account set 
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-30 | patch | Fork #129, #130: a start in the tray waits up to half a minute for the taskbar; a window that came back without its icon returns to the tray with it unless used meanwhile; the icon isn't looked for while Explorer hangs |
 | 2026-12-30 | patch | Fork #128: on Windows the tray icon is looked for and put back; without it closing minimizes, and a hidden window comes back minimized |
 | 2026-12-19 | patch | #2937: on macOS the menu bar's items act on the window of its own that has the keyboard, or are greyed there, instead of acting on the main window's selection |
 | 2026-12-19 | patch | #2932: Folder pane: the totals of Drafts, the Outbox and Junk Email are drawn in square brackets |
