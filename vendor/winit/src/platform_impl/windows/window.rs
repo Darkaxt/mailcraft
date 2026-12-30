@@ -91,6 +91,26 @@ impl Window {
     pub fn set_caption_regions(&self, regions: Option<crate::platform::windows::CaptionRegions>) {
         self.window_state_lock().caption_regions = regions.map(|r| r.bounded());
     }
+
+    pub fn show_minimized_inactive(&self) {
+        let window = self.window;
+        let window_state = Arc::clone(&self.window_state);
+        self.thread_executor.execute_in_thread(move || {
+            let _ = &window;
+            WindowState::set_window_flags(window_state.lock().unwrap(), window, |f| {
+                f.insert(
+                    WindowFlags::VISIBLE
+                        | WindowFlags::MINIMIZED
+                        | WindowFlags::MARKER_SHOW_MINIMIZED_INACTIVE,
+                )
+            });
+            // It is about this one change, not a state of the window.
+            WindowState::set_window_flags_in_place(&mut window_state.lock().unwrap(), |f| {
+                f.remove(WindowFlags::MARKER_SHOW_MINIMIZED_INACTIVE)
+            });
+        });
+    }
+
     pub(crate) fn new(
         event_loop: &ActiveEventLoop,
         w_attr: WindowAttributes,

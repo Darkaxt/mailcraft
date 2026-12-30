@@ -1173,9 +1173,17 @@ fn options(app: &mut MailApp, ui: &mut Ui, t: &Tokens) {
     #[cfg(not(target_arch = "wasm32"))]
     {
         let mut on = app.ui.close_to_tray;
-        let switch = ui.checkbox(&mut on, tl!("Close to system tray")).on_hover_text(tl!(
-            "Keep MailCraft running for mail and reminders when you close its window. Click its icon beside the clock to show it again, or choose Quit from the icon's menu. If no system tray is available, closing exits MailCraft."
-        ));
+        // (The fork: on Windows a missing icon minimizes instead, #128.)
+        let tip = if cfg!(target_os = "windows") {
+            tl!(
+                "Keep MailCraft running for mail and reminders when you close its window. Click its icon beside the clock to show it again, or choose Quit from the icon's menu. While Windows doesn't show the icon, closing minimizes MailCraft to the taskbar."
+            )
+        } else {
+            tl!(
+                "Keep MailCraft running for mail and reminders when you close its window. Click its icon beside the clock to show it again, or choose Quit from the icon's menu. If no system tray is available, closing exits MailCraft."
+            )
+        };
+        let switch = ui.checkbox(&mut on, tl!("Close to system tray")).on_hover_text(tip);
         app.hit.add("optionCloseToTray", 0, switch.rect);
         if switch.changed() {
             let _ = app.run("ui.closeToTray", json!({"value": on}));
