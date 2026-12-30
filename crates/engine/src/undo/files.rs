@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: MailCraft contributors
 // SPDX-License-Identifier: MIT OR Apache-2.0
 //! (The fork, #184, #191.) The files of a message in undo and redo: a removed file comes back with the
-//! bytes the message came as, and is taken off again, the very file that was, whatever its server gave of
-//! the message meanwhile. One that can't be told from another there is not taken off.
+//! bytes the message came as, and is taken off again while the message has the files it had then. Not from
+//! another version its server gave since: which file it is there would be a guess.
 
 use mailcraft_model::{Attachment, Mailbox, Message};
 
@@ -11,7 +11,7 @@ use crate::CmdError;
 use crate::cmd::mail::{check_again, comes_whole, file_still_comes, no_such_attachment};
 
 /// Why the step that did `touched` can't be undone to `target`, taking a file off a message again: all of
-/// the message is still to come from its server, or which file it was can't be told in what came since.
+/// the message is still to come from its server, or it hasn't the files any more that the change saw.
 pub(crate) fn refused(target: &Mailbox, touched: &Touched, now: &Mailbox) -> Option<CmdError> {
     touched.messages.iter().find_map(|(id, a)| {
         let (t, a, c) = (target.message(*id)?, a.as_deref()?, now.message(*id)?);
@@ -27,7 +27,7 @@ pub(crate) fn refused(target: &Mailbox, touched: &Touched, now: &Mailbox) -> Opt
 
 /// The files of `m`, a message as it is now, go back to those of `t`, `a` being right after the change:
 /// with a file removed or put back, so do the bytes it came as and whether anything was removed. A version
-/// its server gave since stays as it is, but for the file that is removed again.
+/// its server gave since stays as it is.
 pub(super) fn back(m: &mut Message, t: &Message, a: &Message, now: &Mailbox) {
     if removed(t, a) {
         // (All of it came since, and the file with it.)
@@ -36,18 +36,11 @@ pub(super) fn back(m: &mut Message, t: &Message, a: &Message, now: &Mailbox) {
         }
         restore(m, t, now);
     } else if removed(a, t) {
-        let other = !same_files(a, m);
-        let Some(gone) = taken_off(t, a, m).filter(|gone| !gone.is_empty()) else { return };
+        let Some(gone) = taken_off(t, a, m) else { return };
         for at in gone.into_iter().rev() {
             m.attachments.remove(at);
         }
         (m.original, m.parts_removed, m.refresh_wanted) = (None, true, false);
-        if other {
-            // (What `t` says of having files is of the files it had.)
-            m.attachments_on_server = false;
-            m.attachments_changed_here = (!m.draft).then(|| crate::columns::by_parts(m));
-            return;
-        }
     } else if t.attachments != a.attachments {
         m.attachments.clone_from(&t.attachments);
     }
@@ -87,39 +80,9 @@ fn removed(from: &Message, to: &Message) -> bool {
 }
 
 /// Where in `c`, the message as it is now, the files are that it had in `a` and hasn't in `t`, in order.
-/// None of them for one its server's version came without. `None` when that can't be told.
+/// `None` when it has other files than in `a`, or has them in another order.
 fn taken_off(t: &Message, a: &Message, c: &Message) -> Option<Vec<usize>> {
-    let gone = between(a, t)?;
-    if same_files(a, c) {
-        return Some(gone);
-    }
-    // Another version of it: by what the file holds, and by its name among those that hold the same.
-    let mut out: Vec<usize> = Vec::new();
-    for file in gone.iter().filter_map(|at| a.attachments.get(*at)) {
-        let holds = |x: &Attachment| same_bytes(x, file);
-        let very = |x: &Attachment| x.name == file.name && holds(x);
-        let stay = |is: &dyn Fn(&Attachment) -> bool| t.attachments.iter().filter(|x| is(x)).count();
-        let here = |is: &dyn Fn(&Attachment) -> bool| -> Vec<usize> {
-            c.attachments.iter().enumerate().filter(|(at, x)| !out.contains(at) && is(x)).map(|(at, _)| at).collect()
-        };
-        let (named, like) = (here(&very), here(&holds));
-        let found = if named.len() > stay(&very) {
-            named.first().copied()
-        } else if named.is_empty() && like.len() > stay(&holds) {
-            match like.as_slice() {
-                [only] => Some(*only),
-                _ => return None,
-            }
-        } else if c.attachments.iter().any(|x| x.name == file.name && !a.attachments.iter().any(|had| same_bytes(x, had))) {
-            // (One of its name that holds something else: that file as its server has it, or another.)
-            return None;
-        } else {
-            None
-        };
-        out.extend(found);
-    }
-    out.sort_unstable();
-    Some(out)
+    if same_files(a, c) { between(a, t) } else { None }
 }
 
 /// Which files of `from` are not in `to`, which has the others in their order; `None` when it hasn't.
