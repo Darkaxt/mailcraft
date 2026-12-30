@@ -119,15 +119,17 @@ internal class AccountsController(
     }
 
     /** What the phone keeps of the new account's mail, changed on the form (not while the servers are asked). */
-    private fun chose(change: (KeepChoice) -> KeepChoice) = ui.update { state ->
-        when (val add = state.add) {
-            is AddAccountState.Form -> {
+    private fun chose(change: (KeepChoice) -> KeepChoice) {
+        mail.change { if (it.busy) it else it.copy(keep = change(it.keep)) }
+        ui.update { state ->
+            val add = state.add
+            if (add is AddAccountState.Form) {
                 val next = add.copy(keep = change(add.keep), focusEmail = false)
                 if (!signingInAgain) newAccountDraft = next
                 state.copy(add = next)
+            } else {
+                state
             }
-            is AddAccountState.Mail -> if (add.busy) state else state.copy(add = add.copy(keep = change(add.keep)))
-            else -> state
         }
     }
 
@@ -241,6 +243,8 @@ internal class AccountsController(
         val added = result is SignInResult.SignedIn && result.account !in before
         if (result is SignInResult.SignedIn) {
             if (!signingInAgain) newAccountDraft = AddAccountState.Form()
+            // (Typed as another mail account first, and Microsoft turned out to have its mail.)
+            mail.forget(result.email)
             // The sign-in is new: where this account's permissions stand is asked again, now (the
             // Accounts page may stay on screen with the same list, which asks nothing by itself).
             PermissionKind.entries.forEach { setStatus(result.account, it) }

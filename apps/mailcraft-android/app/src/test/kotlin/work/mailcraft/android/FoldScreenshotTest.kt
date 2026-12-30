@@ -67,6 +67,22 @@ class FoldScreenshotTest {
         shoot("upright_pane_kept", INNER, NavState(), ShellShots.data.copy(prefs = ReadingPrefs(hideEmptyPane = false)))
 
     @Test
+    fun uprightAccountChoice() = adding("upright_account_choice", AddAccountState.Choice)
+
+    @Test
+    fun uprightMailServers() {
+        val setup = SetupForm(
+            username = "ada@example.org",
+            incoming = ServerForm("imap.example.org", "993", startTls = false),
+            outgoing = ServerForm("smtp.example.org", "587", startTls = true),
+        )
+        adding("upright_mail_servers", AddAccountState.Mail("ada@example.org", "Ada Example", setup, showServers = true))
+    }
+
+    private fun adding(name: String, state: AddAccountState) =
+        shoot(name, INNER, NavState().openAddAccount(), ShellShots.data.copy(accountsUi = AccountsUi(add = state)))
+
+    @Test
     fun bookMessage() = shoot("book_message", INNER, fold = BOOK)
 
     @Test

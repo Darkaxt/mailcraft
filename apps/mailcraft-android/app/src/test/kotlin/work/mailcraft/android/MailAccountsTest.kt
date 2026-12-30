@@ -179,9 +179,85 @@ class MailAccountsTest {
         toServers()
         actions.mail.onPassword("a secret")
         actions.onAddBack()
-        assertEquals(AddAccountState.Mail(email = "ada@example.org", name = "Ada"), ui.add)
+        assertEquals(AddAccountState.Mail(email = "ada@example.org", name = "Ada", focusEmail = true), ui.add)
         actions.onAddBack()
         assertEquals(AddAccountState.Choice, ui.add)
+    }
+
+    @Test
+    fun whatWasTypedIsStillThereAfterLeavingAndAfterBackButNotThePassword() {
+        val chosen = KeepChoice(KeepSpan.Months3, 2048L)
+        val typed = AddAccountState.Mail(email = "ada@example.org", name = "Ada", keep = chosen)
+        toServers()
+        actions.onKeepSpan(chosen.span)
+        actions.onStorage(chosen.storageMb)
+        actions.mail.onPassword("a secret")
+        actions.onLeaveAdd()
+        assertEquals(AddAccountState.Choice, ui.add)
+        actions.mail.onStart()
+        assertEquals(typed, ui.add)
+        actions.onAddBack()
+        assertEquals(AddAccountState.Choice, ui.add)
+        actions.onMicrosoft()
+        assertEquals("Microsoft's form has a draft of its own", AddAccountState.Form(), ui.add)
+        actions.onEmail("bo@example.org")
+        actions.onAddBack()
+        actions.mail.onStart()
+        assertEquals(typed, ui.add)
+    }
+
+    @Test
+    fun whatWasTypedOutlivesASignInThatWasCalledOffAndGoesOnceTheAccountIsIn() {
+        toServers()
+        actions.mail.onPassword("a secret")
+        api.gate = CompletableDeferred()
+        actions.mail.onNext()
+        actions.mail.onStop()
+        assertEquals("ada@example.org", form.email)
+        actions.onLeaveAdd()
+        actions.mail.onStart()
+        assertEquals(AddAccountState.Mail(email = "ada@example.org", name = "Ada"), ui.add)
+        api.gate = null
+        actions.mail.onNext()
+        actions.mail.onPassword("a secret")
+        actions.mail.onNext()
+        assertEquals(AddAccountState.Done(9u), ui.add)
+        actions.onLeaveAdd()
+        actions.mail.onStart()
+        assertEquals(AddAccountState.Mail(), ui.add)
+    }
+
+    @Test
+    fun anAccountThatTurnsOutToBeInAfterLeavingEmptiesTheDraft() {
+        toServers()
+        actions.mail.onPassword("a secret")
+        api.gate = CompletableDeferred()
+        actions.mail.onNext()
+        actions.onLeaveAdd()
+        controller.accountsShown(listOf(post))
+        assertEquals(AddAccountState.Choice, ui.add)
+        actions.mail.onStart()
+        assertEquals(AddAccountState.Mail(), ui.add)
+    }
+
+    @Test
+    fun onlyBackFromTheServersPutsTheCursorInTheAddress() {
+        actions.mail.onStart()
+        assertFalse("a plain opening raises no keyboard", form.focusEmail)
+        actions.mail.onEmail("ada@exmple.org")
+        actions.mail.onNext()
+        assertFalse(form.focusEmail)
+        actions.onAddBack()
+        assertEquals("ada@exmple.org", form.email)
+        assertTrue(form.focusEmail)
+        actions.mail.onEmail("ada@example.org")
+        assertFalse(form.focusEmail)
+        actions.mail.onNext()
+        actions.onAddBack()
+        actions.onAddBack()
+        actions.mail.onStart()
+        assertEquals("ada@example.org", form.email)
+        assertFalse("opened again, neither", form.focusEmail)
     }
 
     @Test

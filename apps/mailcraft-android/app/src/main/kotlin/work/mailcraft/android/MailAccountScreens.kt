@@ -26,10 +26,13 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.autofill.ContentType
-import androidx.compose.ui.layout.layout
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentType
 import androidx.compose.ui.semantics.liveRegion
@@ -38,7 +41,6 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
 
 private val Gutter = 16.dp
 private val Gap = 12.dp
@@ -98,12 +100,6 @@ private fun Busy(text: String) {
     }
 }
 
-/** No taller than half the room there is. */
-internal fun Modifier.halfAtMost(): Modifier = layout { measurable, room ->
-    val placeable = measurable.measure(room.copy(maxHeight = room.maxHeight / 2))
-    layout(placeable.width, placeable.height) { placeable.place(0, 0) }
-}
-
 /** A line that comes by itself: a screen reader says it when it does. */
 internal fun Modifier.spoken(): Modifier = semantics { liveRegion = LiveRegionMode.Polite }
 
@@ -111,12 +107,18 @@ internal fun Modifier.spoken(): Modifier = semantics { liveRegion = LiveRegionMo
 private fun AddressFields(texts: Texts, state: AddAccountState.Mail, actions: MailActions) {
     Text(texts.t("Other mail account (IMAP)"), style = MaterialTheme.typography.titleMedium)
     Field(texts.t("Your name"), state.name, actions.onName)
+    // (The fork: issue #126, as Microsoft's form does.)
+    val focusRequester = remember { FocusRequester() }
+    LaunchedEffect(state.focusEmail) {
+        if (state.focusEmail) focusRequester.requestFocus()
+    }
     Field(
         texts.t("Email address"),
         state.email,
         actions.onEmail,
         KeyboardType.Email,
         texts.t("When you continue, MailCraft looks up the mail servers of the part after the @. The rest of your address isn't sent."),
+        Modifier.focusRequester(focusRequester),
     )
 }
 
@@ -164,11 +166,18 @@ private fun ServerFields(texts: Texts, title: String, server: ServerForm, change
 }
 
 @Composable
-private fun Field(label: String, value: String, onChange: (String) -> Unit, type: KeyboardType = KeyboardType.Text, help: String? = null) {
+private fun Field(
+    label: String,
+    value: String,
+    onChange: (String) -> Unit,
+    type: KeyboardType = KeyboardType.Text,
+    help: String? = null,
+    modifier: Modifier = Modifier,
+) {
     OutlinedTextField(
         value = value,
         onValueChange = onChange,
-        modifier = Modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxWidth(),
         label = { Text(label) },
         supportingText = help?.let { { Text(it) } },
         singleLine = true,
@@ -250,7 +259,7 @@ internal fun PasswordCard(texts: Texts, state: PasswordForm, actions: MailAction
 
 @Composable
 internal fun PasswordDialog(texts: Texts, state: PasswordForm, actions: MailActions) {
-    Dialog(onDismissRequest = { if (!state.checking) actions.onPasswordCancel() }) {
+    AppDialog(onDismissRequest = { if (!state.checking) actions.onPasswordCancel() }) {
         // (Scrolls: with large text or a short window the buttons stay reachable.)
         Box(modifier = Modifier.verticalScroll(rememberScrollState())) { PasswordCard(texts, state, actions) }
     }
