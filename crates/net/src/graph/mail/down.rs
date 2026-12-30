@@ -759,6 +759,8 @@ fn entry_of(value: &Value, folder: &str) -> Option<Entry> {
         thread_tries: 0,
         refused_move: None,
         filing: None,
+        // (The fork, #134: a listing knows nothing of a sending from here.)
+        sent_draft: mailcraft_model::sync::SentDraft::No,
     };
     Some(Entry::Message(Box::new(GraphMessage {
         server,
