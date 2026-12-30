@@ -39,7 +39,7 @@ class MailAccountScreenshotTest {
                 screenHeight = if (tall) TALL else device.screenHeight,
             ),
         )
-        paparazzi.snapshot(name) { content() }
+        paparazzi.snapshot(name) { WithScreen(fold = null) { content() } }
     }
 
     private val none = AccountActions()
@@ -132,8 +132,12 @@ class MailAccountScreenshotTest {
         val said = "Couldn't check for new mail: sign-in failed: LOGIN failed. ".repeat(7).take(400)
         val ui = AccountsUi(passwordsNeeded = setOf(mail.id), passwordSaid = mapOf(mail.id to said))
         paparazzi.snapshot("password_notice_short_light_200") {
-            MailCraftTheme {
-                Surface(modifier = Modifier.fillMaxSize()) { WithAppNotices(EnglishTexts, ui, listOf(mail), none, {}) { Text("The mail below") } }
+            WithScreen(fold = null) {
+                MailCraftTheme {
+                    Surface(modifier = Modifier.fillMaxSize()) {
+                        WithAppNotices(EnglishTexts, ui, listOf(mail), none, {}) { Text("The mail below") }
+                    }
+                }
             }
         }
     }

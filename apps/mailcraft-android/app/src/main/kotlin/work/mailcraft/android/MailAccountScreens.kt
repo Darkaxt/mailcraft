@@ -116,9 +116,9 @@ private fun AddressFields(texts: Texts, state: AddAccountState.Mail, actions: Ma
         texts.t("Email address"),
         state.email,
         actions.onEmail,
+        Modifier.focusRequester(focusRequester),
         KeyboardType.Email,
         texts.t("When you continue, MailCraft looks up the mail servers of the part after the @. The rest of your address isn't sent."),
-        Modifier.focusRequester(focusRequester),
     )
 }
 
@@ -157,8 +157,13 @@ private fun ServersAndPassword(texts: Texts, state: AddAccountState.Mail, setup:
 @Composable
 private fun ServerFields(texts: Texts, title: String, server: ServerForm, change: ((ServerForm) -> ServerForm) -> Unit) {
     Text(title, style = MaterialTheme.typography.titleSmall)
-    Field(texts.t("Server"), server.host, { host -> change { it.copy(host = host, outside = false) } }, KeyboardType.Uri)
-    Field(texts.t("Port"), server.port, { port -> change { it.copy(port = port) } }, KeyboardType.Number)
+    Field(
+        texts.t("Server"),
+        server.host,
+        { host -> change { it.copy(host = host, outside = false) } },
+        type = KeyboardType.Uri,
+    )
+    Field(texts.t("Port"), server.port, { port -> change { it.copy(port = port) } }, type = KeyboardType.Number)
     Row(horizontalArrangement = Arrangement.spacedBy(Gap)) {
         FilterChip(selected = !server.startTls, onClick = { change { it.copy(startTls = false) } }, label = { Text("TLS") })
         FilterChip(selected = server.startTls, onClick = { change { it.copy(startTls = true) } }, label = { Text("STARTTLS") })
@@ -170,9 +175,9 @@ private fun Field(
     label: String,
     value: String,
     onChange: (String) -> Unit,
+    modifier: Modifier = Modifier,
     type: KeyboardType = KeyboardType.Text,
     help: String? = null,
-    modifier: Modifier = Modifier,
 ) {
     OutlinedTextField(
         value = value,
