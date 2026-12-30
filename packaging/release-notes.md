@@ -3,6 +3,7 @@
 - Fixed: a flag or category you put on a message right after sending it could be lost when you had also moved it. MailCraft now waits up to 15 minutes for the server to list it in Sent Items, puts it there and keeps your marks. A message the server gave no Message-ID can still lose them.
 - Fixed: a message that was sent although the server's answer got lost no longer says Held and offers Send Again, once the server lists it as sent.
 - Fixed: when the server refused to delete a message you had just sent, MailCraft forgot that it was sent.
+- Audited by Astra 6.3 at 46ac57ab3: AUTHORIZE (7 findings fixed; deferred #151 to #157).
 - Everything from 0.19.4 stays.
 
 **MailCraft 0.19.4** — Upstream through 30 December
