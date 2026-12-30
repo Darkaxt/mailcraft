@@ -6677,6 +6677,11 @@ impl Session {
         step.is_some_and(|step| crate::undo::takes_held_category(&step.mailbox, &step.touched, &self.mailbox))
     }
 
+    /// Whether redoing would take a file off a message all of which is still to come (the fork, #184).
+    pub(crate) fn redo_takes_file_still_coming(&self) -> bool {
+        self.redo.last().is_some_and(|step| crate::undo::takes_file_still_coming(&step.mailbox, &step.touched, &self.mailbox))
+    }
+
     /// Whether undoing (`redo`: redoing) would take away contacts and the like for good besides
     /// the categories it has deleted in Outlook, which the owner's question names on their own
     /// (#661). Those are known by the label [`Session::undo_takes`] gives a category of an

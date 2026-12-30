@@ -1418,6 +1418,16 @@ fn open_attachment(s: &mut Session, v: &Value) -> CmdResult {
     })
 }
 
+/// Why no file is taken off a message that [`comes_whole`].
+pub(crate) fn file_still_comes() -> crate::CmdError {
+    fail("the message waits to be downloaded again from its server; an attachment can be removed once it has come")
+}
+
+/// Whether what is downloaded of `m` next takes the place of all of it, its files too.
+pub(crate) fn comes_whole(m: &mailcraft_model::Message) -> bool {
+    m.unfetched && (!m.original_wanted || m.stale)
+}
+
 fn remove_attachment(s: &mut Session, v: &Value) -> CmdResult {
     let (id, index) = attachment_target(s, v)?;
     // One waiting to be downloaded whole from its server (its content gone from the content
@@ -1425,8 +1435,8 @@ fn remove_attachment(s: &mut Session, v: &Value) -> CmdResult {
     // download, and the bytes it came as with it: refused until it has come. (One whose original
     // alone is asked for keeps its files, [`check_again::ask`], unless its server has had another
     // version of it since, [`Message::stale`]: what comes is then taken whole, `take_mime`.)
-    if s.mailbox.message(id).is_some_and(|m| m.unfetched && (!m.original_wanted || m.stale)) {
-        return Err(fail("the message waits to be downloaded again from its server; an attachment can be removed once it has come"));
+    if s.mailbox.message(id).is_some_and(comes_whole) {
+        return Err(file_still_comes());
     }
     let m = s.mailbox.message_mut(id)?;
     // (The fork, #182: nor is it asked for anew, which would bring the file back.)
