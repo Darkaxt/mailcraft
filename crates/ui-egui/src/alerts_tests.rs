@@ -512,22 +512,3 @@ fn names_and_subjects_can_be_left_out_of_alerts_and_titles() {
     assert_eq!(app.execute("ui.privateTitles", json!({"value": false})).unwrap(), json!({"value": false}));
     assert_eq!(app.title_stem(), title);
 }
-
-/// A host with a full queue: it refuses as many alerts as `refuse` says, then accepts.
-struct Busy {
-    refuse: Arc<Mutex<usize>>,
-    calls: Arc<Mutex<usize>>,
-    host: Recorder,
-}
-
-impl AlertHost for Busy {
-    fn show(&self, alert: &DesktopAlert) -> Result<(), String> {
-        *self.calls.lock().unwrap() += 1;
-        let mut refuse = self.refuse.lock().unwrap();
-        if *refuse > 0 {
-            *refuse -= 1;
-            return Err("too many alerts waiting".into());
-        }
-        self.host.show(alert)
-    }
-}

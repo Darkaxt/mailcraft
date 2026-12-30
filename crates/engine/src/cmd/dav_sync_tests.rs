@@ -154,5 +154,13 @@ fn a_delta_changes_adds_and_removes_and_the_token_moves_with_it() {
     assert_eq!(s.mailbox.account(id).unwrap().dav.as_ref().unwrap().collections[0].sync_token, "tok-2");
 }
 
+fn deletes(s: &mut Session, id: Id) -> Vec<mailcraft_model::DavDelete> {
+    serde_json::from_value::<mailcraft_model::DavAsk>(s.run("sync.davRequest", &json!({"account": id})).unwrap()["ask"].clone()).unwrap().deletes
+}
+
+fn updates(s: &mut Session, id: Id) -> Vec<mailcraft_model::DavUpdate> {
+    serde_json::from_value::<mailcraft_model::DavAsk>(s.run("sync.davRequest", &json!({"account": id})).unwrap()["ask"].clone()).unwrap().updates
+}
+
 #[path = "dav_series_tests.rs"]
 mod series;

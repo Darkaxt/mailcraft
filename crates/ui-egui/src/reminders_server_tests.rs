@@ -25,13 +25,12 @@ struct Rig {
     app: MailApp,
     /// "Budget review" at nine here, kept by a Microsoft account's server.
     served: Id,
-    /// "Walk" at nine here, kept on this computer only.
-    local: Id,
 }
 
 fn rig() -> Rig {
     let now = at(14, 12, 50);
     let mut s = Session::at(Mailbox::with_local_account("Ann", "ann@example.org"), now, OFFSET);
+    // (Kept on this computer only.)
     let walk = json!({"title": "Walk", "start": "2026-10-14T09:00", "end": "2026-10-14T09:30", "reminder": 15});
     let local = s.run("calendar.new", &walk).unwrap()["id"].as_u64().unwrap();
     let account = s.run("account.add", &json!({"email": "ada@example.org", "kind": "microsoft"})).unwrap()["id"].as_u64().unwrap();
@@ -61,7 +60,7 @@ fn rig() -> Rig {
     super::refresh(&mut app);
     let showing: Vec<Id> = app.reminders.showing.iter().map(|r| r.event).collect();
     assert!(showing.contains(&served) && showing.contains(&local), "both are due: {showing:?}");
-    Rig { app, served, local }
+    Rig { app, served }
 }
 
 #[test]

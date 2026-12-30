@@ -4,11 +4,6 @@
 
 use crate::{MAX_RISE, parse};
 
-/// The text, rise and size of every span of a message.
-fn spans(html: &str) -> Vec<(String, i8, Option<u8>)> {
-    parse(html).iter().flat_map(|b| &b.spans).map(|s| (s.text.clone(), s.rise, s.size)).collect()
-}
-
 fn rise(html: &str) -> i8 {
     parse(html).iter().flat_map(|b| &b.spans).last().map_or(0, |s| s.rise)
 }
