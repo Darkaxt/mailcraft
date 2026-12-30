@@ -277,6 +277,26 @@ class AccountsTest {
     }
 
     @Test
+    fun onlyAnAddressTypedOverTheOneOfSignInAgainIsUnsaved() {
+        val rig = Rig()
+        // A new account's form is kept when it is left.
+        rig.actions.onMicrosoft()
+        rig.actions.onEmail("new@example.org")
+        assertFalse(rig.ui.unsaved)
+        rig.actions.onSignInAgain(ada)
+        assertFalse(rig.ui.unsaved)
+        rig.actions.onEmail("other@example.org")
+        assertTrue(rig.ui.unsaved)
+        rig.actions.onEmail(ada.email)
+        assertFalse(rig.ui.unsaved)
+        rig.actions.onEmail("other@example.org")
+        rig.actions.onAddBack()
+        assertFalse(rig.ui.unsaved)
+        rig.actions.onMicrosoft()
+        assertEquals(AddAccountState.Form("new@example.org"), rig.ui.add)
+    }
+
+    @Test
     fun aSignInAgainThatIsStillBeingCheckedShowsCheckingUntilTheCoreAnswers() {
         val api = FakeApi().apply { statusGate = CompletableDeferred() }
         val rig = Rig(api)

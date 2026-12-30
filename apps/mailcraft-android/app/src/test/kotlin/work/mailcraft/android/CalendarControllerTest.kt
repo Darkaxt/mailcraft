@@ -371,24 +371,79 @@ class CalendarControllerTest {
     }
 
     @Test
-    fun anEarlierSaveThatFinishesLeavesALaterEditorAsItIs() {
+    fun anEventBeingSavedStaysUntilTheCoreHasAnswered() {
         val c = controller()
         c.refresh()
         c.newEvent()
         c.change((c.state.value.page as CalendarPage.Editor).draft.copy(title = "A"))
         backend.runGate = CompletableDeferred()
         c.save()
+        // Neither Back nor a new event takes its place, and nothing is asked.
         c.close()
         c.newEvent()
-        c.change((c.state.value.page as CalendarPage.Editor).draft.copy(title = "B"))
-        assertFalse(c.state.value.saving)
+        assertFalse(c.guard.asking)
+        assertTrue(c.state.value.saving)
         backend.outcome = Outcome.Refused("No.")
         backend.runGate?.complete(Unit)
         val page = c.state.value.page as CalendarPage.Editor
-        assertEquals("B", page.draft.title)
-        // A's refusal is said, but not written on B's editor.
-        assertNull(page.problem)
+        assertEquals("A", page.draft.title)
+        assertEquals("No.", page.problem)
         assertEquals("No.", c.state.value.notice)
+    }
+
+    @Test
+    fun aChangedEventIsDroppedOnlyWhenTheOwnerSaysSo() {
+        val c = controller()
+        fun editor() = c.state.value.page as CalendarPage.Editor
+        // Opened before the calendars were read: the calendar chosen for it is no change.
+        c.newEvent()
+        c.refresh()
+        assertEquals(1uL, editor().draft.calendar)
+        c.close()
+        assertEquals(CalendarPage.Browse, c.state.value.page)
+
+        c.newEvent()
+        val typed = editor().draft.copy(title = "Lunch")
+        c.change(typed)
+        c.close()
+        assertTrue(c.guard.asking)
+        c.guard.answer(discard = false)
+        assertEquals(typed, editor().draft)
+        c.newEvent()
+        c.guard.answer(discard = false)
+        assertEquals(typed, editor().draft)
+        c.close()
+        c.guard.answer(discard = true)
+        assertEquals(CalendarPage.Browse, c.state.value.page)
+
+        // An event that is changed, and one that is only shown.
+        c.edit(detail(), null)
+        c.change(editor().draft.copy(location = "Room 5"))
+        c.close()
+        assertTrue(c.guard.asking)
+        c.guard.answer(discard = true)
+        c.open(event(1, "2026-11-03T14:00", "2026-11-03T15:00"))
+        c.close()
+        assertFalse(c.guard.asking)
+        assertEquals(CalendarPage.Browse, c.state.value.page)
+    }
+
+    @Test
+    fun anEventIsChangedWhileTheEditorShowsSomethingElseThanItOpenedWith() {
+        val opened = detail().draft(null)
+        fun changed(draft: EventDraft) = CalendarPage.Editor(draft, opened = opened).changed
+        assertFalse(changed(opened))
+        assertTrue(changed(opened.copy(title = "Other")))
+        assertTrue(changed(opened.copy(allDay = true)))
+        val later = opened.withStartDate(opened.startDate.plusDays(1))
+        assertTrue(changed(later))
+        assertFalse(changed(later.withStartDate(opened.startDate)))
+        // Made to repeat and back: the end of a rule that is gone isn't shown.
+        val rule = RepeatDraft(Repeat.Daily, end = RepeatEnd.After(4))
+        assertTrue(changed(opened.copy(repeat = rule)))
+        assertFalse(changed(opened.copy(repeat = rule.copy(repeat = null))))
+        // Not known what it opened with: it is asked.
+        assertTrue(CalendarPage.Editor(opened).changed)
     }
 
     @Test
@@ -411,8 +466,12 @@ class CalendarControllerTest {
     fun aDraftKeptWhileTheAppWasAwayOpensTheEditorAgain() {
         val c = controller()
         val draft = detail().draft(null).copy(title = "Half written")
-        c.restore(draft)
-        assertEquals(draft, (c.state.value.page as CalendarPage.Editor).draft)
+        c.restore(draft, detail().draft(null))
+        val page = c.state.value.page as CalendarPage.Editor
+        assertEquals(draft, page.draft)
+        assertTrue(page.changed)
+        c.restore(draft, draft)
+        assertFalse((c.state.value.page as CalendarPage.Editor).changed)
     }
 
     @Test

@@ -100,7 +100,7 @@ private fun rememberPeople(
         generation += 1
         if (ready) state = loadPeople(core, query, 0)
     }
-    val guard = rememberPersonGuard(editorState, places)
+    val guard = rememberPersonGuard(editorState, busyState, places)
     val form = formActions(scope, editorState, busyState, guard, { addPerson(core, it.placed(places)) }) { made ->
         if (made != null) {
             notice = null
@@ -218,23 +218,20 @@ private fun rememberTasks(
         load = null
         editor = state
     }
-    // (The fork: issue #175.) A draft on its way to the core is no longer unsaved to Back, but nothing takes
-    // its place either: the core may refuse it.
-    val held = { sending != null && sending === editor }
-    val guard = remember { LeaveGuard { !held() && editorState.value.changed() } }
-    fun replace(go: () -> Unit) {
-        if (!held()) guard.leave(go)
+    // (The fork: issue #175.) The draft on screen stays while it is saved or deleted.
+    val guard = remember {
+        LeaveGuard({ sending != null && sending === editorState.value }) { editorState.value.changed() }
     }
     val editorActions = editorActions(editorState, { busy }, guard, ::act) { show(null) }
     val actions = TasksActions(
         onToggle = { act("tasks.complete", "{\"id\":${it.id},\"value\":${!it.completed}}") },
         onOpen = { id ->
-            replace {
+            guard.leave {
                 show(DraftState.Loading)
                 load = scope.launch { editor = loadDraft(core, id) }
             }
         },
-        onNew = { account -> replace { show(DraftState.Ready(newDraft(account))) } },
+        onNew = { account -> guard.leave { show(DraftState.Ready(newDraft(account))) } },
         onShowCompleted = { showCompleted = it },
         onMore = { group ->
             val now = depth[group.key] ?: TASK_WINDOW

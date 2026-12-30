@@ -57,7 +57,7 @@ internal class AccountsController(
     fun actions(): AccountActions = AccountActions(
         mail = mailActions(),
         onMicrosoft = ::microsoft,
-        onAddBack = mail::back,
+        onAddBack = ::addBack,
         onEmail = ::typed,
         onKeepSpan = { span -> chose { it.copy(span = span) } },
         onStorage = { mb -> chose { it.copy(storageMb = mb) } },
@@ -100,11 +100,11 @@ internal class AccountsController(
     /** The form, its address as the hint, for the sign-in that was interrupted. */
     private fun restartInterrupted() = ui.update { state ->
         val email = state.interrupted ?: return@update state
-        if (state.add is AddAccountState.Waiting) {
+        if (state.add is AddAccountState.Waiting || state.unsaved) {
             state.copy(interrupted = null)
         } else {
             newWork()
-            state.copy(add = AddAccountState.Form(email), interrupted = null)
+            state.copy(add = AddAccountState.Form(email), interrupted = null, again = null)
         }
     }
 
@@ -145,7 +145,7 @@ internal class AccountsController(
 
     /** (The fork: issue #126.) Draft kept across leaving Add Account, separate from "Sign in again". */
     private var newAccountDraft = AddAccountState.Form()
-    private var signingInAgain = false
+    private val signingInAgain: Boolean get() = ui.value.again != null
 
     /**
      * (The fork: issue #171.) The piece of work Microsoft's form stands for: another each time the form is opened
@@ -305,17 +305,21 @@ internal class AccountsController(
     private fun leaveAdd() {
         queued = 0L
         signInOperation++
-        signingInAgain = false
         mail.stop()
-        ui.update { it.copy(add = AddAccountState.Choice) }
+        ui.update { it.copy(add = AddAccountState.Choice, again = null) }
+    }
+
+    /** The page before this one; a "Sign in again" is left with it. */
+    private fun addBack() {
+        mail.back()
+        ui.update { it.copy(again = null) }
     }
 
     /** Microsoft's form, as it was left: what was typed there is still there. (The fork: issue #126.) */
     private fun microsoft() {
-        signingInAgain = false
         newWork()
         val kept = newAccountDraft.copy(notice = null, emailError = false, focusEmail = false)
-        ui.update { it.copy(add = kept) }
+        ui.update { it.copy(add = kept, again = null) }
     }
 
     /** The form for an account the owner has, its address as the hint; a sign-in that waits is left as it is. */
@@ -323,9 +327,8 @@ internal class AccountsController(
         if (state.add is AddAccountState.Waiting) {
             state
         } else {
-            signingInAgain = true
             newWork()
-            state.copy(add = AddAccountState.Form(account.email))
+            state.copy(add = AddAccountState.Form(account.email), again = account.email)
         }
     }
 

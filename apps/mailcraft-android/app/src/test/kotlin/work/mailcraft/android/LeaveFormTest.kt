@@ -55,7 +55,7 @@ class LeaveFormTest {
     fun backAndNewAskBeforeAFilledInPersonGoes() {
         val editor = mutableStateOf<PersonDraft?>(PersonDraft())
         val busy = mutableStateOf(false)
-        val guard = LeaveGuard { editor.value?.changed(places) == true }
+        val guard = LeaveGuard({ busy.value }) { editor.value?.changed(places) == true }
         val form = formActions(CoroutineScope(Dispatchers.Unconfined), editor, busy, guard, { null }) {}
         form.onBack()
         assertNull(editor.value)
@@ -92,7 +92,8 @@ class LeaveFormTest {
     @Test
     fun backAsksBeforeAChangedTaskGoes() {
         val editor = mutableStateOf<DraftState?>(DraftState.Ready(newDraft(0u)))
-        val guard = LeaveGuard { editor.value.changed() }
+        var saving = false
+        val guard = LeaveGuard({ saving }) { editor.value.changed() }
         val actions = editorActions(editor, { false }, guard, { _, _, _, _ -> }) { editor.value = null }
         actions.onBack()
         assertNull(editor.value)
@@ -104,6 +105,12 @@ class LeaveFormTest {
         actions.onLeave(false)
         assertFalse(guard.asking)
         assertSame(typed, editor.value)
+        // While it is saved it stays, without a question: the core may refuse it.
+        saving = true
+        actions.onBack()
+        assertFalse(guard.asking)
+        assertSame(typed, editor.value)
+        saving = false
         actions.onBack()
         actions.onLeave(true)
         assertNull(editor.value)

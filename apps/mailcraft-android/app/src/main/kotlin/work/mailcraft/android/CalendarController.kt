@@ -176,7 +176,21 @@ internal sealed interface CalendarPage {
     /** [times] are the opened row's own start and end, as the core worked them out. */
     data class Detail(val event: EventDetailModel, val occurrence: LocalDate, val times: Moments? = null) : CalendarPage
 
-    data class Editor(val draft: EventDraft, val problem: String? = null) : CalendarPage
+    /** [opened] is the draft the editor opened with; null when that is not known. */
+    data class Editor(
+        val draft: EventDraft,
+        val problem: String? = null,
+        val opened: EventDraft? = null,
+    ) : CalendarPage {
+        /** The editor shows anything else than when it opened. */
+        val changed: Boolean get() = draft.asShown() != opened?.asShown()
+
+        /** The draft on the calendar [id], chosen for the owner: that is no change of his. */
+        fun withCalendar(id: ULong): Editor {
+            val first = opened?.let { if (it.calendar == draft.calendar) it.copy(calendar = id) else it }
+            return copy(draft = draft.copy(calendar = id), opened = first)
+        }
+    }
 }
 
 /** Everything the Calendar tab draws. */
@@ -191,6 +205,8 @@ internal data class CalendarUiState(
     val notice: String? = null,
     /** A save of the editor on screen is on its way: Save waits for it. */
     val saving: Boolean = false,
+    /** The owner is asked whether the changes in the editor may go. */
+    val leaving: Boolean = false,
 ) {
     fun range(weekStart: DayOfWeek): DateRange = CalendarPaging.range(mode, anchor, weekStart)
 
@@ -206,7 +222,7 @@ internal data class CalendarUiState(
         val d = editor.draft
         val first = calendars.firstOrNull { it.editable }
         val chosen = if (d.isNew && calendars.none { it.editable && it.id == d.calendar }) first?.id else null
-        return if (chosen == null) this else copy(page = editor.copy(draft = d.copy(calendar = chosen)))
+        return if (chosen == null) this else copy(page = editor.withCalendar(chosen))
     }
 }
 
@@ -227,6 +243,11 @@ internal class CalendarController(
 ) {
     private val _state = MutableStateFlow(CalendarUiState(anchor = now().toLocalDate(), today = now().toLocalDate()))
     val state: StateFlow<CalendarUiState> = _state
+
+    /** (The fork: issue #175.) Asks before a changed event is dropped, and holds it while it is saved. */
+    val guard = LeaveGuard({ _state.value.saving }) {
+        (_state.value.page as? CalendarPage.Editor)?.changed == true
+    }
 
     val zoneId: ZoneId get() = zone()
 
@@ -297,7 +318,9 @@ internal class CalendarController(
 
     fun dismissNotice() = _state.update { it.copy(notice = null) }
 
-    fun open(event: CalendarEvent) {
+    fun open(event: CalendarEvent) = guard.leave { read(event) }
+
+    private fun read(event: CalendarEvent) {
         go { it }
         val opened = visit
         scope.launch {
@@ -315,28 +338,32 @@ internal class CalendarController(
         }
     }
 
-    fun close() = go { it.copy(page = CalendarPage.Browse, ask = null) }
+    /** Back or Close. */
+    fun close() = guard.leave { go { it.copy(page = CalendarPage.Browse, ask = null) } }
 
-    fun newEvent(day: LocalDate? = null) {
+    fun newEvent(day: LocalDate? = null) = guard.leave { blank(day) }
+
+    private fun blank(day: LocalDate?) {
         val current = _state.value
         val calendar = current.calendars.firstOrNull { it.editable }?.id ?: 0uL
         val draft = EventDraft.blank(day ?: current.anchor, now(), calendar)
-        go { it.copy(page = CalendarPage.Editor(draft), notice = null) }
+        go { it.copy(page = CalendarPage.Editor(draft, opened = draft), notice = null) }
     }
 
     fun edit(detail: EventDetailModel, occurrence: LocalDate?, times: Moments? = null) {
-        go { it.copy(page = CalendarPage.Editor(detail.draft(occurrence, times))) }
+        val draft = detail.draft(occurrence, times)
+        go { it.copy(page = CalendarPage.Editor(draft, opened = draft)) }
     }
 
-    /** The editor as it was before the window was made again (the draft the owner was writing). */
-    fun restore(draft: EventDraft) {
-        go { it.copy(page = CalendarPage.Editor(draft), ask = null) }
+    /** The editor as it was before the window was made again (the draft the owner was writing, and the first). */
+    fun restore(draft: EventDraft, opened: EventDraft? = null) {
+        go { it.copy(page = CalendarPage.Editor(draft, opened = opened), ask = null) }
     }
 
     fun change(draft: EventDraft) {
         _state.update { current ->
             val page = current.page
-            if (page is CalendarPage.Editor) current.copy(page = CalendarPage.Editor(draft)) else current
+            if (page is CalendarPage.Editor) current.copy(page = page.copy(draft = draft, problem = null)) else current
         }
     }
 

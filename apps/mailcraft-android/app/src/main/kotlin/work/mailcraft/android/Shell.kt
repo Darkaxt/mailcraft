@@ -225,11 +225,11 @@ private fun AccountActions.tidyAdd(state: AddAccountState) {
 
 /**
  * Back within Add Account goes a page back before it leaves. (The fork: issue #126, and from the
- * page that waits for a sign-in to the form.)
+ * page that waits for a sign-in to the form. Issue #175: [guard] asks before a form that isn't kept goes.)
  */
-private fun AccountActions.backFrom(state: AddAccountState, leave: () -> Unit) = when {
+private fun AccountActions.backFrom(state: AddAccountState, guard: LeaveGuard, leave: () -> Unit) = when {
     state is AddAccountState.Waiting -> onEditAddress()
-    state.hasPageBefore -> onAddBack()
+    state.hasPageBefore -> guard.leave(onAddBack)
     else -> leave()
 }
 
@@ -262,13 +262,20 @@ private fun AppFrame(
     val scope = rememberCoroutineScope()
     val back = nav.back()
     val adding = data.accountsUi.add
+    val addGuard = rememberAddGuard(texts, data.accountsUi)
     // (Whatever leads out of Add Account: Back, or a folder or Settings chosen beside it.)
     val go = { next: NavState ->
-        if (nav.adding && !next.adding) actions.accounts.tidyAdd(adding)
-        nav = next
+        if (nav.adding && !next.adding) {
+            addGuard.leave {
+                actions.accounts.tidyAdd(adding)
+                nav = next
+            }
+        } else {
+            nav = next
+        }
     }
     val leaveAdd = { go(nav.leaveAddAccount()) }
-    val addBack = { actions.accounts.backFrom(adding, leaveAdd) }
+    val addBack = { actions.accounts.backFrom(adding, addGuard, leaveAdd) }
     CompositionLocalProvider(LocalUnderDrawer provides drawer.isOpen) {
         BackSteps(nav, data.compose.open) { if (nav.adding) addBack() else back?.let(go) }
     }

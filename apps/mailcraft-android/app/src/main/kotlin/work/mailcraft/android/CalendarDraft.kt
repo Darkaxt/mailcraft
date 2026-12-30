@@ -247,6 +247,13 @@ internal data class EventDraft(
     }
 }
 
+/** The draft as the editor shows it: without the times of a whole day, and the rule of what doesn't repeat. */
+internal fun EventDraft.asShown(): EventDraft = copy(
+    startTime = if (allDay) DEFAULT_START else startTime,
+    endTime = if (allDay) DEFAULT_END else endTime,
+    repeat = if (repeat.repeat == null && !repeat.kept) RepeatDraft() else repeat,
+)
+
 /** What the owner is asked before a command that makes a server write to people. */
 internal sealed interface Ask {
     /** Saving a meeting with people invited on a server's calendar: write to them, or keep it here. */

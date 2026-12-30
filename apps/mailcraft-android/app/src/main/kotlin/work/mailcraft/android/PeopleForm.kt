@@ -25,10 +25,10 @@ internal fun formActions(
     add: suspend (PersonDraft) -> ULong?,
     done: (ULong?) -> Unit,
 ): FormActions = FormActions(
-    onNew = { if (!busy.value) guard.leave { editor.value = PersonDraft() } },
+    onNew = { guard.leave { editor.value = PersonDraft() } },
     onDraft = { if (!busy.value) editor.value = it },
     onCancel = { if (!busy.value) editor.value = null },
-    onBack = { if (!busy.value) guard.leave { editor.value = null } },
+    onBack = { guard.leave { editor.value = null } },
     onLeave = guard::answer,
     onSave = {
         val draft = editor.value
@@ -47,9 +47,13 @@ internal fun formActions(
     },
 )
 
-/** Asks before a new-person form that was filled in is dropped. */
+/** Asks before a new-person form that was filled in is dropped, and holds it while it is saved. */
 @Composable
-internal fun rememberPersonGuard(editor: State<PersonDraft?>, places: PersonPlaces?): LeaveGuard {
+internal fun rememberPersonGuard(
+    editor: State<PersonDraft?>,
+    busy: State<Boolean>,
+    places: PersonPlaces?,
+): LeaveGuard {
     val shown = rememberUpdatedState(places)
-    return remember(editor) { LeaveGuard { editor.value?.changed(shown.value) == true } }
+    return remember(editor, busy) { LeaveGuard({ busy.value }) { editor.value?.changed(shown.value) == true } }
 }
