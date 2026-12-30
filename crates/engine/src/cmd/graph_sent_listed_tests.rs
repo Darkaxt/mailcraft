@@ -530,13 +530,12 @@ fn a_file_removed_before_the_original_turns_up_again_stays_removed() {
     assert_eq!(s.mailbox.message(id).unwrap().server.as_ref().unwrap().id, "AAkS9");
 }
 
-/// The files of `id` with their bytes, the bytes it came as, and whether a part of it was removed here.
-type Files = (Vec<(String, Vec<u8>)>, Option<Vec<u8>>, bool);
+/// The files of `id`, the bytes it came as, and whether a part of it was removed here.
+type Files = (Vec<mailcraft_model::Attachment>, Option<Vec<u8>>, bool);
 
 fn files(s: &Session, id: Id) -> Files {
     let m = s.mailbox.message(id).unwrap();
-    let files = m.attachments.iter().map(|a| (a.name.clone(), a.data.to_vec())).collect();
-    (files, m.original_bytes().map(<[u8]>::to_vec), m.parts_removed)
+    (m.attachments.clone(), m.original_bytes().map(<[u8]>::to_vec), m.parts_removed)
 }
 
 fn step(s: &mut Session, command: &str) {
@@ -549,28 +548,81 @@ fn not_checked(s: &mut Session, id: Id) -> String {
 }
 
 /// #184: Undo of a removed file gives back the very file and the bytes the message came as, and Redo takes
-/// both away again, of two files with one name the one that was removed.
+/// both away again: of two files of one name and size the one that was removed (#191), be they in memory or
+/// kept on disk.
 #[test]
 fn a_removed_file_undone_brings_back_the_bytes_the_message_came_as() {
-    for kind in [AccountKind::Microsoft, AccountKind::Imap, AccountKind::Local] {
+    let kinds = [AccountKind::Microsoft, AccountKind::Imap, AccountKind::Local];
+    let cases = kinds.into_iter().flat_map(|kind| [(kind, 0, false), (kind, 1, false), (kind, 0, true), (kind, 1, true)]);
+    for (kind, index, on_disk) in cases {
+        let why = format!("{kind:?}, file {index}, on disk {on_disk}");
         let (mut s, account, id) = with_file();
         s.mailbox.account_mut(account).unwrap().kind = kind;
-        let m = s.mailbox.message_mut(id).unwrap();
-        let mut other = m.attachments[0].clone();
-        other.data = std::sync::Arc::new(vec![4, 5, 6]);
-        m.attachments.push(other);
+        second_file(&mut s, id);
+        if on_disk {
+            put_on_disk(&mut s, id);
+        }
         let was = files(&s, id);
-        assert!(was.0.len() == 2 && was.1.is_some() && !was.2, "{kind:?}");
-        remove_file(&mut s, id);
+        assert!(was.0.len() == 2 && was.0[0] != was.0[1] && was.1.is_some() && !was.2, "{why}");
+        s.run("mail.removeAttachment", &json!({"id": id, "index": index})).unwrap();
         let without = files(&s, id);
-        assert_eq!(without, (vec![("a.pdf".into(), vec![4, 5, 6])], None, true), "{kind:?}");
-        assert!(not_checked(&mut s, id).contains("a part was removed"), "{kind:?}");
+        assert_eq!(without, (vec![was.0[1 - index].clone()], None, true), "{why}");
+        assert!(not_checked(&mut s, id).contains("a part was removed"), "{why}");
         for _ in 0..2 {
             step(&mut s, "edit.undo");
-            assert_eq!(files(&s, id), was, "{kind:?}");
-            assert!(not_checked(&mut s, id).contains("has the bytes it came as already"), "{kind:?}");
+            assert_eq!(files(&s, id), was, "{why}");
+            assert!(not_checked(&mut s, id).contains("has the bytes it came as already"), "{why}");
             step(&mut s, "edit.redo");
-            assert_eq!(files(&s, id), without, "{kind:?}");
+            assert_eq!(files(&s, id), without, "{why}");
+        }
+    }
+}
+
+/// `id` has another file, of the name and size of its first.
+fn second_file(s: &mut Session, id: Id) {
+    let m = s.mailbox.message_mut(id).unwrap();
+    let mut other = m.attachments[0].clone();
+    other.data = std::sync::Arc::new(vec![4, 5, 6]);
+    m.attachments.push(other);
+}
+
+/// The files of `id` are kept on disk and not read, as those of a stored message.
+fn put_on_disk(s: &mut Session, id: Id) {
+    for a in &mut s.mailbox.message_mut(id).unwrap().attachments {
+        let sha256 = crate::store::Digest::of(&a.data).bytes();
+        a.kept = Some(mailcraft_model::ContentRef { sha256, len: a.data.len() as u64 });
+        a.data = Default::default();
+    }
+}
+
+/// #191: the server gave another version of the message before Redo, with one file of that name. It is taken
+/// off when it is the one removed, stays when it is the other, and when that can't be told nothing is done.
+#[test]
+fn a_file_is_removed_again_from_another_version_only_when_it_is_that_file() {
+    for on_disk in [false, true] {
+        for (first, index, then) in [(b"abc", 0, "removed"), (b"abc", 1, "stays"), (b"xyz", 0, "refused"), (b"xyz", 1, "refused")] {
+            let why = format!("file {index}, on disk {on_disk}: {then}");
+            let (mut s, account, id) = with_file();
+            s.mailbox.message_mut(id).unwrap().attachments[0].data = std::sync::Arc::new(first.to_vec());
+            second_file(&mut s, id);
+            if on_disk {
+                put_on_disk(&mut s, id);
+            }
+            run(&mut s, account, 60, &[left("AAkD1"), listed("FS", "AAkS9", false)], true);
+            s.run("mail.removeAttachment", &json!({"id": id, "index": index})).unwrap();
+            step(&mut s, "edit.undo");
+            let m = s.mailbox.message_mut(id).unwrap();
+            (m.unfetched, m.stale) = (true, true);
+            assert_eq!(comes(&mut s, account), Some(id), "{why}");
+            assert_eq!(s.mailbox.message(id).unwrap().attachments[0].data.as_slice(), b"abc", "{why}");
+            let before = s.mailbox.clone();
+            let redone = s.run("edit.redo", &json!({}));
+            if then == "removed" {
+                without_file(&s, id, &why);
+            } else {
+                assert_eq!(s.mailbox.message(id), before.message(id), "{why}");
+            }
+            assert_eq!(redone.err().map(|e| e.to_string()), (then == "refused").then(|| "no such attachment".to_string()), "{why}");
         }
     }
 }
@@ -581,6 +633,7 @@ fn a_removed_file_undone_brings_back_the_bytes_the_message_came_as() {
 #[test]
 fn a_removed_file_undone_after_the_message_was_listed_asks_for_its_new_copy() {
     let (mut s, account, id) = with_file();
+    s.mailbox.message_mut(id).unwrap().attachments[0].data = std::sync::Arc::new(b"abc".to_vec());
     let was = files(&s, id);
     remove_file(&mut s, id);
     run(&mut s, account, 60, &[left("AAkD1"), listed("FS", "AAkS9", false)], true);
@@ -597,7 +650,7 @@ fn a_removed_file_undone_after_the_message_was_listed_asks_for_its_new_copy() {
 
     assert_eq!(comes(&mut s, account), Some(id));
     let new = files(&s, id);
-    assert!(new.0.len() == 1 && new.0 != was.0 && !new.2);
+    assert!(new.0.len() == 1 && !new.2);
     step(&mut s, "edit.redo");
     without_file(&s, id, "redone");
     assert!(s.mailbox.message(id).unwrap().body.text.contains("As it was sent."));

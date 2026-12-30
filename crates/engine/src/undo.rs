@@ -41,9 +41,10 @@ use mailcraft_model::keywords::ServerKeywords;
 use mailcraft_model::sync::RemoteFlags;
 use mailcraft_model::sync::{DraftState, MovingOut, same_category};
 use mailcraft_model::{
-    Account, AccountKind, Attachment, Calendar, DavServer, Event, Folder, FolderKind, Id, Mailbox, Message, Pending, Queued, RETURNED_LISTINGS,
-    category_key,
+    Account, AccountKind, Calendar, DavServer, Event, Folder, FolderKind, Id, Mailbox, Message, Pending, Queued, RETURNED_LISTINGS, category_key,
 };
+
+pub(crate) mod files;
 
 /// What a change did to the mail of the Microsoft accounts: the messages and folders it changed,
 /// as they were right after it (`None`: it took them away). Nothing for a mailbox without one.
@@ -418,20 +419,6 @@ pub(crate) fn takes_held_category(target: &Mailbox, touched: &Touched, now: &Mai
         };
         changed && now.category_of(account, name).is_some() && target.category_of(account, name).is_none()
     })
-}
-
-/// (The fork, #184.) Whether the step that did `touched`, undone to `target`, takes a file off a message
-/// all of which is still to come from its server.
-pub(crate) fn takes_file_still_coming(target: &Mailbox, touched: &Touched, now: &Mailbox) -> bool {
-    touched.messages.iter().any(|(id, a)| {
-        let (Some(t), Some(a), Some(c)) = (target.message(*id), a, now.message(*id)) else { return false };
-        file_removed(a, t) && crate::cmd::mail::comes_whole(c)
-    })
-}
-
-/// Whether a file was taken off the message between `from` and `to` (Remove Attachment).
-fn file_removed(from: &Message, to: &Message) -> bool {
-    to.parts_removed && to.attachments.len() < from.attachments.len()
 }
 
 /// The categories of each account's own list that differ between `before` and `after`: made,
@@ -2220,7 +2207,7 @@ fn fields(t: &Message, a: &Message, c: &Arc<Message>, now: &Mailbox, g: &BTreeSe
     }
     // (With its parts, whether they are its own, #1520.)
     back!(subject, from, reply_to, to, cc, bcc, date, parts_sealed, sealed_listing, in_reply_to, references);
-    let files = files_back(&mut m, t, a, now);
+    files::back(&mut m, t, a, now);
     back!(signature);
     // The body goes back as one with where it is kept and what the sender hid (#688): a body only
     // brought in from disk while the change ran differs from the one there before, which named
@@ -2229,17 +2216,6 @@ fn fields(t: &Message, a: &Message, c: &Arc<Message>, now: &Mailbox, g: &BTreeSe
         m.body = t.body.clone();
         m.kept = t.kept.clone();
         m.hidden_text = t.hidden_text.clone();
-    }
-    // With its attachments, what stood for them (#575), whether or not the change changed that:
-    // the server's answer then, if it has said otherwise since.
-    if files && t.attachments != a.attachments && !m.draft {
-        m.attachments_changed_here = match t.attachments_changed_here {
-            None if m.server_attachments != t.server_attachments => t.server_attachments,
-            kept => kept,
-        };
-    }
-    if files {
-        back!(attachments_on_server);
     }
     if t.account != c.account {
         m.folder = t.folder;
@@ -2251,53 +2227,6 @@ fn fields(t: &Message, a: &Message, c: &Arc<Message>, now: &Mailbox, g: &BTreeSe
         sd.saves = sd.saves.saturating_add(1);
     }
     Some(Arc::new(m))
-}
-
-/// (The fork, #184.) The files of `m`, a message as it is now, go back to those of `t`, `a` being right
-/// after the change: with a file removed or put back, so do the bytes it came as and whether anything was
-/// removed. Whether they did: a version its server gave since stays as it is, but for the file that is
-/// removed again.
-fn files_back(m: &mut Message, t: &Message, a: &Message, now: &Mailbox) -> bool {
-    if file_removed(t, a) {
-        // (All of it came since, and the file with it.)
-        if !m.parts_removed {
-            return false;
-        }
-        m.attachments.clone_from(&t.attachments);
-        m.original.clone_from(&t.original);
-        m.parts_removed = t.parts_removed;
-        // Listed under a new id since it was sent, or asked for anew before the file went: asked for as
-        // it would have been with the file (`Message::asks_refresh`).
-        let id = |m: &Message| m.server.as_ref().map(|s| s.id.clone());
-        let filed = t.server.as_ref().is_some_and(|s| !s.sent_draft.is_no()) && m.server.is_some() && id(m) != id(t);
-        let whole = !m.parts_removed && !m.partly_here();
-        m.refresh_wanted = whole && m.account == t.account && m.moving_out.is_none() && (t.refresh_wanted || filed);
-        // The bytes it came as were asked for, and what came was dropped as the file was gone.
-        if t.original_wanted && !m.original_wanted && !m.original_asked {
-            crate::cmd::mail::check_again::ask(now.account(m.account).map(|a| a.kind), m);
-        }
-    } else if file_removed(a, t) {
-        let alike = |x: &Attachment, y: &Attachment| (&x.name, &x.content_id) == (&y.name, &y.content_id);
-        let same = |x: &Attachment, y: &Attachment| alike(x, y) && x.size() == y.size() && (!x.is_loaded() || !y.is_loaded() || x.data == y.data);
-        let before = m.attachments.len();
-        let mut left = t.attachments.iter().peekable();
-        for file in &a.attachments {
-            if left.next_if(|kept| same(kept, file)).is_some() {
-                continue;
-            }
-            let at = m.attachments.iter().position(|x| same(x, file)).or_else(|| m.attachments.iter().position(|x| alike(x, file)));
-            if let Some(at) = at {
-                m.attachments.remove(at);
-            }
-        }
-        if m.attachments.len() == before {
-            return false;
-        }
-        (m.original, m.parts_removed, m.refresh_wanted) = (None, true, false);
-    } else if t.attachments != a.attachments {
-        m.attachments.clone_from(&t.attachments);
-    }
-    true
 }
 
 /// Every message of a Microsoft account lies in a folder there is.

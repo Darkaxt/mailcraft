@@ -104,9 +104,10 @@ fn refuse_held_category(s: &Session, redo: bool) -> Result<(), CmdError> {
 }
 
 /// (The fork, #184.) Nor is a file taken off a message again while all of it is still to come from its
-/// server, which would bring the file back: as Remove Attachment is refused then.
-fn refuse_file_still_coming(s: &Session) -> Result<(), CmdError> {
-    if s.redo_takes_file_still_coming() { Err(super::mail::file_still_comes()) } else { Ok(()) }
+/// server, which would bring the file back: as Remove Attachment is refused then. Nor when which file it
+/// was can't be told in the version its server gave since (#191).
+fn refuse_file(s: &Session) -> Result<(), CmdError> {
+    s.redo_file_refused().map_or(Ok(()), Err)
 }
 
 fn undo(s: &mut Session, _: &Value) -> CmdResult {
@@ -123,7 +124,7 @@ fn redo(s: &mut Session, _: &Value) -> CmdResult {
     refuse_under_composer(s, true)?;
     refuse_taking(s, "edit.redo", true)?;
     refuse_held_category(s, true)?;
-    refuse_file_still_coming(s)?;
+    refuse_file(s)?;
     let label = s.redo_label();
     s.redo();
     let said = said(s);
