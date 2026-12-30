@@ -11022,6 +11022,11 @@ msgstr "Mantieni la posta entro i limiti di questo dispositivo"
 msgid "Keep MailCraft running for mail and reminders when you close its window. Click its icon beside the clock to show it again, or choose Quit from the icon's menu. If no system tray is available, closing exits MailCraft."
 msgstr "Mantieni MailCraft in esecuzione per posta e promemoria quando chiudi la sua finestra. Fai clic sulla sua icona accanto all'orologio per mostrarla di nuovo, o scegli Esci dal menu dell'icona. Se non è disponibile un'area di notifica, la chiusura chiude MailCraft."
 
+#. interface
+#: crates/ui-egui/src/backstage.rs
+msgid "Keep MailCraft running for mail and reminders when you close its window. Click its icon beside the clock to show it again, or choose Quit from the icon's menu. While Windows doesn't show the icon, closing minimizes MailCraft to the taskbar."
+msgstr ""
+
 #. command label
 #: crates/engine/src/cmd/archive.rs
 msgid "Keep Old Mail on This Computer"

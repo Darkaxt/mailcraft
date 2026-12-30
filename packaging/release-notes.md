@@ -1,3 +1,11 @@
+**MailCraft 0.19.3** — The tray icon stays, and new version numbers
+- Fixed: with Close to system tray on, closing could hide MailCraft without an icon beside the clock to bring it back. Windows can refuse or lose that icon without saying so. MailCraft now looks for it before it hides, and regularly while it is hidden, and puts it back.
+- While Windows doesn't show the icon, closing minimizes MailCraft to the taskbar and it keeps running. If the icon is lost while MailCraft is hidden, the window comes back to the taskbar without interrupting what you type.
+- From now on version numbers can be upstream's version plus our own number, such as 0.20.0.1. This release is the first that can read them, so install it before any later one.
+- Fixed: in Hebrew, File › Options and For you closed MailCraft.
+- The message list names Control D's label where it is public.
+- Everything from 0.19.2 stays.
+
 **MailCraft 0.19.2** — Search shows its first hits at once
 - A search lists the messages it finds as it finds them. Words that start with what you type come first, and words that contain it elsewhere follow. Before, a large mailbox showed nothing until millions of indexed words had been read, again after every new mail.
 - That reading is now shared between processor cores and takes about 3 seconds instead of 10 to 20 on a mailbox of 97,000 messages.
