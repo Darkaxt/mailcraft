@@ -46,8 +46,8 @@ pub struct MovingOut {
     pub sent_draft: SentDraft,
     #[serde(skip_serializing_if = "Option::is_none", deserialize_with = "lenient")]
     pub filing: Option<Box<Filing>>,
-    /// (The fork, #160.) The marks the server last said the copy has, of a draft sent from here: what
-    /// a change made here is told by when the message comes back to it. `None` for every other.
+    /// (The fork, #160, #163.) The marks the server last said the copy has: what a change made here is
+    /// told by when the message comes back to it. `None` in a file from before.
     #[serde(skip_serializing_if = "Option::is_none", deserialize_with = "lenient")]
     pub marks: Option<Box<SyncedMarks>>,
 }
@@ -67,6 +67,11 @@ pub struct SyncedMarks {
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub categories: Vec<String>,
     pub importance: Importance,
+    /// Of a JMAP account ([`ServerMessage::answered`]).
+    #[serde(skip_serializing_if = "is_false")]
+    pub answered: bool,
+    #[serde(skip_serializing_if = "is_false")]
+    pub forwarded: bool,
 }
 
 impl SyncedMarks {
@@ -78,6 +83,8 @@ impl SyncedMarks {
             flag_completed: server.flag_completed,
             categories: server.categories.clone(),
             importance: server.importance,
+            answered: server.answered,
+            forwarded: server.forwarded,
         }
     }
 }
@@ -92,14 +99,15 @@ impl MovingOut {
             read: server.read,
             sent_draft: server.sent_draft,
             filing: server.filing.clone(),
-            marks: (!server.sent_draft.is_no()).then(|| Box::new(SyncedMarks::of(server))),
+            marks: Some(Box::new(SyncedMarks::of(server))),
             ..Default::default()
         }
     }
 
-    /// The server's copy, come back to: what was kept of it, with the marks `m` has, which the server
-    /// is taken to have too. (The fork, #160: of a draft sent from here with those the server last said,
-    /// so that one given or taken away here since still goes up, and any other is the server's.)
+    /// The server's copy, come back to: what was kept of it, with the marks the server last said, so
+    /// that one given or taken away here since still goes up, and any other is the server's. (The fork,
+    /// #160, #163. Of a file from before, which has none: of a draft sent from here none, and of any
+    /// other those `m` has, which the server is taken to have too.)
     pub fn server_again(&self, m: &Message) -> ServerMessage {
         let marks = match &self.marks {
             Some(marks) => SyncedMarks::clone(marks),
@@ -118,6 +126,8 @@ impl MovingOut {
             flag_completed: marks.flag_completed,
             categories: marks.categories,
             importance: marks.importance,
+            answered: marks.answered,
+            forwarded: marks.forwarded,
             sent_draft: self.sent_draft,
             filing: self.filing.clone(),
             ..Default::default()
