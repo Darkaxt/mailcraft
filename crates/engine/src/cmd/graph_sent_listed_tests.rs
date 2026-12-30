@@ -746,7 +746,7 @@ fn a_message_moved_to_another_account_keeps_what_its_copy_there_does_not_say() {
             let mime = as_filed().replace(MID, &s.mailbox.message(id).unwrap().message_id).into_bytes();
             let fetched = |key: &str| GraphFetchResult {
                 account: other,
-                fetched: vec![GraphFetched { id: key.into(), mime: mime.clone(), ..Default::default() }],
+                fetched: vec![GraphFetched { id: key.into(), mime: mime.clone() }],
                 ..Default::default()
             };
             if microsoft {
