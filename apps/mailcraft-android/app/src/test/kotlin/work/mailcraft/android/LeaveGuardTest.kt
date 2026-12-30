@@ -14,7 +14,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** (The fork: issue #175.) A changed person or task is dropped only when the owner says so. */
-class LeaveFormTest {
+class LeaveGuardTest {
     private val places = PersonPlaces(listOf(PersonPlace(PHONE, "This phone"), PersonPlace(FOLDER, "Work")), PHONE)
 
     @Test

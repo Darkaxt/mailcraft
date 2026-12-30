@@ -5317,7 +5317,7 @@ msgid "Continue Without It"
 msgstr "Doorgaan zonder sleutel"
 
 #. android, interface
-#: apps/mailcraft-android/app/src/main/kotlin/work/mailcraft/android/LeaveForm.kt crates/ui-egui/src/reading.rs
+#: apps/mailcraft-android/app/src/main/kotlin/work/mailcraft/android/LeaveGuard.kt crates/ui-egui/src/reading.rs
 #, fuzzy
 msgid "Continue editing"
 msgstr "Doorgaan met bewerken"
@@ -6552,7 +6552,7 @@ msgid "Disabled until repaired: {why}"
 msgstr ""
 
 #. android, command label, interface, ribbon
-#: apps/mailcraft-android/app/src/main/kotlin/work/mailcraft/android/ComposerScreen.kt apps/mailcraft-android/app/src/main/kotlin/work/mailcraft/android/LeaveForm.kt crates/engine/src/cmd/compose.rs crates/ui-egui/src/agent_gate.rs crates/ui-egui/src/compose.rs crates/ui-egui/src/dialogs.rs crates/ui-egui/src/ribbon.rs
+#: apps/mailcraft-android/app/src/main/kotlin/work/mailcraft/android/ComposerScreen.kt apps/mailcraft-android/app/src/main/kotlin/work/mailcraft/android/LeaveGuard.kt crates/engine/src/cmd/compose.rs crates/ui-egui/src/agent_gate.rs crates/ui-egui/src/compose.rs crates/ui-egui/src/dialogs.rs crates/ui-egui/src/ribbon.rs
 msgid "Discard"
 msgstr "Verwerpen"
 
@@ -28677,7 +28677,7 @@ msgid "Unresolved alias metadata: {count}"
 msgstr ""
 
 #. android, interface
-#: apps/mailcraft-android/app/src/main/kotlin/work/mailcraft/android/LeaveForm.kt crates/ui-egui/src/dialogs.rs
+#: apps/mailcraft-android/app/src/main/kotlin/work/mailcraft/android/LeaveGuard.kt crates/ui-egui/src/dialogs.rs
 #, fuzzy
 msgid "Unsaved Changes"
 msgstr "Niet-opgeslagen wijzigingen"
