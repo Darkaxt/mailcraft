@@ -97,6 +97,13 @@ impl Message {
     pub fn goes_by(&self, id: &str) -> bool {
         self.message_id == id || self.filed_id() == Some(id)
     }
+
+    /// (The fork, #179.) Whether it was sent from here and its server hasn't listed the copy it files yet,
+    /// which is then fetched whole in its place; also while it is moved elsewhere and may come back.
+    pub fn awaits_sent_copy(&self) -> bool {
+        self.server.as_ref().is_some_and(|server| !server.sent_draft.is_no())
+            || self.moving_out.as_ref().is_some_and(|out| !out.left && !out.sent_draft.is_no())
+    }
 }
 
 /// (The fork, #168, #176.) What a change of a category says that such a listing keeps from being made.
