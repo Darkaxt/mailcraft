@@ -770,7 +770,7 @@ pub(super) fn no_refresh<'a>(
 ) -> usize {
     let mut settled = 0;
     for id in ids {
-        let Some(found) = index.find(mb, account, id).or_else(|| super::graph_down::moving_out(mb, account, id)) else { continue };
+        let Some(found) = index.find(mb, account, id) else { continue };
         if mb.message(found).is_some_and(|m| m.refresh_wanted)
             && let Ok(m) = mb.message_mut(found)
         {

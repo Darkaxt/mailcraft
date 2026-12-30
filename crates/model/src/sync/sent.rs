@@ -104,14 +104,15 @@ impl Message {
         self.message_id == id || (!id.is_empty() && self.written_id == id)
     }
 
-    /// (The fork, #182, #187.) Its server lists it as `there`, under another id, with nothing to say that
-    /// it changed. When all of it is here it stays so, and is asked for anew ([`Message::refresh_wanted`]);
-    /// of its subject and people it takes what is listed whole. Whether all of it is here.
-    pub fn asks_refresh(&mut self, there: &GraphMessage) -> bool {
+    /// (The fork, #182, #187.) The server of `account` lists it as `there`, under another id, with nothing
+    /// to say that it changed. When all of it is here it stays so, and is asked for anew
+    /// ([`Message::refresh_wanted`]), but not once it is moved away (#190); of its subject and people it
+    /// takes what is listed whole. Whether all of it is here.
+    pub fn asks_refresh(&mut self, account: Id, there: &GraphMessage) -> bool {
         if self.partly_here() {
             return false;
         }
-        self.refresh_wanted = true;
+        self.refresh_wanted = self.account == account && self.moving_out.is_none();
         let nameless = there.to.iter().chain(&there.cc).any(|a| a.email.trim().is_empty());
         if !self.draft && !there.cut && !nameless && there.sealed_listing.is_empty() {
             for (here, listed) in [(&mut self.to, &there.to), (&mut self.cc, &there.cc)] {
@@ -124,6 +125,27 @@ impl Message {
             }
         }
         true
+    }
+
+    /// (The fork, #190.) `came` is what its server has of it, asked for anew ([`Message::refresh_wanted`]):
+    /// what that doesn't say of its Bcc, of what it answers and of where replies go stays as it is here.
+    /// Not when it changed there since ([`Message::stale`]).
+    pub fn keeps_unsaid(&self, came: &mut Message) {
+        if self.stale {
+            return;
+        }
+        if came.bcc.is_empty() {
+            came.bcc.clone_from(&self.bcc);
+        }
+        if came.reply_to.is_empty() {
+            came.reply_to.clone_from(&self.reply_to);
+        }
+        if came.in_reply_to.is_empty() {
+            came.in_reply_to.clone_from(&self.in_reply_to);
+        }
+        if came.references.is_empty() {
+            came.references.clone_from(&self.references);
+        }
     }
 }
 

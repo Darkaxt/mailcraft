@@ -7796,7 +7796,8 @@ impl Mailbox {
         }
         for (id, account) in rehoused {
             if let Some(m) = self.messages.get_mut(&id) {
-                Arc::make_mut(m).account = account;
+                let m = Arc::make_mut(m);
+                (m.account, m.refresh_wanted) = (account, false);
             }
         }
         if !homeless.is_empty() {

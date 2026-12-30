@@ -779,9 +779,9 @@ pub(super) fn update(mb: &mut Mailbox, account: Id, id: Id, folder: Id, server_f
     if drafted {
         m.draft = true;
     }
-    // (So is, when not all of it is here, the copy of a draft sent here that got another id: the server says what it is. The fork,
-    // #179, #182: not one with a file removed here since, which would come back with it.)
-    let afresh = changed_there || sent || drafted || (last.id != now.id && !m.parts_removed && !m.asks_refresh(there));
+    // (So is the copy of a draft sent here that got a new id: the server says what it is. The fork, #179,
+    // #182: not one whole here, or with a file removed since, that would come back.)
+    let afresh = changed_there || sent || drafted || (last.id != now.id && !m.parts_removed && !m.asks_refresh(account, there));
     if afresh {
         // Changed elsewhere only: the server's version, fetched afresh.
         // (Its recipients and subject are the listing's now, and so is whether it left some out.
@@ -1214,6 +1214,9 @@ pub(crate) fn take_mime(mb: &mut Mailbox, here: Id, account: Id, mime: &[u8], al
         }
     }
     m.parts_sealed = sealed;
+    if refresh {
+        m.keeps_unsaid(&mut read);
+    }
     m.message_id = read.message_id;
     m.in_reply_to = read.in_reply_to;
     m.references = read.references;

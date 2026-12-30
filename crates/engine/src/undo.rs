@@ -2161,7 +2161,8 @@ fn fields(t: &Message, a: &Message, c: &Arc<Message>, now: &Mailbox, g: &BTreeSe
                 });
             (m.server, m.uid, m.synced) = (None, t.uid, t.synced);
         }
-        m.account = t.account;
+        // (The fork, #190: asked for anew no more, out of the account it was in.)
+        (m.account, m.refresh_wanted) = (t.account, false);
     }
     macro_rules! back {
         ($($field:ident),*) => {

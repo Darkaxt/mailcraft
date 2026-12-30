@@ -329,7 +329,8 @@ pub fn switch(s: &mut Session, account: Id) -> Result<Switched, CmdError> {
         }
         for m in mb.messages.values_mut().filter(|m| m.folder == kept.folder || leaving.contains(&m.folder)) {
             let m = std::sync::Arc::make_mut(m);
-            m.account = kept.account;
+            // (The fork, #190: asked for anew no more, out of its account.)
+            (m.account, m.refresh_wanted) = (kept.account, false);
         }
         done.kept_in = Some(kept.folder);
     }

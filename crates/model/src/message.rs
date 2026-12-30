@@ -610,7 +610,8 @@ pub struct Message {
     pub unfetched: bool,
     /// (The fork, #187.) All of it is here, and its server has it under another id since: what the server
     /// has is asked for all the same (#1175), and taken once it comes. Only what fetches messages goes by
-    /// this: for everything else it is a message like any other ([`Message::asks_refresh`]).
+    /// this: for everything else it is a message like any other ([`Message::asks_refresh`]). It is of the
+    /// account it lies in, and goes when the message leaves that (#190).
     #[serde(skip_serializing_if = "is_false")]
     pub refresh_wanted: bool,
     /// A message of an IMAP account that was kept with U+FFFD in its subject, names or text
@@ -1079,6 +1080,8 @@ impl Message {
         // Kept as sent by the account it was sent from, it is not another account's (#2211 review):
         // that one's server files no copy of it to take it for, nor to delete when it goes.
         self.sent_clear &= account == self.account;
+        // (The fork, #190: nor is what the server it leaves has of it asked for in its place any more.)
+        self.refresh_wanted &= account == self.account;
         if account != self.account {
             self.keywords.elsewhere();
         } else if self.synced.is_some() {

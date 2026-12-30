@@ -409,6 +409,12 @@ fn asked_for(s: &Session, id: Id, whole: bool, why: &str) {
     assert_eq!((m.refresh_wanted, m.unfetched), (whole, !whole), "{why}");
 }
 
+/// `id` is whole here, and nothing asks for it: it is moved away (#190).
+fn asked_no_more(s: &Session, id: Id, why: &str) {
+    let m = s.mailbox.message(id).unwrap();
+    assert_eq!((m.refresh_wanted, m.unfetched), (false, false), "{why}");
+}
+
 /// #179, #182: a file removed from a message just sent stays removed when its server files the message under
 /// another id, whatever became of it meanwhile; and it can be, though no server is to list the message any more.
 #[test]
@@ -467,8 +473,8 @@ fn a_message_whole_here_is_so_once_its_account_is_made_local() {
             }
             if case == "moved away" {
                 act(&mut s, account, id, "away");
-            }
-            if !matches!(case, "taken over as it leaves" | "original asked for") {
+                asked_no_more(&s, id, &why);
+            } else if !matches!(case, "taken over as it leaves" | "original asked for") {
                 asked_for(&s, id, case != "never downloaded", &why);
             }
             saved_and_read(&mut s);
@@ -548,9 +554,13 @@ fn a_file_of_a_message_sent_is_removed_while_its_new_copy_is_waited_for() {
                 act(&mut s, account, id, "away");
             }
             saved_and_read(&mut s);
-            asked_for(&s, id, case != "never downloaded", &why);
+            if away && case != "never downloaded" {
+                asked_no_more(&s, id, &why);
+            } else {
+                asked_for(&s, id, case != "never downloaded", &why);
+            }
             match case {
-                "fetched" => assert_eq!(comes(&mut s, account), Some(id), "{why}"),
+                "fetched" => assert_eq!(comes(&mut s, account), (!away).then_some(id), "{why}"),
                 "never downloaded" => {
                     waits_still(&mut s, id, &why);
                     continue;
@@ -599,7 +609,7 @@ fn a_message_whole_here_whose_new_copy_is_too_large_is_asked_for_no_more() {
 
 /// #187: its server lists it under a new id, and what is here is all of it: in Sent Items or moved away, it
 /// is exported, saved, printed, moved to another account and read by a rule, before and after a refused
-/// fetch. Then the server's copy comes, and takes its place.
+/// fetch. Then the server's copy comes, and takes its place; not that of one moved away, which stays (#190).
 #[test]
 fn a_message_whole_here_is_whole_while_its_new_copy_is_waited_for() {
     for (away, refused) in [(true, false), (true, true), (false, false), (false, true)] {
@@ -615,13 +625,16 @@ fn a_message_whole_here_is_whole_while_its_new_copy_is_waited_for() {
             crate::cmd::graph_mail::apply_graph_fetch(&mut s, result).unwrap();
             saved_and_read(&mut s);
         }
-        asked_for(&s, id, true, &why);
+        if away {
+            asked_no_more(&s, id, &why);
+        } else {
+            asked_for(&s, id, true, &why);
+        }
         let (folder, its) = s.mailbox.message(id).map(|m| (m.folder, m.account)).unwrap();
         s.run("file.exportFolder", &json!({"id": folder})).unwrap();
         s.run("file.exportMessage", &json!({"id": id})).unwrap();
         assert_eq!(s.print_ids(&[id]).unwrap(), [id], "{why}");
         if away {
-            let before = s.mailbox.clone();
             // (Run Rules Now reads no mail in Sent Items.)
             s.mailbox.rules.push(mailcraft_model::Rule {
                 id: 999,
@@ -638,8 +651,9 @@ fn a_message_whole_here_is_whole_while_its_new_copy_is_waited_for() {
             let other = s.mailbox.add_account(other);
             act(&mut s, other, id, "move");
             assert_eq!(s.mailbox.message(id).unwrap().account, other, "{why}");
-            s.mailbox = before;
-            assert_eq!(super::super::super::super::graph_down::fetch_queue(&s.mailbox, account, 5, T), ["AAkS9"], "{why}");
+            assert!(super::super::super::super::graph_down::fetch_queue(&s.mailbox, account, 5, T).is_empty(), "{why}");
+            assert_eq!((comes(&mut s, account), s.mailbox.message(id).unwrap().body.text.as_str()), (None, "As written here."), "{why}");
+            continue;
         }
         assert_eq!(comes(&mut s, account), Some(id), "{why}");
         saved_and_read(&mut s);
@@ -647,6 +661,139 @@ fn a_message_whole_here_is_whole_while_its_new_copy_is_waited_for() {
         assert!(!m.only_a_part_here() && !m.refresh_wanted && m.body.text.contains("As it was sent."), "{why}");
         assert_eq!((m.attachments.len(), comes(&mut s, account)), (1, None), "{why}");
     }
+}
+
+/// A message just sent, with who had it unseen and what it answers.
+fn an_answer() -> (Session, Id, Id) {
+    let (mut s, account, id) = just_sent(Way::Now);
+    let m = s.mailbox.message_mut(id).unwrap();
+    m.bcc = vec![Address::new("Bo", "bo@example.org")];
+    (m.in_reply_to, m.references) = ("asked@mail.example".into(), vec!["first@mail.example".into(), "asked@mail.example".into()]);
+    (s, account, id)
+}
+
+fn answers_still(s: &Session, id: Id, text: &str, why: &str) {
+    let m = s.mailbox.message(id).unwrap();
+    assert!(m.body.text.contains(text), "{why}: {}", m.body.text);
+    assert_eq!(m.bcc.iter().map(|a| a.email.as_str()).collect::<Vec<_>>(), ["bo@example.org"], "{why}");
+    assert_eq!((m.in_reply_to.as_str(), m.references.len()), ("asked@mail.example", 2), "{why}");
+}
+
+/// #190: moved to another account before or after its server lists it under a new id, it is as it was
+/// written once it is placed there: that server's copy, which says nothing of its Bcc, is not asked for,
+/// nor taken.
+#[test]
+fn a_message_moved_to_another_account_keeps_what_its_copy_there_does_not_say() {
+    use mailcraft_model::sync::{
+        FolderDelta, FolderListing, GraphFetchResult, GraphFetched, GraphFolder, GraphMailResult, MessageOutcome, PlaceDone, Placed, RemoteFlags,
+        SyncResult,
+    };
+
+    use crate::cmd::account::{apply_sync, sync_request};
+    use crate::cmd::graph_mail::{apply_graph_fetch, apply_graph_mail, graph_mail_request};
+    use crate::cmd::imap_fetch::{apply_imap_fetch, imap_fetch_request};
+
+    const KIM: &str = "kim@mail.example";
+    for moved_first in [false, true] {
+        for microsoft in [true, false] {
+            let why = format!("moved first {moved_first}, to Microsoft {microsoft}");
+            let (mut s, account, id) = an_answer();
+            let new = if microsoft {
+                json!({"email": KIM, "kind": "microsoft"})
+            } else {
+                json!({"email": KIM, "incoming": {"host": "imap.mail.example"}, "outgoing": {"host": "smtp.mail.example"}})
+            };
+            let other = s.run("account.add", &new).unwrap()["id"].as_u64().unwrap();
+            if microsoft {
+                let folders = vec![GraphFolder { id: "in".into(), name: "Inbox".into(), kind: FolderKind::Inbox, ..Default::default() }];
+                let listing = Some(FolderListing { folders, complete: true });
+                apply_graph_mail(&mut s, GraphMailResult { account: other, email: KIM.into(), listing, ..Default::default() }).unwrap();
+            } else {
+                let folders = vec![FolderDelta { remote: "INBOX".into(), kind: FolderKind::Inbox, uid_validity: 7, ..Default::default() }];
+                apply_sync(&mut s, SyncResult { account: other, folders, ..Default::default() }).unwrap();
+            }
+            if moved_first {
+                act(&mut s, other, id, "move");
+            }
+            run(&mut s, account, 60, &[left("AAkD1"), listed("FS", "AAkS9", false)], true);
+            if !moved_first {
+                asked_for(&s, id, true, &why);
+                act(&mut s, other, id, "move");
+            }
+            saved_and_read(&mut s);
+            asked_no_more(&s, id, &why);
+
+            // Placed there.
+            if microsoft {
+                let asked = graph_mail_request(&s, other).unwrap();
+                assert_eq!(asked.places.len(), 1, "{why}");
+                let outcome = MessageOutcome::Done { categories: None, flag: None, folder: "in".into(), id: "AAkB1".into() };
+                let placed = asked.places.iter().map(|p| PlaceDone { change: p.without_data(), outcome: outcome.clone() }).collect();
+                apply_graph_mail(&mut s, GraphMailResult { account: other, email: KIM.into(), placed, ..Default::default() }).unwrap();
+                assert_eq!(s.mailbox.message(id).unwrap().server.as_ref().map(|there| there.id.as_str()), Some("AAkB1"), "{why}");
+            } else {
+                let asked = sync_request(&s, other).unwrap();
+                assert_eq!(asked.places.len(), 1, "{why}");
+                let flags = RemoteFlags { draft: false, ..RemoteFlags::of(&asked.places[0].message, 0) };
+                let placed = Placed { message: id, to_folder: asked.places[0].to_folder, uid: 60, uid_validity: 7, flags, original: false };
+                apply_sync(&mut s, SyncResult { account: other, placed: vec![placed], ..Default::default() }).unwrap();
+                assert_eq!(s.mailbox.message(id).unwrap().uid, 60, "{why}");
+            }
+            saved_and_read(&mut s);
+            asked_no_more(&s, id, &why);
+
+            // Its copy there is not asked for; come all the same, it takes nothing away.
+            let mime = as_filed().replace(MID, &s.mailbox.message(id).unwrap().message_id).into_bytes();
+            let fetched = |key: &str| GraphFetchResult {
+                account: other,
+                fetched: vec![GraphFetched { id: key.into(), mime: mime.clone(), ..Default::default() }],
+                ..Default::default()
+            };
+            if microsoft {
+                assert!(super::super::super::super::graph_down::fetch_queue(&s.mailbox, other, 5, T).is_empty(), "{why}");
+                apply_graph_fetch(&mut s, fetched("AAkB1")).unwrap();
+            } else {
+                assert!(imap_fetch_request(&s, other, None, 5).unwrap().ids.is_empty(), "{why}");
+                apply_imap_fetch(&mut s, fetched("7/60/INBOX")).unwrap();
+            }
+            saved_and_read(&mut s);
+            answers_still(&s, id, "As written here.", &why);
+        }
+    }
+}
+
+/// #190: moved between folders of its account it is asked for still, and the copy that comes takes its
+/// place, but for the Bcc and what it answers when that doesn't say. A move away that is undone asks no more.
+#[test]
+fn a_message_moved_in_its_account_is_asked_for_still_and_keeps_its_bcc() {
+    for (moved, says) in [(false, false), (true, false), (true, true)] {
+        let why = format!("moved {moved}, the copy says its Bcc {says}");
+        let (mut s, account, id) = an_answer();
+        run(&mut s, account, 60, &[left("AAkD1"), listed("FS", "AAkS9", false)], true);
+        if moved {
+            act(&mut s, account, id, "move");
+        }
+        saved_and_read(&mut s);
+        asked_for(&s, id, true, &why);
+        let mime = if says { format!("Bcc: lou@example.org\r\n{}", as_filed()) } else { as_filed() };
+        assert_eq!(take_fetched_as(&mut s.mailbox, &mut ServerIndex::default(), account, "AAkS9", mime.as_bytes()), Some(id), "{why}");
+        saved_and_read(&mut s);
+        asked_no_more(&s, id, &why);
+        if says {
+            assert_eq!(s.mailbox.message(id).unwrap().bcc[0].email, "lou@example.org", "{why}");
+        } else {
+            answers_still(&s, id, "As it was sent.", &why);
+        }
+    }
+
+    let (mut s, account, id) = an_answer();
+    run(&mut s, account, 60, &[left("AAkD1"), listed("FS", "AAkS9", false)], true);
+    act(&mut s, account, id, "away");
+    asked_no_more(&s, id, "moved away");
+    s.run("edit.undo", &json!({})).unwrap();
+    assert_eq!(s.mailbox.message(id).unwrap().account, account);
+    asked_no_more(&s, id, "undone");
+    answers_still(&s, id, "As written here.", "undone");
 }
 
 /// #187: a listing that leaves out recipients takes none from a message that is whole here.
