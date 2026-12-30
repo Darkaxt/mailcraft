@@ -145,10 +145,11 @@ fn the_last_listing_of_what_is_held_back_counts() {
 }
 
 /// The hits of a search of the server, by their ids, all in Sent Items with the Message-ID of the draft.
+/// (It looks everywhere, as one that finds them there does: what is opened is selected in its list.)
 fn search_finds(s: &mut Session, account: Id, ids: &[&str]) {
     use crate::cmd::search_server::{ServerResult, current};
     let folder = s.mailbox.folder_of_kind(account, FolderKind::Sent).unwrap();
-    s.view.search = "Figures".into();
+    s.run("view.search", &json!({"query": "Figures", "scope": "everywhere"})).unwrap();
     current(s);
     s.server_search.results = ids.iter().map(|id| ServerResult { account, folder, found: there("FS", id, false), opened: None }).collect();
 }
