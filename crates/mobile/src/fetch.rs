@@ -114,7 +114,9 @@ pub struct ServerSearchAnswer {
     /// The server has more: `search_server_more` asks for the next page.
     pub more: bool,
     /// Some results weren't brought onto the phone: it holds as many from searches as it takes
-    /// in a session, or their folder isn't on the phone.
+    /// in a session, or their folder isn't on the phone. (The fork, #177: or one may be the copy of a
+    /// message just sent from here; `errors` then begins with why, and the same search asked again
+    /// in a few minutes brings it.)
     pub left_out: u64,
     /// The server couldn't be reached.
     pub offline: bool,
@@ -822,6 +824,7 @@ impl SyncHost {
             .collect();
         let mut answer = ServerSearchAnswer { offline: result.offline, errors: clipped(&result.errors), ..Default::default() };
         let mut added = Vec::new();
+        let mut sent_just_now = None;
         let mut seen = std::collections::HashSet::new();
         let mut found: Vec<&mailcraft_model::sync::GraphMessage> = result.messages.iter().take(MOST_ON_A_PAGE).collect();
         found.sort_by_key(|m| std::cmp::Reverse(m.received));
@@ -834,6 +837,13 @@ impl SyncHost {
                 // (Kept for the session as what it brought is: the limits may not trim it away.)
                 session.keep_for_now([*m]);
                 answer.messages.push(*m);
+                continue;
+            }
+            // (The fork, #177: a second row beside the message sent would keep it from becoming that copy,
+            // and it would go with what was done to it here.)
+            if let Some(why) = search_server::still_matched(session, account, g) {
+                answer.left_out = answer.left_out.saturating_add(1);
+                sent_just_now = Some(why);
                 continue;
             }
             let folder = session.mailbox.folder_by_server(account, &g.server.folder);
@@ -849,6 +859,9 @@ impl SyncHost {
                 }
                 Err(_) => answer.left_out = answer.left_out.saturating_add(1),
             }
+        }
+        if let Some(why) = sent_just_now {
+            answer.errors.insert(0, why.in_lang(session.interface_language));
         }
         if !added.is_empty() {
             // Older than the window, as a rule: kept for the session whatever the limits say.
