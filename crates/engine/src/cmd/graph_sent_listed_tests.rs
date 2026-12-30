@@ -280,7 +280,7 @@ fn a_category_renamed_or_removed_meanwhile_is_so_on_what_was_held_back() {
             // (The draft has one of its own beside it.)
             let here: Vec<&str> = m.categories.iter().map(String::as_str).filter(|c| *c != "Red category").collect();
             assert_eq!(here, if undone { Some(blue.as_str()) } else { left }.into_iter().collect::<Vec<_>>(), "{why}");
-            assert_eq!(m.server.as_ref().unwrap().categories, [blue.clone()], "{why}: as the server said");
+            assert_eq!(m.server.as_ref().unwrap().categories, std::slice::from_ref(&blue), "{why}: as the server said");
             let ups = super::super::super::super::graph_up::message_changes(&s, account, 100).0;
             let up = ups.into_iter().find_map(|c| match c {
                 MessageChange::Update { message, categories: Some(up), .. } if message == of => Some((up.synced, up.here)),
