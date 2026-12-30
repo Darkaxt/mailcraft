@@ -149,16 +149,16 @@ class AccountsTest {
     }
 
     @Test
-    fun leavingWhileItWaitsLeavesTheFormAsNewAndTheLateAnswerIsNotShown() {
+    fun leavingWhileItWaitsKeepsTheFormDraftAndTheLateAnswerIsNotShown() {
         val api = FakeApi().apply { gate = CompletableDeferred() }
         val rig = Rig(api)
         rig.actions.onEmail("ada@example.org")
         rig.actions.onSignIn()
         rig.actions.onLeaveAdd()
-        assertEquals(AddAccountState.Form(), rig.ui.add)
+        assertEquals(AddAccountState.Form("ada@example.org"), rig.ui.add)
         api.signedIn = SignInResult.Declined
         api.gate?.complete(Unit)
-        assertEquals(AddAccountState.Form(), rig.ui.add)
+        assertEquals(AddAccountState.Form("ada@example.org"), rig.ui.add)
     }
 
     @Test
@@ -365,6 +365,7 @@ class AccountsTest {
         val rig = Rig()
         rig.actions.onEmail("a".repeat(5000))
         assertEquals(254, (rig.ui.add as AddAccountState.Form).email.length)
+        rig.actions.onEmail("a@example.org")
         rig.api.signedIn = SignInResult.Declined
         rig.actions.onSignIn()
         assertTrue((rig.ui.add as AddAccountState.Form).notice != null)
@@ -474,7 +475,7 @@ class AccountsTest {
         rig.actions.onLeaveAdd()
         first.complete(Unit)
         assertEquals(listOf("a@example.org"), api.signIns)
-        assertEquals(AddAccountState.Form(), rig.ui.add)
+        assertEquals(AddAccountState.Form("b@example.org"), rig.ui.add)
     }
 
     @Test
@@ -595,5 +596,125 @@ class AccountsTest {
         assertEquals("500 MB", KeepChoice.storageLabel(EnglishTexts, 500L))
         assertEquals("2 GB", KeepChoice.storageLabel(EnglishTexts, 2048L))
         assertEquals(KeepSpan.entries.size, KeepSpan.entries.map { it.toCore() }.toSet().size)
+    }
+
+    @Test
+    fun signInAddressValidationTable() {
+        val valid = listOf("", "   ", "ada@example.org", "  ada@lumen.example  ", "a+b@sub.example.co.uk")
+        val invalid = listOf("ada", "@example.org", "ada@", "ada@example", "ada@.example.org", "ada@example.", "a da@example.org", "a@b@example.org")
+        valid.forEach { assertTrue("expected valid: '$it'", isValidSignInAddress(it)) }
+        invalid.forEach { assertFalse("expected invalid: '$it'", isValidSignInAddress(it)) }
+    }
+
+    @Test
+    fun invalidAddressShowsErrorWithoutOpeningBrowserAndClearsOnTyping() {
+        val rig = Rig()
+        rig.actions.onEmail("ada at example")
+        rig.actions.onSignIn()
+        assertTrue(rig.api.signIns.isEmpty())
+        val form = rig.ui.add as AddAccountState.Form
+        assertTrue(form.emailError)
+        assertEquals("ada at example", form.email)
+        rig.actions.onEmail("  ada@example.org  ")
+        assertFalse((rig.ui.add as AddAccountState.Form).emailError)
+        rig.actions.onSignIn()
+        assertEquals(listOf("ada@example.org"), rig.api.signIns)
+    }
+
+    @Test
+    fun backOrEditAddressWhileWaitingCancelsAndShowsFormWithoutNotice() {
+        val gate = CompletableDeferred<Unit>()
+        val api = FakeApi().apply {
+            signInGates.add(gate)
+            signInResults.add(SignInResult.Cancelled)
+        }
+        val rig = Rig(api)
+        val chosen = KeepChoice(KeepSpan.Months3, 2048L)
+        rig.actions.onEmail("ada@exmple.org")
+        rig.actions.onKeepSpan(chosen.span)
+        rig.actions.onStorage(chosen.storageMb)
+        rig.actions.onSignIn()
+        assertEquals(AddAccountState.Waiting("ada@exmple.org", chosen), rig.ui.add)
+
+        rig.actions.onEditAddress()
+        assertEquals(1, api.cancelled)
+        assertEquals(AddAccountState.Form("ada@exmple.org", notice = null, keep = chosen, focusEmail = true), rig.ui.add)
+
+        // Late Cancelled answer from the old sign-in must not add a notice or alter the form.
+        gate.complete(Unit)
+        assertEquals(AddAccountState.Form("ada@exmple.org", notice = null, keep = chosen, focusEmail = true), rig.ui.add)
+    }
+
+    @Test
+    fun backWhileWaitingStillClosesIfSignInSucceededInTheSameMoment() {
+        val gate = CompletableDeferred<Unit>()
+        val api = FakeApi().apply {
+            signInGates.add(gate)
+            signInResults.add(SignInResult.SignedIn(7u, "ada@example.org", "Ada Example"))
+        }
+        val rig = Rig(api)
+        rig.actions.onEmail("ada@example.org")
+        rig.actions.onSignIn()
+        rig.actions.onEditAddress()
+        assertTrue(rig.ui.add is AddAccountState.Form)
+
+        gate.complete(Unit)
+        assertEquals(AddAccountState.Done(7u), rig.ui.add)
+    }
+
+    @Test
+    fun leavingFormKeepsDraftUntilAccountAddedAndSignInAgainDoesNotOverwriteIt() {
+        val rig = Rig()
+        val chosen = KeepChoice(KeepSpan.Months6, 1024L)
+        rig.actions.onEmail("new@example.org")
+        rig.actions.onKeepSpan(chosen.span)
+        rig.actions.onStorage(chosen.storageMb)
+
+        // Leaving keeps the draft.
+        rig.actions.onLeaveAdd()
+        assertEquals(AddAccountState.Form("new@example.org", keep = chosen), rig.ui.add)
+
+        // Sign in again uses the existing account's address without overwriting the new-account draft.
+        rig.actions.onSignInAgain(ada)
+        assertEquals(AddAccountState.Form(ada.email), rig.ui.add)
+        rig.actions.onLeaveAdd()
+        assertEquals(AddAccountState.Form("new@example.org", keep = chosen), rig.ui.add)
+
+        // Adding the new account clears the draft.
+        rig.actions.onSignIn()
+        assertEquals(AddAccountState.Done(7u), rig.ui.add)
+        rig.actions.onLeaveAdd()
+        assertEquals(AddAccountState.Form(), rig.ui.add)
+    }
+
+    @Test
+    fun startAgainFromWaitingCancelsOldAndOpensExactlyOneNewSignIn() {
+        val first = CompletableDeferred<Unit>()
+        val second = CompletableDeferred<Unit>()
+        val api = FakeApi().apply {
+            signInGates.addAll(listOf(first, second))
+            signInResults.addAll(listOf(SignInResult.Cancelled, SignInResult.SignedIn(7u, "ada@example.org", "Ada Example")))
+        }
+        val rig = Rig(api)
+        val chosen = KeepChoice(KeepSpan.Weeks2, 1024L)
+        rig.actions.onEmail("ada@example.org")
+        rig.actions.onKeepSpan(chosen.span)
+        rig.actions.onStorage(chosen.storageMb)
+        rig.actions.onSignIn()
+        assertEquals(listOf("ada@example.org"), api.signIns)
+
+        // Start again from Waiting: cancels old, waits for it, then starts exactly one new sign-in.
+        rig.actions.onRestartSignIn()
+        assertEquals(1, api.cancelled)
+        assertEquals(AddAccountState.Waiting("ada@example.org", chosen), rig.ui.add)
+        assertEquals(listOf("ada@example.org"), api.signIns)
+
+        first.complete(Unit)
+        assertEquals(listOf("ada@example.org", "ada@example.org"), api.signIns)
+        assertEquals(listOf(chosen, chosen), api.keeps)
+        assertEquals(AddAccountState.Waiting("ada@example.org", chosen), rig.ui.add)
+
+        second.complete(Unit)
+        assertEquals(AddAccountState.Done(7u), rig.ui.add)
     }
 }

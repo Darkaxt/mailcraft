@@ -258,8 +258,10 @@ private fun AppFrame(
         nav = next
     }
     val leaveAdd = { go(nav.leaveAddAccount()) }
+    // (The fork: issue #126 — Back while waiting returns to the form instead of leaving Add account.)
+    val backFromAdd = { if (adding is AddAccountState.Waiting) actions.accounts.onEditAddress() else leaveAdd() }
     CompositionLocalProvider(LocalUnderDrawer provides drawer.isOpen) {
-        BackSteps(nav, data.compose.open) { if (nav.adding) leaveAdd() else back?.let(go) }
+        BackSteps(nav, data.compose.open) { if (nav.adding) backFromAdd() else back?.let(go) }
     }
     BackWhile(drawer.isOpen) { scope.launch { drawer.close() } }
     // An account is in: the screen closes.
@@ -310,7 +312,7 @@ private fun AppFrame(
                 calendar = calendar,
                 nav = nav,
                 onNav = { nav = it },
-                onLeaveAdd = leaveAdd,
+                onLeaveAdd = backFromAdd,
                 onMenu = { scope.launch { drawer.open() } },
                 snackbar = snackbar,
                 folders = { insets -> FolderPane(insets) { tree(paneScroll) } },

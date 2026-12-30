@@ -34,8 +34,11 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -64,7 +67,7 @@ internal fun AddAccountScreen(texts: Texts, state: AddAccountState, actions: Acc
         ) {
             when (state) {
                 is AddAccountState.Form -> AddAccountForm(texts, state, actions)
-                is AddAccountState.Waiting -> SignInWaiting(texts, actions.onCancelSignIn)
+                is AddAccountState.Waiting -> SignInWaiting(texts, state, actions)
                 is AddAccountState.Approval -> ApprovalHelp(texts, state, actions)
                 is AddAccountState.Done -> Unit
             }
@@ -80,12 +83,25 @@ private fun AddAccountForm(texts: Texts, state: AddAccountState.Form, actions: A
         style = MaterialTheme.typography.bodyMedium,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
+    val focusRequester = remember { FocusRequester() }
+    LaunchedEffect(state.focusEmail) {
+        if (state.focusEmail) focusRequester.requestFocus()
+    }
     OutlinedTextField(
         value = state.email,
         onValueChange = actions.onEmail,
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth().focusRequester(focusRequester),
         label = { Text(texts.t("Email address (optional)")) },
-        supportingText = { Text(texts.t("Only used to fill in Microsoft's page for you.")) },
+        isError = state.emailError,
+        supportingText = {
+            Text(
+                if (state.emailError) {
+                    texts.t("Enter a valid email address, or leave this blank.")
+                } else {
+                    texts.t("Only used to fill in Microsoft's page for you.")
+                },
+            )
+        },
         singleLine = true,
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
     )
@@ -138,12 +154,29 @@ internal object SignInWaitingText {
 }
 
 @Composable
-private fun SignInWaiting(texts: Texts, onCancel: () -> Unit) {
+private fun SignInWaiting(texts: Texts, state: AddAccountState.Waiting, actions: AccountActions) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Gap)) {
         CircularProgressIndicator(modifier = Modifier.size(Spinner))
         Text(SignInWaitingText.of(texts::t), modifier = Modifier.weight(1f))
     }
-    OutlinedButton(onClick = onCancel, modifier = Modifier.fillMaxWidth()) { Text(texts.t("Cancel")) }
+    if (state.email.isNotBlank()) {
+        Text(
+            state.email,
+            style = MaterialTheme.typography.titleSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+    // (The fork: issue #126.)
+    Text(
+        texts.t("If the page shows an error, start again."),
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    Button(onClick = actions.onRestartSignIn, modifier = Modifier.fillMaxWidth()) { Text(texts.t("Start again")) }
+    OutlinedButton(onClick = actions.onEditAddress, modifier = Modifier.fillMaxWidth()) {
+        Text(texts.t("Change address"))
+    }
+    OutlinedButton(onClick = actions.onCancelSignIn, modifier = Modifier.fillMaxWidth()) { Text(texts.t("Cancel")) }
 }
 
 /** "Need admin approval": what is going on, what to do next, and the message to hand to an administrator. */

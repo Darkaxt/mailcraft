@@ -275,7 +275,13 @@ internal sealed interface Notice {
 /** What the Add Account screen is showing. */
 internal sealed interface AddAccountState {
     /** The form: the address typed (it is only a hint for Microsoft's page), and why the last try ended. */
-    data class Form(val email: String = "", val notice: Notice? = null, val keep: KeepChoice = KeepChoice()) : AddAccountState
+    data class Form(
+        val email: String = "",
+        val notice: Notice? = null,
+        val keep: KeepChoice = KeepChoice(),
+        val emailError: Boolean = false,
+        val focusEmail: Boolean = false,
+    ) : AddAccountState
 
     /** Microsoft's page is open in the browser and the app waits for it. */
     data class Waiting(val email: String, val keep: KeepChoice = KeepChoice()) : AddAccountState
@@ -375,6 +381,10 @@ internal class AccountActions(
     val onStorage: (Long) -> Unit = {},
     val onSignIn: () -> Unit = {},
     val onCancelSignIn: () -> Unit = {},
+    /** (The fork: issue #126.) Returns from Waiting to the form with the address and choices kept. */
+    val onEditAddress: () -> Unit = {},
+    /** (The fork: issue #126.) Calls the waiting sign-in off and starts a fresh one with the same address and choices. */
+    val onRestartSignIn: () -> Unit = {},
     val onCopyMessage: (String) -> Unit = {},
     /** Leaves Add Account: the form is as new the next time. */
     val onLeaveAdd: () -> Unit = {},

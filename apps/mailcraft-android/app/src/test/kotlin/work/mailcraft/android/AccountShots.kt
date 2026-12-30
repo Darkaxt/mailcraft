@@ -58,6 +58,16 @@ internal object AccountShots {
     }
 
     @Composable
+    fun AddFormBadEmail() = Themed {
+        AddAccountScreen(
+            EnglishTexts,
+            AddAccountState.Form("ada at example", emailError = true),
+            none,
+            onBack = {},
+        )
+    }
+
+    @Composable
     fun Waiting() = Themed { AddAccountScreen(EnglishTexts, AddAccountState.Waiting("ada@lumen.example"), none, onBack = {}) }
 
     @Composable

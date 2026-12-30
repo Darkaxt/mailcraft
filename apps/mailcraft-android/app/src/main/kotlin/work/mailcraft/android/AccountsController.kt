@@ -38,6 +38,8 @@ internal class AccountsController(
         onStorage = { mb -> chose { it.copy(storageMb = mb) } },
         onSignIn = ::signIn,
         onCancelSignIn = ::cancelSignIn,
+        onEditAddress = ::editAddress,
+        onRestartSignIn = ::restartSignIn,
         onCopyMessage = ::copyMessage,
         onLeaveAdd = ::leaveAdd,
         onSignInAgain = ::signInAgain,
@@ -83,7 +85,9 @@ internal class AccountsController(
     private fun typed(email: String) = ui.update { state ->
         val add = state.add
         if (add is AddAccountState.Form) {
-            state.copy(add = add.copy(email = email.take(MAX_EMAIL), notice = null))
+            val next = add.copy(email = email.take(MAX_EMAIL), notice = null, emailError = false, focusEmail = false)
+            if (!signingInAgain) newAccountDraft = next
+            state.copy(add = next)
         } else {
             state
         }
@@ -92,7 +96,13 @@ internal class AccountsController(
     /** What the phone keeps of the new account's mail, changed on the form. */
     private fun chose(change: (KeepChoice) -> KeepChoice) = ui.update { state ->
         val add = state.add
-        if (add is AddAccountState.Form) state.copy(add = add.copy(keep = change(add.keep))) else state
+        if (add is AddAccountState.Form) {
+            val next = add.copy(keep = change(add.keep), focusEmail = false)
+            if (!signingInAgain) newAccountDraft = next
+            state.copy(add = next)
+        } else {
+            state
+        }
     }
 
     private fun keepOf(add: AddAccountState): KeepChoice = when (add) {
@@ -107,6 +117,10 @@ internal class AccountsController(
         is AddAccountState.Approval -> add.email
         is AddAccountState.Waiting, is AddAccountState.Done -> null
     }
+
+    /** (The fork: issue #126.) Draft kept across leaving Add Account, separate from "Sign in again". */
+    private var newAccountDraft = AddAccountState.Form()
+    private var signingInAgain = false
 
     /** Which sign-in owns the Add Account screen: a result of an earlier one is never shown. */
     private var signInOperation = 0L
@@ -134,45 +148,93 @@ internal class AccountsController(
         }
     }
 
+    /** (The fork: issue #126.) Back or Change address while waiting: call sign-in off and show the form at once. */
+    private fun editAddress() {
+        if (ui.value.add !is AddAccountState.Waiting) return
+        queued = 0L
+        signInOperation++
+        api.cancel()
+        ui.update { state ->
+            val add = state.add
+            if (add is AddAccountState.Waiting) {
+                state.copy(add = AddAccountState.Form(add.email, notice = null, keep = add.keep, focusEmail = true))
+            } else {
+                state
+            }
+        }
+    }
+
+    /** (The fork: issue #126.) Start again from Waiting: call the running sign-in off and start a fresh one. */
+    private fun restartSignIn() {
+        val add = ui.value.add as? AddAccountState.Waiting ?: return
+        launchSignIn(add.email, add.keep)
+    }
+
     /** Opens Microsoft's page and waits for the owner. Only from the form or the approval help. */
     fun signIn() {
-        val email = emailOf(ui.value.add) ?: return
-        val keep = keepOf(ui.value.add)
+        val currentAdd = ui.value.add
+        val email = emailOf(currentAdd)?.trim() ?: return
+        if (currentAdd is AddAccountState.Form && !isValidSignInAddress(email)) {
+            markEmailError(email)
+            return
+        }
+        val keep = keepOf(currentAdd)
+        if (!signingInAgain) newAccountDraft = AddAccountState.Form(email, keep = keep)
+        launchSignIn(email, keep)
+    }
+
+    private fun launchSignIn(email: String, keep: KeepChoice) {
         val operation = ++signInOperation
         ui.update { it.copy(add = AddAccountState.Waiting(email, keep)) }
         val previous = signInJob
-        signInJob = scope.launch {
-            // A sign-in the owner left (leaving the screen calls it off) is over before this one begins:
-            // one at a time, so that its end can't call off, or disarm, the new one.
-            if (previous?.isActive == true) {
-                queued = operation
-                api.cancel()
-                previous.join()
-                if (queued == operation) queued = 0L
+        signInJob = scope.launch { runSignIn(operation, email, keep, previous) }
+    }
+
+    private fun markEmailError(email: String) = ui.update { state ->
+        val add = state.add
+        if (add is AddAccountState.Form) state.copy(add = add.copy(email = email, emailError = true)) else state
+    }
+
+    private suspend fun runSignIn(operation: Long, email: String, keep: KeepChoice, previous: Job?) {
+        // A sign-in the owner left (leaving the screen calls it off) is over before this one begins:
+        // one at a time, so that its end can't call off, or disarm, the new one.
+        if (previous?.isActive == true) {
+            queued = operation
+            api.cancel()
+            previous.join()
+            if (queued == operation) queued = 0L
+        }
+        // (Called off, or left for a newer one, while it waited: it never opens its page.)
+        if (operation != signInOperation) return
+        // (The accounts before the sign-in: the list may be read again before it returns.)
+        val before = accounts().map { it.id }.toSet()
+        val result = api.signIn(email, keep)
+        val link = if (result is SignInResult.NeedsApproval) api.approvalLink(email) else null
+        // (Whether the account was there before: a new one has its first sync go through the room gate.)
+        val added = result is SignInResult.SignedIn && result.account !in before
+        if (result is SignInResult.SignedIn) {
+            if (!signingInAgain) newAccountDraft = AddAccountState.Form()
+            // The sign-in is new: where this account's permissions stand is asked again, now (the
+            // Accounts page may stay on screen with the same list, which asks nothing by itself).
+            PermissionKind.entries.forEach { setStatus(result.account, it) }
+            changed()
+        }
+        finishSignIn(operation, email, result, link, keep)
+        // Mail starts to come at once (a new account, or one signed in again), not at the next
+        // periodic run: the screen has closed by now, and the list shows the round under way.
+        // (Apart from this sign-in's job, so that a room question left open never holds up the next.)
+        if (result is SignInResult.SignedIn) scope.launch { signedIn(result.account, keep, added) }
+    }
+
+    private fun finishSignIn(operation: Long, email: String, result: SignInResult, link: String?, keep: KeepChoice) {
+        ui.update { state ->
+            // (The fork: issue #126 — if the sign-in succeeded in the same moment as Back, still close.)
+            val current = operation == signInOperation && state.add is AddAccountState.Waiting
+            when {
+                current -> state.copy(add = afterSignIn(email, result, link, keep))
+                result is SignInResult.SignedIn -> state.copy(add = AddAccountState.Done(result.account))
+                else -> state
             }
-            // (Called off, or left for a newer one, while it waited: it never opens its page.)
-            if (operation != signInOperation) return@launch
-            // (The accounts before the sign-in: the list may be read again before it returns.)
-            val before = accounts().map { it.id }.toSet()
-            val result = api.signIn(email, keep)
-            val link = if (result is SignInResult.NeedsApproval) api.approvalLink(email) else null
-            // (Whether the account was there before: a new one has its first sync go through the room gate.)
-            val added = result is SignInResult.SignedIn && result.account !in before
-            if (result is SignInResult.SignedIn) {
-                // The sign-in is new: where this account's permissions stand is asked again, now (the
-                // Accounts page may stay on screen with the same list, which asks nothing by itself).
-                PermissionKind.entries.forEach { setStatus(result.account, it) }
-                changed()
-            }
-            ui.update { state ->
-                // (The owner may have left the screen meanwhile: what is there is left as it is.)
-                val current = operation == signInOperation && state.add is AddAccountState.Waiting
-                if (current) state.copy(add = afterSignIn(email, result, link, keep)) else state
-            }
-            // Mail starts to come at once (a new account, or one signed in again), not at the next
-            // periodic run: the screen has closed by now, and the list shows the round under way.
-            // (Apart from this sign-in's job, so that a room question left open never holds up the next.)
-            if (result is SignInResult.SignedIn) scope.launch { signedIn(result.account, keep, added) }
         }
     }
 
@@ -184,16 +246,26 @@ internal class AccountsController(
         }
     }
 
-    /** Leaves Add Account: the form is as new, and a sign-in still queued there never begins. */
+    /** Leaves Add Account: keeps the new-account draft until an account is added; a queued sign-in never begins. */
     private fun leaveAdd() {
         queued = 0L
         signInOperation++
-        ui.update { it.copy(add = AddAccountState.Form()) }
+        if (ui.value.add is AddAccountState.Done && !signingInAgain) {
+            newAccountDraft = AddAccountState.Form()
+        }
+        signingInAgain = false
+        val kept = newAccountDraft.copy(notice = null, emailError = false, focusEmail = false)
+        ui.update { it.copy(add = kept) }
     }
 
     /** The form for an account the owner has, its address as the hint; a sign-in that waits is left as it is. */
     private fun signInAgain(account: AccountItem) = ui.update { state ->
-        if (state.add is AddAccountState.Waiting) state else state.copy(add = AddAccountState.Form(account.email))
+        if (state.add is AddAccountState.Waiting) {
+            state
+        } else {
+            signingInAgain = true
+            state.copy(add = AddAccountState.Form(account.email))
+        }
     }
 
     /** Puts the question for a permission to the owner (an event from the core, or the owner's own tap). */
@@ -296,4 +368,16 @@ internal class AccountsController(
     private companion object {
         const val MAX_EMAIL = 254
     }
+}
+
+/**
+ * (The fork: issue #126.) Lenient sign-in address check: empty is allowed, otherwise uses [mailtoLink]
+ * and requires a dot inside the domain part.
+ */
+internal fun isValidSignInAddress(address: String): Boolean {
+    val trimmed = address.trim()
+    if (trimmed.isEmpty()) return true
+    if (mailtoLink(trimmed) == null) return false
+    val domain = trimmed.substringAfter('@')
+    return domain.indexOf('.') in 1 until domain.lastIndex
 }

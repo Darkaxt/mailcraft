@@ -61,7 +61,16 @@ class AccountScreenshotTest {
     fun conditionalAccessDark200() = shoot("add_account_conditional_access_dark_200", true, 2f, tall = true) { AccountShots.AddForm(Notice.OrganisationBlocks) }
 
     @Test
+    fun badEmailLight100() = shoot("add_account_bad_email_light_100", false, 1f) { AccountShots.AddFormBadEmail() }
+
+    @Test
+    fun badEmailDark100() = shoot("add_account_bad_email_dark_100", true, 1f) { AccountShots.AddFormBadEmail() }
+
+    @Test
     fun waitingLight100() = shoot("add_account_waiting_light_100", false, 1f) { AccountShots.Waiting() }
+
+    @Test
+    fun waitingDark100() = shoot("add_account_waiting_dark_100", true, 1f) { AccountShots.Waiting() }
 
     @Test
     fun approvalLight100() = shoot("approval_help_light_100", false, 1f) { AccountShots.Approval() }
