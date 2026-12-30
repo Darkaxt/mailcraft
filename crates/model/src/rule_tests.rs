@@ -798,8 +798,9 @@ fn a_rule_reads_of_a_sealed_message_only_what_its_server_listed() {
 
 /// #566: a rule for every account, from before rules had accounts, runs before an account's own
 /// rules on this computer, as it did when the rules were one list. An old rule files the boss's
-/// mail and stops the rules after it; a newer rule of the account deletes "Weekly": the boss's
-/// "Weekly" is filed, not deleted.
+/// mail and stops the rules after it; a newer rule of the account flags "Weekly": the boss's
+/// "Weekly" is filed, not flagged. (The fork: a newer rule that deletes it conflicts with the
+/// filing, whatever stops first, and neither runs.)
 #[test]
 fn an_old_rule_for_every_account_runs_before_an_accounts_own() {
     let mut mb = Mailbox::with_local_account("Ada", "ada@example.org");
@@ -821,14 +822,19 @@ fn an_old_rule_for_every_account_runs_before_an_accounts_own() {
         enabled: true,
         account,
         conditions: vec![Condition::SubjectContains(vec!["Weekly".into()])],
-        actions: vec![Action::Delete],
+        actions: vec![Action::Flag],
         ..Default::default()
     };
     mb.rules = vec![boss, weekly];
-    let m = mb
-        .add_message(Message { folder: inbox, from: Address::new("The Boss", "boss@example.org"), subject: "Weekly".into(), ..Default::default() })
-        .unwrap();
+    let mail = || Message { folder: inbox, from: Address::new("The Boss", "boss@example.org"), subject: "Weekly".into(), ..Default::default() };
+    let m = mb.add_message(mail()).unwrap();
     let clock = RuleClock { now: 0, zone: time::Zone::fixed(0).unwrap(), due_hour: 17 };
     assert_eq!(mb.apply_rules(m, &clock), ["From the boss"]);
-    assert_eq!(mb.message(m).unwrap().folder, filed);
+    let ruled = mb.message(m).unwrap();
+    assert_eq!((ruled.folder, ruled.flag), (filed, FlagStatus::None));
+    mb.rules[1].actions = vec![Action::Delete];
+    let m = mb.add_message(mail()).unwrap();
+    let ran = mb.apply_rules(m, &clock);
+    assert!(ran.conflicts && ran.applied.is_empty(), "{ran:?}");
+    assert_eq!(mb.message(m).unwrap().folder, inbox);
 }

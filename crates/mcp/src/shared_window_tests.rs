@@ -95,7 +95,7 @@ fn listing_messages_isnt_narrowed_or_reordered_by_the_window() {
         assert!(!r.is_error, "{:?}", r.content);
         r.content[0]["text"].as_str().unwrap_or("").to_string()
     };
-    let asked = [json!({"folder": "inbox"}), json!({"folder": "inbox", "query": "is:read"}), json!({"folder": "inbox", "limit": 3}), json!({})];
+    let asked = [json!({"folder": "inbox"}), json!({"folder": "inbox", "query": "is:read"}), json!({"folder": "inbox", "limit": 3})];
     let before: Vec<String> = asked.iter().map(|a| listed(&mut h, a.clone())).collect();
     h.session.run("view.filter", &json!({"value": "unread"})).unwrap();
     h.session.run("view.sort", &json!({"by": "subject", "then": [{"by": "from"}]})).unwrap();
@@ -104,7 +104,10 @@ fn listing_messages_isnt_narrowed_or_reordered_by_the_window() {
         assert_eq!(&listed(&mut h, args.clone()), before, "{args}");
     }
     assert_eq!(h.session.view, view);
-    // The list in view is still the owner's, filter and all.
+    // The list in view is still the owner's, filter and all. (The fork: it is what an agent gets that
+    // names neither a folder nor a search.)
+    let named_nothing: serde_json::Value = serde_json::from_str(&listed(&mut h, json!({}))).unwrap();
+    assert!(named_nothing["messages"].as_array().unwrap().iter().all(|m| m["read"] == false), "{named_nothing}");
     let in_view = h.session.run("mail.list", &json!({})).unwrap();
     assert!(in_view["messages"].as_array().unwrap().iter().all(|m| m["read"] == false), "{in_view}");
 }

@@ -76,7 +76,7 @@ fn another(waiting: bool) -> Value {
     json!({"name": "Another", "data": mailcraft_charset::base64::STANDARD.encode(crate::io::write_mailbox(&m).unwrap())})
 }
 
-/// The commands refused once the other mailbox is in place, with what the agent is allowed.
+/// The commands refused for what the other mailbox would do, with what the agent is allowed.
 fn refused() -> [(&'static str, Value, Vec<Class>); 3] {
     [
         ("file.new", json!({}), vec![Class::Mailbox]),
@@ -91,7 +91,8 @@ fn a_refused_file_new_or_open_leaves_the_steps_to_undo_and_redo() {
         let mut d = desk();
         let (before, openings) = (d.steps(), d.s.openings());
         assert!(d.as_agent(id, &params, &allow).is_err(), "{id}");
-        assert_ne!(d.s.openings(), openings, "{id}: refused once the other mailbox was in place");
+        // (The fork: refused before the other mailbox takes the place of the owner's.)
+        assert_eq!(d.s.openings(), openings, "{id}: the owner's mailbox stayed in place");
         assert_eq!(d.steps(), before, "{id}");
         // They do what they did, in either direction.
         d.s.run("edit.redo", &json!({})).unwrap();
