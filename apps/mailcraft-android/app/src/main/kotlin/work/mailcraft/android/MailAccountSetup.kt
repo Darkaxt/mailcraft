@@ -14,6 +14,7 @@ import kotlinx.coroutines.launch
  * state ([ui]) with [AccountsController], which hands over here. Leaving a page calls off what it
  * waits for, and the core keeps nothing of a set-up that was called off. [ready] is told of an
  * account that is in, or has its new password: whether it is new, and what the phone keeps of it.
+ * [onMicrosoft] is told when an address turns out to be Microsoft's and its form opens.
  */
 @Suppress("TooManyFunctions")
 internal class MailAccountSetup(
@@ -21,6 +22,7 @@ internal class MailAccountSetup(
     private val scope: CoroutineScope,
     private val texts: Texts,
     private val ui: MutableStateFlow<AccountsUi>,
+    private val onMicrosoft: () -> Unit,
     private val ready: suspend (account: ULong, keep: KeepChoice, added: Boolean) -> Unit,
 ) {
     /** The look-up or the check under way. */
@@ -39,9 +41,9 @@ internal class MailAccountSetup(
     /** The address page, as it was left. */
     fun start() = ui.update { it.copy(add = draft) }
 
-    /** The account of [email] is in: what was typed for it is done with. */
+    /** The account of [email] is in: what was typed for it is done with. (A blank address is no account's.) */
     fun forget(email: String) {
-        if (sameAddress(draft.email, email)) draft = AddAccountState.Mail()
+        if (email.isNotBlank() && sameAddress(draft.email, email)) draft = AddAccountState.Mail()
     }
 
     /** The page before this one, or null when Add Account is left altogether. */
@@ -114,6 +116,7 @@ internal class MailAccountSetup(
 
     private suspend fun find(form: AddAccountState.Mail) {
         val found = api.findServers(form.email)
+        if (found is LookupResult.Microsoft) onMicrosoft()
         ui.update { state ->
             val add = state.add as? AddAccountState.Mail ?: return@update state
             val next = when (found) {

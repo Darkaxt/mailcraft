@@ -16,6 +16,7 @@ import org.junit.Test
 /** An [AccountsApi] that answers as the test says; every address and name is invented. */
 private class FakeApi : NoMailApi() {
     var signedIn: SignInResult = SignInResult.SignedIn(7u, "ada@example.org", "Ada Example")
+    var found: LookupResult = LookupResult.Refused("")
     var granted: GrantResult = GrantResult.Granted
     var states = mutableMapOf<PermissionKind, PermissionStatus>()
     var removable = true
@@ -29,6 +30,8 @@ private class FakeApi : NoMailApi() {
     val signInGates = ArrayDeque<CompletableDeferred<Unit>>()
     val signInResults = ArrayDeque<SignInResult>()
     var statusGate: CompletableDeferred<Unit>? = null
+
+    override suspend fun findServers(email: String): LookupResult = found
 
     override suspend fun signIn(email: String, keep: KeepChoice): SignInResult {
         signIns.add(email)
@@ -686,16 +689,16 @@ class AccountsTest {
     }
 
     /** Ada's sign-in has succeeded, and the save after it hangs. */
-    private fun savingAda(): Rig {
+    private fun savingAda(hint: String = "ada@example.org"): Rig {
         val api = FakeApi().apply {
             signInResults.add(SignInResult.SignedIn(7u, "ada@example.org", "Ada Example"))
             signedIn = SignInResult.SignedIn(8u, "bo@example.org", "Bo Example")
         }
         val rig = Rig(api)
         rig.saving = CompletableDeferred()
-        rig.actions.onEmail("ada@example.org")
+        rig.actions.onEmail(hint)
         rig.actions.onSignIn()
-        assertEquals(AddAccountState.Waiting("ada@example.org"), rig.ui.add)
+        assertEquals(AddAccountState.Waiting(hint), rig.ui.add)
         return rig
     }
 
@@ -776,6 +779,89 @@ class AccountsTest {
         typed.saved()
         assertEquals(AddAccountState.Form("bo@example.org"), typed.ui.add)
         assertEquals(listOf("ada@example.org"), typed.api.signIns)
+    }
+
+    @Test
+    fun twoSignInsWithoutAnAddressAreNotOneWork() {
+        val rig = savingAda(hint = "")
+        val chosen = KeepChoice(storageMb = 2048L)
+        val page = CompletableDeferred<Unit>()
+        rig.api.gate = page
+        rig.actions.onLeaveAdd()
+        rig.actions.onMicrosoft()
+        rig.actions.onStorage(chosen.storageMb)
+        rig.actions.onSignIn()
+        rig.saved()
+        assertEquals(AddAccountState.Waiting("", chosen), rig.ui.add)
+        assertEquals("the second page opens", listOf("", ""), rig.api.signIns)
+        assertEquals(chosen, rig.api.keeps.last())
+        page.complete(Unit)
+        assertEquals(AddAccountState.Done(8u), rig.ui.add)
+        assertEquals(listOf<ULong>(7u, 8u), rig.synced)
+    }
+
+    @Test
+    fun aChoiceMadeOnAFormWithoutAnAddressOutlivesTheSignInBefore() {
+        val rig = savingAda(hint = "")
+        val chosen = KeepChoice(storageMb = 2048L)
+        rig.actions.onLeaveAdd()
+        rig.actions.onMicrosoft()
+        rig.actions.onStorage(chosen.storageMb)
+        rig.saved()
+        assertEquals(AddAccountState.Form(keep = chosen), rig.ui.add)
+        rig.actions.onLeaveAdd()
+        rig.actions.onMicrosoft()
+        assertEquals("its draft too", AddAccountState.Form(keep = chosen), rig.ui.add)
+    }
+
+    @Test
+    fun startAgainWithoutAnAddressClosesWithTheFirstSignIn() {
+        val rig = savingAda(hint = "")
+        rig.actions.onRestartSignIn()
+        rig.saved()
+        assertEquals(AddAccountState.Done(7u), rig.ui.add)
+        assertEquals(listOf(""), rig.api.signIns)
+    }
+
+    @Test
+    fun aFormOpenedAgainIsNotClosedByTheSignInBeforeAndItsOldDraftIsGone() {
+        val rig = savingAda()
+        rig.actions.onLeaveAdd()
+        rig.actions.onMicrosoft()
+        rig.saved()
+        assertEquals(AddAccountState.Form("ada@example.org"), rig.ui.add)
+        rig.actions.onLeaveAdd()
+        rig.actions.onMicrosoft()
+        assertEquals(AddAccountState.Form(), rig.ui.add)
+    }
+
+    @Test
+    fun aSignInFromAFormOpenedAgainUnchangedOpensItsPage() {
+        val rig = savingAda()
+        val page = CompletableDeferred<Unit>()
+        rig.api.gate = page
+        rig.actions.onLeaveAdd()
+        rig.actions.onMicrosoft()
+        rig.actions.onSignIn()
+        rig.saved()
+        assertEquals(AddAccountState.Waiting("ada@example.org"), rig.ui.add)
+        assertEquals(2, rig.api.signIns.size)
+        page.complete(Unit)
+        assertEquals(AddAccountState.Done(8u), rig.ui.add)
+    }
+
+    @Test
+    fun microsoftsFormOpenedFromThePasswordFormIsNotClosedByTheSignInBefore() {
+        val rig = savingAda()
+        rig.api.found = LookupResult.Microsoft
+        rig.actions.onLeaveAdd()
+        rig.actions.mail.onStart()
+        rig.actions.mail.onEmail("bo@example.org")
+        rig.actions.mail.onNext()
+        val form = AddAccountState.Form("bo@example.org", Notice.UseMicrosoft)
+        assertEquals(form, rig.ui.add)
+        rig.saved()
+        assertEquals(form, rig.ui.add)
     }
 
     @Test
