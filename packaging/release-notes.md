@@ -4,6 +4,8 @@
 - Fixed: a file you remove from a message you just sent no longer comes back.
 - Fixed: a message found by a server search right after you sent it opens as the right one.
 - Changed: a category on a message you just sent can be renamed or removed once Sent Items is up to date. MailCraft says so when it is too early.
+- Fixed: the Bcc of a message you just sent, and what it replies to, are kept when MailCraft downloads the server's copy of it.
+- Audited by Astra 6.3 at 4a8817597: AUTHORIZE (6 findings fixed; deferred #184, #185, #186, #188, #189).
 - Everything from 0.19.7 stays.
 
 **MailCraft 0.19.7** — Marks survive a move away and back
