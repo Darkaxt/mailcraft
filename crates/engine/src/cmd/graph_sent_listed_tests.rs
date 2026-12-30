@@ -435,6 +435,24 @@ fn a_file_removed_from_a_message_just_sent_stays_removed() {
     }
 }
 
+/// #179: so does one removed while the message is moved away and a listing of Drafts afresh hasn't had its
+/// original yet, which a later page then has.
+#[test]
+fn a_file_removed_before_the_original_turns_up_again_stays_removed() {
+    let (mut s, account, id) = with_file();
+    act(&mut s, account, id, "away");
+    let out = |s: &Session| s.mailbox.message(id).unwrap().moving_out.as_ref().map(|out| (out.left, out.listing));
+    run(&mut s, account, 60, &[drafts_go_on(true)], false);
+    assert_eq!(out(&s), Some((true, true)));
+    remove_file(&mut s, id);
+    run(&mut s, account, 120, &[listed("FD", "AAkD1", true)], false);
+    assert_eq!(out(&s), Some((false, false)));
+    act(&mut s, account, id, "move");
+    run(&mut s, account, 180, &[left("AAkD1"), listed("FS", "AAkS9", false)], true);
+    without_file(&s, id, "listed under another id");
+    assert_eq!(s.mailbox.message(id).unwrap().server.as_ref().unwrap().id, "AAkS9");
+}
+
 /// #179: listed under another id with its file, it is fetched whole first; then the file is removed, and
 /// stays so.
 #[test]
