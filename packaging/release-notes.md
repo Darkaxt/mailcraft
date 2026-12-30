@@ -13,6 +13,7 @@
 - Mail is safer when something goes wrong: a message whose text can't be read is never sent without it, a refused sign-in no longer forgets the password, and closing during a big move doesn't download the moved mail again.
 - Emptying or deleting a folder says how many messages and folders go for good, and those buttons are red.
 - Start in the tray gives Windows up to half a minute to get the taskbar ready. A window that came back to the taskbar without its icon returns to the tray with it, unless you used it meanwhile.
+- Audited by Astra 6.3 at 63caebdd5: AUTHORIZE (4 findings fixed; deferred #131, #132, #133, #135, #136, #137, #139 to #146).
 - Everything from 0.19.3 stays.
 
 **MailCraft 0.19.3** — The tray icon stays, and new version numbers
